@@ -33,9 +33,9 @@ export function onDrop(e) {
       if (++read == n) {
         operation(cm, () => {
           pos = clipPos(cm.doc, pos)
-          let change = {from: pos, to: pos,
-                        text: cm.doc.splitLines(
-                            text.filter(t => t != null).join(cm.doc.lineSeparator())),
+          let split = cm.doc.splitLinesWithSeparators(
+            text.filter(t => t != null).join(cm.doc.lineSeparator()))
+          let change = {from: pos, to: pos, text: split.lines, textSeps: split.seps,
                         origin: "paste"}
           makeChange(cm.doc, change)
           setSelectionReplaceHistory(cm.doc, simpleSelection(clipPos(cm.doc, pos), clipPos(cm.doc, changeEnd(change))))

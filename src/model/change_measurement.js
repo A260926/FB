@@ -4,7 +4,9 @@ import { lst } from "../util/misc.js"
 import { normalizeSelection, Range, Selection } from "./selection.js"
 
 // Compute the position of the end of a change (its 'to' property
-// refers to the pre-change end).
+// refers to the pre-change end). This never wraps onto the start of
+// the following line, which keeps it unambiguous for the (legal)
+// position just after the last line's content.
 export function changeEnd(change) {
   if (!change.text) return change.to
   return Pos(change.from.line + change.text.length - 1,

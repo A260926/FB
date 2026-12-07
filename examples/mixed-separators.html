@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CodeMirror — mixed line separators</title>
+<link rel="stylesheet" href="../lib/codemirror.css">
+<style>
+  body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 24px; color: #1f2328; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 0 0 18px; color: #57606a; }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 20px; }
+  .pane { flex: 1 1 420px; min-width: 320px; }
+  .pane h2 { font-size: 14px; margin: 0 0 6px; }
+  .CodeMirror { font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; height: 200px; border: 1px solid #d0d7de; border-radius: 6px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 10px; margin: 0 0 10px; white-space: pre-wrap; word-break: break-all; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  label { display: block; margin: 8px 0 2px; font-weight: 600; }
+  button { font: inherit; padding: 5px 12px; margin: 6px 6px 0 0; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; cursor: pointer; }
+  button:hover { background: #eaeef2; }
+  select { font: inherit; padding: 4px 8px; }
+  .escapes { color: #8250df; }
+</style>
+</head>
+<body>
+<h1>Mixed line separators, preserved verbatim</h1>
+<p>
+  Both editors below share one document created with
+  <code>new CodeMirror.Doc(text, null, 0, null, null, {preserveLineSeparators: true})</code>.
+  The source text mixes CRLF, lone CR and LF. The second editor is a linked
+  sub-view of the middle lines. Editing either side propagates the real
+  separator strings; undo/redo restores them exactly.
+</p>
+
+<div class="row">
+  <div class="pane">
+    <h2>Parent document</h2>
+    <div id="parent"></div>
+    <label>Parent serialization</label>
+    <pre id="parent-out"></pre>
+  </div>
+  <div class="pane">
+    <h2>Linked sub-document (lines 1–5)</h2>
+    <div id="child"></div>
+    <label>Sub-document serialization</label>
+    <pre id="child-out"></pre>
+  </div>
+</div>
+
+<label for="sample">Insert text at the selection (samples are held in JS so they keep real CRLF / CR / LF)</label>
+<select id="sample">
+  <option value="0">CRLF sample: "X\r\nY"</option>
+  <option value="1">CR sample: "X\rY"</option>
+  <option value="2">LF sample: "X\nY"</option>
+  <option value="3">Mixed sample: "X\r\nY\rZ\nW"</option>
+</select>
+<div>
+  <button id="do-replace">Insert at parent selection</button>
+  <button id="undo">Undo</button>
+  <button id="redo">Redo</button>
+  <button id="reset">Reset</button>
+</div>
+<label>Full document with separators made visible</label>
+<pre id="visible"></pre>
+
+<script type="module">
+import CodeMirror from '../src/codemirror.js'
+
+// A deliberately mixed source: CRLF, lone CR and LF, plus an empty line.
+const SOURCE = 'alpha\r\nbeta\rgamma\ndelta\r\n\r\nepsilon\r\nzeta'
+
+// Visible escapes make it obvious that no separator was normalized. A
+// single pass keeps a CRLF as one visible token.
+function visible(str) {
+  let out = ''
+  for (let i = 0; i < str.length; ++i) {
+    let c = str[i]
+    if (c === '\r' && str[i + 1] === '\n') { out += '\\r\\n\n'; ++i }
+    else if (c === '\r') out += '\\r\n'
+    else if (c === '\n') out += '\\n\n'
+    else out += c
+  }
+  return out
+}
+
+const doc = new CodeMirror.Doc(SOURCE, null, 0, null, null, {preserveLineSeparators: true})
+
+const parent = CodeMirror(document.getElementById('parent'), {
+  value: doc,
+  lineNumbers: true
+})
+
+const child = parent.linkedDoc({from: 1, to: 5, sharedHist: true})
+const childEditor = CodeMirror(document.getElementById('child'), {
+  value: child,
+  lineNumbers: true
+})
+
+const parentOut = document.getElementById('parent-out')
+const childOut = document.getElementById('child-out')
+const visibleOut = document.getElementById('visible')
+
+function render() {
+  parentOut.textContent = JSON.stringify(doc.getValue())
+  childOut.textContent = JSON.stringify(child.getValue())
+  visibleOut.textContent = visible(doc.getValue())
+}
+
+parent.on('change', render)
+childEditor.on('change', render)
+render()
+
+// JS-held samples keep genuine CRLF / CR / LF (a textarea would
+// normalize CRLF to LF before we could see it).
+const SAMPLES = ['X\r\nY', 'X\rY', 'X\nY', 'X\r\nY\rZ\nW']
+
+document.getElementById('do-replace').onclick = () => {
+  const text = SAMPLES[Number(document.getElementById('sample').value)] || SAMPLES[0]
+  const sel = doc.listSelections()[0]
+  doc.replaceRange(text, sel.from(), sel.to(), '+input')
+  render()
+}
+
+document.getElementById('undo').onclick = () => { doc.undo(); render() }
+document.getElementById('redo').onclick = () => { doc.redo(); render() }
+document.getElementById('reset').onclick = () => {
+  doc.setValue(SOURCE)
+  doc.clearHistory()
+  render()
+}
+</script>
+</body>
+</html>

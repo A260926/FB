@@ -7,7 +7,6 @@ import { ios, webkit } from "../util/browser.js"
 import { elt } from "../util/dom.js"
 import { lst, map } from "../util/misc.js"
 import { signalLater } from "../util/operation_group.js"
-import { splitLinesAuto } from "../util/feature_detection.js"
 
 import { indentLine } from "./indent.js"
 
@@ -27,17 +26,18 @@ export function applyTextInput(cm, inserted, deleted, sel, origin) {
 
   let recent = +new Date - 200
   let paste = origin == "paste" || cm.state.pasteIncoming > recent
-  let textLines = splitLinesAuto(inserted), multiPaste = null
+  let textSplit = doc.splitLinesWithSeparators(inserted)
+  let textLines = textSplit.lines, textSeps = textSplit.seps, multiPaste = null
   // When pasting N lines into N selections, insert one line per selection
   if (paste && sel.ranges.length > 1) {
     if (lastCopied && lastCopied.text.join("\n") == inserted) {
       if (sel.ranges.length % lastCopied.text.length == 0) {
         multiPaste = []
         for (let i = 0; i < lastCopied.text.length; i++)
-          multiPaste.push(doc.splitLines(lastCopied.text[i]))
+          multiPaste.push(doc.splitLinesWithSeparators(lastCopied.text[i]))
       }
     } else if (textLines.length == sel.ranges.length && cm.options.pasteLinesPerSelection) {
-      multiPaste = map(textLines, l => [l])
+      multiPaste = map(textLines, l => ({lines: [l], seps: []}))
     }
   }
 
@@ -54,7 +54,9 @@ export function applyTextInput(cm, inserted, deleted, sel, origin) {
       else if (paste && lastCopied && lastCopied.lineWise && lastCopied.text.join("\n") == textLines.join("\n"))
         from = to = Pos(from.line, 0)
     }
-    let changeEvent = {from: from, to: to, text: multiPaste ? multiPaste[i % multiPaste.length] : textLines,
+    let piece = multiPaste ? multiPaste[i % multiPaste.length] : textSplit
+    let changeEvent = {from: from, to: to, text: multiPaste ? piece.lines : textLines,
+                       textSeps: multiPaste ? piece.seps : textSeps,
                        origin: origin || (paste ? "paste" : cm.state.cutIncoming > recent ? "cut" : "+input")}
     makeChange(cm.doc, changeEvent)
     signalLater(cm, "inputRead", cm, changeEvent)

@@ -14,8 +14,12 @@ import { getLine, lineNo, updateLineHeight } from "./utils_line.js"
 // Line objects. These hold state related to a line, including
 // highlighting info (the styles array).
 export class Line {
-  constructor(text, markedSpans, estimateHeight) {
+  constructor(text, markedSpans, estimateHeight, sepAfter) {
     this.text = text
+    // The exact separator string that followed this line in the
+    // source text it was created from, if that is known. Only used
+    // by documents created with preserveLineSeparators.
+    this.sepAfter = sepAfter == null ? null : sepAfter
     attachMarkedSpans(this, markedSpans)
     this.height = estimateHeight ? estimateHeight(this) : 1
   }

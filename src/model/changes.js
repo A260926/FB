@@ -19,8 +19,12 @@ import { setSelection, setSelectionNoUndo, skipAtomic } from "./selection_update
 
 // UPDATING
 
-// Allow "beforeChange" event handlers to influence a change
+// Allow "beforeChange" event handlers to influence a change. The
+// exact separators of the originally inserted text are kept unless a
+// handler replaces the text, in which case the new boundaries (which
+// have no original separator information) fall back to the default.
 function filterChange(doc, change, update) {
+  let origText = change.text, origSeps = change.textSeps
   let obj = {
     canceled: false,
     from: change.from,
@@ -32,7 +36,7 @@ function filterChange(doc, change, update) {
   if (update) obj.update = (from, to, text, origin) => {
     if (from) obj.from = clipPos(doc, from)
     if (to) obj.to = clipPos(doc, to)
-    if (text) obj.text = text
+    if (text) { obj.text = text }
     if (origin !== undefined) obj.origin = origin
   }
   signal(doc, "beforeChange", doc, obj)
@@ -42,7 +46,11 @@ function filterChange(doc, change, update) {
     if (doc.cm) doc.cm.curOp.updateInput = 2
     return null
   }
-  return {from: obj.from, to: obj.to, text: obj.text, origin: obj.origin}
+  // Keep the original separator information only when the handler did
+  // not replace the text. A new text array (which carries no original
+  // boundary data) falls back to the default separator.
+  let textSeps = obj.text == origText ? origSeps : null
+  return {from: obj.from, to: obj.to, text: obj.text, textSeps: textSeps, origin: obj.origin}
 }
 
 // Apply a change to a document, and add it to the document's
@@ -63,7 +71,8 @@ export function makeChange(doc, change, ignoreReadOnly) {
   let split = sawReadOnlySpans && !ignoreReadOnly && removeReadOnlyRanges(doc, change.from, change.to)
   if (split) {
     for (let i = split.length - 1; i >= 0; --i)
-      makeChangeInner(doc, {from: split[i].from, to: split[i].to, text: i ? [""] : change.text, origin: change.origin})
+      makeChangeInner(doc, {from: split[i].from, to: split[i].to, text: i ? [""] : change.text,
+                            textSeps: i ? null : change.textSeps, origin: change.origin})
   } else {
     makeChangeInner(doc, change)
   }
@@ -140,7 +149,11 @@ export function makeChangeFromHistory(doc, type, allowSelectionOnly) {
     antiChanges.push(historyChangeFromChange(doc, change))
 
     let after = i ? computeSelAfterChange(doc, change) : lst(source)
-    makeChangeSingleDoc(doc, change, after, mergeOldSpans(doc, change))
+    // Restore the exact separators recorded with the history event
+    // rather than falling back to text-based guessing.
+    let replay = change.textSeps ? {from: change.from, to: change.to, text: change.text,
+                                    textSeps: change.textSeps.slice(0)} : change
+    makeChangeSingleDoc(doc, replay, after, mergeOldSpans(doc, replay))
     if (!i && doc.cm) doc.cm.scrollIntoView({from: change.from, to: changeEnd(change)})
     let rebased = []
 
@@ -150,9 +163,23 @@ export function makeChangeFromHistory(doc, type, allowSelectionOnly) {
         rebaseHist(doc.history, change)
         rebased.push(doc.history)
       }
-      makeChangeSingleDoc(doc, change, null, mergeOldSpans(doc, change))
+      makeChangeSingleDoc(doc, replay, null, mergeOldSpans(doc, replay))
     })
   }
+}
+
+// Clip a selection's positions into the given document's bounds,
+// preserving emptiness. Used when a selection recorded for a
+// different (linked) document is replayed here.
+function clipSelection(doc, sel) {
+  let out = []
+  for (let i = 0; i < sel.ranges.length; i++) {
+    let range = sel.ranges[i]
+    let anchor = clipPos(doc, range.anchor), head = clipPos(doc, range.head)
+    if (range.empty() && cmp(anchor, head) != 0) head = anchor
+    out.push(new Range(anchor, head))
+  }
+  return new Selection(out, Math.min(sel.primIndex, out.length - 1))
 }
 
 // Sub-views need their line numbers shifted when text is added
@@ -192,13 +219,21 @@ function makeChangeSingleDoc(doc, change, selAfter, spans) {
   }
   let last = doc.lastLine()
   if (change.to.line > last) {
+    // The change is clipped to the end of this (sub)document, so the
+    // copy of the text that survives is the single first line. No
+    // boundary is inserted by this clipped change.
     change = {from: change.from, to: Pos(last, getLine(doc, last).text.length),
-              text: [change.text[0]], origin: change.origin}
+              text: [change.text[0]], textSeps: [], origin: change.origin}
   }
 
   change.removed = getBetween(doc, change.from, change.to)
 
   if (!selAfter) selAfter = computeSelAfterChange(doc, change)
+  // A selection replayed from shared history may come from another
+  // (linked) document's coordinate space. Clip it into this one so
+  // that sub-views with a non-zero first line don't get out-of-range
+  // positions.
+  else selAfter = clipSelection(doc, selAfter)
   if (doc.cm) makeChangeSingleDocInEditor(doc.cm, change, spans)
   else updateDoc(doc, change, spans)
   setSelectionNoUndo(doc, selAfter, sel_dontScroll)
@@ -258,6 +293,7 @@ function makeChangeSingleDocInEditor(cm, change, spans) {
     let obj = {
       from: from, to: to,
       text: change.text,
+      textSeps: change.textSeps,
       removed: change.removed,
       origin: change.origin
     }
@@ -270,8 +306,13 @@ function makeChangeSingleDocInEditor(cm, change, spans) {
 export function replaceRange(doc, code, from, to, origin) {
   if (!to) to = from
   if (cmp(to, from) < 0) [from, to] = [to, from]
-  if (typeof code == "string") code = doc.splitLines(code)
-  makeChange(doc, {from, to, text: code, origin})
+  let textSeps = null
+  if (typeof code == "string") {
+    let split = doc.splitLinesWithSeparators(code)
+    code = split.lines
+    textSeps = split.seps
+  }
+  makeChange(doc, {from, to, text: code, textSeps, origin})
 }
 
 // Rebasing/resetting history to deal with externally-sourced changes

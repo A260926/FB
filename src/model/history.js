@@ -6,6 +6,7 @@ import { indexOf, lst } from "../util/misc.js"
 
 import { changeEnd } from "./change_measurement.js"
 import { linkedDocs } from "./document_data.js"
+import { separatorsBetween } from "./line_separators.js"
 import { Selection } from "./selection.js"
 
 export function History(prev) {
@@ -24,9 +25,21 @@ export function History(prev) {
 }
 
 // Create a history change event from an updateDoc-style change
-// object.
+// object. Besides the logical lines, the event records the exact
+// separator strings at the boundaries of the stored text, so that
+// undo/redo and JSON serialization restore the original line
+// boundaries rather than guessing them.
 export function historyChangeFromChange(doc, change) {
-  let histChange = {from: copyPos(change.from), to: changeEnd(change), text: getBetween(doc, change.from, change.to)}
+  let text = getBetween(doc, change.from, change.to)
+  let histChange = {from: copyPos(change.from), to: changeEnd(change), text: text}
+  // Only documents that preserve separators need to carry boundary
+  // strings in their history. The boundaries inside the text just
+  // captured live after lines from.line up to the line before its
+  // last one. Keying this to the captured text (rather than change.to)
+  // makes it correct both when applying a change and when building the
+  // reverse event during undo/redo.
+  if (doc.preserveLineSeparators && text.length > 1)
+    histChange.textSeps = separatorsBetween(doc, change.from.line, change.from.line + text.length - 1)
   attachLocalSpans(doc, histChange, change.from.line, change.to.line + 1)
   linkedDocs(doc, doc => attachLocalSpans(doc, histChange, change.from.line, change.to.line + 1), true)
   return histChange
@@ -202,7 +215,10 @@ export function mergeOldSpans(doc, change) {
 }
 
 // Used both to provide a JSON-safe object in .getHistory, and, when
-// detaching a document, to split the history in two
+// detaching a document, to split the history in two. Copies are deep
+// enough that callers (and JSON round-trips) can never share mutable
+// arrays with the live history: every text, position and separator
+// array is cloned.
 export function copyHistoryArray(events, newGroup, instantiateSel) {
   let copy = []
   for (let i = 0; i < events.length; ++i) {
@@ -212,10 +228,15 @@ export function copyHistoryArray(events, newGroup, instantiateSel) {
       continue
     }
     let changes = event.changes, newChanges = []
-    copy.push({changes: newChanges})
+    let newEvent = {changes: newChanges}
+    if (event.generation != null) newEvent.generation = event.generation
+    copy.push(newEvent)
     for (let j = 0; j < changes.length; ++j) {
       let change = changes[j], m
-      newChanges.push({from: change.from, to: change.to, text: change.text})
+      let out = {from: copyPos(change.from), to: copyPos(change.to), text: change.text.slice(0)}
+      if (change.textSeps) out.textSeps = change.textSeps.slice(0)
+      if (change.removedSeps) out.removedSeps = change.removedSeps.slice(0)
+      newChanges.push(out)
       if (newGroup) for (var prop in change) if (m = prop.match(/^spans_(\d+)$/)) {
         if (indexOf(newGroup, Number(m[1])) > -1) {
           lst(newChanges)[prop] = change[prop]

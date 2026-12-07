@@ -14,14 +14,15 @@ import { computeReplacedSel } from "./change_measurement.js"
 import { BranchChunk, LeafChunk } from "./chunk.js"
 import { directionChanged, linkedDocs, updateDoc } from "./document_data.js"
 import { copyHistoryArray, History } from "./history.js"
+import { joinLinesWithSeparators, separatorAfter, separatorsBetween, separatorsForPositions, splitLinesWithSeps } from "./line_separators.js"
 import { addLineWidget } from "./line_widget.js"
 import { copySharedMarkers, detachSharedMarkers, findSharedMarkers, markText } from "./mark_text.js"
 import { normalizeSelection, Range, simpleSelection } from "./selection.js"
 import { extendSelection, extendSelections, setSelection, setSelectionReplaceHistory, setSimpleSelection } from "./selection_updates.js"
 
 let nextDocId = 0
-let Doc = function(text, mode, firstLine, lineSep, direction) {
-  if (!(this instanceof Doc)) return new Doc(text, mode, firstLine, lineSep, direction)
+let Doc = function(text, mode, firstLine, lineSep, direction, options) {
+  if (!(this instanceof Doc)) return new Doc(text, mode, firstLine, lineSep, direction, options)
   if (firstLine == null) firstLine = 0
 
   BranchChunk.call(this, [new LeafChunk([new Line("", null)])])
@@ -37,10 +38,20 @@ let Doc = function(text, mode, firstLine, lineSep, direction) {
   this.modeOption = mode
   this.lineSep = lineSep
   this.direction = (direction == "rtl") ? "rtl" : "ltr"
+  this.preserveLineSeparators = !!(options && options.preserveLineSeparators)
   this.extend = false
 
-  if (typeof text == "string") text = this.splitLines(text)
-  updateDoc(this, {from: start, to: start, text: text})
+  let textSeps = null
+  if (typeof text == "string") {
+    if (this.preserveLineSeparators) {
+      let split = this.splitLinesWithSeparators(text)
+      text = split.lines
+      textSeps = split.seps
+    } else {
+      text = this.splitLines(text)
+    }
+  }
+  updateDoc(this, {from: start, to: start, text: text, textSeps: textSeps})
   setSelection(this, simpleSelection(start), sel_dontScroll)
 }
 
@@ -69,12 +80,17 @@ Doc.prototype = createObj(BranchChunk.prototype, {
   getValue: function(lineSep) {
     let lines = getLines(this, this.first, this.first + this.size)
     if (lineSep === false) return lines
+    if (this.preserveLineSeparators && lineSep == null)
+      return joinLinesWithSeparators(lines,
+        separatorsBetween(this, this.first, this.first + this.size), this.lineSeparator())
     return lines.join(lineSep || this.lineSeparator())
   },
   setValue: docMethodOp(function(code) {
     let top = Pos(this.first, 0), last = this.first + this.size - 1
+    let split = this.splitLinesWithSeparators(code)
     makeChange(this, {from: top, to: Pos(last, getLine(this, last).text.length),
-                      text: this.splitLines(code), origin: "setValue", full: true}, true)
+                      text: split.lines, textSeps: split.seps,
+                      origin: "setValue", full: true}, true)
     if (this.cm) scrollToCoords(this.cm, 0, 0)
     setSelection(this, simpleSelection(top), sel_dontScroll)
   }),
@@ -84,9 +100,12 @@ Doc.prototype = createObj(BranchChunk.prototype, {
     replaceRange(this, code, from, to, origin)
   },
   getRange: function(from, to, lineSep) {
-    let lines = getBetween(this, clipPos(this, from), clipPos(this, to))
+    let start = clipPos(this, from), end = clipPos(this, to)
+    let lines = getBetween(this, start, end)
     if (lineSep === false) return lines
     if (lineSep === '') return lines.join('')
+    if (this.preserveLineSeparators && lineSep == null)
+      return joinLinesWithSeparators(lines, separatorsForPositions(this, start, end), this.lineSeparator())
     return lines.join(lineSep || this.lineSeparator())
   },
 
@@ -149,20 +168,31 @@ Doc.prototype = createObj(BranchChunk.prototype, {
   }),
 
   getSelection: function(lineSep) {
-    let ranges = this.sel.ranges, lines
-    for (let i = 0; i < ranges.length; i++) {
-      let sel = getBetween(this, ranges[i].from(), ranges[i].to())
-      lines = lines ? lines.concat(sel) : sel
+    if (lineSep === false) {
+      let lines = []
+      for (let i = 0; i < this.sel.ranges.length; i++) {
+        let range = this.sel.ranges[i]
+        lines = lines.concat(getBetween(this, range.from(), range.to()))
+      }
+      return lines
     }
-    if (lineSep === false) return lines
-    else return lines.join(lineSep || this.lineSeparator())
+    let parts = this.getSelections(lineSep)
+    return parts.join(lineSep || this.lineSeparator())
   },
   getSelections: function(lineSep) {
     let parts = [], ranges = this.sel.ranges
     for (let i = 0; i < ranges.length; i++) {
-      let sel = getBetween(this, ranges[i].from(), ranges[i].to())
-      if (lineSep !== false) sel = sel.join(lineSep || this.lineSeparator())
-      parts[i] = sel
+      let from = ranges[i].from(), to = ranges[i].to()
+      let sel = getBetween(this, from, to)
+      if (lineSep === false) {
+        parts[i] = sel
+      } else if (lineSep) {
+        parts[i] = sel.join(lineSep)
+      } else if (lineSep == null && this.preserveLineSeparators) {
+        parts[i] = joinLinesWithSeparators(sel, separatorsForPositions(this, from, to), this.lineSeparator())
+      } else {
+        parts[i] = sel.join(this.lineSeparator())
+      }
     }
     return parts
   },
@@ -176,7 +206,9 @@ Doc.prototype = createObj(BranchChunk.prototype, {
     let changes = [], sel = this.sel
     for (let i = 0; i < sel.ranges.length; i++) {
       let range = sel.ranges[i]
-      changes[i] = {from: range.from(), to: range.to(), text: this.splitLines(code[i]), origin: origin}
+      let split = this.splitLinesWithSeparators(code[i])
+      changes[i] = {from: range.from(), to: range.to(), text: split.lines,
+                    textSeps: split.seps, origin: origin}
     }
     let newSel = collapse && collapse != "end" && computeReplacedSel(this, changes, collapse)
     for (let i = changes.length - 1; i >= 0; i--)
@@ -346,11 +378,31 @@ Doc.prototype = createObj(BranchChunk.prototype, {
   },
 
   posFromIndex: function(off) {
-    let ch, lineNo = this.first, sepSize = this.lineSeparator().length
-    this.iter(line => {
-      let sz = line.text.length + sepSize
-      if (sz > off) { ch = off; return true }
-      off -= sz
+    if (!this.preserveLineSeparators) {
+      let ch, lineNo = this.first, sepSize = this.lineSeparator().length
+      this.iter(this.first, this.first + this.size, line => {
+        let sz = line.text.length + sepSize
+        if (sz > off) { ch = off; return true }
+        off -= sz
+        ++lineNo
+      })
+      return clipPos(this, Pos(lineNo, ch))
+    }
+    // Use the real boundary lengths. The end of a line maps to its
+    // last character, and an offset in the middle of a CRLF also maps
+    // to the end of the line before it; the next line starts only
+    // after the whole two-code-unit separator.
+    let ch, lineNo = this.first
+    let last = this.lastLine()
+    this.iter(this.first, this.first + this.size, line => {
+      // There is no boundary after the document's final line, so its
+      // separator length must not be counted.
+      let sepSize = lineNo < last ? separatorAfter(this, lineNo).length : 0
+      if (off < line.text.length + sepSize) {
+        ch = off <= line.text.length ? off : line.text.length
+        return true
+      }
+      off -= line.text.length + sepSize
       ++lineNo
     })
     return clipPos(this, Pos(lineNo, ch))
@@ -359,16 +411,23 @@ Doc.prototype = createObj(BranchChunk.prototype, {
     coords = clipPos(this, coords)
     let index = coords.ch
     if (coords.line < this.first || coords.ch < 0) return 0
+    let preserve = this.preserveLineSeparators
     let sepSize = this.lineSeparator().length
+    let lineNo = this.first
     this.iter(this.first, coords.line, line => { // iter aborts when callback returns a truthy value
-      index += line.text.length + sepSize
+      index += line.text.length + (preserve ? separatorAfter(this, lineNo).length : sepSize)
+      ++lineNo
     })
     return index
   },
 
   copy: function(copyHistory) {
     let doc = new Doc(getLines(this, this.first, this.first + this.size),
-                      this.modeOption, this.first, this.lineSep, this.direction)
+                      this.modeOption, this.first, this.lineSep, this.direction,
+                      {preserveLineSeparators: this.preserveLineSeparators})
+    if (this.preserveLineSeparators)
+      doc.setLineSeparators(getLines(this, this.first, this.first + this.size),
+                             separatorsBetween(this, this.first, this.first + this.size))
     doc.scrollTop = this.scrollTop; doc.scrollLeft = this.scrollLeft
     doc.sel = this.sel
     doc.extend = false
@@ -384,7 +443,12 @@ Doc.prototype = createObj(BranchChunk.prototype, {
     let from = this.first, to = this.first + this.size
     if (options.from != null && options.from > from) from = options.from
     if (options.to != null && options.to < to) to = options.to
-    let copy = new Doc(getLines(this, from, to), options.mode || this.modeOption, from, this.lineSep, this.direction)
+    let copy = new Doc(getLines(this, from, to), options.mode || this.modeOption, from, this.lineSep, this.direction,
+                       {preserveLineSeparators: this.preserveLineSeparators})
+    if (this.preserveLineSeparators)
+      // The separator after the child's last line belongs to the
+      // parent, and must not be attached to the child.
+      copy.setLineSeparators(getLines(this, from, to), separatorsBetween(this, from, to))
     if (options.sharedHist) copy.history = this.history
     ;(this.linked || (this.linked = [])).push({doc: copy, sharedHist: options.sharedHist})
     copy.linked = [{doc: this, isParent: true, sharedHist: options.sharedHist}]
@@ -418,6 +482,26 @@ Doc.prototype = createObj(BranchChunk.prototype, {
   splitLines: function(str) {
     if (this.lineSep) return str.split(this.lineSep)
     return splitLinesAuto(str)
+  },
+  // Split a source string for a change, carrying the exact
+  // separators that the inserted text itself contains. Legacy
+  // documents that force a lineSep keep that behavior; everything
+  // else uses CRLF-first CR/LF splitting, so documents that preserve
+  // separators capture the original boundaries.
+  splitLinesWithSeparators: function(str) {
+    if (this.lineSep && !this.preserveLineSeparators) {
+      let lines = str.split(this.lineSep), seps = []
+      for (let i = 1; i < lines.length; ++i) seps.push(this.lineSep)
+      return {lines: lines, seps: seps}
+    }
+    return splitLinesWithSeps(str)
+  },
+  // Assign the exact separators stored on the lines of a document
+  // created from an existing line sequence (copy or linkedDoc).
+  setLineSeparators: function(lines, seps) {
+    for (let i = 0; i < lines.length; ++i)
+      getLine(this, this.first + i).sepAfter = seps && seps[i] != null ? seps[i] : null
+    getLine(this, this.lastLine()).sepAfter = null
   },
   lineSeparator: function() { return this.lineSep || "\n" },
 
