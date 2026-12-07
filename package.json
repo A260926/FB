@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --loader ./task-support/loader.mjs --test task-support/baseline.test.mjs"
+  }
+}
