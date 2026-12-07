@@ -1306,6 +1306,16 @@ JS_EXTERN bool JS_IsJobPending(JSRuntime *rt);
 JS_EXTERN JSContext *JS_GetPendingJobContext(JSRuntime *rt);
 JS_EXTERN int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx);
 
+/* Permanently close the job lane owned by ctx. The lane is marked closed
+   first, then every pending JSJobEntry whose context is ctx is removed from
+   the runtime job list and its borrowed argument references are released;
+   none of those jobs is executed. The operation is idempotent and never
+   frees the context or the runtime. After the lane is closed,
+   JS_EnqueueJob(ctx, ...) returns 0 as a no-op without allocating an entry,
+   consuming the caller's argv values or raising an exception. */
+JS_EXTERN void JS_CloseContextJobs(JSContext *ctx);
+JS_EXTERN bool JS_IsContextJobsClosed(JSContext *ctx);
+
 /* Structure to retrieve (de)serialized SharedArrayBuffer objects. */
 typedef struct JSSABTab {
     uint8_t **tab;

@@ -601,6 +601,11 @@ struct JSContext {
                              const char *input, size_t input_len,
                              const char *filename, int line, int flags, int scope_idx);
     void *user_opaque;
+
+    /* true after JS_CloseContextJobs(): the context's job lane is
+       permanently closed. JS_EnqueueJob() becomes a no-op for this
+       context and JS_CloseContextJobs() drains its queued entries once. */
+    bool jobs_closed;
 };
 
 typedef union JSFloat64Union {
@@ -2534,6 +2539,12 @@ int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
 
     assert(!rt->in_free);
 
+    /* A closed lane accepts no new jobs. Return success without
+       allocating an entry, duplicating the caller's borrowed argv or
+       raising an exception; the caller keeps ownership of argv. */
+    if (ctx->jobs_closed)
+        return 0;
+
     e = js_malloc(ctx, sizeof(*e) + argc * sizeof(JSValue));
     if (!e)
         return -1;
@@ -2589,6 +2600,39 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
     js_free(ctx, e);
     *pctx = ctx;
     return ret;
+}
+
+bool JS_IsContextJobsClosed(JSContext *ctx)
+{
+    return ctx->jobs_closed;
+}
+
+/* Permanently close one context's job lane and discard every pending job
+   whose JSJobEntry was enqueued with this context. The closed flag is set
+   before the list is walked so reentrant JS_EnqueueJob() calls triggered
+   while releasing the entries (e.g. from object finalizers) cannot add
+   work to the lane. The currently executing job, if any, has already been
+   unlinked by JS_ExecutePendingJob() and is left to finish normally. */
+void JS_CloseContextJobs(JSContext *ctx)
+{
+    JSRuntime *rt = ctx->rt;
+    struct list_head *el, *el1;
+    JSJobEntry *e;
+    int i;
+
+    if (ctx->jobs_closed)
+        return;
+    ctx->jobs_closed = true;
+
+    list_for_each_safe(el, el1, &rt->job_list) {
+        e = list_entry(el, JSJobEntry, link);
+        if (e->ctx != ctx)
+            continue;
+        list_del(&e->link);
+        for(i = 0; i < e->argc; i++)
+            JS_FreeValue(ctx, e->argv[i]);
+        js_free(ctx, e);
+    }
 }
 
 static inline uint32_t atom_get_free(const JSAtomStruct *p)
@@ -2902,6 +2946,7 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
         return NULL;
     }
     ctx->rt = rt;
+    ctx->jobs_closed = false;
     list_add_tail(&ctx->link, &rt->context_list);
     for(i = 0; i < rt->class_count; i++)
         ctx->class_proto[i] = JS_NULL;

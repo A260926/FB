@@ -47,6 +47,17 @@ JS_LIBC_EXTERN JSModuleDef *js_init_module_bjson(JSContext *ctx,
 JS_LIBC_EXTERN void js_std_add_helpers(JSContext *ctx, int argc, char **argv);
 JS_LIBC_EXTERN int js_std_loop(JSContext *ctx);
 JS_LIBC_EXTERN int js_std_loop_once(JSContext *ctx);
+/* Like js_std_loop_once(), but on -2 stores the context that owns the
+   failing job or timer in *error_ctx (set to NULL on every call and on
+   non-error returns). The original exception stays available via
+   JS_GetException(*error_ctx). error_ctx may be NULL. */
+JS_LIBC_EXTERN int js_std_loop_once_ctx(JSContext *pump, JSContext **error_ctx);
+/* Permanently shut down one preview context's asynchronous entries in the
+   shared runtime: closes its engine job lane (JS_CloseContextJobs), removes
+   its setTimeout/setInterval/sleepAsync timers and drops its pending
+   promise-rejection tracker records. Does not free the context or runtime.
+   Safe to call reentrantly from a running callback and repeatedly. */
+JS_LIBC_EXTERN void js_std_close_context(JSContext *ctx);
 JS_LIBC_EXTERN int js_std_poll_io(JSContext *ctx, int timeout_ms);
 JS_LIBC_EXTERN JSValue js_std_await(JSContext *ctx, JSValue obj);
 JS_LIBC_EXTERN void js_std_init_handlers(JSRuntime *rt);

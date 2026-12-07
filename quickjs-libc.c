@@ -140,11 +140,18 @@ typedef struct {
     uint8_t repeats:1;
     int64_t timeout;
     int64_t delay;
+    /* Context that registered the timer/sleepAsync call. Callbacks are
+       dispatched in this context regardless of which context drives the
+       loop (the pump context is only used to reach the shared runtime).
+       The pointer is borrowed: the host keeps the context alive until all
+       calls using it return and removes the timer before freeing it. */
+    JSContext *ctx;
     JSValue func;
 } JSOSTimer;
 
 typedef struct {
     struct list_head link;
+    JSContext *ctx; /* context that reported the rejection */
     JSValue promise;
     JSValue reason;
 } JSRejectedPromiseEntry;
@@ -2480,6 +2487,11 @@ static JSValue js_os_setTimeout(JSContext *ctx, JSValueConst this_val,
     JSValueConst func;
     JSOSTimer *th;
 
+    /* A closed preview lane must not register new asynchronous entries.
+       Checked before any allocation so no valid timer is created. */
+    if (JS_IsContextJobsClosed(ctx))
+        return JS_ThrowTypeError(ctx, "context is closed");
+
     func = argv[0];
     if (!JS_IsFunction(ctx, func))
         return JS_ThrowTypeError(ctx, "not a function");
@@ -2496,6 +2508,7 @@ static JSValue js_os_setTimeout(JSContext *ctx, JSValueConst this_val,
     th->repeats = (magic > 0);
     th->timeout = js__hrtime_ms() + delay;
     th->delay = delay;
+    th->ctx = ctx;
     th->func = JS_DupValue(ctx, func);
     list_add_tail(&th->link, &ts->os_timers);
     return JS_NewInt64(ctx, th->timer_id);
@@ -2541,6 +2554,10 @@ static JSValue js_os_sleepAsync(JSContext *ctx, JSValueConst this_val,
     JSOSTimer *th;
     JSValue promise, resolving_funcs[2];
 
+    /* A closed context cannot start a new sleep completion. */
+    if (JS_IsContextJobsClosed(ctx))
+        return JS_ThrowTypeError(ctx, "context is closed");
+
     if (JS_ToInt64(ctx, &delay, argv[0]))
         return JS_EXCEPTION;
     promise = JS_NewPromiseCapability(ctx, resolving_funcs);
@@ -2556,6 +2573,7 @@ static JSValue js_os_sleepAsync(JSContext *ctx, JSValueConst this_val,
     }
     th->timer_id = -1;
     th->timeout = js__hrtime_ms() + delay;
+    th->ctx = ctx;
     th->func = JS_DupValue(ctx, resolving_funcs[0]);
     list_add_tail(&th->link, &ts->os_timers);
     JS_FreeValue(ctx, resolving_funcs[0]);
@@ -2579,13 +2597,24 @@ static int call_handler(JSContext *ctx, JSValue func)
     return r;
 }
 
-static int js_os_run_timers(JSRuntime *rt, JSContext *ctx, JSThreadState *ts, int *min_delay)
+/* Run at most one expired timer. Timers are owned by the context that
+   registered them (th->ctx), never by the pump context passed in here;
+   the callback is invoked in that owning context so exceptions and
+   context opaque data are attributed correctly. On a callback failure
+   *error_ctx (when non-NULL) is set to the owning context. */
+static int js_os_run_timers(JSRuntime *rt, JSContext *pump_ctx,
+                            JSThreadState *ts, int *min_delay,
+                            JSContext **error_ctx)
 {
     JSValue func;
     JSOSTimer *th;
+    JSContext *owner;
     int64_t cur_time, delay;
     struct list_head *el;
     int r;
+
+    if (error_ctx)
+        *error_ctx = NULL;
 
     if (list_empty(&ts->os_timers)) {
         *min_delay = -1;
@@ -2601,14 +2630,23 @@ static int js_os_run_timers(JSRuntime *rt, JSContext *ctx, JSThreadState *ts, in
         if (delay > 0) {
             *min_delay = min_int(*min_delay, delay);
         } else {
+            /* An expired timer was handled; report immediate work to the
+               caller even if we return after this single timer. */
             *min_delay = 0;
+            /* Capture the owner before the entry is unlinked/freed: a
+               one-shot timer is freed below and a repeating timer may be
+               retired reentrantly by js_std_close_context() from inside
+               the callback. */
+            owner = th->ctx ? th->ctx : pump_ctx;
             func = JS_DupValueRT(rt, th->func);
             if (th->repeats)
                 th->timeout = cur_time + th->delay;
             else
                 free_timer(rt, th);
-            r = call_handler(ctx, func);
+            r = call_handler(owner, func);
             JS_FreeValueRT(rt, func);
+            if (r < 0 && error_ctx)
+                *error_ctx = owner;
             return r;
         }
     }
@@ -2774,7 +2812,7 @@ static int js_os_poll_internal(JSContext *ctx, int timeout_ms, int flags)
     min_delay = timeout_ms;
 
     if (flags & JS_OS_POLL_RUN_TIMERS) {
-        if (js_os_run_timers(rt, ctx, ts, &min_delay))
+        if (js_os_run_timers(rt, ctx, ts, &min_delay, NULL))
             return -1;
         if (min_delay == 0)
             return 0; // expired timer
@@ -2881,7 +2919,7 @@ static int js_os_poll_internal(JSContext *ctx, int timeout_ms, int flags)
     }
 
     if (flags & JS_OS_POLL_RUN_TIMERS) {
-        if (js_os_run_timers(rt, ctx, ts, &min_delay))
+        if (js_os_run_timers(rt, ctx, ts, &min_delay, NULL))
             return -1;
         if (min_delay == 0)
             return 0; // expired timer
@@ -4844,6 +4882,7 @@ void js_std_promise_rejection_tracker(JSContext *ctx, JSValueConst promise,
         if (!rp) {
             rp = js_malloc_rt(rt, sizeof(*rp));
             if (rp) {
+                rp->ctx = ctx;
                 rp->promise = JS_DupValue(ctx, promise);
                 rp->reason = JS_DupValue(ctx, reason);
                 list_add_tail(&rp->link, &ts->rejected_promise_list);
@@ -4856,29 +4895,36 @@ void js_std_promise_rejection_tracker(JSContext *ctx, JSValueConst promise,
    asynchrously in case a rejected promise is handled later. Currently
    we do it once the application is about to sleep. It could be done
    more often if needed. */
-static void js_std_promise_rejection_check(JSContext *ctx)
+static void js_std_promise_rejection_check(JSContext *pump_ctx)
 {
-    JSRuntime *rt = JS_GetRuntime(ctx);
+    JSRuntime *rt = JS_GetRuntime(pump_ctx);
     JSThreadState *ts = js_get_thread_state(rt);
     struct list_head *el;
 
     if (unlikely(!list_empty(&ts->rejected_promise_list))) {
         list_for_each(el, &ts->rejected_promise_list) {
             JSRejectedPromiseEntry *rp = list_entry(el, JSRejectedPromiseEntry, link);
+            /* The reason value belongs to the context that reported the
+               rejection; use it for formatting instead of the pump ctx. */
+            JSContext *owner = rp->ctx ? rp->ctx : pump_ctx;
             fprintf(stderr, "Possibly unhandled promise rejection: ");
-            js_std_dump_error1(ctx, rp->reason);
+            js_std_dump_error1(owner, rp->reason);
             fflush(stderr);
         }
         exit(1);
     }
 }
 
-/* main loop which calls the user JS callbacks */
+/* main loop which calls the user JS callbacks. Jobs and timers are
+   dispatched with the context they were registered with (see
+   JS_ExecutePendingJob and js_os_run_timers), so a runtime shared by
+   several preview contexts keeps each lane's attribution and close
+   semantics. */
 int js_std_loop(JSContext *ctx)
 {
     JSRuntime *rt = JS_GetRuntime(ctx);
     JSThreadState *ts = js_get_thread_state(rt);
-    JSContext *ctx1;
+    JSContext *ctx1 = NULL;
     int err;
 
     for(;;) {
@@ -4898,28 +4944,41 @@ int js_std_loop(JSContext *ctx)
             break;
     }
 done:
-    return JS_HasException(ctx);
+    /* The exception slot is per-runtime; ctx1 is the owning context of
+       the job that failed when the loop exited on a job error. */
+    return JS_HasException(ctx1 ? ctx1 : ctx);
 }
 
-int js_std_loop_once(JSContext *ctx)
+int js_std_loop_once_ctx(JSContext *pump, JSContext **error_ctx)
 {
-    JSRuntime *rt = JS_GetRuntime(ctx);
+    JSRuntime *rt = JS_GetRuntime(pump);
     JSThreadState *ts = js_get_thread_state(rt);
     JSContext *ctx1;
+    JSContext *timer_err_ctx = NULL;
     int err, min_delay;
 
-    /* execute all pending jobs */
+    if (error_ctx)
+        *error_ctx = NULL;
+
+    /* execute all pending jobs. Each job runs in the context passed to
+       JS_EnqueueJob(); the pump context only drives the shared queue. */
     for(;;) {
         err = JS_ExecutePendingJob(rt, &ctx1);
-        if (err < 0)
+        if (err < 0) {
+            if (error_ctx)
+                *error_ctx = ctx1;
             return -2; /* error */
+        }
         if (err == 0)
             break;
     }
 
-    /* run at most one expired timer */
-    if (js_os_run_timers(rt, ctx, ts, &min_delay) < 0)
+    /* run at most one expired timer, dispatched in its registered context */
+    if (js_os_run_timers(rt, pump, ts, &min_delay, &timer_err_ctx) < 0) {
+        if (error_ctx)
+            *error_ctx = timer_err_ctx ? timer_err_ctx : pump;
         return -2; /* error in timer callback */
+    }
 
     /* check if more work is pending */
     if (JS_IsJobPending(rt))
@@ -4932,6 +4991,62 @@ int js_std_loop_once(JSContext *ctx)
         return min_delay; /* next timer delay in ms */
 
     return -1; /* idle, no pending work */
+}
+
+int js_std_loop_once(JSContext *ctx)
+{
+    return js_std_loop_once_ctx(ctx, NULL);
+}
+
+/* Close one preview context's asynchronous lane in the shared runtime.
+
+   Order matters: JS_CloseContextJobs() first marks the job lane closed so
+   no new executable job can be produced, then discards the context's queued
+   jobs. Only then are the libc-hosted timer/sleepAsync entries and pending
+   rejection reports removed. Entries are attributed by the context used at
+   registration, never by the pump context.
+
+   This never frees ctx or the runtime and never releases values owned by
+   the embedder. It may be called reentrantly from a running callback: the
+   currently executing job/timer has already been unlinked (or its callback
+   reference dup'd), so the in-flight call runs to completion while every
+   not-yet-started entry of the context is discarded. Repeated calls and
+   calls from a callback belonging to another context are safe. */
+void js_std_close_context(JSContext *ctx)
+{
+    JSRuntime *rt;
+    JSThreadState *ts;
+    struct list_head *el, *el1;
+    JSOSTimer *th;
+    JSRejectedPromiseEntry *rp;
+
+    if (!ctx)
+        return;
+    rt = JS_GetRuntime(ctx);
+
+    /* Engine job lane: permanent closed flag + queued job removal. */
+    JS_CloseContextJobs(ctx);
+
+    ts = js_get_thread_state(rt);
+    if (!ts)
+        return;
+
+    /* Retire setTimeout/setInterval callbacks and sleepAsync completion
+       waiters registered by this context. A sleepAsync promise itself is
+       not rejected here: its host-held Promise stays pending. */
+    list_for_each_safe(el, el1, &ts->os_timers) {
+        th = list_entry(el, JSOSTimer, link);
+        if (th->ctx == ctx)
+            free_timer(rt, th);
+    }
+
+    /* Drop unreported promise-rejection tracker records of this context;
+       records of sibling contexts are left for the existing tracker path. */
+    list_for_each_safe(el, el1, &ts->rejected_promise_list) {
+        rp = list_entry(el, JSRejectedPromiseEntry, link);
+        if (rp->ctx == ctx)
+            free_rp(rt, rp);
+    }
 }
 
 /* Wait for a promise and execute pending jobs while waiting for
