@@ -20,6 +20,8 @@
 var entries = require('object.entries');
 var warning = require('warning');
 var has = require('hasown');
+var catalogStore = require('./lib/catalog_store');
+var variantMatch = require('./lib/variant_match');
 
 var warn = function warn(message) {
   warning(false, message);
@@ -258,8 +260,7 @@ function transformPhrase(
 // ### Polyglot class constructor
 function Polyglot(options) {
   var opts = options || {};
-  this.phrases = {};
-  this.extend(opts.phrases || {});
+  this.catalogMode = opts.catalogs != null;
   this.currentLocale = opts.locale || 'en';
   var allowMissing = opts.allowMissing ? transformPhrase : null;
   this.onMissingKey = typeof opts.onMissingKey === 'function' ? opts.onMissingKey : allowMissing;
@@ -267,13 +268,32 @@ function Polyglot(options) {
   this.replaceImplementation = opts.replace || defaultReplace;
   this.tokenRegex = constructTokenRegex(opts.interpolation);
   this.pluralRules = opts.pluralRules || defaultPluralRules;
+  this.phrases = {};
+  if (this.catalogMode) {
+    // Catalog mode: phrases live in per-locale catalogs with inheritance,
+    // instead of the single flat `phrases` hash.
+    this.store = catalogStore.createCatalogStore({
+      catalogs: opts.catalogs,
+      phrases: opts.phrases,
+      locale: opts.locale,
+      fallbackLocale: opts.fallbackLocale
+    });
+    this.currentLocale = this.store.normalizeLocale(this.currentLocale);
+  } else {
+    this.extend(opts.phrases || {});
+  }
 }
 
 // ### polyglot.locale([locale])
 //
 // Get or set locale. Internally, Polyglot only uses locale for pluralization.
+// In catalog mode the locale is canonicalized and validated.
 Polyglot.prototype.locale = function (newLocale) {
-  if (newLocale) this.currentLocale = newLocale;
+  if (newLocale) {
+    this.currentLocale = this.catalogMode
+      ? this.store.normalizeLocale(newLocale)
+      : newLocale;
+  }
   return this.currentLocale;
 };
 
@@ -327,6 +347,10 @@ Polyglot.prototype.locale = function (newLocale) {
 //
 // This feature is used internally to support nested phrase objects.
 Polyglot.prototype.extend = function (morePhrases, prefix) {
+  if (this.catalogMode) {
+    this.store.extend(this.currentLocale, morePhrases, prefix);
+    return;
+  }
   var phraseEntries = entries(morePhrases || {});
   for (var i = 0; i < phraseEntries.length; i += 1) {
     var key = phraseEntries[i][0];
@@ -338,6 +362,14 @@ Polyglot.prototype.extend = function (morePhrases, prefix) {
       this.phrases[prefixedKey] = phrase;
     }
   }
+};
+
+// Catalog mode counterpart of `extend` targeting an explicit locale.
+Polyglot.prototype.extendLocale = function (locale, morePhrases, prefix) {
+  if (!this.catalogMode) {
+    throw new Error('extendLocale is only available with the catalogs option');
+  }
+  this.store.extend(locale, morePhrases, prefix);
 };
 
 // ### polyglot.unset(phrases)
@@ -352,6 +384,10 @@ Polyglot.prototype.extend = function (morePhrases, prefix) {
 // The unset method can take either a string (for the key), or an object hash with
 // the keys that you would like to unset.
 Polyglot.prototype.unset = function (morePhrases, prefix) {
+  if (this.catalogMode) {
+    this.store.unset(this.currentLocale, morePhrases, prefix);
+    return;
+  }
   if (typeof morePhrases === 'string') {
     delete this.phrases[morePhrases];
   } else {
@@ -369,13 +405,33 @@ Polyglot.prototype.unset = function (morePhrases, prefix) {
   }
 };
 
+// Catalog mode counterpart of `unset` targeting an explicit locale.
+Polyglot.prototype.unsetLocale = function (locale, morePhrases, prefix) {
+  if (!this.catalogMode) {
+    throw new Error('unsetLocale is only available with the catalogs option');
+  }
+  this.store.unset(locale, morePhrases, prefix);
+};
+
 // ### polyglot.clear()
 //
 // Clears all phrases. Useful for special cases, such as freeing
 // up memory if you have lots of phrases but no longer need to
 // perform any translation. Also used internally by `replace`.
 Polyglot.prototype.clear = function () {
+  if (this.catalogMode) {
+    this.store.clear(this.currentLocale);
+    return;
+  }
   this.phrases = {};
+};
+
+// Catalog mode counterpart of `clear` targeting an explicit locale.
+Polyglot.prototype.clearLocale = function (locale) {
+  if (!this.catalogMode) {
+    throw new Error('clearLocale is only available with the catalogs option');
+  }
+  this.store.clear(locale);
 };
 
 // ### polyglot.replace(phrases)
@@ -384,8 +440,20 @@ Polyglot.prototype.clear = function () {
 // Normally, just use `extend` to add more phrases, but under certain
 // circumstances, you may want to make sure no old phrases are lying around.
 Polyglot.prototype.replace = function (newPhrases) {
+  if (this.catalogMode) {
+    this.store.replace(this.currentLocale, newPhrases);
+    return;
+  }
   this.clear();
   this.extend(newPhrases);
+};
+
+// Catalog mode counterpart of `replace` targeting an explicit locale.
+Polyglot.prototype.replaceLocale = function (locale, newPhrases) {
+  if (!this.catalogMode) {
+    throw new Error('replaceLocale is only available with the catalogs option');
+  }
+  this.store.replace(locale, newPhrases);
 };
 
 // ### polyglot.t(key, options)
@@ -416,6 +484,9 @@ Polyglot.prototype.replace = function (newPhrases) {
 Polyglot.prototype.t = function (key, options) {
   var phrase, result;
   var opts = options == null ? {} : options;
+  if (this.catalogMode) {
+    return this.tCatalog(key, opts);
+  }
   if (typeof this.phrases[key] === 'string') {
     phrase = this.phrases[key];
   } else if (typeof opts._ === 'string') {
@@ -447,10 +518,78 @@ Polyglot.prototype.t = function (key, options) {
   return result;
 };
 
+// Interpolation only, used for selected catalog branches. Unlike
+// transformPhrase it never splits on the legacy "||||" plural delimiter,
+// which is ordinary text inside variant strings.
+function interpolate(phrase, options, tokenRegex, replaceImplementation) {
+  return replaceImplementation.call(phrase, tokenRegex || defaultTokenRegex, function (expression, argument) {
+    if (!has(options, argument) || options[argument] == null) { return expression; }
+    return options[argument];
+  });
+}
+
+// Catalog-mode translation: resolve through the locale chain, then either run
+// the legacy phrase transform on plain strings or select a variant branch.
+Polyglot.prototype.tCatalog = function (key, opts) {
+  var options = typeof opts === 'number' ? { smart_count: opts } : opts;
+  var message = this.store.resolve(key, this.currentLocale);
+  if (message && message.kind === 'string') {
+    return transformPhrase(
+      message.value,
+      options,
+      this.currentLocale,
+      this.tokenRegex,
+      this.pluralRules,
+      this.replaceImplementation
+    );
+  }
+  if (message && message.kind === 'table') {
+    var selected = variantMatch.selectVariant(
+      message,
+      options,
+      key,
+      this.currentLocale
+    );
+    if (selected) {
+      return interpolate(
+        selected.value,
+        options,
+        this.tokenRegex,
+        this.replaceImplementation
+      );
+    }
+  }
+  if (typeof options._ === 'string') {
+    return transformPhrase(
+      options._,
+      options,
+      this.currentLocale,
+      this.tokenRegex,
+      this.pluralRules,
+      this.replaceImplementation
+    );
+  }
+  if (this.onMissingKey) {
+    return this.onMissingKey(
+      key,
+      options,
+      this.currentLocale,
+      this.tokenRegex,
+      this.pluralRules,
+      this.replaceImplementation
+    );
+  }
+  this.warn('Missing translation for key: "' + key + '"');
+  return key;
+};
+
 // ### polyglot.has(key)
 //
 // Check if polyglot has a translation for given key
 Polyglot.prototype.has = function (key) {
+  if (this.catalogMode) {
+    return this.store.has(key, this.currentLocale);
+  }
   return has(this.phrases, key);
 };
 
