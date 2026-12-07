@@ -75,6 +75,50 @@ compile('h1{all:unset}') === [{value: 'h1', type: 'rule', props: ['h1'], childre
 compile('--foo:unset;') === [{value: '--foo:unset;', type: 'decl', props: '--foo', children: 'unset'}]
 ```
 
+### CSS nesting cascade mode
+
+`compile(value)` keeps stylis's classic nesting output (declarations of a rule are
+merged into one rule and nested rules are flattened after it). Pass
+`{nesting: 'css'}` to opt into a source-order expansion that mirrors native CSS
+nesting cascade behavior while still emitting ordinary, expanded CSS:
+
+```js
+compile('.card{color:red;&{color:blue;}color:green;}', {nesting: 'css'})
+// serialize(..., stringify) =>
+// .card{color:red;}.card{color:blue;}.card{color:green;}
+```
+
+- Declaration runs on either side of a nested rule/at-rule become separate
+  rules emitted in source order, so later declarations win at equal specificity
+  (e.g. the trailing `color:green` overrides a nested `&{color:blue}`).
+- `@media`, `@supports`, `@container`, `@layer` and `@document` groups keep the
+  same source ordering; declarations inside them are wrapped with the parent
+  selector and the parent selector is restored for segments after the group.
+- Nested style rules (explicit `&` and implicit descendants) inherit the highest
+  specificity of the parent selector list by wrapping the expanded list in
+  `:is(...)` (whose specificity is the max of its arguments). Bare declaration
+  segments keep the parent list's original matching and weight, so comma lists
+  and `::before`/`::after` are preserved without boosting.
+- Multi-level nesting, comma lists, multiple `&`, and `&` inside `:is()` /
+  `:where()` expand consistently; literal `&` in values and strings is left
+  untouched. `@keyframes` percentage frames are never prefixed with a component
+  selector.
+- The returned tree works with the existing `serialize` / `stringify` /
+  `middleware([prefixer, stringify, rulesheet(cb)])` paths. Calls are
+  stateless, so classic and `{nesting: 'css'}` compilation can alternate freely.
+
+```js
+import {compile, serialize, stringify} from 'stylis'
+
+serialize(compile(css, {nesting: 'css'}), stringify)
+```
+
+A zero-dependency real-DOM comparison page lives at `support/demo.html`
+(self-contained `support/stylis.bundle.js`, works from `file://`); run
+`node support/demo.mjs` for the CLI comparison or `node support/demo.mjs --serve`
+to serve the repository and open `/support/demo.html`. Native Node regression
+tests are in `test/nesting-css.test.mjs` (`node --test test/*.test.mjs`).
+
 ### Tokenize
 
 ```js

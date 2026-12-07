@@ -1,13 +1,18 @@
 import {COMMENT, RULESET, DECLARATION} from './Enum.js'
 import {abs, charat, trim, from, sizeof, strlen, substr, append, replace} from './Utility.js'
 import {node, char, prev, next, peek, token, caret, alloc, dealloc, delimit, whitespace, escaping, identifier, commenter} from './Tokenizer.js'
+import {createCssNestingTree} from './Nesting.js'
 
 /**
  * @param {string} value
+ * @param {{nesting?: string}?} options
  * @return {object[]}
  */
-export function compile (value) {
-	return dealloc(parse('', null, null, null, [''], value = alloc(value), 0, [0], value))
+export function compile (value, options) {
+	var tree = parse('', null, null, null, [''], value = alloc(value), 0, [0], value)
+	dealloc(tree)
+
+	return options && options.nesting === 'css' ? createCssNestingTree(tree) : tree
 }
 
 /**
@@ -117,7 +122,16 @@ export function parse (value, root, parent, rule, rules, rulesets, pseudo, point
 									// d(ocument) m(edia) s(upports)
 									case 100: case 109: case 115:
 								}
-								if (offset) parse(value, reference, reference, rule && append(ruleset(value, reference, reference, 0, 0, rules, points, type, rules, props = [], length, children), children), rules, children, length, points, rule ? props : children)
+								if (offset) {
+									// The synthetic ruleset carries bare declarations
+									// of the enclosing rule inside a conditional group.
+									var wrapper = rule ? ruleset(value, reference, reference, 0, 0, rules, points, type, rules, props = [], length, children) : null
+
+									if (wrapper)
+										wrapper.nestingWrapper = true, append(wrapper, children)
+
+									parse(value, reference, reference, wrapper, rules, children, length, points, rule ? props : children)
+								}
 								else parse(characters, reference, reference, reference, [''], children, 0, points, children)
 							}
 				}

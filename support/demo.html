@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stylis · CSS nesting 级联模式对比（真实 DOM 计算颜色）</title>
+<style>
+	:root {
+		--bg: #0f1220;
+		--panel: #181c2e;
+		--panel-2: #1f2440;
+		--ink: #e8eaf6;
+		--muted: #9aa0c3;
+		--accent: #7c9cff;
+		--ok: #3ddc97;
+		--bad: #ff6b6b;
+		--line: #2a3052;
+		--code-bg: #101322;
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		background: linear-gradient(180deg, #0d1020 0%, #141830 100%);
+		color: var(--ink);
+		font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+	}
+	header {
+		padding: 28px 28px 18px;
+		max-width: 1280px;
+		margin: 0 auto;
+	}
+	h1 { font-size: 24px; margin: 0 0 8px; letter-spacing: .2px; }
+	header p { margin: 6px 0; color: var(--muted); max-width: 980px; }
+	code, pre {
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+	}
+	code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: .92em; }
+	#summary-bar {
+		position: sticky; top: 0; z-index: 10;
+		background: rgba(15, 18, 32, .92);
+		backdrop-filter: blur(8px);
+		border-bottom: 1px solid var(--line);
+		padding: 10px 28px;
+		display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+	}
+	#summary { font-weight: 700; font-size: 16px; }
+	#summary.pass { color: var(--ok); }
+	#summary.fail { color: var(--bad); }
+	.hint { color: var(--muted); font-size: 13px; }
+	main { max-width: 1280px; margin: 0 auto; padding: 22px 28px 60px; }
+	.case {
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-radius: 14px;
+		padding: 18px 20px 20px;
+		margin: 0 0 22px;
+	}
+	.case h2 { font-size: 17px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+	.case .desc { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+	.badge {
+		font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px;
+		border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+	}
+	.badge.pass { color: #06281c; background: var(--ok); border-color: var(--ok); }
+	.badge.fail { color: #2b0707; background: var(--bad); border-color: var(--bad); }
+	pre.input {
+		background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px;
+		padding: 12px 14px; margin: 0 0 14px; overflow-x: auto; color: #cdd6ff; font-size: 13px;
+	}
+	.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+	@media (max-width: 900px) { .columns { grid-template-columns: 1fr; } }
+	.column {
+		background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
+		padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+	}
+	.column h3 { margin: 0; font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	.column.classic h3 .tag { color: #ffc857; }
+	.column.css h3 .tag { color: var(--accent); }
+	pre.output {
+		background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+		padding: 10px 12px; margin: 0; overflow-x: auto; font-size: 12.5px; color: #b9c4f5;
+		white-space: pre-wrap; word-break: break-all; max-height: 170px; overflow-y: auto;
+	}
+	.stage {
+		border: 1px dashed var(--line); border-radius: 10px; padding: 14px;
+		background:
+			linear-gradient(45deg, #141830 25%, transparent 25%, transparent 75%, #141830 75%) 0 0/18px 18px,
+			linear-gradient(45deg, #141830 25%, #101322 25%, #101322 75%, #141830 75%) 9px 9px/18px 18px;
+		min-height: 58px;
+	}
+	.readouts { display: flex; flex-direction: column; gap: 6px; }
+	.readout {
+		display: flex; align-items: center; gap: 9px; font-size: 13px;
+		background: rgba(0,0,0,.22); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+	}
+	.swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); flex: 0 0 auto; }
+	.readout .name { color: var(--muted); }
+	.readout .value { font-variant-numeric: tabular-nums; }
+	.readout .verdict { margin-left: auto; font-weight: 700; font-size: 12px; }
+	.readout.ok .verdict { color: var(--ok); }
+	.readout.no .verdict { color: var(--bad); }
+	.mw {
+		background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px;
+	}
+	.mw h2 { margin: 0 0 8px; font-size: 17px; }
+	.mw pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; color: #b9c4f5; }
+	footer { max-width: 1280px; margin: 0 auto; padding: 0 28px 50px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="summary-bar">
+	<span id="summary" class="pass">正在使用真实 DOM 计算颜色…</span>
+	<span class="hint">每个模式的样式都注入独立的 Shadow Root，互不污染；颜色取自 <code>getComputedStyle()</code>。</span>
+</div>
+
+<header>
+	<h1>stylis <code>compile(css, { nesting: 'css' })</code> 级联行为对比</h1>
+	<p>
+		左侧为不传第二参数的<strong>经典输出</strong>（声明被合并、嵌套规则整体后置），右侧为新增的
+		<strong>CSS nesting 源顺序模式</strong>（声明段与嵌套规则按源顺序展开为普通 CSS）。
+		下方每个卡片都在真实浏览器 DOM 中注入对应产物并读取计算颜色，验证题目要求的覆盖与 specificity 行为。
+	</p>
+	<p class="hint">本页面使用由 <code>../index.js</code> 打包生成的 <code>support/stylis.bundle.js</code>；也可以运行 <code>node support/demo.mjs --serve</code> 后访问 <code>http://127.0.0.1:端口/support/demo.html</code>。</p>
+</header>
+
+<main id="cases"></main>
+
+<section class="mw" style="max-width:1280px;margin:0 auto 22px;">
+	<h2>middleware([prefixer, stringify, rulesheet(callback)]) 一致性</h2>
+	<p class="desc" style="color:var(--muted);margin:0 0 12px;">
+		校验 css nesting 模式下，中间件产出的完整样式与 rulesheet 回调按调用顺序拼接的结果完全一致；属性前缀副本保留在所属声明段内。
+	</p>
+	<div id="mw-result"></div>
+</section>
+
+<footer>
+	回归测试：<code>node --test test/*.test.mjs</code>（原生 Node test runner，无需依赖）。<br>
+	CLI 演示：<code>node support/demo.mjs</code>（打印两种模式的编译产物）；本地页面服务：<code>node support/demo.mjs --serve</code>。
+</footer>
+
+<script src="./stylis.bundle.js"></script>
+<script>
+(function () {
+	'use strict'
+
+	var S = window.stylis
+	var MODES = [
+		{ key: 'classic', title: '经典模式（不传 options）', tagClass: 'tag', option: undefined },
+		{ key: 'css', title: 'CSS nesting 模式 { nesting: \'css\' }', tagClass: 'tag', option: { nesting: 'css' } }
+	]
+
+	function compileCss (input, option) {
+		return S.serialize(S.compile(input, option), S.stringify)
+	}
+
+	function parseColor (str) {
+		if (!str) return null
+		var m = str.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i)
+		if (m) return [Number(m[1]), Number(m[2]), Number(m[3])]
+		var h = str.trim()
+		if (h[0] === '#') {
+			if (h.length === 4) h = '#' + h[1] * 16 + h[1] + h[2] * 16 + h[2] + h[3] * 16 + h[3]
+			var n = parseInt(h.slice(1), 16)
+			return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+		}
+		return null
+	}
+
+	function colorCss (rgb) {
+		return 'rgb(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ')'
+	}
+
+	function escapeHtml (s) {
+		return String(s).replace(/[&<>"']/g, function (c) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+		})
+	}
+
+	// Each check: selector inside the shadow stage, optional pseudo element,
+	// and expected computed RGB for each mode.
+	var CASES = [
+		{
+			id: 'source-order',
+			title: '1 · 源顺序：前后声明不能被合并提前输出',
+			desc: '`.card{color:red;&{color:blue;}color:green;}` —— 新模式输出 red → blue → green 三条同权重规则，最后的绿色生效；经典模式把 red/green 合并进同一条提前输出的规则，蓝色嵌套规则随后胜出。',
+			input: '.card{color:red;&{color:blue;}color:green;}',
+			markup: '<div class="card" data-target>card</div>',
+			checks: [
+				{ selector: '[data-target]', expected: { classic: [0, 0, 255], css: [0, 128, 0] } }
+			]
+		},
+		{
+			id: 'media-order',
+			title: '2 · 条件组：离开条件组后仍用父选择器，末尾绿色覆盖',
+			desc: '`.card{color:red;@media (min-width:1px){color:blue;}color:green;}` —— 视口满足条件时，组内蓝色被源顺序更靠后的绿色覆盖。',
+			input: '.card{color:red;@media (min-width:1px){color:blue;}color:green;}',
+			markup: '<div class="card" data-target>card</div>',
+			checks: [
+				{ selector: '[data-target]', expected: { classic: [0, 0, 255], css: [0, 128, 0] } }
+			]
+		},
+		{
+			id: 'specificity-boost',
+			title: '3 · 逗号列表：显式 & 继承最高 specificity',
+			desc: '`.card,#dialog{&{color:blue;}}.card.special{color:purple;}` —— 新模式把嵌套规则展开为 `:is(.card,#dialog)`，:is 取参数中最高权重（#dialog 的 ID 权重），因此 `card special` 元素显示蓝色；经典展开为普通 `.card,#dialog`，`.card` 分支权重不足，紫色胜出。',
+			input: '.card,#dialog{&{color:blue;}}.card.special{color:purple;}',
+			markup: '<div class="card special" data-target>card.special</div>',
+			checks: [
+				{ selector: '[data-target]', expected: { classic: [128, 0, 128], css: [0, 0, 255] } }
+			]
+		},
+		{
+			id: 'bare-weight',
+			title: '4 · 裸声明段保留父规则原有匹配与权重',
+			desc: '`.card,#dialog{color:red;@media (min-width:1px){color:green;}}.card.special{color:purple;}` —— 裸声明段不做 `&{}` 提权；条件成立时 `.card` 分支仍低于 `.card.special`，显示紫色。',
+			input: '.card,#dialog{color:red;@media (min-width:1px){color:green;}}.card.special{color:purple;}',
+			markup: '<div class="card special" data-target>card.special</div>',
+			checks: [
+				{ selector: '[data-target]', expected: { classic: [128, 0, 128], css: [128, 0, 128] } }
+			]
+		},
+		{
+			id: 'pseudo-list',
+			title: '5 · 父列表的 ::before / ::after 不因分段丢失',
+			desc: '`.card::before,.dialog::after{content:"";color:red;&:hover{color:blue;}}` —— 裸声明段原样保留逗号伪元素列表，::before 计算颜色为红色。',
+			input: '.card::before,.dialog::after{content:"";color:red;&:hover{color:blue;}}',
+			markup: '<div class="card" data-target>card</div>',
+			checks: [
+				{ selector: '[data-target]', pseudo: '::before', expected: { classic: [255, 0, 0], css: [255, 0, 0] } }
+			]
+		},
+		{
+			id: 'descendant-boost',
+			title: '6 · 省略 & 的后代规则同样继承最高 specificity',
+			desc: '`.card,#dialog{.icon{color:blue}}.card.special .icon{color:purple;}` —— 新模式展开为 `:is(.card .icon,#dialog .icon)`，后代嵌套规则获得列表最高权重，蓝色覆盖后续紫色。',
+			input: '.card,#dialog{.icon{color:blue}}.card.special .icon{color:purple;}',
+			markup: '<div class="card special"><span class="icon" data-target>icon</span></div>',
+			checks: [
+				{ selector: '[data-target]', expected: { classic: [128, 0, 128], css: [0, 0, 255] } }
+			]
+		},
+		{
+			id: 'multi-level',
+			title: '7 · 多层嵌套的顺序与展开',
+			desc: '`.card{color:red;.inner{color:blue}color:green;}` —— 父元素最终为绿色（最后声明），内层 `.inner` 为蓝色；两种模式在该结构下计算结果一致，新模式保证分段顺序可依赖。',
+			input: '.card{color:red;.inner{color:blue}color:green;}',
+			markup: '<div class="card" data-parent>parent<div class="inner" data-target>inner</div></div>',
+			checks: [
+				{ selector: '[data-parent]', expected: { classic: [0, 128, 0], css: [0, 128, 0] } },
+				{ selector: '[data-target]', expected: { classic: [0, 0, 255], css: [0, 0, 255] } }
+			]
+		}
+	]
+
+	var casesEl = document.getElementById('cases')
+	var summaryEl = document.getElementById('summary')
+	var totalChecks = 0
+	var passedChecks = 0
+
+	function makeColumn (testCase, mode) {
+		var cssText = compileCss(testCase.input, mode.option)
+
+		var column = document.createElement('section')
+		column.className = 'column ' + mode.key
+
+		var head = document.createElement('h3')
+		head.innerHTML = '<span><span class="tag">' + (mode.key === 'classic' ? '● 经典' : '● CSS nesting') + '</span> ' + escapeHtml(mode.title) + '</span>'
+		var badge = document.createElement('span')
+		badge.className = 'badge pending'
+		badge.textContent = '检测中'
+		head.appendChild(badge)
+		column.appendChild(head)
+
+		var out = document.createElement('pre')
+		out.className = 'output'
+		out.textContent = cssText
+		column.appendChild(out)
+
+		var stageHost = document.createElement('div')
+		stageHost.className = 'stage'
+		var shadow = stageHost.attachShadow ? stageHost.attachShadow({ mode: 'open' }) : stageHost
+		if (shadow !== stageHost) {
+			var styleEl = document.createElement('style')
+			styleEl.textContent = cssText
+			shadow.appendChild(styleEl)
+			var wrap = document.createElement('div')
+			wrap.innerHTML = testCase.markup
+			while (wrap.firstChild) shadow.appendChild(wrap.firstChild)
+		}
+		column.appendChild(stageHost)
+
+		var readouts = document.createElement('div')
+		readouts.className = 'readouts'
+		column.appendChild(readouts)
+
+		var columnOk = true
+
+		testCase.checks.forEach(function (check) {
+			totalChecks++
+			var el = shadow.querySelector(check.selector)
+			var computed = el ? window.getComputedStyle(el, check.pseudo || null).color : null
+			var actual = parseColor(computed)
+			var expected = check.expected[mode.key]
+			var ok = !!actual && actual[0] === expected[0] && actual[1] === expected[1] && actual[2] === expected[2]
+			if (ok) passedChecks++
+			else columnOk = false
+
+			var row = document.createElement('div')
+			row.className = 'readout ' + (ok ? 'ok' : 'no')
+
+			var swatch = document.createElement('span')
+			swatch.className = 'swatch'
+			swatch.style.background = computed || 'transparent'
+			row.appendChild(swatch)
+
+			var name = document.createElement('span')
+			name.className = 'name'
+			name.textContent = check.selector + (check.pseudo ? ' ' + check.pseudo : '')
+			row.appendChild(name)
+
+			var value = document.createElement('span')
+			value.className = 'value'
+			value.textContent = computed || '(无元素)'
+			row.appendChild(value)
+
+			var verdict = document.createElement('span')
+			verdict.className = 'verdict'
+			verdict.textContent = ok ? ('✓ 期望 ' + colorCss(expected)) : ('✗ 期望 ' + colorCss(expected))
+			row.appendChild(verdict)
+
+			readouts.appendChild(row)
+		})
+
+		badge.className = 'badge ' + (columnOk ? 'pass' : 'fail')
+		badge.textContent = columnOk ? '计算颜色符合预期' : '存在不符'
+		return column
+	}
+
+	CASES.forEach(function (testCase) {
+		var card = document.createElement('article')
+		card.className = 'case'
+
+		var h2 = document.createElement('h2')
+		h2.textContent = testCase.title
+		card.appendChild(h2)
+
+		var desc = document.createElement('p')
+		desc.className = 'desc'
+		desc.textContent = testCase.desc
+		card.appendChild(desc)
+
+		var inputPre = document.createElement('pre')
+		inputPre.className = 'input'
+		inputPre.textContent = testCase.input
+		card.appendChild(inputPre)
+
+		var columns = document.createElement('div')
+		columns.className = 'columns'
+		MODES.forEach(function (mode) {
+			columns.appendChild(makeColumn(testCase, mode))
+		})
+		card.appendChild(columns)
+
+		casesEl.appendChild(card)
+	})
+
+	// Middleware agreement panel.
+	;(function middlewarePanel () {
+		var input = '.card{display:flex;&{display:block;}display:grid;}'
+		var chunks = []
+		var result = S.serialize(
+			S.compile(input, { nesting: 'css' }),
+			S.middleware([S.prefixer, S.stringify, S.rulesheet(function (chunk) { chunks.push(chunk) })])
+		)
+		var agree = chunks.join('') === result
+		totalChecks++
+		if (agree) passedChecks++
+
+		var box = document.getElementById('mw-result')
+		var badge = document.createElement('span')
+		badge.className = 'badge ' + (agree ? 'pass' : 'fail')
+		badge.textContent = agree ? 'middleware 一致性通过（' + chunks.length + ' 个回调块）' : 'middleware 不一致'
+		box.appendChild(badge)
+
+		var pre = document.createElement('pre')
+		pre.textContent = 'chunks.join("") === serialize(compile(css, {nesting:"css"}), middleware([prefixer,stringify,rulesheet]))\n=> ' + (agree ? 'true' : 'false') + '\n\n回调顺序拼接：\n' + chunks.map(function (c, i) { return '[' + i + '] ' + c }).join('\n') + '\n\n完整产物：\n' + result
+		box.appendChild(pre)
+	})()
+
+	var allPass = passedChecks === totalChecks
+	summaryEl.textContent = '真实 DOM 计算颜色校验：' + passedChecks + ' / ' + totalChecks + ' 通过'
+	summaryEl.className = allPass ? 'pass' : 'fail'
+	document.body.setAttribute('data-demo-status', allPass ? 'pass' : 'fail')
+	document.body.setAttribute('data-demo-passed', String(passedChecks))
+	document.body.setAttribute('data-demo-total', String(totalChecks))
+})()
+</script>
+</body>
+</html>
