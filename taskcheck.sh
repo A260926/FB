@@ -7,7 +7,7 @@ test -s test/task.test.mjs
 node contract-consumer.mjs
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-node --test test/task.test.mjs > "$log" 2>&1
+node --test --test-reporter=tap test/task.test.mjs > "$log" 2>&1
 cat "$log"
 grep -Eq '^# pass [1-9][0-9]*$' "$log"
 grep -q '^# fail 0$' "$log"
