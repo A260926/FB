@@ -1,0 +1,9 @@
+{
+  "golang.org/x/text": {
+    "version": "v0.33.0",
+    "source": "https://proxy.golang.org/golang.org/x/text/@v/v0.33.0.zip",
+    "verification": "go.sum及vendor/modules.txt",
+    "license": "BSD-3-Clause",
+    "source_unchanged": true
+  }
+}

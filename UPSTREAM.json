@@ -1,0 +1,6 @@
+{
+  "repo": "flosch/pongo2",
+  "commit": "c0f82578df571c69ce46d4af5ba2f358d98c98e6",
+  "license": "MIT",
+  "acquisition": "public git clone; source files copied byte-for-byte; upstream tests not adopted as baseline"
+}
