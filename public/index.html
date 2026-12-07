@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>统一设置中心</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --panel: #ffffff;
+    --line: #d9deea;
+    --ink: #1f2733;
+    --muted: #6b7688;
+    --brand: #2f6fed;
+    --brand-soft: #e8f0ff;
+    --live: #0f8a5f;
+    --live-soft: #e3f6ee;
+    --restart: #b75e09;
+    --restart-soft: #fdf1e2;
+    --danger: #c0392b;
+    --danger-soft: #fdecea;
+    --warn: #9a6b00;
+    --warn-soft: #fbf3dd;
+    --winner: #eef7f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  header.topbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    padding: 14px 22px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  header.topbar h1 { font-size: 18px; margin: 0; }
+  .spacer { flex: 1; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 16px 22px;
+    padding: 16px 18px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  label.field { display: inline-flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  select, input, button {
+    font: inherit;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--ink);
+  }
+  button { cursor: pointer; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { background: #fff; }
+  button.danger { color: var(--danger); border-color: #e6b8b2; background: #fff; }
+  button.small { padding: 2px 8px; font-size: 12px; }
+  .badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge.live { color: var(--live); background: var(--live-soft); }
+  .badge.restart { color: var(--restart); background: var(--restart-soft); }
+  .badge.gen { color: var(--brand); background: var(--brand-soft); }
+  .badge.na { color: var(--warn); background: var(--warn-soft); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: #fff; }
+  .card.not-applicable { background: #fbfaf6; }
+  .card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card-head .key { font-weight: 700; font-size: 15px; }
+  .effective { margin: 10px 0; padding: 10px; border-radius: 8px; background: var(--brand-soft); }
+  .effective .val { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; }
+  .stack { margin-top: 10px; display: none; }
+  .stack.open { display: block; }
+  .layer-row {
+    display: grid;
+    grid-template-columns: 90px 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 7px 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin-bottom: 6px;
+  }
+  .layer-row.winner { background: var(--winner); border-color: #b9dcc4; }
+  .layer-row.covered .lval { color: var(--ink); }
+  .lval { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .override-note { font-size: 12px; color: var(--muted); }
+  .editor { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  .editor .row { margin-top: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    display: inline-flex; gap: 6px; align-items: center;
+    background: var(--brand-soft);
+    border: 1px solid #c3d6fb;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+  .chip button { border: none; background: none; padding: 0; color: var(--danger); font-weight: 700; }
+  ul.effects { margin: 6px 0 0; padding-left: 18px; }
+  ul.effects li { margin: 3px 0; }
+  .errors { margin-top: 10px; }
+  .error-item {
+    border: 1px solid #eec5c0;
+    background: var(--danger-soft);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+  }
+  .error-item .code {
+    display: inline-block;
+    font-weight: 700;
+    color: var(--danger);
+    margin-right: 8px;
+  }
+  .error-item .detail { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .ok-note { color: var(--live); font-weight: 600; }
+  .muted { color: var(--muted); }
+  .history-item { cursor: pointer; }
+  .history-item:hover { background: var(--brand-soft); }
+  details summary { cursor: pointer; color: var(--brand); font-size: 13px; }
+  .pending-diff { color: var(--restart); font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <h1>统一设置中心</h1>
+  <label class="field">窗口
+    <select id="windowSelect" style="min-width:160px"></select>
+  </label>
+  <label class="field">新窗口 ID
+    <input id="newWindowInput" placeholder="如 settings-b" style="width:150px" />
+  </label>
+  <button class="ghost" id="openWindowBtn">打开窗口</button>
+  <div class="spacer"></div>
+  <span class="badge gen" id="generationBadge">generation 0</span>
+  <button class="primary" id="restartBtn">模拟重启</button>
+  <button class="ghost" id="refreshBtn">刷新</button>
+</header>
+
+<section class="panel">
+  <h2>生效快照</h2>
+  <div class="grid2">
+    <div>
+      <div class="row"><span class="badge live">active · 当前运行</span></div>
+      <table id="activeTable"><thead><tr><th>键</th><th>有效值</th><th>来源层</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div>
+      <div class="row"><span class="badge restart">pendingRestart · 下次重启后</span></div>
+      <table id="pendingTable"><thead><tr><th>键</th><th>未来值</th><th>来源层</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+  <details style="margin-top:12px">
+    <summary>历史代次（重启后旧代次仍可回看）</summary>
+    <table id="historyTable" style="margin-top:8px">
+      <thead><tr><th>代次</th><th>快照摘要</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </details>
+</section>
+
+<section class="panel">
+  <h2>草稿与应用</h2>
+  <div class="row">
+    <label class="field">本次草稿目标层（每次 apply 只写一个层，保证整批原子成功或失败）
+      <select id="draftLayer"></select>
+    </label>
+    <span class="muted">unset = 删除该层覆盖并露出下一层，不会写入 null</span>
+  </div>
+  <div class="chips" id="draftChips"><span class="muted">暂无草稿</span></div>
+  <div class="grid2" style="margin-top:12px">
+    <div>
+      <span class="badge live">应用后立即生效（live）</span>
+      <ul class="effects" id="liveEffects"><li class="muted">无</li></ul>
+    </div>
+    <div>
+      <span class="badge restart">需要重启才生效（restart）</span>
+      <ul class="effects" id="restartEffects"><li class="muted">无</li></ul>
+    </div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button class="primary" id="applyBtn" disabled>应用草稿</button>
+    <button class="ghost" id="clearDraftBtn" disabled>清空草稿</button>
+    <span id="previewStatus" class="muted"></span>
+  </div>
+  <div class="errors" id="draftErrors"></div>
+</section>
+
+<section class="panel">
+  <h2>设置项（点击展开查看四层覆盖来源）</h2>
+  <div class="cards" id="cards"></div>
+</section>
+
+<script type="module" src="./assets/app.js"></script>
+</body>
+</html>
