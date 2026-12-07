@@ -1,0 +1,24 @@
+{
+  "extends": [
+    "vaadin/typescript-requiring-type-checking",
+    "vaadin/imports-typescript",
+    "vaadin/lit",
+    "vaadin/prettier",
+    "vaadin/testing"
+  ],
+  "parserOptions": {
+    "project": "./tsconfig.json"
+  },
+  "plugins": ["tsdoc"],
+  "rules": {
+    "@typescript-eslint/no-restricted-types": "off",
+    "@typescript-eslint/no-invalid-void-type": "off",
+    "@typescript-eslint/no-useless-template-literals": "off",
+    "import/no-unassigned-import": "off",
+    "max-params": "off",
+    "sort-keys": "off",
+    "tsdoc/syntax": "error",
+    "import/prefer-default-export": "off"
+  },
+  "ignorePatterns": ["*.cjs"]
+}

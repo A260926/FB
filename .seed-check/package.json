@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "@vaadin/vaadin-usage-statistics": "2.1.3",
+    "esbuild": "0.27.0",
+    "jsdom": "28.1.0",
+    "path-to-regexp": "6.3.0"
+  }
+}
