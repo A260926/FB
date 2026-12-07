@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `WithEscapedPath` option for `New` on `net/http`: match on `URL.EscapedPath` instead of the decoded
+  `URL.Path`, decoding each segment once, so a param can hold a slash of its own sent as `%2F`.
+  Mounts strip whole escaped segments and hand the mounted handler a consistent `Path`/`RawPath` pair.
+
 ## v5.0.0 (2026-10-21)
 
 A rewrite with a smaller API. See [MIGRATION.md](MIGRATION.md) for the before and after of every call.

@@ -99,6 +99,74 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+func TestLookupEscaped(t *testing.T) {
+	t.Parallel()
+
+	var tr Tree[string]
+	for _, pattern := range []string{
+		"/files/{name}",
+		"/files/{left}/{right}",
+		"/files/new",
+		"/users/{id:[0-9]+}",
+		"/a/b/c",
+		"/a/{x}/d",
+	} {
+		tr.Handle("GET", pattern, pattern)
+	}
+	tr.Handle("POST", "/files/{name}", "post")
+	tr.Mount("/v1", "mount")
+
+	tests := []struct {
+		path    string
+		pattern string
+		params  map[string]string
+	}{
+		// Segments split on the escaped path's slashes, then decode once.
+		{"/files/a%2Fb", "/files/{name}", map[string]string{"name": "a/b"}},
+		{"/files/a%2fb", "/files/{name}", map[string]string{"name": "a/b"}},
+		{"/files/a/b", "/files/{left}/{right}", map[string]string{"left": "a", "right": "b"}},
+		{"/files/a%252Fb", "/files/{name}", map[string]string{"name": "a%2Fb"}},
+		{"/files/a%2Fb/", "/files/{name}", map[string]string{"name": "a/b"}},
+		// Statics and regexps see the decoded segment.
+		{"/files/%6E%65%77", "/files/new", map[string]string{}},
+		{"/users/%34%32", "/users/{id:[0-9]+}", map[string]string{"id": "42"}},
+		// A static branch failing deeper still falls back to the param.
+		{"/a/b%2Fc/d", "/a/{x}/d", map[string]string{"x": "b/c"}},
+		{"/a/%62/c", "/a/b/c", map[string]string{}},
+		// A mount takes everything below its escaped segments.
+		{"/v1/a%2Fb/c", "/v1", map[string]string{}},
+		// The usual misses are unchanged.
+		{"*", "", nil},
+		{"//", "", nil},
+		{"/files/a/b/c", "", nil},
+	}
+	for _, tt := range tests {
+		values := make([]string, tr.MaxParams())
+		r := tr.LookupEscaped("GET", tt.path, values)
+		if r == nil {
+			if tt.pattern != "" {
+				t.Errorf("LookupEscaped(GET, %q) = nil, want %q", tt.path, tt.pattern)
+			}
+			continue
+		}
+		params := make(map[string]string, len(r.Params))
+		for i, name := range r.Params {
+			params[name] = values[i]
+		}
+		if r.Pattern != tt.pattern || !maps.Equal(params, tt.params) {
+			t.Errorf("LookupEscaped(GET, %q) = %q %v, want %q %v", tt.path, r.Pattern, params, tt.pattern, tt.params)
+		}
+	}
+
+	// AllowedEscaped draws the Allow header from the same escaped segments.
+	if got := tr.AllowedEscaped("PUT", "/files/a%2Fb", make([]string, tr.MaxParams())); got != "GET, POST, OPTIONS" {
+		t.Errorf("AllowedEscaped(PUT, /files/a%%2Fb) = %q, want GET, POST, OPTIONS", got)
+	}
+	if got := tr.AllowedEscaped("PUT", "/files/a/b", make([]string, tr.MaxParams())); got != "GET, OPTIONS" {
+		t.Errorf("AllowedEscaped(PUT, /files/a/b) = %q, want GET, OPTIONS", got)
+	}
+}
+
 func TestMountCustomMethods(t *testing.T) {
 	t.Parallel()
 

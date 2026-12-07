@@ -75,6 +75,23 @@ Literals win over regexp params, regexp params are tried in registration order, 
 If the preferred branch fails further down the path, the router backtracks to the next one.
 A trailing slash is ignored and an empty segment never matches.
 
+### Escaped paths
+
+Matching uses the decoded path by default, so `%2F` separates segments like any other slash.
+With `gorouter.WithEscapedPath()`, segments are split on the escaped path (`URL.EscapedPath`) and each is
+decoded once, so a resource name can hold a slash of its own:
+
+```go
+r := gorouter.New(gorouter.WithEscapedPath())
+r.GET("/files/{name}", show)          // /files/a%2Fb   -> name = "a/b"
+r.GET("/files/{left}/{right}", pair)  // /files/a/b     -> left = "a", right = "b"
+                                      // /files/a%252Fb -> name = "a%2Fb" (decoded once)
+```
+
+Patterns are still registered in plain text. A mount strips whole escaped segments, so a mounted router —
+with or without the option — or any other `http.Handler` sees a `URL` whose `Path`, `RawPath` and
+`EscapedPath` agree. Each router's option governs its own matching.
+
 ## Middleware
 
 ```go

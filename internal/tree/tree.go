@@ -176,6 +176,17 @@ func (t *Tree[H]) Use(method, pattern string, wrap []func(H) H) {
 // Lookup returns the route for method and path, or nil.
 // It writes param values to values, which must hold at least MaxParams strings, in the order of the route's Params.
 func (t *Tree[H]) Lookup(method, path string, values []string) *Route[H] {
+	return t.lookup(method, path, values, false)
+}
+
+// LookupEscaped is Lookup for an escaped path such as URL.EscapedPath: segments are split on its
+// literal slashes, then each is decoded once for matching and the param values, so an escaped
+// slash stays inside its segment.
+func (t *Tree[H]) LookupEscaped(method, path string, values []string) *Route[H] {
+	return t.lookup(method, path, values, true)
+}
+
+func (t *Tree[H]) lookup(method, path string, values []string, escaped bool) *Route[H] {
 	root := t.root(method)
 	if root == nil || path == "*" {
 		// OPTIONS * asks about the server, not about a resource a route or mount serves.
@@ -190,12 +201,21 @@ func (t *Tree[H]) Lookup(method, path string, values []string) *Route[H] {
 
 	path = trim(path)
 
-	return root.descend(path, path != "", values)
+	return descend(root, path, values, escaped)
 }
 
 // Allowed returns the methods other than method that have a route for path, formatted for an Allow header,
 // or "" when there are none. The path "*" asks for every method with a route. values is scratch space as in Lookup.
 func (t *Tree[H]) Allowed(method, path string, values []string) string {
+	return t.allowed(method, path, values, false)
+}
+
+// AllowedEscaped is Allowed for an escaped path, as in LookupEscaped.
+func (t *Tree[H]) AllowedEscaped(method, path string, values []string) string {
+	return t.allowed(method, path, values, true)
+}
+
+func (t *Tree[H]) allowed(method, path string, values []string, escaped bool) string {
 	buf := make([]byte, 0, 64)
 	trimmed := trim(path)
 
@@ -205,7 +225,7 @@ func (t *Tree[H]) Allowed(method, path string, values []string) string {
 		}
 		// A method can have a tree but no routes, when UseMethod named it before any route did.
 		root := t.root(m)
-		if path == "*" && !root.isEmpty() || path != "*" && root.descend(trimmed, trimmed != "", values) != nil {
+		if path == "*" && !root.isEmpty() || path != "*" && descend(root, trimmed, values, escaped) != nil {
 			buf = appendMethod(buf, m)
 		}
 	}
@@ -215,6 +235,15 @@ func (t *Tree[H]) Allowed(method, path string, values []string) string {
 	}
 
 	return string(appendMethod(buf, "OPTIONS"))
+}
+
+// descend matches a trimmed path against root's tree, on escaped segments when escaped is set.
+func descend[H any](root *node[H], path string, values []string, escaped bool) *Route[H] {
+	if escaped {
+		return root.descendEscaped(path, path != "", values)
+	}
+
+	return root.descend(path, path != "", values)
 }
 
 // MaxParams is the largest number of params any route has.

@@ -27,6 +27,7 @@ type config struct {
 	middleware []Middleware
 	notFound   http.Handler
 	notAllowed http.Handler
+	escaped    bool
 }
 
 // WithMiddleware wraps the whole router, including 404, 405 and automatic OPTIONS responses.
@@ -45,6 +46,21 @@ func WithMethodNotAllowed(h http.Handler) Option {
 	return func(c *config) { c.notAllowed = h }
 }
 
+// WithEscapedPath matches requests by their escaped path, URL.EscapedPath, instead of the decoded
+// URL.Path: segments are split on the escaped path's slashes, then each segment is decoded once for
+// the static, regexp and param comparisons. A slash inside a resource name can then arrive as %2F
+// without splitting the name in two: with /files/{name} and /files/{left}/{right} both registered,
+// /files/a%2Fb matches the first with PathValue("name") == "a/b", while /files/a/b still matches
+// the second. Decoding happens once, so /files/a%252Fb gives "a%2Fb". Patterns are registered as
+// before, in plain text.
+//
+// A mount strips whole escaped segments, so the mounted handler — another Router, with or without
+// this option, or any other http.Handler — gets a URL whose Path, RawPath and EscapedPath describe
+// the same remaining path. The option governs the matching of the Router it is set on, no other.
+func WithEscapedPath() Option {
+	return func(c *config) { c.escaped = true }
+}
+
 // Router is a net/http request router. Register routes and middleware first, then serve:
 // registering while serving is not safe.
 type Router struct {
@@ -52,6 +68,7 @@ type Router struct {
 	notFound   http.Handler
 	notAllowed http.Handler
 	handler    http.Handler
+	escaped    bool
 }
 
 // New returns a Router configured by opts.
@@ -64,7 +81,7 @@ func New(opts ...Option) *Router {
 		opt(&c)
 	}
 
-	r := &Router{notFound: c.notFound, notAllowed: c.notAllowed}
+	r := &Router{notFound: c.notFound, notAllowed: c.notAllowed, escaped: c.escaped}
 	r.handler = http.HandlerFunc(r.dispatch)
 	for _, mw := range slices.Backward(c.middleware) {
 		r.handler = mw(r.handler)
@@ -152,6 +169,10 @@ func (r *Router) Mount(pattern string, h http.Handler) {
 		panic("gorouter: nil handler for mount at " + pattern)
 	}
 
+	if r.escaped {
+		r.tree.Mount(pattern, stripSegmentsEscaped(pattern, h))
+		return
+	}
 	r.tree.Mount(pattern, stripSegments(pattern, h))
 }
 
@@ -189,13 +210,13 @@ func (r *Router) dispatch(w http.ResponseWriter, req *http.Request) {
 		values = *pooled
 	}
 
-	if route := r.tree.Lookup(req.Method, req.URL.Path, values); route != nil {
+	if route := r.lookup(req, values); route != nil {
 		for i, name := range route.Params {
 			req.SetPathValue(name, values[i])
 		}
 		req.Pattern = route.Pattern
 		route.Handler.ServeHTTP(w, req)
-	} else if allow := r.tree.Allowed(req.Method, req.URL.Path, values); allow != "" {
+	} else if allow := r.allowed(req, values); allow != "" {
 		w.Header().Set("Allow", allow)
 		if req.Method != http.MethodOptions {
 			r.notAllowed.ServeHTTP(w, req)
@@ -207,6 +228,28 @@ func (r *Router) dispatch(w http.ResponseWriter, req *http.Request) {
 	if pooled != nil {
 		r.tree.PutValues(pooled)
 	}
+}
+
+// lookup finds req's route. With WithEscapedPath it matches on URL.EscapedPath — which falls back
+// to escaping Path when RawPath is empty or no longer encodes it — instead of on the decoded Path.
+// OPTIONS * keeps its literal form: it asks about the server, not a resource.
+func (r *Router) lookup(req *http.Request, values []string) *tree.Route[http.Handler] {
+	if r.escaped && req.URL.Path != "*" {
+		return r.tree.LookupEscaped(req.Method, req.URL.EscapedPath(), values)
+	}
+
+	return r.tree.Lookup(req.Method, req.URL.Path, values)
+}
+
+// allowed lists the methods other than req's that have a route for its path, for the Allow header.
+// It matches on the same path lookup does, so a route, its 405 and its automatic OPTIONS agree on
+// the segment boundaries.
+func (r *Router) allowed(req *http.Request, values []string) string {
+	if r.escaped && req.URL.Path != "*" {
+		return r.tree.AllowedEscaped(req.Method, req.URL.EscapedPath(), values)
+	}
+
+	return r.tree.Allowed(req.Method, req.URL.Path, values)
 }
 
 func methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
@@ -232,6 +275,42 @@ func stripSegments(pattern string, h http.Handler) http.Handler {
 		if req.URL.RawPath != "" {
 			// URL.EscapedPath ignores RawPath once it no longer encodes Path, as when a stripped segment held %2F.
 			s.url.RawPath = tree.StripSegments(req.URL.RawPath, depth)
+		}
+		s.req.URL = &s.url
+
+		var buf [stackParams]string
+		values := buf[:0]
+		for _, name := range names {
+			values = append(values, req.PathValue(name))
+		}
+
+		h.ServeHTTP(w, &s.req)
+
+		for i, name := range names {
+			req.SetPathValue(name, values[i])
+		}
+	})
+}
+
+// stripSegmentsEscaped is stripSegments for a router with WithEscapedPath: it drops pattern's
+// segments from the escaped path, so an escaped slash stays inside its segment. The remaining
+// segments keep their escaping in RawPath and are decoded once into Path, so h — a Router or any
+// other http.Handler — sees a URL whose Path, RawPath and EscapedPath describe the same path.
+func stripSegmentsEscaped(pattern string, h http.Handler) http.Handler {
+	depth, names := tree.Depth(pattern), tree.ParamNames(pattern)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		s := &strippedRequest{req: *req, url: *req.URL}
+		rest := tree.StripSegments(req.URL.EscapedPath(), depth)
+		if p, err := url.PathUnescape(rest); err == nil {
+			s.url.Path = p
+		} else {
+			// EscapedPath always unescapes, but don't trust it blindly.
+			s.url.Path = rest
+		}
+		s.url.RawPath = rest
+		if s.url.RawPath == s.url.Path {
+			s.url.RawPath = "" // nothing escaped: let EscapedPath recompute it
 		}
 		s.req.URL = &s.url
 

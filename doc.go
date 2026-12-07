@@ -25,11 +25,26 @@
 //
 // A trailing slash is ignored, so /users and /users/ are the same route, and an empty segment never matches.
 // A regexp can't contain a slash: it always matches within one segment. Patterns match the decoded path,
-// so an escaped slash, %2F, separates segments like any other slash.
+// so an escaped slash, %2F, separates segments like any other slash — unless the router has
+// WithEscapedPath, as below.
 //
 // When several patterns match, literals win over regexp params, regexp params are tried in the order
 // they were registered, and a plain param comes last. If the preferred branch fails further down the path,
 // the next one is tried, so /users/new and /users/{id}/posts can live side by side.
+//
+// # Escaped paths
+//
+// A Router made with WithEscapedPath matches the escaped path, URL.EscapedPath, instead of the decoded
+// URL.Path: segments are split on the escaped path's slashes, then each segment is decoded once for the
+// literal, regexp and param comparisons. A resource name can then hold a slash of its own, sent as %2F:
+// with /files/{name} and /files/{left}/{right} registered, /files/a%2Fb matches the first with
+// PathValue("name") == "a/b", while /files/a/b still matches the second. Decoding happens once, so
+// /files/a%252Fb gives "a%2Fb". Patterns are registered as before, in plain text, and a request for
+// /%66iles/new matches /files/new.
+//
+// The option governs one Router's matching, mounts included: a mount strips whole escaped segments,
+// so the mounted handler — another Router, with or without the option, or any http.Handler — gets a URL
+// whose Path, RawPath and EscapedPath describe the same remaining path.
 //
 // # Params
 //

@@ -3,6 +3,7 @@ package tree
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -101,6 +102,20 @@ func trim(path string) string {
 	}
 
 	return path
+}
+
+// unescape decodes one escaped path segment. A segment without % is already decoded, and one
+// from URL.EscapedPath always decodes; an invalid escape from any other caller is left as is.
+func unescape(seg string) string {
+	if strings.IndexByte(seg, '%') < 0 {
+		return seg
+	}
+	decoded, err := url.PathUnescape(seg)
+	if err != nil {
+		return seg
+	}
+
+	return decoded
 }
 
 // Depth returns the number of segments in pattern. It panics if the pattern is invalid.

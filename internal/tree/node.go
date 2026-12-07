@@ -82,6 +82,15 @@ func (n *node[H]) descend(rest string, more bool, values []string) *Route[H] {
 	return n.match(rest, values)
 }
 
+// descendEscaped is descend for a path that is still escaped: rest holds escaped segments.
+func (n *node[H]) descendEscaped(rest string, more bool, values []string) *Route[H] {
+	if n.prefix || !more {
+		return n.route
+	}
+
+	return n.matchEscaped(rest, values)
+}
+
 // match finds the route for path, which has no leading slash, among n's children.
 // A failed branch falls back to the next candidate, so a static miss deeper down can still match a param.
 func (n *node[H]) match(path string, values []string) *Route[H] {
@@ -123,6 +132,46 @@ func (n *node[H]) match(path string, values []string) *Route[H] {
 	if c := n.wildcard; c != nil {
 		values[c.param] = seg
 		return c.descend(rest, more, values)
+	}
+
+	return nil
+}
+
+// matchEscaped is match for an escaped path: the segment runs to the next literal slash and is
+// decoded once for the static, regexp and param comparisons, so a slash the decoding frees stays
+// inside its segment. A failed branch falls back to the next candidate, as in match.
+func (n *node[H]) matchEscaped(path string, values []string) *Route[H] {
+	if path == "" || path[0] == '/' {
+		return nil // an empty segment never matches
+	}
+
+	seg, rest, more := strings.Cut(path, "/")
+	seg = unescape(seg)
+
+	// A static child matches only the whole decoded segment.
+	for i := range len(n.indices) {
+		c := n.statics[i]
+		if n.indices[i] != seg[0] || seg != c.text {
+			continue
+		}
+		if r := c.descendEscaped(rest, more, values); r != nil {
+			return r
+		}
+		break // no other static child can match the same segment
+	}
+
+	for _, c := range n.regexps {
+		if c.re.MatchString(seg) {
+			values[c.param] = seg
+			if r := c.descendEscaped(rest, more, values); r != nil {
+				return r
+			}
+		}
+	}
+
+	if c := n.wildcard; c != nil {
+		values[c.param] = seg
+		return c.descendEscaped(rest, more, values)
 	}
 
 	return nil

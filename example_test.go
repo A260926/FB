@@ -179,6 +179,26 @@ func ExampleWithMethodNotAllowed() {
 	// DELETE /users -> 405 use GET, POST, OPTIONS
 }
 
+// WithEscapedPath splits segments on the escaped path and decodes each once,
+// so a name can hold a slash of its own, sent as %2F.
+func ExampleWithEscapedPath() {
+	r := gorouter.New(gorouter.WithEscapedPath())
+	r.GET("/files/{name}", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.PathValue("name"))
+	})
+	r.GET("/files/{left}/{right}", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s and %s", r.PathValue("left"), r.PathValue("right"))
+	})
+
+	get(r, "GET", "/files/a%2Fb")
+	get(r, "GET", "/files/a/b")
+	get(r, "GET", "/files/a%252Fb")
+	// Output:
+	// GET /files/a%2Fb -> 200 a/b
+	// GET /files/a/b -> 200 a and b
+	// GET /files/a%252Fb -> 200 a%2Fb
+}
+
 // Handle takes any http.Handler and any method, including custom ones.
 func ExampleRouter_Handle() {
 	r := gorouter.New()
