@@ -1,0 +1,8 @@
+!.gitignore
+!app/
+!web/
+!fixtures/
+!tools/
+!taskcheck/
+!taskdemo/
+.output/

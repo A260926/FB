@@ -1,0 +1,13 @@
+{
+  "source": "let base = subtotal * 0.9; eligible ? (base >= threshold ? \"review\" : \"ok\") : \"skip\"",
+  "schema": {
+    "subtotal": 0,
+    "eligible": false,
+    "threshold": 0
+  },
+  "values": {
+    "subtotal": 100,
+    "eligible": true,
+    "threshold": 80
+  }
+}
