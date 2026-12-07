@@ -1,0 +1,4 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Nested menu workbench</title><style id="styles"></style><h1>Nested menu</h1><p>Open File, then Export. Use the keyboard to reach PDF, hover Edit, then press Escape to return to PDF. Click confirms a pointer path. The second menu is independent.</p><script type="module">
+import {fixture,style} from './menu-fixture.js';document.querySelector('#styles').textContent=style;
+window.menus=[fixture('one',{pointerPreviewReturn:true}),fixture('two',{pointerPreviewReturn:true})];
+</script></html>
