@@ -19,6 +19,9 @@ const (
 	contentEncoding = "Content-Encoding"
 	contentType     = "Content-Type"
 	contentLength   = "Content-Length"
+	contentRange    = "Content-Range"
+	etagHeader      = "ETag"
+	ifNoneMatch     = "If-None-Match"
 )
 
 type codings map[string]float64
@@ -86,6 +89,19 @@ type GzipResponseWriter struct {
 	ignore  bool   // If true, then we immediately passthru writes to the underlying ResponseWriter.
 
 	contentTypes []parsedContentType // Only compress if the response is one of these content-types. All are accepted if empty.
+
+	// Representation-aware mode (optional, enabled by DerivedGzipETag or
+	// WeakGzipETag). All of these fields are inert in the default mode.
+	aware      bool              // representation-aware mode is enabled.
+	etagMode   etagStrategy      // how to rewrite the identity ETag for gzip responses.
+	etagSuffix string            // suffix inserted by the etagDeriveStrong strategy.
+	method     string            // request method, gates conditional evaluation.
+	inm        string            // request If-None-Match header.
+	isHead     bool              // the request is HEAD: swallow the body, decide from meta.
+	headDone   bool              // the HEAD response has been finalized.
+	discard    bool              // a middleware-generated 304 was sent; swallow the body.
+	closed     bool              // Close has finalized the response.
+	meta       *ResponseMetadata // application-supplied identity metadata for HEAD.
 }
 
 type GzipResponseWriterWithCloseNotify struct {
@@ -98,6 +114,24 @@ func (w GzipResponseWriterWithCloseNotify) CloseNotify() <-chan bool {
 
 // Write appends data to the gzip writer.
 func (w *GzipResponseWriter) Write(b []byte) (int, error) {
+	// A 304 was already sent by the middleware: swallow whatever the
+	// application still writes.
+	if w.discard {
+		return len(b), nil
+	}
+
+	// The response was finalized by Close; in representation-aware mode
+	// further writes go nowhere.
+	if w.aware && w.closed {
+		return len(b), nil
+	}
+
+	// HEAD requests never carry a body. The representation decision is made
+	// from the ResponseMetadata at Flush/Close time.
+	if w.isHead {
+		return len(b), nil
+	}
+
 	// GZIP responseWriter is initialized. Use the GZIP responseWriter.
 	if w.gw != nil {
 		return w.gw.Write(b)
@@ -111,6 +145,27 @@ func (w *GzipResponseWriter) Write(b []byte) (int, error) {
 	// Save the write into a buffer for later use in GZIP responseWriter (if content is long enough) or at close with regular responseWriter.
 	// On the first write, w.buf changes from nil to a valid slice
 	w.buf = append(w.buf, b...)
+
+	if w.aware {
+		// Representation-aware mode: classify decides which representation
+		// the response gets, and the ETag/conditional handling happens at
+		// the moment that decision becomes final.
+		switch w.classify() {
+		case decideGzip:
+			if err := w.startGzipAware(); err != nil {
+				return 0, err
+			}
+		case decideIdentity:
+			if err := w.commitIdentity(); err != nil {
+				return 0, err
+			}
+		case decidePassthrough:
+			if err := w.commitPassthrough(); err != nil {
+				return 0, err
+			}
+		}
+		return len(b), nil
+	}
 
 	var (
 		cl, _ = strconv.Atoi(w.Header().Get(contentLength))
@@ -205,6 +260,237 @@ func (w *GzipResponseWriter) startPlain() error {
 	return err
 }
 
+// Representation decisions returned by classify.
+const (
+	// decideUndecided means not enough data has been buffered yet; keep waiting.
+	decideUndecided = iota
+	// decideGzip selects the gzip representation.
+	decideGzip
+	// decideIdentity selects the identity representation; conditional
+	// requests are evaluated against the application's ETag.
+	decideIdentity
+	// decidePassthrough leaves the response completely to the application:
+	// it already chose a Content-Encoding, sent a range response, or used a
+	// status code which must not carry a body.
+	decidePassthrough
+)
+
+// classify applies the minSize-delayed decision to the currently buffered
+// state. It is the single place where Write, Flush and Close look up which
+// representation a response will get, so all three stay consistent: the
+// decision is made by whichever of them runs first, from the same rules.
+func (w *GzipResponseWriter) classify() int {
+	if w.code != 0 && (!bodyAllowedForStatus(w.code) || w.code == http.StatusPartialContent) {
+		return decidePassthrough
+	}
+	h := w.Header()
+	if h.Get(contentRange) != "" {
+		// Range responses are never compressed: the application's
+		// Content-Range refers to the identity bytes.
+		return decidePassthrough
+	}
+	if h.Get(contentEncoding) != "" {
+		return decidePassthrough
+	}
+
+	cl, _ := strconv.Atoi(h.Get(contentLength))
+	ct := h.Get(contentType)
+	if cl > 0 && cl < w.minSize {
+		// A known length below minSize can never become gzip.
+		return decideIdentity
+	}
+	if ct != "" && !handleContentType(w.contentTypes, ct) {
+		return decideIdentity
+	}
+	if cl >= w.minSize || len(w.buf) >= w.minSize {
+		// If a Content-Type wasn't specified, infer it from the current buffer.
+		if ct == "" {
+			ct = http.DetectContentType(w.buf)
+			h.Set(contentType, ct)
+		}
+		if handleContentType(w.contentTypes, ct) {
+			return decideGzip
+		}
+		return decideIdentity
+	}
+	return decideUndecided
+}
+
+// startGzipAware commits to the gzip representation in representation-aware
+// mode: the application's identity ETag is rewritten according to the
+// configured strategy, If-None-Match is evaluated against the resulting
+// gzip-specific tag, and only then are the headers and the buffered bytes
+// written out.
+func (w *GzipResponseWriter) startGzipAware() error {
+	h := w.Header()
+	addVary(h)
+	if et := h.Get(etagHeader); et != "" {
+		h.Set(etagHeader, transformETag(et, w.etagMode, w.etagSuffix))
+	}
+	h.Set(contentEncoding, "gzip")
+	// The Content-Length, if set, describes the identity bytes and no
+	// longer applies.
+	h.Del(contentLength)
+
+	// The conditional request is evaluated against the final, gzip-specific
+	// ETag: an identity tag must not match it with strong comparison, while
+	// weak comparison keeps working per GET/HEAD semantics.
+	if w.evalIfNoneMatch() {
+		w.send304()
+		return nil
+	}
+
+	if w.code != 0 {
+		w.ResponseWriter.WriteHeader(w.code)
+		// Ensure that no other WriteHeader's happen
+		w.code = 0
+	}
+
+	// Initialize the gzip writer even if the buffer is empty: the decision
+	// is final now and later writes must be compressed.
+	w.init()
+	if len(w.buf) > 0 {
+		buf := w.buf
+		w.buf = nil
+		n, err := w.gw.Write(buf)
+		if err == nil && n < len(buf) {
+			err = io.ErrShortWrite
+		}
+		return err
+	}
+	return nil
+}
+
+// commitIdentity commits to the identity representation in
+// representation-aware mode. The application's ETag is left untouched and
+// If-None-Match is evaluated against it, so a response which falls back to
+// identity (too small, unhandled content type, ...) still produces the
+// conditional result for the identity tag.
+func (w *GzipResponseWriter) commitIdentity() error {
+	addVary(w.Header())
+	if w.evalIfNoneMatch() {
+		w.send304()
+		return nil
+	}
+	return w.startPlain()
+}
+
+// commitPassthrough hands the response to the underlying writer untouched:
+// the application already chose an encoding, sent a range response, or used
+// a status code without a body, so its ETag and conditional result stand.
+func (w *GzipResponseWriter) commitPassthrough() error {
+	addVary(w.Header())
+	return w.startPlain()
+}
+
+// send304 emits a 304 Not Modified for the representation selected so far
+// and discards any body the application may still write. The ETag header
+// must already hold the final validator for the selected representation.
+func (w *GzipResponseWriter) send304() {
+	h := w.Header()
+	h.Del(contentLength)
+	h.Del(contentType)
+	w.ResponseWriter.WriteHeader(http.StatusNotModified)
+	w.code = 0
+	w.discard = true
+	w.buf = nil
+}
+
+// evalIfNoneMatch reports whether the request's If-None-Match header matches
+// the ETag currently set on the response, using the weak comparison GET and
+// HEAD require. It only applies to successful (200) responses.
+func (w *GzipResponseWriter) evalIfNoneMatch() bool {
+	if w.inm == "" {
+		return false
+	}
+	if w.method != http.MethodGet && w.method != http.MethodHead {
+		return false
+	}
+	if w.code != 0 && w.code != http.StatusOK {
+		return false
+	}
+	return matchIfNoneMatch(w.inm, w.Header().Get(etagHeader))
+}
+
+// finalizeHead resolves a HEAD request in representation-aware mode. With
+// application-supplied ResponseMetadata it selects the same representation a
+// GET would have selected, without emitting a body. Without metadata it
+// falls back to a conservative identity response and does not guess whether
+// GET would have compressed.
+func (w *GzipResponseWriter) finalizeHead() {
+	if w.headDone {
+		return
+	}
+	w.headDone = true
+	w.ignore = true
+
+	m := w.meta
+	if m == nil {
+		// No metadata: conservative identity. Pass the application's
+		// headers through untouched.
+		if w.code != 0 {
+			w.ResponseWriter.WriteHeader(w.code)
+			w.code = 0
+		}
+		return
+	}
+
+	h := w.Header()
+	addVary(h)
+
+	// Explicit response headers win over the supplied metadata.
+	et := h.Get(etagHeader)
+	if et == "" {
+		if et = m.ETag; et != "" {
+			h.Set(etagHeader, et)
+		}
+	}
+	ct := h.Get(contentType)
+	if ct == "" {
+		if ct = m.ContentType; ct != "" {
+			h.Set(contentType, ct)
+		}
+	}
+
+	code := w.code
+	if code == 0 {
+		code = http.StatusOK
+	}
+	compressible := bodyAllowedForStatus(code) &&
+		code != http.StatusPartialContent &&
+		h.Get(contentRange) == "" &&
+		h.Get(contentEncoding) == "" &&
+		m.Size >= int64(w.minSize) &&
+		(ct == "" || handleContentType(w.contentTypes, ct))
+
+	if compressible {
+		if et != "" {
+			h.Set(etagHeader, transformETag(et, w.etagMode, w.etagSuffix))
+		}
+		h.Set(contentEncoding, "gzip")
+		// The compressed length is unknown; do not advertise the identity length.
+		h.Del(contentLength)
+	} else {
+		// Identity HEAD: advertise the identity length when the application
+		// didn't provide one and the response really is the plain identity
+		// body (not the application's own encoding or a range response).
+		plain := h.Get(contentEncoding) == "" &&
+			h.Get(contentRange) == "" &&
+			code != http.StatusPartialContent &&
+			bodyAllowedForStatus(code)
+		if plain && h.Get(contentLength) == "" && m.Size >= 0 {
+			h.Set(contentLength, strconv.FormatInt(m.Size, 10))
+		}
+	}
+
+	if w.evalIfNoneMatch() {
+		w.send304()
+		return
+	}
+	w.ResponseWriter.WriteHeader(code)
+	w.code = 0
+}
+
 // WriteHeader just saves the response code until close or GZIP effective writes.
 func (w *GzipResponseWriter) WriteHeader(code int) {
 	if w.code == 0 {
@@ -223,19 +509,55 @@ func (w *GzipResponseWriter) init() {
 }
 
 // Close will close the gzip.Writer and will put it back in the gzipWriterPool.
+// It is idempotent: the response is finalized by the first call only.
 func (w *GzipResponseWriter) Close() error {
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+
+	if w.discard {
+		// A middleware-generated 304 already ended the response.
+		return nil
+	}
+
+	if w.isHead {
+		w.finalizeHead()
+		return nil
+	}
+
 	if w.ignore {
 		return nil
 	}
 
 	if w.gw == nil {
-		// GZIP not triggered yet, write out regular response.
-		err := w.startPlain()
-		// Returns the error if any at write.
-		if err != nil {
-			err = fmt.Errorf("gziphandler: write to regular responseWriter at close gets error: %q", err.Error())
+		if w.aware {
+			// The end of the response forces the pending decision, just
+			// like a flush would: anything still undecided is sent as
+			// identity.
+			switch w.classify() {
+			case decideGzip:
+				if err := w.startGzipAware(); err != nil {
+					return err
+				}
+			case decidePassthrough:
+				return w.commitPassthrough()
+			default:
+				return w.commitIdentity()
+			}
+			if w.gw == nil {
+				// The commit above answered 304; nothing left to close.
+				return nil
+			}
+		} else {
+			// GZIP not triggered yet, write out regular response.
+			err := w.startPlain()
+			// Returns the error if any at write.
+			if err != nil {
+				err = fmt.Errorf("gziphandler: write to regular responseWriter at close gets error: %q", err.Error())
+			}
+			return err
 		}
-		return err
 	}
 
 	err := w.gw.Close()
@@ -247,8 +569,27 @@ func (w *GzipResponseWriter) Close() error {
 // Flush flushes the underlying *gzip.Writer and then the underlying
 // http.ResponseWriter if it is an http.Flusher. This makes GzipResponseWriter
 // an http.Flusher.
+//
+// In representation-aware mode a flush forces the pending representation
+// decision: the response is committed with whatever has been buffered so
+// far. If less than minSize bytes are buffered and no Content-Length
+// promises more, the identity representation is committed and later writes
+// pass through uncompressed.
 func (w *GzipResponseWriter) Flush() {
-	if w.gw == nil && !w.ignore {
+	if w.aware {
+		if w.isHead {
+			w.finalizeHead()
+		} else if !w.closed && !w.discard && w.gw == nil && !w.ignore {
+			switch w.classify() {
+			case decideGzip:
+				w.startGzipAware()
+			case decidePassthrough:
+				w.commitPassthrough()
+			default:
+				w.commitIdentity()
+			}
+		}
+	} else if w.gw == nil && !w.ignore {
 		// Only flush once startGzip or startPlain has been called.
 		//
 		// Flush is thus a no-op until we're certain whether a plain
@@ -321,13 +662,21 @@ func GzipHandlerWithOpts(opts ...option) (func(http.Handler) http.Handler, error
 		index := poolIndex(c.level)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Add(vary, acceptEncoding)
+			addVary(w.Header())
 			if acceptsGzip(r) {
 				gw := &GzipResponseWriter{
 					ResponseWriter: w,
 					index:          index,
 					minSize:        c.minSize,
 					contentTypes:   c.contentTypes,
+				}
+				if c.etag != etagPassthrough {
+					gw.aware = true
+					gw.etagMode = c.etag
+					gw.etagSuffix = c.etagSuffix
+					gw.method = r.Method
+					gw.inm = r.Header.Get(ifNoneMatch)
+					gw.isHead = r.Method == http.MethodHead
 				}
 				defer gw.Close()
 
@@ -374,11 +723,32 @@ func (pct parsedContentType) equals(mediaType string, params map[string]string) 
 	return true
 }
 
+// etagStrategy describes how the middleware rewrites the application's
+// identity ETag when it selects the gzip representation.
+type etagStrategy int
+
+const (
+	// etagPassthrough leaves ETag handling to the application (default,
+	// legacy behavior).
+	etagPassthrough etagStrategy = iota
+	// etagDeriveStrong derives a gzip-specific strong ETag from the
+	// identity ETag by inserting a suffix before the closing quote.
+	etagDeriveStrong
+	// etagWeak downgrades the identity ETag to a weak validator.
+	etagWeak
+)
+
+// defaultGzipETagSuffix is the suffix DerivedGzipETag inserts into the
+// application's identity ETag unless GzipETagSuffix says otherwise.
+const defaultGzipETagSuffix = "-gzip"
+
 // Used for functional configuration.
 type config struct {
 	minSize      int
 	level        int
 	contentTypes []parsedContentType
+	etag         etagStrategy
+	etagSuffix   string
 }
 
 func (c *config) validate() error {
@@ -388,6 +758,13 @@ func (c *config) validate() error {
 
 	if c.minSize < 0 {
 		return fmt.Errorf("minimum size must be more than zero")
+	}
+
+	if c.etag == etagDeriveStrong && c.etagSuffix == "" {
+		c.etagSuffix = defaultGzipETagSuffix
+	}
+	if strings.ContainsRune(c.etagSuffix, '"') {
+		return fmt.Errorf("gzip ETag suffix must not contain a double quote")
 	}
 
 	return nil
@@ -435,6 +812,165 @@ func ContentTypes(types []string) option {
 			}
 		}
 	}
+}
+
+// DerivedGzipETag enables representation-aware mode and makes gzip responses
+// carry a strong ETag derived from the application's identity ETag by
+// inserting a suffix before the closing quote: "v1" becomes "v1-gzip"
+// (override the suffix with GzipETagSuffix). The derived tag is specific to
+// the gzip bytes, so an If-None-Match naming the identity tag does not match
+// it with strong comparison, while weak comparison still works per GET/HEAD
+// semantics.
+//
+// In representation-aware mode the middleware also:
+//   - merges Accept-Encoding into Vary without overwriting existing values;
+//   - evaluates If-None-Match against the finally selected representation
+//     (identity fallback keeps the application's tag and its conditional
+//     result), and never emits a 304 before that selection is final;
+//   - resolves HEAD requests from ResponseMetadata supplied through
+//     SetResponseMetadata, falling back to a conservative identity response
+//     when no metadata is provided;
+//   - never compresses range responses, preserving the application's
+//     Content-Range;
+//   - lets Flush force the pending representation decision.
+func DerivedGzipETag() option {
+	return func(c *config) {
+		c.etag = etagDeriveStrong
+	}
+}
+
+// GzipETagSuffix sets the suffix DerivedGzipETag inserts into the
+// application's identity ETag to build the gzip-specific tag. The default is
+// "-gzip". It has no effect without DerivedGzipETag.
+func GzipETagSuffix(suffix string) option {
+	return func(c *config) {
+		c.etagSuffix = suffix
+	}
+}
+
+// WeakGzipETag enables representation-aware mode (see DerivedGzipETag for
+// the full list of behaviors) and downgrades the application's strong
+// identity ETag to a weak validator on gzip responses: "v1" becomes
+// W/"v1". The gzip bytes are no longer strongly comparable, but If-None-Match
+// on GET/HEAD keeps matching the identity tag through weak comparison.
+func WeakGzipETag() option {
+	return func(c *config) {
+		c.etag = etagWeak
+	}
+}
+
+// ResponseMetadata carries precomputed facts about the identity
+// representation of a response. Applications serving HEAD requests through a
+// representation-aware handler supply it via SetResponseMetadata so the
+// middleware can select the same representation a GET would have selected,
+// without seeing the body.
+type ResponseMetadata struct {
+	// Size is the length of the identity (uncompressed) body in bytes.
+	Size int64
+	// ContentType is the Content-Type of the identity representation.
+	ContentType string
+	// ETag is the application's validator for the identity representation.
+	ETag string
+}
+
+// SetResponseMetadata attaches precomputed identity-representation metadata
+// to the response. It reports whether w is a representation-aware gzip
+// response writer; for any other writer it does nothing and returns false,
+// so applications can call it unconditionally.
+//
+// The metadata is only consulted for HEAD requests; GET responses are
+// described by the headers and body the application actually writes.
+func SetResponseMetadata(w http.ResponseWriter, m ResponseMetadata) bool {
+	if s, ok := w.(interface{ setResponseMetadata(ResponseMetadata) }); ok {
+		s.setResponseMetadata(m)
+		return true
+	}
+	return false
+}
+
+// setResponseMetadata implements the internal interface SetResponseMetadata
+// looks for. GzipResponseWriterWithCloseNotify inherits it through embedding.
+func (w *GzipResponseWriter) setResponseMetadata(m ResponseMetadata) {
+	w.meta = &m
+}
+
+// addVary merges Accept-Encoding into the Vary header without overwriting or
+// duplicating existing values. A Vary of "*" already covers everything.
+func addVary(h http.Header) {
+	for _, v := range h[vary] {
+		for _, tok := range strings.Split(v, ",") {
+			tok = strings.TrimSpace(tok)
+			if tok == "*" || strings.EqualFold(tok, acceptEncoding) {
+				return
+			}
+		}
+	}
+	h.Add(vary, acceptEncoding)
+}
+
+// transformETag rewrites an application ETag for the gzip representation
+// according to the configured strategy. Malformed ETags are returned
+// unchanged.
+func transformETag(etag string, strategy etagStrategy, suffix string) string {
+	t := strings.TrimSpace(etag)
+	weak := false
+	if len(t) >= 2 && (t[0] == 'W' || t[0] == 'w') && t[1] == '/' {
+		weak = true
+		t = t[2:]
+	}
+	if len(t) < 2 || t[0] != '"' || t[len(t)-1] != '"' {
+		return etag
+	}
+	if strategy == etagDeriveStrong {
+		t = `"` + t[1:len(t)-1] + suffix + `"`
+	}
+	if weak || strategy == etagWeak {
+		return "W/" + t
+	}
+	return t
+}
+
+// matchIfNoneMatch reports whether an If-None-Match header value matches the
+// given ETag under the weak comparison defined for GET and HEAD: opaque tags
+// are compared character by character, ignoring weak prefixes. A lone "*"
+// matches any selected representation.
+func matchIfNoneMatch(inm, etag string) bool {
+	for _, t := range strings.Split(inm, ",") {
+		t = strings.TrimSpace(t)
+		if t == "*" {
+			return true
+		}
+		if etag == "" {
+			continue
+		}
+		if o := opaqueTag(t); o != "" && o == opaqueTag(etag) {
+			return true
+		}
+	}
+	return false
+}
+
+// opaqueTag strips an optional weak prefix from an entity tag.
+func opaqueTag(t string) string {
+	t = strings.TrimSpace(t)
+	if len(t) >= 2 && (t[0] == 'W' || t[0] == 'w') && t[1] == '/' {
+		t = t[2:]
+	}
+	return t
+}
+
+// bodyAllowedForStatus mirrors the net/http rule for statuses which must not
+// carry a message body.
+func bodyAllowedForStatus(code int) bool {
+	switch {
+	case code >= 100 && code <= 199:
+		return false
+	case code == http.StatusNoContent:
+		return false
+	case code == http.StatusNotModified:
+		return false
+	}
+	return true
 }
 
 // GzipHandler wraps an HTTP handler, to transparently gzip the response body if
