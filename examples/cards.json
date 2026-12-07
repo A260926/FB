@@ -1,0 +1,198 @@
+{
+  "a": [
+    {
+      "id": "a0",
+      "label": "Cut 00"
+    },
+    {
+      "id": "a1",
+      "label": "Cut 01"
+    },
+    {
+      "id": "a2",
+      "label": "Cut 02"
+    },
+    {
+      "id": "a3",
+      "label": "Cut 03"
+    },
+    {
+      "id": "a4",
+      "label": "Cut 04"
+    },
+    {
+      "id": "a5",
+      "label": "Cut 05"
+    },
+    {
+      "id": "a6",
+      "label": "Cut 06"
+    },
+    {
+      "id": "a7",
+      "label": "Cut 07"
+    },
+    {
+      "id": "a8",
+      "label": "Cut 08"
+    },
+    {
+      "id": "a9",
+      "label": "Cut 09"
+    },
+    {
+      "id": "a10",
+      "label": "Cut 10"
+    },
+    {
+      "id": "a11",
+      "label": "Cut 11"
+    },
+    {
+      "id": "a12",
+      "label": "Cut 12"
+    },
+    {
+      "id": "a13",
+      "label": "Cut 13"
+    },
+    {
+      "id": "a14",
+      "label": "Cut 14"
+    },
+    {
+      "id": "a15",
+      "label": "Cut 15"
+    },
+    {
+      "id": "a16",
+      "label": "Cut 16"
+    },
+    {
+      "id": "a17",
+      "label": "Cut 17"
+    },
+    {
+      "id": "a18",
+      "label": "Cut 18"
+    },
+    {
+      "id": "a19",
+      "label": "Cut 19"
+    },
+    {
+      "id": "a20",
+      "label": "Cut 20"
+    },
+    {
+      "id": "a21",
+      "label": "Cut 21"
+    },
+    {
+      "id": "a22",
+      "label": "Cut 22"
+    },
+    {
+      "id": "a23",
+      "label": "Cut 23"
+    }
+  ],
+  "b": [
+    {
+      "id": "b0",
+      "label": "Assemble 00"
+    },
+    {
+      "id": "b1",
+      "label": "Assemble 01"
+    },
+    {
+      "id": "b2",
+      "label": "Assemble 02"
+    },
+    {
+      "id": "b3",
+      "label": "Assemble 03"
+    },
+    {
+      "id": "b4",
+      "label": "Assemble 04"
+    },
+    {
+      "id": "b5",
+      "label": "Assemble 05"
+    },
+    {
+      "id": "b6",
+      "label": "Assemble 06"
+    },
+    {
+      "id": "b7",
+      "label": "Assemble 07"
+    },
+    {
+      "id": "b8",
+      "label": "Assemble 08"
+    },
+    {
+      "id": "b9",
+      "label": "Assemble 09"
+    },
+    {
+      "id": "b10",
+      "label": "Assemble 10"
+    },
+    {
+      "id": "b11",
+      "label": "Assemble 11"
+    },
+    {
+      "id": "b12",
+      "label": "Assemble 12"
+    },
+    {
+      "id": "b13",
+      "label": "Assemble 13"
+    },
+    {
+      "id": "b14",
+      "label": "Assemble 14"
+    },
+    {
+      "id": "b15",
+      "label": "Assemble 15"
+    },
+    {
+      "id": "b16",
+      "label": "Assemble 16"
+    },
+    {
+      "id": "b17",
+      "label": "Assemble 17"
+    },
+    {
+      "id": "b18",
+      "label": "Assemble 18"
+    },
+    {
+      "id": "b19",
+      "label": "Assemble 19"
+    },
+    {
+      "id": "b20",
+      "label": "Assemble 20"
+    },
+    {
+      "id": "b21",
+      "label": "Assemble 21"
+    },
+    {
+      "id": "b22",
+      "label": "Assemble 22"
+    },
+    {
+      "id": "b23",
+      "label": "Assemble 23"
+    }
+  ]
+}
