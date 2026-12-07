@@ -190,6 +190,16 @@ struct http_parser {
    */
   unsigned int upgrade : 1;
 
+  /* libhv body admission: when set by the on_headers_complete callback,
+   * http_parser_execute() returns immediately after the header block has
+   * been fully parsed (return value = number of header bytes consumed) and
+   * leaves the parser in the body/chunk state. The unconsumed tail of the
+   * input buffer is the request body suffix; the caller saves it and re-feeds
+   * it to this same parser later. This is a cooperative pause, not an error:
+   * http_errno stays HPE_OK and the header block is never re-parsed.
+   */
+  unsigned int pause_at_header_end : 1;
+
   /** PUBLIC **/
   void *data; /* A pointer to get hook to the "connection" or "socket" object */
 };

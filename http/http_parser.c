@@ -1872,6 +1872,21 @@ reexecute:
           }
         }
 
+        /* libhv body admission cooperative pause. The on_headers_complete
+         * callback armed pause_at_header_end (via parser->data). The state
+         * transitions above already moved p_state into the body/chunk state
+         * (or NEW_MESSAGE for a bodyless request), and p still points at the
+         * final LF of the header block, so (p - data) + 1 is the exact
+         * header-block length -- the offset of the first unconsumed body
+         * byte. Return that length without touching the body tail; the caller
+         * saves the suffix and re-feeds it to this same parser. This is not
+         * an error: http_errno remains HPE_OK and the resumed execute starts
+         * in the body state with the suffix as its input.
+         */
+        if (parser->pause_at_header_end) {
+          RETURN((p - data) + 1);
+        }
+
         break;
       }
 

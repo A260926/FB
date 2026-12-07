@@ -46,6 +46,8 @@ HttpHandler::HttpHandler(hio_t* io) :
     server(NULL),
     service(NULL),
     api_handler(NULL),
+    admission_state(ADMISSION_INACTIVE),
+    admission_timer(NULL),
     // for websocket
     ws_service(NULL),
     last_send_ping_time(0),
@@ -151,6 +153,14 @@ void HttpHandler::Reset() {
     resp->Reset();
     ctx = NULL;
     api_handler = NULL;
+    // A keep-alive request completed (and its admission decision was fully
+    // applied): drop the per-request admission gate so the next request starts
+    // from ADMISSION_INACTIVE. The timer is already cancelled on decision;
+    // cancel defensively in case Reset is reached through another path.
+    cancelAdmissionTimer();
+    admission_state = ADMISSION_INACTIVE;
+    admission_pending.clear();
+    admission_gate.reset();
     closeFile();
     if (writer) {
         writer->Begin();
@@ -161,6 +171,12 @@ void HttpHandler::Reset() {
 }
 
 void HttpHandler::Close() {
+    // Make sure a pending admission timeout cannot fire into a deleted handler
+    // and drop the gate so late done() posts find no current generation.
+    cancelAdmissionTimer();
+    admission_state = ADMISSION_DONE;
+    admission_gate.reset();
+
     if (writer) {
         writer->status = hv::SocketChannel::DISCONNECTED;
     }
@@ -324,6 +340,16 @@ void HttpHandler::onHeadersComplete() {
         service->GetRoute(pReq, &api_handler);
     }
 
+    // Body admission gate: runs only after headerHandler succeeded, the path
+    // safety check above passed and route selection completed. When it arms,
+    // the parser is paused at the real header boundary (inside the ongoing
+    // FeedRecvData) and none of the deferred header/body dispatch or the
+    // automatic 100-continue happens until the decision is applied.
+    if (bodyAdmissionEligible()) {
+        beginBodyAdmission();
+        return;
+    }
+
     if (api_handler && api_handler->state_handler) {
         api_handler->state_handler(context(), HP_HEADERS_COMPLETE, NULL, 0);
         return;
@@ -479,6 +505,226 @@ void HttpHandler::handleExpect100() {
     if (iter != req->headers.end() &&
         stricmp(iter->second.c_str(), "100-continue") == 0) {
         if (io) hio_write(io, HTTP_100_CONTINUE_RESPONSE, HTTP_100_CONTINUE_RESPONSE_LEN);
+    }
+}
+
+//------------------body admission (async authorization)----------------------
+bool HttpHandler::bodyAdmissionEligible() const {
+    if (!service || !service->bodyAdmission) return false;
+    // Only ordinary HTTP/1.x connections are gated. HTTP/2 has its own parser
+    // and flow control; proxy traffic (forward/reverse/CONNECT) keeps its
+    // existing streaming path; upgrades (websocket/h2c) have no upload body
+    // gate in this feature.
+    if (protocol != HttpHandler::HTTP_V1) return false;
+    if (proxy || forward_proxy || reverse_proxy || upgrade) return false;
+
+    // Expect: 100-continue (http_headers is case-insensitive).
+    auto iter = req->headers.find("Expect");
+    if (iter == req->headers.end() ||
+        stricmp(iter->second.c_str(), "100-continue") != 0) {
+        return false;
+    }
+
+    // A request body must be announced: Content-Length > 0 or chunked.
+    if (req->IsChunked()) return true;
+    return req->content_length > 0;
+}
+
+void HttpHandler::cancelAdmissionTimer() {
+    if (admission_timer) {
+        htimer_del(admission_timer);
+        admission_timer = NULL;
+    }
+}
+
+void HttpHandler::onAdmissionTimer(htimer_t* timer) {
+    HttpHandler* handler = (HttpHandler*)hevent_userdata(timer);
+    if (handler) handler->onBodyAdmissionTimeout();
+}
+
+void HttpHandler::beginBodyAdmission() {
+    // Called on the IO loop thread from onHeadersComplete(), i.e. inside the
+    // parser callback. We must not feed/write the parser here; arm the
+    // cooperative header-boundary pause and let the ongoing FeedRecvData
+    // unwind to the exact header end.
+    admission_state = ADMISSION_WAITING;
+    admission_pending.clear();
+
+    auto gate = std::make_shared<BodyAdmissionGate>();
+    gate->io = io;
+    gate->io_id = io ? hio_id(io) : 0;
+    // Sharing the EventLoop wrapper lets a done() from any thread post the
+    // transition with queueInLoop (thread-safe, holds its own functor).
+    gate->loop = ::hv::tlsEventLoopPtr();
+    admission_gate = gate;
+
+    if (parser) parser->ArmPauseAtHeaderEnd();
+
+    int timeout_ms = service->body_admission_timeout_ms;
+    if (timeout_ms <= 0) timeout_ms = 10000; // defensive default for invalid config
+    if (io) {
+        admission_timer = htimer_add(hevent_loop(io),
+                                     &HttpHandler::onAdmissionTimer,
+                                     (uint32_t)timeout_ms, 1);
+        if (admission_timer) hevent_set_userdata(admission_timer, this);
+    }
+
+    HttpContextPtr ctx = context();
+
+    // The done() handed to user code is callable from any thread and any
+    // number of times; the first effective call claims the decision and the
+    // real work is marshalled back to this IO loop. It never touches the
+    // parser/writer/hio directly from the caller's thread.
+    auto done = [gate](int code) {
+        int expected = 0;
+        if (!gate->claimed.compare_exchange_strong(expected, 1,
+                                                  std::memory_order_acq_rel)) {
+            return; // first decision wins; subsequent calls are ignored
+        }
+        gate->code = code;
+        EventLoopPtr loop = gate->loop;
+        if (!loop) return; // no loop wrapper: the gate is harmlessly dropped
+        loop->queueInLoop([gate, code]() {
+            hio_t* candidate = gate->io;
+            // Validate the exact connection generation: after disconnect /
+            // timeout close / server stop the hio slot or fd may be reused by
+            // the next connection, and the HttpHandler is gone. Never write
+            // a late decision onto a reused connection or next request.
+            if (!candidate || hio_id(candidate) != gate->io_id) return;
+            HttpHandler* handler = (HttpHandler*)hevent_userdata(candidate);
+            if (!handler || handler->admission_gate.get() != gate.get()) return;
+            handler->onBodyAdmissionDecision(code);
+        });
+    };
+
+    service->bodyAdmission(ctx, done);
+}
+
+int HttpHandler::handleHeaderBoundaryPause(const char* data, size_t len,
+                                           size_t header_len) {
+    // The parser consumed exactly the header block ([data, data+header_len)).
+    // Everything after it in this recv is the already-arrived body suffix.
+    if (header_len > len) header_len = len;
+    const char* suffix = data + header_len;
+    size_t suffix_len = len - header_len;
+
+    int pending_limit = service ? service->body_admission_pending_limit : 262144;
+    if (pending_limit <= 0) pending_limit = 262144;
+
+    if (suffix_len > (size_t)pending_limit) {
+        // Bounded-pending overflow: answer 413 and close. Do not buffer the
+        // oversized suffix and do not let the hook decision release anything.
+        hlogw("[%s:%d] body admission pending suffix %zu bytes exceeds limit %d",
+              ip, port, suffix_len, pending_limit);
+        admission_state = ADMISSION_DONE;
+        cancelAdmissionTimer();
+        sendAdmissionFinalResponse(HTTP_STATUS_PAYLOAD_TOO_LARGE);
+        // Return 0 so on_recv issues the authoritative hio_close() only after
+        // FeedRecvData has unwound (avoids destroying the handler mid-call).
+        return 0;
+    }
+
+    if (suffix_len != 0) {
+        admission_pending.append(suffix, suffix_len);
+    }
+
+    // Backpressure: stop reading the socket until the decision resumes us.
+    // Bytes beyond this recv stay in the kernel receive buffer.
+    if (io) hio_read_stop(io);
+    return (int)len;
+}
+
+void HttpHandler::onBodyAdmissionDecision(int code) {
+    // Runs on the IO loop thread (via the done() post), or directly from the
+    // loop when done was invoked synchronously but queued.
+    if (admission_state != ADMISSION_WAITING) return; // timeout/413/close won
+    cancelAdmissionTimer();
+    admission_state = ADMISSION_DONE;
+
+    if (code == 200) {
+        releaseBodyAdmission();
+    } else if (code >= 400 && code < 600) {
+        hlogi("[%s:%d] body admission rejected with %d", ip, port, code);
+        rejectBodyAdmission(code);
+    } else {
+        hlogw("[%s:%d] body admission invalid decision code %d -> 500", ip, port, code);
+        rejectBodyAdmission(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+    }
+}
+
+void HttpHandler::onBodyAdmissionTimeout() {
+    // One-shot timer: the htimer is freed right after this callback returns.
+    admission_timer = NULL;
+    if (admission_state != ADMISSION_WAITING) return;
+    hlogw("[%s:%d] body admission timeout -> 408 and close", ip, port);
+    admission_state = ADMISSION_DONE;
+    rejectBodyAdmission(HTTP_STATUS_REQUEST_TIMEOUT);
+}
+
+void HttpHandler::sendAdmissionFinalResponse(int status_code) {
+    // Final response for reject/timeout/overflow: no 100, no route dispatch,
+    // and the connection is marked close so the peer cannot pipeline another
+    // request onto the abandoned body.
+    if (!io) return;
+    keepalive = 0;
+    resp->status_code = (http_status)status_code;
+    addResponseHeaders();
+    if (resp->body.size() == 0 && req->method != HTTP_HEAD) {
+        resp->content_type = TEXT_HTML;
+        make_http_status_page((http_status)status_code, resp->body);
+    }
+    std::string msg = resp->Dump(true, true);
+    hio_write(io, msg.data(), msg.size());
+}
+
+void HttpHandler::rejectBodyAdmission(int status_code) {
+    sendAdmissionFinalResponse(status_code);
+    // hio_close drains the write queue before closing (see hio_close). The
+    // saved suffix was never fed to the parser, so the rejected body can never
+    // be parsed as the next request; the connection is closed instead.
+    if (io) hio_close(io);
+}
+
+void HttpHandler::releaseBodyAdmission() {
+    // Decision 200: back on the owning IO loop. Order is fixed by the spec:
+    // 1) send the single unique 100 Continue first;
+    // 2) deliver the deferred route HP_HEADERS_COMPLETE once (state handlers);
+    // 3) re-feed the saved suffix to the SAME parser at its paused position
+    //    and continue with subsequent socket reads in original order.
+    if (io) {
+        hio_write(io, HTTP_100_CONTINUE_RESPONSE, HTTP_100_CONTINUE_RESPONSE_LEN);
+    }
+
+    if (api_handler && api_handler->state_handler) {
+        api_handler->state_handler(context(), HP_HEADERS_COMPLETE, NULL, 0);
+    }
+
+    // Move the bounded suffix out; feeding it through the normal FeedRecvData
+    // path replays HP_BODY / HP_MESSAGE_COMPLETE and runs the route handler
+    // exactly once.
+    std::string pending;
+    pending.swap(admission_pending);
+    int nfeed = 0;
+    if (!pending.empty()) {
+        nfeed = FeedRecvData(pending.data(), pending.size());
+    }
+
+    if (nfeed < 0 || error != 0 || state == WANT_CLOSE) {
+        // Parse error or the request finished with Connection: close: let the
+        // connection close (the response, if any, was already written).
+        if (io) hio_close(io);
+        return;
+    }
+
+    if (admission_state == ADMISSION_WAITING) {
+        // A pipelined next request inside the replayed suffix armed its own
+        // admission pause and stopped reads again; leave backpressure on.
+        return;
+    }
+
+    // Resume reading the remaining body / next requests from the socket.
+    if (io && hio_is_opened(io)) {
+        hio_read_start(io);
     }
 }
 
@@ -811,6 +1057,16 @@ int HttpHandler::FeedRecvData(const char* data, size_t len) {
         }
         nfeed = parser->FeedRecvData(data, len);
         // printf("FeedRecvData %d=>%d\n", (int)len, nfeed);
+        // Body admission: the parser stopped at the real header boundary and
+        // returned the header length. The tail of this recv is the not-yet
+        // released body suffix; save it (bounded) and apply backpressure.
+        {
+            size_t header_pause_len = 0;
+            if (protocol == HttpHandler::HTTP_V1 &&
+                parser->ConsumeHeaderPause(&header_pause_len)) {
+                return handleHeaderBoundaryPause(data, len, header_pause_len);
+            }
+        }
         if (nfeed != len) {
             hloge("[%s:%d] http parse error: %s", ip, port, parser->StrError(parser->GetError()));
             error = ERR_PARSE;

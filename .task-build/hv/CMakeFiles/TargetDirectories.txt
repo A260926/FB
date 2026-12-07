@@ -1,0 +1,10 @@
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/hv_static.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/libhv_static.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/package.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/package_source.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS82B366663797U70335/attempts/20261207T174555517345Z/repo/.task-build/hv/CMakeFiles/install/strip.dir

@@ -18,8 +18,23 @@ public:
     std::string header_value; // for on_header_value
     std::string sendbuf;      // for GetSendData
 
+    // body admission: cooperative pause at the header-block boundary
+    bool        header_pause_taken;
+    size_t      header_pause_len;
+
     Http1Parser(http_session_type type = HTTP_CLIENT);
     virtual ~Http1Parser();
+
+    virtual void ArmPauseAtHeaderEnd() {
+        parser.pause_at_header_end = 1;
+    }
+
+    virtual bool ConsumeHeaderPause(size_t* header_len) {
+        if (!header_pause_taken) return false;
+        header_pause_taken = false;
+        if (header_len) *header_len = header_pause_len;
+        return true;
+    }
 
     void handle_header() {
         if (header_field.size() != 0) {
@@ -53,7 +68,16 @@ public:
     }
 
     virtual int FeedRecvData(const char* data, size_t len) {
-        return http_parser_execute(&parser, &cbs, data, len);
+        int n = (int)http_parser_execute(&parser, &cbs, data, len);
+        if (parser.pause_at_header_end) {
+            // The C parser stopped at the real header boundary and returned
+            // the exact header length. Latch it for ConsumeHeaderPause();
+            // clear the arm so a later feed resumes the body normally.
+            parser.pause_at_header_end = 0;
+            header_pause_len = (size_t)n;
+            header_pause_taken = true;
+        }
+        return n;
     }
 
     virtual int  GetState() {

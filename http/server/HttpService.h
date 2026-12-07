@@ -45,6 +45,39 @@ typedef std::function<int(const HttpContextPtr& ctx)>                           
 // NOTE: http_state_handler run on IO thread
 typedef std::function<int(const HttpContextPtr& ctx, http_parser_state state, const char* data, size_t size)> http_state_handler;
 
+/*
+ * Body admission (async authorization before the request body is released).
+ *
+ * The hook runs on the IO thread after the headerHandler chain has succeeded,
+ * the request path safety check has passed and route selection is complete,
+ * but before the server sends the automatic "100 Continue", dispatches the
+ * route's HP_HEADERS_COMPLETE/HP_BODY callbacks or the full handler, and before
+ * any body byte is appended to HttpRequest::body.
+ *
+ * Only ordinary HTTP/1.x requests carrying "Expect: 100-continue" with a
+ * non-zero Content-Length or chunked transfer encoding are gated; HTTP/2 and
+ * forward/reverse proxy traffic are never extended, and when bodyAdmission is
+ * empty the legacy headerHandler/auto-100 behavior is unchanged.
+ *
+ * @param ctx:  parsed request context (ctx->request->body is still empty)
+ * @param done: completion callback; the FIRST effective call wins and may be
+ *              invoked synchronously from the hook or from any worker thread.
+ *              The implementation marshals the decision back to the owning IO
+ *              loop, so done() must not touch the parser/writer/hio directly.
+ *              code == 200            -> send the unique 100 Continue and
+ *                                        resume the parser at the header boundary
+ *              400 <= code < 600      -> send that final status and close,
+ *                                        no 100, no body dispatch
+ *              any other value       -> rejected as 500 and closed
+ *              timeout/abandonment   -> 408 and close (see
+ *                                        body_admission_timeout_ms)
+ *
+ * Only the bounded suffix that arrived in the same recv as the headers is
+ * buffered (at most body_admission_pending_limit bytes); the rest of the
+ * upload stays in the socket with read events stopped (backpressure).
+ */
+typedef std::function<void(const HttpContextPtr& ctx, std::function<void(int)> done)> body_admission_handler;
+
 struct http_handler {
     http_sync_handler   sync_handler;
     http_async_handler  async_handler;
@@ -120,6 +153,15 @@ struct HV_EXPORT HttpService {
     http_handler        processor;
     http_handler        postprocessor;
 
+    /* Body admission: async authorization gate evaluated after headers/routing
+     * and before the body is released. Empty => feature disabled (legacy
+     * behavior). Configure body_admission_timeout_ms /
+     * body_admission_pending_limit before the server starts; they are read
+     * per gated request and must not be mutated while serving. */
+    body_admission_handler  bodyAdmission;
+    int                     body_admission_timeout_ms;    // default 10000
+    int                     body_admission_pending_limit; // default 262144 (bytes)
+
     /* API handlers */
     std::string                     base_url;
     std::shared_ptr<http_router>    router;
@@ -180,6 +222,9 @@ struct HV_EXPORT HttpService {
         file_cache_stat_interval = DEFAULT_FILE_CACHE_STAT_INTERVAL;
         file_cache_expired_time = DEFAULT_FILE_CACHE_EXPIRED_TIME;
         limit_rate = -1; // unlimited
+
+        body_admission_timeout_ms = 10000;
+        body_admission_pending_limit = 262144;
 
         enable_access_log = 1;
         enable_forward_proxy = 0;

@@ -46,6 +46,17 @@ public:
 
     virtual int GetError() = 0;
     virtual const char* StrError(int error) = 0;
+
+    // Cooperative pause at the real end of the HTTP header block (HTTP/1
+    // only, used by HttpService::bodyAdmission). Arm before feeding the
+    // buffer that completes the headers; the parser then returns the exact
+    // header-block length from FeedRecvData and keeps the body state so the
+    // unconsumed suffix can be re-fed to the same parser.
+    virtual void ArmPauseAtHeaderEnd() {}
+    // After FeedRecvData, returns true once if the parser paused at the
+    // header boundary and reports *header_len (bytes consumed through the
+    // final header line; the first body byte is at that offset).
+    virtual bool ConsumeHeaderPause(size_t* header_len) { (void)header_len; return false; }
 };
 
 typedef std::shared_ptr<HttpParser> HttpParserPtr;

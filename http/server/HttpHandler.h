@@ -1,12 +1,33 @@
 #ifndef HV_HTTP_HANDLER_H_
 #define HV_HTTP_HANDLER_H_
 
+#include <atomic>
+#include <memory>
+#include <string>
+
 #include "HttpService.h"
 #include "HttpParser.h"
 #include "FileCache.h"
 
 #include "WebSocketServer.h"
 #include "WebSocketParser.h"
+
+namespace hv { class EventLoop; }
+
+// Shared, thread-safe gate for one body-admission decision. The std::function
+// handed to HttpService::bodyAdmission owns a shared_ptr<BodyAdmissionGate>,
+// so user code may call done() from any thread even after the connection (and
+// its HttpHandler) is gone. The first call claims the decision; the actual
+// state transition is marshalled onto the owning IO loop via EventLoop.
+struct BodyAdmissionGate {
+    hio_t*                          io;            // raw, valid while the loop runs
+    uint32_t                        io_id;         // hio generation, detects fd/hio reuse
+    std::shared_ptr<hv::EventLoop> loop;          // keeps the loop wrapper reachable
+    std::atomic<int>                claimed;       // 0 -> first done() wins
+    int                             code;          // claimed decision code
+
+    BodyAdmissionGate() : io(NULL), io_id(0), claimed(0), code(0) {}
+};
 
 class HttpHandler {
 public:
@@ -60,6 +81,19 @@ public:
     HttpParserPtr           parser;
     HttpContextPtr          ctx;
     http_handler*           api_handler;
+
+    // ---- body admission (async authorization before the body) ----
+    // Admission lifecycle for the current request. Touched only on the IO
+    // loop thread (the done() closure only atomically claims the gate and
+    // posts the transition back).
+    enum AdmissionState {
+        ADMISSION_INACTIVE = 0, // no gated request in flight
+        ADMISSION_WAITING,      // hook invoked; parser paused at header boundary
+        ADMISSION_DONE,         // a terminal decision (release/reject/timeout/413) applied
+    }                       admission_state;
+    std::string             admission_pending;  // bounded unconsumed suffix bytes
+    std::shared_ptr<BodyAdmissionGate> admission_gate;
+    htimer_t*               admission_timer;
 
     // for GetSendData
     std::string             header;
@@ -150,6 +184,18 @@ private:
     // Expect: 100-continue
     void  handleExpect100();
     void  addResponseHeaders();
+
+    // body admission
+    bool  bodyAdmissionEligible() const;
+    void  beginBodyAdmission();
+    int   handleHeaderBoundaryPause(const char* data, size_t len, size_t header_len);
+    void  onBodyAdmissionDecision(int code);
+    void  onBodyAdmissionTimeout();
+    void  releaseBodyAdmission();
+    void  rejectBodyAdmission(int status_code);
+    void  sendAdmissionFinalResponse(int status_code);
+    void  cancelAdmissionTimer();
+    static void onAdmissionTimer(htimer_t* timer);
 
     // http_cb
     void onHeadersComplete();

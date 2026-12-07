@@ -33,6 +33,8 @@ Http1Parser::Http1Parser(http_session_type type) {
     state = HP_START_REQ_OR_RES;
     submited = NULL;
     parsed = NULL;
+    header_pause_taken = false;
+    header_pause_len = 0;
 }
 
 Http1Parser::~Http1Parser() {
