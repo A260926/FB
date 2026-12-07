@@ -18,6 +18,7 @@ called a [`Transform`](#transform.Transform).
 @StepResult
 @ReplaceStep
 @ReplaceAroundStep
+@MoveStep
 @AddMarkStep
 @RemoveMarkStep
 @AddNodeMarkStep

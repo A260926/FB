@@ -6,6 +6,7 @@ import {replaceStep, replaceRange, replaceRangeWith, deleteRange} from "./replac
 import {lift, wrap, setBlockType, setNodeMarkup, split, join} from "./structure"
 import {AttrStep, DocAttrStep} from "./attr_step"
 import {AddNodeMarkStep, RemoveNodeMarkStep} from "./mark_step"
+import {MoveStep} from "./move_step"
 
 /// @internal
 export let TransformError = class extends Error {}
@@ -110,6 +111,23 @@ export class Transform {
   /// Delete the content between the given positions.
   delete(from: number, to: number): this {
     return this.replace(from, to, Slice.empty)
+  }
+
+  /// Move the complete sibling nodes between `from` and `to` to
+  /// `target`, which must be a child boundary in the same parent node.
+  /// All three positions refer to the document before the move. Unlike
+  /// deleting and re-inserting the content, this keeps the moved
+  /// content intact in the position mapping.
+  moveRange(from: number, to: number, target: number): this {
+    let step = new MoveStep(from, to, target)
+    if (target == from || target == to) {
+      // A move to either edge of its own source doesn't change the
+      // document. Still validate the positions before accepting it.
+      let result = step.apply(this.doc)
+      if (result.failed) throw new TransformError(result.failed)
+      return this
+    }
+    return this.step(step)
   }
 
   /// Insert the given content at the given position.
