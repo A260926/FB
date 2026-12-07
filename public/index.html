@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>乐谱排练路线编辑器 · Rehearsal Roadmap</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 18V6h3v12H4zm5 0V6h3v12H9zm5 0V6h3v12h-3z" fill="currentColor"/><circle cx="19" cy="7" r="2.4" fill="currentColor"/></svg>
+      </span>
+      <div>
+        <h1>乐谱排练路线编辑器</h1>
+        <p class="brand-sub">原生 SVG 小节 · 反复括号 · volta 房子 · Segno / Coda · 逐次发生定位</p>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <label class="version-picker">
+        <span>版本库</span>
+        <select id="version-select" aria-label="已保存的谱面版本">
+          <option value="">（尚未加载版本）</option>
+        </select>
+        <button type="button" id="btn-open-version" class="btn">打开</button>
+      </label>
+      <input id="version-name" class="version-name-input" type="text" placeholder="版本名称" aria-label="版本名称">
+      <button type="button" id="btn-save" class="btn btn-primary">保存版本</button>
+      <button type="button" id="btn-save-as" class="btn">另存为…</button>
+      <span class="divider" aria-hidden="true"></span>
+      <button type="button" id="btn-undo" class="btn icon-btn" title="撤销 (Ctrl/⌘+Z)" disabled>↶ 撤销</button>
+      <button type="button" id="btn-redo" class="btn icon-btn" title="重做 (Ctrl/⌘+Shift+Z)" disabled>↷ 重做</button>
+    </div>
+  </header>
+
+  <div class="route-bar" id="route-bar">
+    <div class="route-provenance" id="route-provenance">尚未编译</div>
+    <div class="route-nav">
+      <button type="button" id="btn-prev" class="btn" aria-label="上一次发生">◀ 上一次</button>
+      <input type="range" id="occ-slider" min="0" max="0" value="0" step="1" aria-label="发生游标">
+      <button type="button" id="btn-next" class="btn" aria-label="下一次发生">下一次 ▶</button>
+      <span class="occ-counter" id="occ-counter">0 / 0</span>
+      <button type="button" id="btn-recompile" class="btn btn-ghost" title="按当前编辑重新编译，发生游标归零">重新编译</button>
+    </div>
+    <div class="route-status" id="route-status"></div>
+  </div>
+
+  <main class="layout">
+    <section class="score-card" aria-label="谱面视图">
+      <div id="score-scroll" class="score-scroll">
+        <svg id="score-svg" role="img" aria-label="乐谱结构 SVG：点击小节查看所有到达次数"></svg>
+      </div>
+      <div class="occ-strip-wrap">
+        <div class="occ-strip-label">发生序列（点击任意一次定位）：</div>
+        <div id="occ-strip" class="occ-strip"></div>
+      </div>
+      <div class="legend" id="legend">
+        <span><i class="sw sw-repeat"></i>反复括号</span>
+        <span><i class="sw sw-house"></i>不同遍数的房子</span>
+        <span><i class="sw sw-segno"></i>Segno</span>
+        <span><i class="sw sw-coda"></i>Coda</span>
+        <span><i class="sw sw-nav"></i>导航指令</span>
+        <span><i class="sw sw-cursor"></i>当前发生</span>
+        <span class="legend-hint">点击谱面小节查看它的全部到达次数；点击房子或事件可查看略过原因。</span>
+      </div>
+    </section>
+
+    <aside class="side-panel">
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="edit" role="tab">结构编辑</button>
+        <button type="button" class="tab" data-tab="detail" role="tab">到达详情</button>
+        <button type="button" class="tab" data-tab="events" role="tab">事件与跳过</button>
+      </nav>
+
+      <div class="tab-pane" id="tab-edit" role="tabpanel">
+        <form id="editor-form" autocomplete="off"></form>
+      </div>
+
+      <div class="tab-pane" id="tab-detail" role="tabpanel" hidden>
+        <div id="detail-body" class="detail-body">
+          <p class="muted">点击左侧谱面上的任意小节，这里会列出它在本次路线中的所有到达次数；再点某次到达，可查看当时的反复栈与进入原因。</p>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="tab-events" role="tabpanel" hidden>
+        <div class="events-toolbar">
+          <label><input type="checkbox" id="filter-skip"> 只看 ending-skip（略过房子）</label>
+        </div>
+        <div id="diagnostics" class="diagnostics"></div>
+        <ol id="events-list" class="events-list"></ol>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

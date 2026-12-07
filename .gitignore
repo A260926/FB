@@ -1,0 +1,9 @@
+# 服务运行时保存的谱面版本（由 server.mjs 自动创建）
+data/
+
+# 临时/冒烟与测试日志
+.smoke/
+.smoke-build.mjs
+*.tmp
+.taskcheck-test.log.*
+.test-log*.tmp
