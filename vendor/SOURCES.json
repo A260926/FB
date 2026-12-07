@@ -1,0 +1,9 @@
+{
+  "typescript": {
+    "version": "5.8.3",
+    "url": "https://registry.npmjs.org/typescript/-/typescript-5.8.3.tgz",
+    "archive_sha256": "72e75dbeb92c2e6eb9a34cb59d74fab5c2ee6f32a0324a89405f6165d5a08374",
+    "license": "Apache-2.0",
+    "use": "offline TypeScript transpileModule, no package install"
+  }
+}

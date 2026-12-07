@@ -1,0 +1,7 @@
+{
+  "name": "workbench-source-workspace",
+  "private": true,
+  "scripts": {
+    "test": "node tools/build.cjs && node --test test/*.test.cjs"
+  }
+}
