@@ -30,22 +30,28 @@ export class MarkerDrag extends Handler {
 			this._draggable = new Draggable(icon);
 		}
 
-		this._draggable.on({
-			dragstart: this._onDragStart,
-			predrag: this._onPreDrag,
-			drag: this._onDrag,
-			dragend: this._onDragEnd
-		}, this).enable();
+		this._wireDraggable(this._draggable);
+		this._draggable.enable();
 
 		DomEvent.on(icon, 'keydown keyup blur', this._onKey, this);
 
 		icon.classList.add('leaflet-marker-draggable');
+
+		// copies created while the handler was disabled (or a disable/enable cycle) get their drag surface
+		for (const rec of this._marker._worldCopies.values()) {
+			if (!rec.draggable) {
+				rec.drag = this;
+				rec.draggable = this.addCopyDraggable(rec.el, rec.offset);
+				rec.el.classList.add('leaflet-marker-draggable');
+			}
+		}
 	}
 
 	removeHooks() {
 		this._keyDrag = false; // disabling the Draggable below ends a keyboard drag in progress, as it does a pointer drag
 
 		this._draggable.off({
+			down: this._onDragDown,
 			dragstart: this._onDragStart,
 			predrag: this._onPreDrag,
 			drag: this._onDrag,
@@ -55,11 +61,75 @@ export class MarkerDrag extends Handler {
 		DomEvent.off(this._draggable._element, 'keydown keyup blur', this._onKey, this);
 
 		this._marker._icon?.classList.remove('leaflet-marker-draggable');
+
+		for (const rec of this._marker._worldCopies.values()) {
+			if (rec.draggable) {
+				this.removeCopyDraggable(rec.draggable);
+				rec.draggable = null;
+			}
+			rec.el.classList.remove('leaflet-marker-draggable');
+		}
+
+		this._activeDraggable = null;
+		this._marker._worldDragActive = false;
+	}
+
+	/**
+	 * Wires a Draggable's session events to this one MarkerDrag controller.
+	 * @param {Draggable} draggable
+	 */
+	_wireDraggable(draggable) {
+		draggable.on({
+			down: this._onDragDown,
+			dragstart: this._onDragStart,
+			predrag: this._onPreDrag,
+			drag: this._onDrag,
+			dragend: this._onDragEnd
+		}, this);
+	}
+
+	/**
+	 * Makes a world-copy element a drag source for the marker. Every copy Draggable shares this same
+	 * MarkerDrag session, so a drag from any copy produces exactly one set of marker drag events.
+	 * @param {HTMLElement} el
+	 * @param {number} worldOffset
+	 * @returns {Draggable}
+	 */
+	addCopyDraggable(el, worldOffset) {
+		const draggable = new Draggable(el);
+		draggable._markerWorldOffset = worldOffset;
+		this._wireDraggable(draggable);
+		draggable.enable();
+		return draggable;
+	}
+
+	/** @param {Draggable} draggable */
+	removeCopyDraggable(draggable) {
+		draggable.off({
+			down: this._onDragDown,
+			dragstart: this._onDragStart,
+			predrag: this._onPreDrag,
+			drag: this._onDrag,
+			dragend: this._onDragEnd
+		}, this).disable();
 	}
 
 	/** Returns `true` if the current or last drag moved the marker, e.g. to ignore the click that ends a drag. */
 	moved() {
-		return this._draggable?._moved;
+		return this._activeDraggable?._moved ?? this._draggable?._moved;
+	}
+
+	/** The Draggable/element currently (or last) driving the shared marker session. */
+	_activeDrag() {
+		return /** @type {Draggable} */ (this._activeDraggable || this._draggable);
+	}
+
+	/** @param {LeafletEvent} e */
+	_onDragDown(e) {
+		// Record which copy's gesture started so `moved()` answers for the element the click follows;
+		// Draggable resets `_moved` on every pointerdown, so a plain tap on another copy is not suppressed.
+		this._activeDraggable = /** @type {Draggable} */ (e.target ?? this._draggable);
+		this._activeWorldOffset = this._activeDraggable._markerWorldOffset ?? 0;
 	}
 
 	/** @param {LeafletEvent & Partial<MarkerMoveEvent>} e */
@@ -68,7 +138,8 @@ export class MarkerDrag extends Handler {
 		map = marker._map,
 		speed = this._marker.options.autoPanSpeed,
 		padding = new Point(this._marker.options.autoPanPadding),
-		icon = /** @type {HTMLElement} */ (marker._icon),
+		draggable = this._activeDrag(),
+		icon = /** @type {HTMLElement} */ (draggable._element),
 		iconPos = DomUtil.getPosition(icon),
 		bounds = map.getPixelBounds(),
 		origin = map.getPixelOrigin(),
@@ -88,10 +159,10 @@ export class MarkerDrag extends Handler {
 
 			map.panBy(movement, {animate: false});
 
-			this._draggable._newPos._add(movement);
-			this._draggable._startPos._add(movement);
+			draggable._newPos._add(movement);
+			draggable._startPos._add(movement);
 
-			DomUtil.setPosition(icon, this._draggable._newPos);
+			DomUtil.setPosition(icon, draggable._newPos);
 			this._onDrag(e);
 
 			/** @type {number} */
@@ -101,6 +172,11 @@ export class MarkerDrag extends Handler {
 
 	/** @param {DragStartEvent} e */
 	_onDragStart(e) {
+		const draggable = /** @type {Draggable} */ (e.target ?? this._draggable);
+		this._activeDraggable = draggable;
+		this._activeWorldOffset = draggable._markerWorldOffset ?? 0;
+		this._marker._worldDragActive = true;
+
 		/** @type {LatLng} */
 		this._oldLatLng = this._marker.getLatLng();
 
@@ -124,16 +200,23 @@ export class MarkerDrag extends Handler {
 	/** @param {LeafletEvent & Partial<MarkerMoveEvent>} e */
 	_onDrag(e) {
 		const marker = this._marker,
-		iconPos = DomUtil.getPosition(/** @type {HTMLElement} */ (marker._icon)),
-		latlng = marker._map.layerPointToLatLng(iconPos),
-		{alt} = this._oldLatLng;
+		draggable = this._activeDrag(),
+		iconPos = DomUtil.getPosition(/** @type {HTMLElement} */ (draggable._element)),
+		worldOffset = /** @type {number} */ (draggable._markerWorldOffset ?? 0);
+
+		// A copy at offset k renders the business position shifted by k wrap periods. Remove that shift
+		// before unprojecting so the whole-period offset is never written back into the unique LatLng.
+		const period = worldOffset ? marker._getWorldPeriod() : 0;
+		const anchorPos = worldOffset ? iconPos.subtract(new Point(worldOffset * period, 0)) : iconPos;
+		const latlng = marker._map.layerPointToLatLng(anchorPos);
+		const {alt} = this._oldLatLng;
 
 		if (alt !== undefined) { latlng.alt = alt; }
 
-		// Draggable only moved the icon and dropped its rotation
-		marker._positionElements(iconPos);
+		// Move the single business position and let the marker reposition the primary icon and every copy
+		// (the grabbed copy lands back on the pointer's position modulo pixel snapping; rotation is re-applied)
+		marker._applyDragPosition(latlng);
 
-		marker._latlng = latlng;
 		e.latlng = latlng;
 		e.oldLatLng = this._oldLatLng;
 
@@ -146,9 +229,16 @@ export class MarkerDrag extends Handler {
 	_onDragEnd(e) {
 		cancelAnimationFrame(this._panRequest);
 
+		this._marker._worldDragActive = false;
+
 		this._marker
 			.fire('moveend')
 			.fire('dragend', e);
+
+		// a natural release may have left copies outside the interval while the grabbed one was held
+		if (!e.noInertia && this._marker._map) {
+			this._marker._syncWorldCopies();
+		}
 	}
 
 	// Arrow keys move a focused marker. Holding a key down is one drag, driven through the Draggable like a pointer

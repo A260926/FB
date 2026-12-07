@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Leaflet Marker repeatWorld 示例</title>
+	<!-- 本地 Leaflet 样式；示例不加载任何瓦片或外部网络资源 -->
+	<link rel="stylesheet" href="../src/leaflet.css">
+	<style>
+		:root {
+			--blue: #1d4ed8;
+			--border: #cbd5e1;
+			--muted: #64748b;
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+			background: #f1f5f9;
+			color: #0f172a;
+		}
+		header { padding: 18px 22px 6px; }
+		h1 { font-size: 20px; margin: 0 0 6px; }
+		header p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 900px; }
+		.toolbar {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 14px;
+			margin: 14px 22px 0;
+			padding: 10px 14px;
+			background: #fff;
+			border: 1px solid #e2e8f0;
+			border-radius: 10px;
+			box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+			font-size: 13px;
+		}
+		.toolbar label { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+		.toolbar input[type="range"] { width: 180px; accent-color: var(--blue); }
+		.toolbar button {
+			font: inherit;
+			padding: 6px 12px;
+			border: 1px solid var(--border);
+			border-radius: 8px;
+			background: #f8fafc;
+			cursor: pointer;
+		}
+		.toolbar button:hover { background: #eef2ff; border-color: #93c5fd; }
+		#width-val, #status { font-variant-numeric: tabular-nums; color: #334155; }
+		#status { margin-left: auto; }
+		#map-wrap { padding: 14px 22px 0; }
+		#map {
+			height: 460px;
+			width: 1100px;
+			max-width: 100%;
+			border: 1px solid var(--border);
+			border-radius: 12px;
+			overflow: hidden;
+			background: #e6edf5;
+			box-shadow: 0 8px 24px rgba(15, 23, 42, .10);
+		}
+		/* 纯 DOM 经纬网底图（GridLayer 自定义 createTile，不发起任何网络请求） */
+		.graticule-tile {
+			border: 1px dashed rgba(29, 78, 216, .28);
+			background: rgba(255, 255, 255, .22);
+			color: rgba(29, 78, 216, .55);
+			font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+			padding: 4px 6px;
+		}
+		/* 业务标记的 DivIcon：圆形徽标，每个副本共用同一个图标样式 */
+		.wc-pin-icon { background: transparent; border: none; }
+		.wc-pin {
+			display: block;
+			width: 34px;
+			height: 34px;
+			border-radius: 50%;
+			background: radial-gradient(circle at 32% 30%, #60a5fa, #1d4ed8 70%);
+			border: 3px solid #fff;
+			box-shadow: 0 3px 10px rgba(29, 78, 216, .5);
+			position: relative;
+		}
+		.wc-pin::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+			margin: auto;
+			width: 10px;
+			height: 10px;
+			border-radius: 50%;
+			background: #fff;
+		}
+		.leaflet-marker-draggable.wc-pin-icon { cursor: grab; }
+		.leaflet-marker-dragging .wc-pin-icon { cursor: grabbing; }
+		#log {
+			margin: 14px 22px 24px;
+			padding: 10px 14px;
+			background: #0f172a;
+			color: #bae6fd;
+			border-radius: 10px;
+			font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
+			min-height: 44px;
+			white-space: pre-wrap;
+		}
+		.hint { color: var(--muted); font-size: 12px; }
+	</style>
+</head>
+<body>
+	<header>
+		<h1>Marker <code>repeatWorld</code>：低缩放宽视口里的地球副本</h1>
+		<p>
+			缩到 zoom 0、把地图拉宽后，视口会同时装下两三圈地球。开启 <code>repeatWorld</code> 的 Marker 会按横向投影周期在视口内
+			生成所有可见副本（半开区间 <code>[0, width)</code> 决定增删，平移/缩放/改宽度后即时对账，保留的副本复用 DOM）。
+			但它始终是<strong>一个 Layer</strong>：<code>getLatLng()</code>、业务监听、popup 都只有一份；点击任意副本只触发一次原 Marker 的
+			<code>click</code>，popup 在被点的那一圈打开；从任意副本拖动都只更新唯一的业务经纬度。本页底图是纯 DOM 经纬网，<strong>没有任何瓦片/网络请求</strong>。
+		</p>
+	</header>
+
+	<div class="toolbar">
+		<label>地图宽度
+			<input id="width" type="range" min="360" max="1600" step="10" value="1100" aria-label="地图宽度">
+			<span id="width-val">1100px</span>
+		</label>
+		<label><input id="repeat" type="checkbox" checked> repeatWorld</label>
+		<label><input id="draggable" type="checkbox" checked> 可拖动</label>
+		<button id="zoom-out" type="button"> zoom − </button>
+		<button id="zoom-in" type="button"> zoom + </button>
+		<button id="reset" type="button"> 重置视图/宽度 </button>
+		<span id="status" aria-live="polite"></span>
+	</div>
+
+	<div id="map-wrap">
+		<div id="map" role="region" aria-label="repeatWorld 示例地图"></div>
+	</div>
+
+	<div id="log" aria-live="polite"></div>
+	<p class="hint" style="margin:0 22px 24px;">
+		提示：可直接用真实鼠标/触摸点击任意蓝色副本并拖动；拖动到边缘会触发 autoPan；拖动宽度滑块可观察副本集合与 DOM 复用。
+		也可在控制台通过 <code>window.__wcDemo.marker.getWorldCopies()</code> 查看 <code>{worldOffset, element}</code> 列表。
+	</p>
+
+	<script type="module">
+		import * as L from '../src/Leaflet.js';
+
+		const mapEl = document.getElementById('map');
+		const widthInput = document.getElementById('width');
+		const widthVal = document.getElementById('width-val');
+		const repeatToggle = document.getElementById('repeat');
+		const dragToggle = document.getElementById('draggable');
+		const statusEl = document.getElementById('status');
+		const logEl = document.getElementById('log');
+
+		function log(message) {
+			const time = new Date().toLocaleTimeString('zh-CN', {hour12: false});
+			logEl.textContent = `[${time}] ${message}\n` + logEl.textContent;
+			const lines = logEl.textContent.split('\n').filter(Boolean);
+			logEl.textContent = lines.slice(0, 8).join('\n');
+		}
+
+		// Offline graticule "basemap": one bordered div per GridLayer tile, no image/network at all.
+		class Graticule extends L.GridLayer {
+			createTile(coords) {
+				const tile = document.createElement('div');
+				tile.className = 'graticule-tile';
+				tile.textContent = `tile ${coords.z}/${coords.x}/${coords.y}`;
+				return tile;
+			}
+		}
+
+		const map = new L.LeafletMap(mapEl, {
+			center: [0, 0],
+			zoom: 0,
+			minZoom: 0,
+			maxZoom: 4,
+			zoomAnimation: false,
+			fadeAnimation: false,
+			markerZoomAnimation: false,
+			attributionControl: false,
+			zoomControl: false,
+			worldCopyJump: false
+		});
+		new Graticule({tileSize: 256}).addTo(map);
+
+		// The single business marker. Every blue circle in the viewport is one of its copies.
+		const popupBody = document.createElement('div');
+		popupBody.innerHTML =
+			'<strong>业务标记（唯一 Marker Layer）</strong>' +
+			'<div id="popup-latlng" style="margin-top:4px;font-variant-numeric:tabular-nums;"></div>' +
+			'<div style="margin-top:4px;color:#64748b;font-size:12px;">popup 固定在点击时所在的世界圈，setLatLng 后仍保持该偏移。</div>';
+
+		const marker = new L.Marker([0, 0], {
+			icon: new L.DivIcon({
+				className: 'wc-pin-icon',
+				html: '<span class="wc-pin"></span>',
+				iconSize: [34, 34],
+				iconAnchor: [17, 17],
+				popupAnchor: [0, -20]
+			}),
+			repeatWorld: true,
+			draggable: true,
+			autoPan: true,
+			autoPanPadding: [48, 48],
+			title: '业务标记（所有副本都是它的 DOM 副本）'
+		}).addTo(map);
+		marker.bindPopup(popupBody, {offset: [0, 0], maxWidth: 280});
+
+		const popupLatLng = popupBody.querySelector('#popup-latlng');
+
+		function formatLatLng(latlng) {
+			return `lat ${latlng.lat.toFixed(2)}, lng ${latlng.lng.toFixed(2)}`;
+		}
+
+		function refreshStatus(clickedOffset) {
+			const copies = marker.getWorldCopies();
+			const offsets = copies.map(c => c.worldOffset).join(', ');
+			popupLatLng.textContent = `getLatLng() → ${formatLatLng(marker.getLatLng())}`;
+			statusEl.textContent =
+				`getLatLng=(${marker.getLatLng().lat.toFixed(1)}, ${marker.getLatLng().lng.toFixed(1)}) · ` +
+				`可见副本 offsets=[${offsets}] · markerPane 子节点=${map.getPane('markerPane').children.length}` +
+				(clickedOffset !== undefined ? ` · 最近点击圈=${clickedOffset}` : '');
+		}
+
+		marker.on('click', event => {
+			const sourceEl = event.originalEvent?.target?.closest?.('[data-world-offset]');
+			const offset = sourceEl?.getAttribute('data-world-offset') ?? '0';
+			log(`click 副本 worldOffset=${offset}；event.target === marker: ${event.target === marker}；marker 仍只有一个 getLatLng()`);
+			refreshStatus(Number(offset));
+		});
+		marker.on('movestart', () => log('marker movestart / dragstart（整次拖动只有一组）'));
+		marker.on('moveend', () => log('marker moveend / dragend'));
+		marker.on('dragend', () => {
+			log(`拖动结束：业务经纬度=${formatLatLng(marker.getLatLng())}（不含整圈偏移），副本已随动`);
+			refreshStatus();
+		});
+		marker.on('move', () => { popupLatLng.textContent = `getLatLng() → ${formatLatLng(marker.getLatLng())}`; });
+
+		map.on('move zoom resize', () => refreshStatus());
+
+		widthInput.addEventListener('input', () => {
+			mapEl.style.width = `${widthInput.value}px`;
+			widthVal.textContent = `${widthInput.value}px`;
+			map.invalidateSize();
+			refreshStatus();
+		});
+
+		repeatToggle.addEventListener('change', () => {
+			// `_syncWorldCopies` reads the option on every reconciliation, so toggling it live works.
+			marker.options.repeatWorld = repeatToggle.checked;
+			marker.update();
+			log(`repeatWorld 已${repeatToggle.checked ? '开启：按视口区间显示所有副本' : '关闭：只保留主图标'}`);
+			refreshStatus();
+		});
+
+		dragToggle.addEventListener('change', () => {
+			if (dragToggle.checked) {
+				marker.dragging.enable();
+				log('marker.dragging.enable()');
+			} else {
+				marker.dragging.disable();
+				log('marker.dragging.disable()：副本不再响应拖动（地图仍可平移）');
+			}
+		});
+
+		document.getElementById('zoom-in').addEventListener('click', () => map.zoomIn());
+		document.getElementById('zoom-out').addEventListener('click', () => map.zoomOut());
+		document.getElementById('reset').addEventListener('click', () => {
+			widthInput.value = '1100';
+			mapEl.style.width = '1100px';
+			widthVal.textContent = '1100px';
+			map.invalidateSize();
+			map.setView([0, 0], 0);
+			log('已重置宽度与视图');
+			refreshStatus();
+		});
+
+		// Exposed for automated browser checks (real PointerEvent / layout / popup verification).
+		window.__wcDemo = {map, marker, L, Graticule, getCopies: () => marker.getWorldCopies()};
+
+		refreshStatus();
+		log('示例就绪：低 zoom 宽视口下应看到多个蓝色副本；点击/拖动任意一个试试。');
+	</script>
+</body>
+</html>
