@@ -243,6 +243,59 @@ Parent template can define several named blocks and child template can modify th
             div#main
                 p Some content here
 
+Components, Recursion and Content Slots
+
+Mixins can call themselves directly or through other mixins. Such component
+calls are compiled to named html/template templates and invoked at runtime,
+so recursion is never expanded at compile time and a runtime if condition can
+terminate it:
+
+    mixin countdown($n)
+        if $n > 0
+            span #{$n}
+            +countdown($n - 1)
+
+    +countdown(3)
+
+A shell mixin can expose named content slots. Inside a mixin definition a slot
+is invoked with "yield name(arguments)":
+
+    mixin frame($title)
+        section
+            yield content($title)
+
+The caller supplies slot bodies in the indented block of the mixin call with
+"fill name(parameters)":
+
+    $prefix = "outer"
+    +frame("B")
+        fill content($label)
+            p #{$prefix + ":" + $label}
+
+The fill's free variables resolve in the caller lexical environment (so the
+example renders outer:B even though frame assigns its own $prefix), while the
+fill parameters are bound to the current yield arguments, which are evaluated
+on every yield execution. Unfilled slots produce no output; multiple named
+slots and repeated yields are supported. Argument lists are split with a
+quote- and nesting-aware parser, so commas in strings and nested calls are
+handled correctly.
+
+Compile-time checks (each reported as an Amber Error with filename, line,
+column and length) enforce that fill only appears directly in a mixin call
+block, yield only inside a mixin definition, that all yields of one slot name
+in a mixin share their arity, that calls only fill slots declared by the
+mixin, that slots are filled at most once per call and that fill parameter
+counts match the yield arity.
+
+Compiler.MixinDepthLimit bounds the simultaneously active component layers
+per Execute: 0 uses DefaultMixinDepthLimit (64), a positive value sets the
+limit (entering layer N+1 returns an execution error carrying the component
+call chain), and a negative value is a compile error. Depth, slot bindings and
+errors are per Execute, so one compiled template is safe for concurrent
+Execute calls. Component and slot boundaries are native html/template
+template actions, preserving contextual escaping in text, attribute, URL and
+script contexts.
+
 License
 (The MIT License)
 

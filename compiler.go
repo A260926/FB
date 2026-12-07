@@ -42,8 +42,9 @@ const (
 // Compiler is the main interface of Amber Template Engine.
 // In order to use an Amber template, it is required to create a Compiler and
 // compile an Amber source to native Go template.
+//
 //	compiler := amber.New()
-// 	// Parse the input file
+//	// Parse the input file
 //	err := compiler.ParseFile("./input.amber")
 //	if err == nil {
 //		// Compile input file to Go template
@@ -63,6 +64,18 @@ type Compiler struct {
 	buffer       *bytes.Buffer
 	tempvarIndex int
 	mixins       map[string]*parser.Mixin
+
+	// MixinDepthLimit is the maximum number of simultaneously active runtime
+	// component (mixin) layers for a single Execute of the compiled template.
+	// A value of 0 selects the default (DefaultMixinDepthLimit, 64); a positive
+	// value sets the limit for this compilation; negative values are rejected
+	// at compile time. Loop iterations do not count toward the limit.
+	MixinDepthLimit int
+
+	// plan and genMode drive component/slot code generation and are only
+	// valid during CompileWriter.
+	plan    *componentPlan
+	genMode componentGenMode
 }
 
 // New creates and initialize a new Compiler.
@@ -335,7 +348,20 @@ func (c *Compiler) CompileWriter(out io.Writer) (err error) {
 		}
 	}()
 
+	if c.MixinDepthLimit < 0 {
+		panic(fmt.Sprintf("Amber Error: Compiler.MixinDepthLimit must be a non-negative integer (0 selects the default of %d), got %d",
+			DefaultMixinDepthLimit, c.MixinDepthLimit))
+	}
+
 	c.buffer = new(bytes.Buffer)
+
+	// Analyze the component/slot graph, validate all new syntax rules and
+	// emit the runtime component and slot defines first.
+	plan := c.buildComponentPlan()
+	c.emitComponentTemplates(plan)
+	c.writeRuntimePrologue()
+	c.genMode = genMain
+
 	c.visit(c.node)
 
 	if c.buffer.Len() > 0 {
@@ -399,6 +425,10 @@ func (c *Compiler) visit(node parser.Node) {
 		c.visitMixin(node.(*parser.Mixin))
 	case *parser.MixinCall:
 		c.visitMixinCall(node.(*parser.MixinCall))
+	case *parser.Fill:
+		c.visitFill(node.(*parser.Fill))
+	case *parser.Yield:
+		c.visitYield(node.(*parser.Yield))
 	}
 }
 
@@ -732,12 +762,12 @@ func (c *Compiler) visitExpression(outerexpr ast.Expr) string {
 			name := expr.Name
 			if len(name) >= len(dollar) && name[:len(dollar)] == dollar {
 				if name == dollar {
-					stack.PushFront(`.`)
+					stack.PushFront(c.rootData())
 				} else {
 					stack.PushFront(`$` + expr.Name[len(dollar):])
 				}
 			} else {
-				stack.PushFront(`.` + expr.Name)
+				stack.PushFront(c.rootField(expr.Name))
 			}
 		case *ast.SelectorExpr:
 			se := expr
@@ -837,8 +867,28 @@ func (c *Compiler) visitMixinCall(mixinCall *parser.MixinCall) {
 		))
 	}
 
+	// Component mixins (recursive or declaring content slots) are compiled to
+	// named templates and invoked through the runtime component machinery.
+	if c.plan != nil && c.plan.component[mixinCall.Name] {
+		c.visitComponentCall(mixinCall)
+		return
+	}
+
 	for i, arg := range mixin.Args {
 		c.write(fmt.Sprintf(`{{%s := %s}}`, arg, c.visitRawInterpolation(mixinCall.Args[i])))
 	}
 	c.visitBlock(mixin.Block)
+
+	// A call block parsed for a plain mixin keeps the historical behavior of
+	// an indented sibling block: its ordinary content is rendered after the
+	// inlined mixin body. Fill nodes are only valid for component calls and
+	// are handled by the component path / validation.
+	if mixinCall.Block != nil {
+		for _, child := range mixinCall.Block.Children {
+			if _, ok := child.(*parser.Fill); ok {
+				continue
+			}
+			c.visit(child)
+		}
+	}
 }

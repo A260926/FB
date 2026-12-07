@@ -200,6 +200,10 @@ func (p *Parser) parse() Node {
 		return p.parseMixin()
 	case tokMixinCall:
 		return p.parseMixinCall()
+	case tokFill:
+		return p.parseFill()
+	case tokYield:
+		return p.parseYield()
 	}
 
 	panic(fmt.Sprintf("Unexpected token: %d", p.currenttoken.Kind))
@@ -457,10 +461,39 @@ func (p *Parser) parseMixin() *Mixin {
 }
 
 func (p *Parser) parseMixinCall() *MixinCall {
+	pos := p.pos()
 	tok := p.expect(tokMixinCall)
 	mixinCall := newMixinCall(tok.Value, tok.Data["Args"])
-	mixinCall.SourcePosition = p.pos()
+	mixinCall.SourcePosition = pos
+
+	// An indented block after a mixin call carries the fill declarations
+	// (content slots) for the call. It is parsed as the call's own block.
+	if p.currenttoken.Kind == tokIndent {
+		mixinCall.Block = p.parseBlock(mixinCall)
+	}
+
 	return mixinCall
+}
+
+func (p *Parser) parseFill() *Fill {
+	pos := p.pos()
+	tok := p.expect(tokFill)
+	fill := newFill(tok.Value, SplitArgs(tok.Data["Args"]))
+	fill.SourcePosition = pos
+
+	if p.currenttoken.Kind == tokIndent {
+		fill.Block = p.parseBlock(fill)
+	}
+
+	return fill
+}
+
+func (p *Parser) parseYield() *Yield {
+	pos := p.pos()
+	tok := p.expect(tokYield)
+	yield := newYield(tok.Value, SplitArgs(tok.Data["Args"]))
+	yield.SourcePosition = pos
+	return yield
 }
 
 func findTopmostParentWithNamedBlock(p *Parser, name string) *Parser {

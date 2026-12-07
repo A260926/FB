@@ -230,6 +230,103 @@ Template data, variables, expressions, etc., can all be passed as arguments:
 
     +link(GoogleUrl, $googleTitle, "Check out " + $googleTitle)
 
+### Recursive Components and Content Slots
+
+Mixins that call themselves (directly or through another mixin) are compiled
+as runtime components instead of being expanded at compile time, so a
+directory-tree style component can recurse over runtime data and stop with a
+runtime `if`:
+
+    mixin countdown($n)
+        if $n > 0
+            span #{$n}
+            +countdown($n - 1)
+
+    +countdown(3)
+
+produces three spans with `3`, `2`, `1`. Recursion depth is bounded per
+`Execute` call by `Compiler.MixinDepthLimit` (see below); loop iterations are
+not counted as recursion layers.
+
+A shell component can also receive content written by its caller through
+**named content slots**. A slot is declared inside a mixin definition with
+`yield <slot>(<arguments>)`:
+
+    mixin frame($title)
+        section
+            yield content($title)
+
+The caller fills a slot in the indented block of the mixin call with
+`fill <slot>(<parameters>)`:
+
+    $prefix = "outer"
+    +frame("B")
+        fill content($label)
+            p #{$prefix + ":" + $label}
+
+The example above renders `<section><p>outer:B</p></section>`. The free
+variables of a fill block come from the **caller's lexical environment**
+(the `$prefix` is `outer`, even though `frame` assigns its own local
+`$prefix = "inner"`); the fill's parameters are bound positionally to the
+arguments of each `yield`, which are evaluated fresh on every yield
+execution. A slot that is not filled produces no output; a component may
+declare several named slots and each slot may be yielded any number of
+times.
+
+Argument lists for `fill` and `yield` (and mixin calls) are parsed with a
+quote- and nesting-aware splitter, so commas inside strings, parentheses and
+nested function calls are handled correctly:
+
+    fill content($a, $b)
+        p #{$a} | #{$b}
+
+    +box("hello, world")
+        fill content($label)
+            p #{$label}
+
+#### Slot rules and error locations
+
+The compiler checks the component/slot contract while compiling and reports
+an `Amber Error` with the Amber file name (when the template was loaded from a
+file or parsed with a name), line, column and token length, for example:
+
+    Amber Error in <templates/frame.amber>: duplicate fill for slot "content"
+    in call to mixin "frame" - Line: 9, Column: 3, Length: 20
+
+The enforced rules are:
+
+- `fill` may only appear as a direct child of the indented block of a mixin
+  call; `yield` may only appear inside a mixin definition.
+- Within one mixin, the first `yield` of a slot name declares its parameter
+  count; every later `yield` of the same slot must pass the same number of
+  arguments.
+- A call may only `fill` slot names that are yielded by the target mixin.
+- Each slot may be filled at most once per call.
+- The number of `fill` parameters must match the arity declared by the
+  `yield`.
+
+#### Recursion depth limit
+
+`Compiler.MixinDepthLimit` bounds the number of simultaneously active
+component (mixin) layers for one `Execute` of the compiled template:
+
+- `0` (the default) means `DefaultMixinDepthLimit` (`64`).
+- A positive value sets the maximum allowed active layers for that
+  compilation; exactly `N` layers may succeed, and entering layer `N+1`
+  fails at execution time with an error containing the component call chain,
+  e.g. `component call chain: tree -> tree -> tree`.
+- A negative value is rejected at compile time.
+
+The limit, slot bindings and depth counters live in per-`Execute` runtime
+state, so the same compiled `*template.Template` can be executed concurrently
+with independent results. All component and slot output is emitted through
+the single `html/template` parse (`{{define}}`/`{{template}}`), so text,
+attribute, URL and script contexts keep their normal contextual escaping; no
+`template.HTML` bypass is used.
+
+A runnable directory-tree example with a shell component and content slot is
+in `examples/components` (`go run ./examples/components`).
+
 ### Imports
 
 A template can import other templates using `import`:

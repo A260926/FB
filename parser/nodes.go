@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -238,16 +237,10 @@ type Mixin struct {
 func newMixin(name, args string) *Mixin {
 	mixin := new(Mixin)
 	mixin.Name = name
-
-	delExp := regexp.MustCompile(`,\s`)
-	mixin.Args = delExp.Split(args, -1)
+	mixin.Args = SplitArgs(args)
 
 	for i := 0; i < len(mixin.Args); i++ {
 		mixin.Args[i] = strings.TrimSpace(mixin.Args[i])
-		if mixin.Args[i] == "" {
-			mixin.Args = append(mixin.Args[:i], mixin.Args[i+1:]...)
-			i--
-		}
 	}
 
 	return mixin
@@ -255,31 +248,51 @@ func newMixin(name, args string) *Mixin {
 
 type MixinCall struct {
 	SourcePosition
-	Name string
-	Args []string
+	UID   int
+	Name  string
+	Args  []string
+	Block *Block
 }
 
 func newMixinCall(name, args string) *MixinCall {
 	mixinCall := new(MixinCall)
 	mixinCall.Name = name
-
-	if args != "" {
-		const t = "%s"
-		quoteExp := regexp.MustCompile(`"(.*?)"`)
-		delExp := regexp.MustCompile(`,\s`)
-
-		quotes := quoteExp.FindAllString(args, -1)
-		replaced := quoteExp.ReplaceAllString(args, t)
-		mixinCall.Args = delExp.Split(replaced, -1)
-
-		qi := 0
-		for i, arg := range mixinCall.Args {
-			if arg == t {
-				mixinCall.Args[i] = quotes[qi]
-				qi++
-			}
-		}
-	}
-
+	mixinCall.Args = SplitArgs(args)
 	return mixinCall
+}
+
+// Fill declares a named content slot binding inside the indented block of a
+// MixinCall. Params are the slot's formal parameter names (for example "$label").
+// Its Block is the caller supplied slot body, rendered when a matching Yield
+// is executed by the component.
+type Fill struct {
+	SourcePosition
+	UID    int
+	Name   string
+	Params []string
+	Block  *Block
+}
+
+func newFill(name string, params []string) *Fill {
+	fill := new(Fill)
+	fill.Name = name
+	fill.Params = params
+	return fill
+}
+
+// Yield invokes a named content slot from within a Mixin definition. Args are
+// raw Amber expressions evaluated on every execution of the yield site and
+// passed positionally to the Fill's formal parameters.
+type Yield struct {
+	SourcePosition
+	UID  int
+	Name string
+	Args []string
+}
+
+func newYield(name string, args []string) *Yield {
+	yield := new(Yield)
+	yield.Name = name
+	yield.Args = args
+	return yield
 }

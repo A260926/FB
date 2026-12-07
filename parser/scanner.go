@@ -29,6 +29,8 @@ const (
 	tokExtends
 	tokMixin
 	tokMixinCall
+	tokFill
+	tokYield
 )
 
 const (
@@ -113,6 +115,14 @@ func (s *scanner) Next() *token {
 		}
 
 		if tok := s.scanMixinCall(); tok != nil {
+			return tok
+		}
+
+		if tok := s.scanFill(); tok != nil {
+			return tok
+		}
+
+		if tok := s.scanYield(); tok != nil {
 			return tok
 		}
 
@@ -435,6 +445,31 @@ func (s *scanner) scanMixinCall() *token {
 	if sm := rgxMixinCall.FindStringSubmatch(s.buffer); len(sm) != 0 {
 		s.consume(len(sm[0]))
 		return &token{tokMixinCall, sm[1], map[string]string{"Args": sm[3]}}
+	}
+
+	return nil
+}
+
+// rgxSlotDeclaration matches "fill slotName(argList)" and "yield slotName(argList)".
+// The greedy final group captures the argument list up to the last closing
+// parenthesis on the line, so nested calls and parenthesized expressions are
+// preserved for SplitArgs.
+var rgxFill = regexp.MustCompile(`^fill\s+([A-Za-z_-]+\w*)\s*\((.*)\)\s*$`)
+var rgxYield = regexp.MustCompile(`^yield\s+([A-Za-z_-]+\w*)\s*\((.*)\)\s*$`)
+
+func (s *scanner) scanFill() *token {
+	if sm := rgxFill.FindStringSubmatch(s.buffer); len(sm) != 0 {
+		s.consume(len(sm[0]))
+		return &token{tokFill, sm[1], map[string]string{"Args": sm[2]}}
+	}
+
+	return nil
+}
+
+func (s *scanner) scanYield() *token {
+	if sm := rgxYield.FindStringSubmatch(s.buffer); len(sm) != 0 {
+		s.consume(len(sm[0]))
+		return &token{tokYield, sm[1], map[string]string{"Args": sm[2]}}
 	}
 
 	return nil
