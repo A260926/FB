@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Merged grid navigation</title><link rel="stylesheet" href="../styles/xspreadsheet.css">
+<style>body{margin:24px;font:16px sans-serif}pre{white-space:pre-wrap}</style>
+<p>Use arrows, Tab and Enter around B2:C3 and E2:E4. Paste TSV from the clipboard. The readout shows the physical active coordinate and merge ranges.</p><pre id="state"></pre>
+<script type="module">import {createGrid} from './workbench.mjs';window.rig=createGrid();function show(){document.querySelector('#state').textContent=JSON.stringify({active:[rig.data.selector.ri,rig.data.selector.ci],range:rig.data.selector.range.toString(),merges:rig.data.merges.getData(),rows:rig.data.rows.getData()},null,2);}rig.grid.on('cell-selected',show);rig.grid.change(show);show();</script>
