@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>Text Mask browser baseline</title>
+<body><pre id="result" data-status="running"></pre><div id="inputs"></div>
+<script type="module">
+import maskInput from '../vanilla/src/vanillaTextMask.js';
+const result = document.querySelector('#result');
+const observations = [];
+const mask = () => [/\d/, /\d/, '-', /\d/, /\d/, '-', /\d/, /\d/];
+function equal(actual, expected, message) {
+  if (actual !== expected) throw new Error(`${message}: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`);
+}
+function setup(config = {}, value = '') {
+  const inputElement = document.createElement('input'); inputElement.value = value;
+  document.querySelector('#inputs').append(inputElement); inputElement.focus();
+  const controller = maskInput({inputElement, mask: mask(), ...config});
+  return {input: inputElement, controller};
+}
+function inputEvent(input, value, caret, inputType) {
+  input.value = value; input.setSelectionRange(caret, caret);
+  input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType}));
+}
+try {
+  {
+    const {input, controller} = setup();
+    inputEvent(input, '1', 1, 'insertText');
+    equal(input.value, '1_-__-__', 'typing value'); equal(input.selectionStart, 1, 'typing caret');
+    equal(input.selectionEnd, 1, 'typing collapsed');
+    observations.push('OBS typing=1_-__-__;caret=1'); controller.destroy();
+  }
+  {
+    const {input, controller} = setup();
+    inputEvent(input, '123456', 6, 'insertFromPaste');
+    equal(input.value, '12-34-56', 'paste value'); equal(input.selectionEnd, 8, 'paste caret');
+    equal(controller.textMaskInputElement.state.previousConformedValue, input.value, 'paste state');
+    observations.push('OBS paste=12-34-56;caret=8'); controller.destroy();
+  }
+  {
+    const {input, controller} = setup({pipe: value => value.startsWith('99') ? false : value}, '123456');
+    equal(input.value, '12-34-56', 'initial pipe accepted');
+    inputEvent(input, '993456', 2, 'insertFromPaste');
+    equal(input.value, '12-34-56', 'pipe rejected value');
+    equal(controller.textMaskInputElement.state.previousConformedValue, input.value, 'pipe rejected state');
+    observations.push('OBS pipe-reject=12-34-56;state=12-34-56'); controller.destroy();
+  }
+  {
+    const {input, controller} = setup(); controller.destroy();
+    inputEvent(input, 'abc', 3, 'insertText'); equal(input.value, 'abc', 'destroy listener removed');
+    observations.push('OBS destroy=listener-removed');
+  }
+  result.textContent = observations.join('\n'); result.dataset.status = 'passed';
+} catch (error) {
+  result.textContent = observations.concat(error.stack).join('\n'); result.dataset.status = 'failed';
+}
+</script>
