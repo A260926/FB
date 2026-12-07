@@ -1,0 +1,1 @@
+<% layout('./shell') %><%~ include('./parts/node', {node:it.tree}) %>

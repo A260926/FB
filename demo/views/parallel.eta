@@ -1,0 +1,3 @@
+<% const left = includeAsync('./parts/async-leaf', {name:'left'}); %>
+<% const right = includeAsync('./parts/async-leaf', {name:'right'}); %>
+<%~ (await Promise.all([left, right])).join('|') %>

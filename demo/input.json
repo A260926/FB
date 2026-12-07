@@ -1,0 +1,1 @@
+{"request":"A","tree":{"label":"Root","children":[{"label":"A","children":[{"label":"A1"}]},{"label":"B"}]},"parallel":[{"name":"left","release":2},{"name":"right","release":1}],"sharedFailure":"same Error object in two branches"}

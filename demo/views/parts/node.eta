@@ -1,0 +1,1 @@
+<%= it.node.label %><% for (const child of it.node.children || []) { %>[<%~ include('./node', {node:child}) %>]<% } %>
