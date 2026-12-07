@@ -1,6 +1,6 @@
 // MIT. Consume the requested keyed object selection through normal bindings.
 import assert from 'node:assert/strict';
-document.body.innerHTML='<div id="consumer"><select data-bind="options: rows, optionsText: \"name\", optionsKey: \"id\", value: selected"></select></div>';
+document.body.innerHTML='<div id="consumer"><select data-bind="options: rows, optionsText: \'name\', optionsKey: \'id\', value: selected"></select></div>';
 const first={id:1,name:'first'},second={id:2,name:'old'};
 const model={rows:ko.observableArray([first,second]),selected:ko.observable(second)};
 const root=document.querySelector('#consumer');let seen=[];

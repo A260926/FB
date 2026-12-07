@@ -83,6 +83,24 @@ ko.bindingHandlers['value'] = {
         } else {
             updateFromModel = function () {
                 var newValue = ko.utils.unwrapObservable(valueAccessor());
+
+                if (tagName === "select" && !element.multiple) {
+                    // When the options binding uses optionsKey, selection is identified by the key
+                    // rather than object identity. The catalog's current object is authoritative.
+                    var keyedPlan = ko.bindingHandlers['options'].resolveKeyedValue(element, allBindings, newValue);
+                    if (keyedPlan) {
+                        ko.bindingHandlers['options'].applyKeyedPlan(element, keyedPlan);
+                        if (keyedPlan.writeValue) {
+                            // Hand the catalog's current object to the model in a single write, and
+                            // don't let that write re-enter this computed.
+                            ko.dependencyDetection.ignore(function () {
+                                ko.expressionRewriting.writeValueToProperty(valueAccessor(), allBindings, 'value', keyedPlan.value, true);
+                            });
+                        }
+                        return;
+                    }
+                }
+
                 var elementValue = ko.selectExtensions.readValue(element);
 
                 if (elementValueBeforeEvent !== null && newValue === elementValueBeforeEvent) {

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Knockout 按键对象选择 / Keyed object selection</title>
+<style>
+    body { font-family: -apple-system, "Segoe UI", sans-serif; margin: 2rem; color: #222; }
+    h1 { font-size: 1.35rem; }
+    h2 { font-size: 1rem; margin-top: 1.5rem; }
+    label { display: inline-block; min-width: 7rem; }
+    select { min-width: 16rem; padding: .25rem; }
+    select[multiple] { min-height: 7rem; vertical-align: top; }
+    button { margin: .25rem .4rem .25rem 0; padding: .3rem .7rem; cursor: pointer; }
+    code { background: #f2f2f2; padding: .1rem .3rem; border-radius: 3px; }
+    #log { margin-top: .75rem; padding: .5rem; border: 1px solid #ddd; height: 10rem; overflow: auto;
+           font: 12px/1.5 ui-monospace, Menlo, monospace; background: #fafafa; white-space: pre-wrap; }
+    .hint { color: #666; font-size: .85rem; }
+</style>
+</head>
+<body>
+<h1>按键的对象选择 / Keyed object selection</h1>
+<p class="hint">
+    同一个目录，单选和多选都用 <code>optionsKey: 'id'</code>。
+    <code>value</code> / <code>selectedOptions</code> 保存完整对象；刷新目录后按键换成新对象，不降成 ID。
+</p>
+
+<div id="app">
+    <h2>单选 / Single select</h2>
+    <label>业务记录</label>
+    <select data-bind="options: catalog, optionsText: 'name', optionsKey: 'id',
+                       value: single, optionsCaption: '（空）'"></select>
+    <div>当前 name：<strong data-bind="text: single() ? single().name : '（空）'"></strong></div>
+
+    <h2>多选 / Multiple select</h2>
+    <label>业务记录</label>
+    <select multiple data-bind="options: catalog, optionsText: 'name', optionsKey: 'id',
+                               selectedOptions: multiple"></select>
+    <div>当前选中 name：<strong data-bind="text: multipleNames"></strong></div>
+
+    <h2>目录操作 / Catalog actions</h2>
+    <button data-bind="click: refreshReordered">换序刷新 / Refresh reordered</button>
+    <button data-bind="click: deleteTwo">删除 id=2</button>
+    <button data-bind="click: restoreTwo">恢复 id=2</button>
+    <button data-bind="click: resetLog">清空通知记录</button>
+
+    <h2>value 通知记录 / value notifications</h2>
+    <div id="log" data-bind="text: logText"></div>
+</div>
+
+<script src="/task_support/knockout.js"></script>
+<script>
+(function () {
+    var catalog = [
+        { id: 1, name: '旧一' },
+        { id: 2, name: '旧二' },
+        { id: 3, name: '旧三' }
+    ];
+    var selected = catalog[1];             // id=2
+
+    var generation = 0;
+    var viewModel = {
+        catalog: ko.observableArray(catalog),
+        single: ko.observable(selected),
+        multiple: ko.observableArray([catalog[1], catalog[0]]),   // [id=2, id=1]
+        logged: ko.observableArray([])
+    };
+
+    viewModel.multipleNames = ko.computed(function () {
+        return viewModel.multiple().map(function (item) { return item.name; }).join(', ') || '（无）';
+    });
+    viewModel.logText = ko.computed(function () {
+        var entries = viewModel.logged();
+        return entries.length ? entries.join('\n') : '（还没有 value 通知）';
+    });
+
+    function record(entry) {
+        viewModel.logged.push(entry);
+        if (viewModel.logged().length > 50)
+            viewModel.logged.shift();
+    }
+
+    // A subscription on the model is the honest way to show that exactly one final object is
+    // delivered per refresh, and that an optionsText rebuild writes nothing.
+    viewModel.single.subscribe(function (value) {
+        record('value -> ' + (value ? '#' + value.id + ' ' + value.name : '（空）'));
+    });
+
+    function rebuild(names, order) {
+        generation++;
+        var byId = {};
+        catalog.forEach(function (item) { byId[item.id] = item; });
+        var fresh = order.map(function (id) {
+            var current = byId[id];
+            return { id: id, name: (names[id] || current.name) + ' v' + generation };
+        });
+        byId = null;
+        return fresh;
+    }
+
+    viewModel.refreshReordered = function () {
+        // Replace the whole array with new objects in a different order. Selection is kept by id
+        // and every model reference is handed over to the new catalog object.
+        var fresh = rebuild({ 1: '新一', 2: '新二', 3: '新三' }, [3, 2, 1]);
+        viewModel.catalog(fresh);
+    };
+
+    viewModel.deleteTwo = function () {
+        var fresh = viewModel.catalog().filter(function (item) { return item.id !== 2; });
+        viewModel.catalog(fresh);
+    };
+
+    viewModel.restoreTwo = function () {
+        var current = viewModel.catalog();
+        if (current.some(function (item) { return item.id === 2; }))
+            return;
+        // Restoring the option must not resurrect the deleted selection in the multi-select.
+        viewModel.catalog(current.concat([{ id: 2, name: '恢复的旧二' }]));
+    };
+
+    viewModel.resetLog = function () {
+        viewModel.logged([]);
+    };
+
+    ko.applyBindings(viewModel, document.getElementById('app'));
+})();
+</script>
+</body>
+</html>
