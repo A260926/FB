@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>样品标签打印工作台</title>
+<link rel="stylesheet" href="/styles.css">
+<style id="dynamic-page-size"></style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">🏷️</span>
+      <div>
+        <h1>样品标签打印工作台</h1>
+        <p class="brand-sub">本地排版 · 毫米校准 · 纸张槽位隔离 · 重印谱系（不连接库存 / 不扫码）</p>
+      </div>
+    </div>
+    <div class="sheet-switch">
+      <label for="sheet-select">当前纸张实例</label>
+      <select id="sheet-select" aria-label="选择纸张实例"></select>
+      <button type="button" id="new-sheet-btn" class="btn btn-ghost">＋ 同模板新纸</button>
+      <span id="sheet-meta" class="sheet-meta"></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel sheet-panel" aria-labelledby="sheet-title">
+      <div class="panel-head">
+        <h2 id="sheet-title">整张纸槽位</h2>
+        <div class="mode-toggle" role="group" aria-label="槽位交互模式">
+          <button type="button" id="mode-layout" class="mode-btn active" aria-pressed="true">排版拖放</button>
+          <button type="button" id="mode-mark" class="mode-btn" aria-pressed="false">标记已撕掉</button>
+        </div>
+      </div>
+      <p class="hint" id="mode-hint">把右侧标签卡片拖到槽位；也可以先点选标签再点槽位。点击已放入的槽位可选中，在右侧调整或移出。</p>
+      <div class="sheet-stage" id="sheet-stage">
+        <svg id="sheet-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="纸张槽位视图"></svg>
+      </div>
+      <div class="legend">
+        <span><i class="sw sw-used"></i>已撕掉 / 已用 usedSlots</span>
+        <span><i class="sw sw-pending"></i>本次待打印（未确认）</span>
+        <span><i class="sw sw-free"></i>空槽</span>
+        <span class="slot-count" id="slot-count"></span>
+      </div>
+      <div class="slot-actions">
+        <button type="button" id="clear-marks-btn" class="btn btn-ghost btn-small">清除本纸全部撕格标记</button>
+        <span class="hint">（仅影响当前纸张 <b id="mark-sheet-id"></b>，不影响同模板其他纸张）</span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="panel" aria-labelledby="labels-title">
+        <div class="panel-head"><h2 id="labels-title">本次标签（稳定 labelId）</h2></div>
+        <div id="label-palette" class="label-palette"></div>
+        <div class="bulk-row">
+          <button type="button" id="assign-next-btn" class="btn btn-soft">把勾选标签放入最小空槽</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="batch-title">
+        <div class="panel-head">
+          <h2 id="batch-title">本次批次排版</h2>
+          <span class="head-right">
+            <button type="button" id="new-batch-btn" class="btn btn-ghost btn-small">新建批次</button>
+            <span id="batch-status" class="badge"></span>
+          </span>
+        </div>
+        <div id="batch-banner" class="batch-banner hidden"></div>
+        <ul id="assignment-list" class="assignment-list"></ul>
+        <div class="print-actions">
+          <button type="button" id="preview-btn" class="btn btn-primary" disabled>🔍 预览打印（应用校准变换）</button>
+          <button type="button" id="print-btn" class="btn btn-secondary" disabled>🖨️ 调用浏览器打印</button>
+          <button type="button" id="confirm-btn" class="btn btn-success" disabled>✅ 已经印到这张纸（确认完成）</button>
+        </div>
+        <p class="warn-note">浏览器打印对话框点“取消”<b>不算</b>完成；只有点击上面的“已经印到这张纸”才会写入打印记录并消耗槽位。刷新页面后未确认排版仍可继续。</p>
+        <div id="action-msg" class="action-msg" role="status" aria-live="polite"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="cal-title">
+        <div class="panel-head"><h2 id="cal-title">打印校准（三点仿射）</h2><span id="cal-status" class="badge"></span></div>
+        <p class="hint">先打印三个校准十字，量出实际坐标（相对纸张左上角，毫米），填入后应用。反射、共线退化或内容框超出可打印区域会被拒绝，并保留上次有效配置。</p>
+        <button type="button" id="cal-print-btn" class="btn btn-soft">✛ 打印三个校准十字</button>
+        <div id="cal-form" class="cal-form"></div>
+        <div class="cal-actions">
+          <button type="button" id="cal-apply-btn" class="btn btn-primary">应用实测坐标并校验</button>
+          <button type="button" id="cal-reset-inputs-btn" class="btn btn-ghost btn-small">恢复为当前配置</button>
+        </div>
+        <pre id="cal-matrix" class="cal-matrix"></pre>
+        <div id="cal-error" class="cal-error hidden"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="history-title">
+        <div class="panel-head"><h2 id="history-title">打印记录与重印谱系</h2></div>
+        <div id="history-list" class="history-list"></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">数据保存在本机 <code>data/workbench.json</code>；仅使用 Node 内置模块、SVG 与原生浏览器打印。</footer>
+</div>
+
+<!-- 屏幕预览模态 -->
+<div id="preview-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="preview-title">打印预览（逻辑毫米 → 实际打印坐标，已应用校准矩阵）</h2>
+      <button type="button" id="preview-close" class="btn btn-ghost">关闭</button>
+    </div>
+    <div class="preview-stage" id="preview-root"></div>
+    <div class="modal-foot">
+      <button type="button" id="modal-print-btn" class="btn btn-primary">🖨️ 调用浏览器打印</button>
+      <button type="button" id="modal-confirm-btn" class="btn btn-success">✅ 已经印到这张纸</button>
+    </div>
+    <p class="warn-note">预览与实际打印使用同一个仿射变换、同一套毫米尺寸；请勿把打印对话框取消当作成功。</p>
+  </div>
+</div>
+
+<!-- 真正进入打印介质的区域：仅打印时可见 -->
+<div id="print-root" aria-hidden="true"></div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

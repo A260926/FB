@@ -1,0 +1,4 @@
+# 本地运行数据（服务端 JSON 持久化）
+data/
+*.log
+.DS_Store

@@ -1,0 +1,222 @@
+/* 样品标签打印工作台样式。屏幕用紧凑布局；打印时只输出 #print-root 的毫米纸张。 */
+
+:root {
+  --ink: #1f2933;
+  --muted: #64748b;
+  --line: #d7dee8;
+  --bg: #eef2f7;
+  --panel: #ffffff;
+  --primary: #2b6cb0;
+  --primary-dark: #1e4e8c;
+  --success: #15803d;
+  --success-dark: #116633;
+  --danger: #b91c1c;
+  --warn-bg: #fff7ed;
+  --warn-line: #fdba74;
+  --used: #94a3b8;
+  --pending: #f59e0b;
+  --free: #e8f0fe;
+  --sheet-w: 100mm;
+  --sheet-h: 70mm;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.app-shell { max-width: 1440px; margin: 0 auto; padding: 16px 20px 28px; }
+
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; margin-bottom: 16px;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark { font-size: 34px; }
+.topbar h1 { font-size: 20px; margin: 0; }
+.brand-sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+
+.sheet-switch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sheet-switch label { font-weight: 600; color: var(--muted); font-size: 13px; }
+.sheet-switch select {
+  padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  font-size: 14px; min-width: 210px;
+}
+.sheet-meta { color: var(--muted); font-size: 12.5px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(380px, 0.95fr); gap: 16px; align-items: start; }
+@media (max-width: 1080px) { .layout { grid-template-columns: 1fr; } }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 16px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.panel-head h2 { font-size: 15.5px; margin: 0; }
+.head-right { display: inline-flex; align-items: center; gap: 8px; }
+
+.hint { color: var(--muted); font-size: 12.5px; line-height: 1.6; margin: 6px 0 10px; }
+
+.btn {
+  display: inline-block; border-radius: 8px; border: 1px solid transparent; padding: 8px 14px;
+  font-size: 13.5px; cursor: pointer; font-weight: 600; line-height: 1.2;
+  transition: background .12s ease, border-color .12s ease, transform .05s ease;
+}
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:not(:disabled):hover { background: var(--primary-dark); }
+.btn-secondary { background: #e0edff; color: var(--primary-dark); border-color: #b9d6f7; }
+.btn-secondary:not(:disabled):hover { background: #d0e4ff; }
+.btn-success { background: var(--success); color: #fff; }
+.btn-success:not(:disabled):hover { background: var(--success-dark); }
+.btn-ghost { background: #fff; color: var(--ink); border-color: var(--line); }
+.btn-ghost:hover { background: #f1f5f9; }
+.btn-soft { background: #f1f5f9; color: #334155; border-color: var(--line); }
+.btn-soft:hover { background: #e2e8f0; }
+.btn-small { padding: 4px 9px; font-size: 12px; }
+
+.mode-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.mode-btn { border: 0; background: #fff; padding: 6px 12px; font-size: 12.5px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.mode-btn.active { background: var(--primary); color: #fff; }
+
+/* 纸张槽位舞台：SVG 以毫米为用户单位，屏幕按容器宽度缩放 */
+.sheet-stage {
+  border: 1px dashed #b9c6d8; border-radius: 10px; padding: 10px; background:
+    linear-gradient(45deg, #f8fafc 25%, transparent 25%, transparent 75%, #f8fafc 75%),
+    linear-gradient(45deg, #f8fafc 25%, #fff 25%, #fff 75%, #f8fafc 75%);
+  background-size: 18px 18px; background-position: 0 0, 9px 9px;
+  overflow: auto;
+}
+#sheet-svg { width: 100%; height: auto; display: block; border-radius: 4px; background: #fff; box-shadow: 0 2px 10px rgba(15,23,42,.12); }
+
+.slot-group { cursor: pointer; }
+.slot-rect { stroke: #7c93b3; stroke-width: 0.25; }
+.slot-group.free .slot-rect { fill: var(--free); }
+.slot-group.used .slot-rect { fill: #e2e8f0; stroke: #94a3b8; stroke-dasharray: 1.2 0.8; }
+.slot-group.pending .slot-rect { fill: #fef3c7; stroke: var(--pending); stroke-width: 0.45; }
+.slot-group.selected .slot-rect { stroke: var(--primary); stroke-width: 0.7; }
+.slot-group.drop-hover .slot-rect { fill: #dcfce7; stroke: var(--success); stroke-width: 0.7; }
+.slot-index { font-size: 2.6px; fill: #94a3b8; font-family: ui-monospace, Menlo, monospace; }
+.slot-group.used .slot-index { fill: #64748b; }
+.slot-label-text { font-size: 3.4px; fill: #1f2937; font-weight: 700; }
+.slot-label-id { font-size: 1.9px; fill: #475569; font-family: ui-monospace, Menlo, monospace; }
+.slot-tear { stroke: var(--danger); stroke-width: 0.5; fill: none; }
+.slot-tear-text { font-size: 2.8px; fill: var(--danger); font-weight: 700; }
+
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,.12); }
+.sw-used { background: #e2e8f0; }
+.sw-pending { background: #fef3c7; border-color: var(--pending); }
+.sw-free { background: var(--free); }
+.slot-count { margin-left: auto; font-weight: 600; color: var(--ink); }
+.slot-actions { margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* 标签池 */
+.label-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.label-card {
+  border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fbfdff;
+  cursor: grab; user-select: none; transition: border-color .12s, box-shadow .12s;
+}
+.label-card:active { cursor: grabbing; }
+.label-card.armed { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(43,108,176,.15); }
+.label-card .lc-top { display: flex; align-items: center; gap: 8px; }
+.label-card input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); }
+.label-card .lc-text { font-size: 16px; font-weight: 700; }
+.label-card .lc-id { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.label-card .lc-tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #e0edff; color: var(--primary-dark); }
+.tag.tag-done { background: #dcfce7; color: var(--success-dark); }
+.tag.tag-reprint { background: #f3e8ff; color: #6b21a8; }
+.bulk-row { margin-top: 10px; }
+
+/* 批次排版列表 */
+.badge { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #e2e8f0; color: #475569; }
+.badge.draft { background: #fef3c7; color: #92400e; }
+.badge.confirmed { background: #dcfce7; color: #166534; }
+.badge.valid { background: #dcfce7; color: #166534; }
+.badge.invalid { background: #fee2e2; color: #991b1b; }
+
+.batch-banner {
+  border-radius: 8px; padding: 8px 12px; font-size: 12.5px; line-height: 1.55; margin-bottom: 10px;
+  background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+}
+.batch-banner.confirmed { background: #f0fdf4; border-color: #86efac; color: #166534; }
+.hidden { display: none !important; }
+
+.assignment-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.assignment-item {
+  display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 9px;
+  padding: 8px 10px; background: #fbfdff;
+}
+.assignment-item .ai-slot {
+  font-family: ui-monospace, Menlo, monospace; font-weight: 700; background: #e0edff; color: var(--primary-dark);
+  border-radius: 6px; padding: 3px 8px; font-size: 12.5px; white-space: nowrap;
+}
+.assignment-item .ai-text { font-weight: 700; }
+.assignment-item .ai-id { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, Menlo, monospace; }
+.assignment-item .ai-lineage { font-size: 11px; color: #6b21a8; background: #f3e8ff; border-radius: 999px; padding: 1px 8px; }
+.assignment-item .ai-spacer { flex: 1; }
+.icon-btn { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
+.icon-btn:hover { background: #f1f5f9; }
+.icon-btn.danger { color: var(--danger); border-color: #fecaca; }
+.icon-btn.danger:hover { background: #fef2f2; }
+
+.print-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.warn-note { font-size: 12px; color: #92400e; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 8px 10px; line-height: 1.6; margin: 10px 0 0; }
+.action-msg { margin-top: 10px; font-size: 13px; min-height: 20px; font-weight: 600; }
+.action-msg.ok { color: var(--success-dark); }
+.action-msg.err { color: var(--danger); }
+
+/* 校准 */
+.cal-form { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.cal-row { display: grid; grid-template-columns: 34px 1fr 1fr; gap: 8px; align-items: center; }
+.cal-row .cal-tag { font-weight: 700; color: var(--muted); text-align: center; }
+.cal-row input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; width: 100%; }
+.cal-row input:focus { outline: 2px solid rgba(43,108,176,.25); border-color: var(--primary); }
+.cal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cal-matrix { background: #0f172a; color: #bae6fd; border-radius: 8px; padding: 9px 11px; font-size: 12px; overflow-x: auto; margin: 10px 0 0; white-space: pre-wrap; word-break: break-all; }
+.cal-error { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.6; margin-top: 10px; }
+.cal-error ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* 历史 */
+.history-list { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow: auto; }
+.history-item { border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; background: #fbfdff; }
+.history-item .hi-row1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.history-item .hi-text { font-weight: 700; }
+.history-item .hi-meta { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; margin-top: 4px; line-height: 1.6; }
+.history-item .hi-spacer { flex: 1; }
+.gen-badge { font-size: 11px; border-radius: 999px; padding: 1px 8px; background: #dcfce7; color: #166534; font-weight: 700; }
+.gen-badge.reprint { background: #f3e8ff; color: #6b21a8; }
+
+.footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+.footer code { background: #e2e8f0; padding: 1px 6px; border-radius: 5px; }
+
+/* 模态预览 */
+.modal { position: fixed; inset: 0; background: rgba(15, 23, 42, .55); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
+.modal-card { background: #fff; border-radius: 14px; max-width: min(1100px, 96vw); max-height: 94vh; overflow: auto; padding: 16px 18px; width: max-content; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.modal-head h2 { font-size: 15px; margin: 0; }
+.preview-stage { background: #e9edf3; padding: 18px; border-radius: 10px; overflow: auto; text-align: center; }
+.preview-stage .print-svg { width: var(--sheet-w); max-width: 100%; height: auto; background: #fff; box-shadow: 0 4px 18px rgba(15,23,42,.25); }
+.modal-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+
+/* 打印介质区：屏幕上隐藏，打印时仅输出它 */
+#print-root { display: none; }
+
+/* 打印 CSS 尺寸：@page 与纸张毫米严格一致；动态 <style id="dynamic-page-size"> 会按当前纸张覆盖 */
+@page { size: 100mm 70mm; margin: 0; }
+
+@media print {
+  html, body { background: #fff !important; }
+  .app-shell, .modal { display: none !important; }
+  #print-root { display: block !important; position: absolute; left: 0; top: 0; margin: 0; padding: 0; }
+  #print-root .print-svg { display: block; width: 100mm; height: 70mm; }
+}
