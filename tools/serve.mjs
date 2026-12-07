@@ -1,0 +1,3 @@
+import http from 'node:http';import {readFile} from 'node:fs/promises';import {resolve,extname,sep} from 'node:path';
+const root=process.cwd(),types={'.html':'text/html','.js':'text/javascript','.json':'application/json'};
+http.createServer(async(req,res)=>{try{const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!path.startsWith(root+sep))throw Error('Forbidden');res.setHeader('Content-Type',types[extname(path)]??'text/plain');res.end(await readFile(path.endsWith(sep)?resolve(path,'index.html'):path));}catch{res.writeHead(404);res.end('Not found');}}).listen(8080,'127.0.0.1',()=>console.log('http://127.0.0.1:8080/index.html'));

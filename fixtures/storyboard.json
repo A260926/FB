@@ -1,0 +1,1 @@
+{"scenes":[{"id":"s1","title":"入场"},{"id":"s2","title":"走廊"},{"id":"s3","title":"会面"}],"shots":[{"id":"q1","scene":"s1","caption":"远景"},{"id":"q2","scene":"s1","caption":"跟拍"},{"id":"q3","scene":"s2","caption":"特写"}],"selected":"s2"}

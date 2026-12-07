@@ -1,0 +1,1 @@
+{"name":"storyboard-editor","private":true,"type":"module","scripts":{"baseline":"node tools/browser.mjs tests/baseline.html baseline","check":"node tools/check-transactions.mjs"}}

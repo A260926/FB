@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><script src="../vendor/undomanager.js"></script><div id="fixture"></div><script type="module">
+import {createApp} from '../src/main.js';import {checks} from './check.js';
+const c=checks('baseline');let app;
+await c.test('production component commands with ordinary history',async()=>{
+ app=await createApp(document.querySelector('#fixture'));const e=app.editor;
+ const scene=e.scenes.get('s1'),shot=e.shots.items[0];e.moveScene('s1',2);
+ c.equal(e.scenes.items.map(s=>s.id),['s2','s3','s1']);c.equal(e.selection.id,'s1');c.equal(e.history.getCommands().length,2);
+ e.undo();c.equal(e.selection.id,'s2');e.undo();c.equal(e.scenes.items.map(s=>s.id),['s1','s2','s3']);c.ok(e.scenes.get('s1')===scene);c.ok(e.shots.items[0]===shot);
+ e.redo();e.redo();c.equal(e.selection.id,'s1');e.validate();
+});
+await c.test('unmodified upstream grouping',()=>{
+ const h=new window.UndoManager(),values=[];
+ for(const v of [1,2,3]){values.push(v);h.add({groupId:'g',undo:()=>values.pop(),redo:()=>values.push(v)});}
+ h.undo();c.equal(values,[]);c.equal(h.getIndex(),-1);h.redo();c.equal(values,[1,2,3]);c.equal(h.getIndex(),2);
+});
+app?.dispose();await c.finish();
+</script>
