@@ -62,6 +62,30 @@ To respond to `InteractEvent`s, you must add listeners for the event types on an
 interactable that's configured for that action. The event object that was
 created is passed to these functions as the first and only parameter.
 
+## Transition events
+
+If a [takeover strategy](/docs/action-options#takeover) is configured and an
+ongoing interaction switches between actions - for example from `drag` to
+`gesture` when a second finger is pressed - a `transition` event is fired
+instead of an end/start event pair and the interaction keeps its identity.
+
+```js
+interact(target)
+  .draggable({ takeover: 'gesture' })
+  .gesturable({ takeover: 'drag' })
+  .on('transition', (event) => {
+    console.log(event.prevAction, '->', event.action, event.pointers.length)
+  })
+```
+
+In addition to the common `InteractEvent` properties, transition events have:
+
+| Property     | Description                                       |
+| ------------ | ------------------------------------------------- |
+| `prevAction` | The action that was being performed (`drag`, …)   |
+| `action`     | The action that is performed after the transition |
+| `pointers`   | The pointers that are active for the new action   |
+
 `InteractEvent` properties include the usual properties of mouse/touch events
 such as `pageX/Y`, `clientX/Y`, modifier keys etc. but also some properties
 providing information about the change in coordinates and event specific data.

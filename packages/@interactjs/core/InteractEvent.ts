@@ -2,7 +2,7 @@ import extend from '@interactjs/utils/extend'
 import getOriginXY from '@interactjs/utils/getOriginXY'
 import hypot from '@interactjs/utils/hypot'
 
-import type { Point, FullRect, PointerEventType, Element, ActionName } from '@interactjs/core/types'
+import type { Point, FullRect, PointerEventType, PointerType, Element, ActionName } from '@interactjs/core/types'
 
 import { BaseEvent } from './BaseEvent'
 import type { Interaction } from './Interaction'
@@ -14,6 +14,7 @@ export interface PhaseMap {
   start: true
   move: true
   end: true
+  transition?: true
 }
 
 // defined outside of class definition to avoid assignment of undefined during
@@ -82,7 +83,9 @@ export class InteractEvent<
     const target = interaction.interactable
     const deltaSource = (((target && target.options) || defaults) as any).deltaSource as 'page' | 'client'
     const origin = getOriginXY(target, element, actionName)
-    const starting = phase === 'start'
+    // transition events, like start events, are based on the (reset) start
+    // coords so that the first move after a takeover has zero delta
+    const starting = phase === 'start' || phase === 'transition'
     const ending = phase === 'end'
     const prevEvent = starting ? this : interaction.prevEvent
     const coords = starting
@@ -191,6 +194,21 @@ export class InteractEvent<
   stopPropagation() {
     this.propagationStopped = true
   }
+}
+
+/**
+ * The event fired when an interaction switches from one action to another
+ * (e.g. from `drag` to `gesture`) without ending. The `type` of the event is
+ * `'transition'` and the interaction keeps its identity - no end/start event
+ * pair is fired for the old and new actions.
+ */
+export interface TransitionEvent<T extends ActionName = ActionName> extends InteractEvent<T, 'transition'> {
+  /** the action that was being performed before the transition */
+  prevAction: ActionName | null
+  /** the action that is performed after the transition */
+  action: ActionName | null
+  /** the pointers that are active for the new action */
+  pointers: PointerType[]
 }
 
 // getters and setters defined here to support typescript 3.6 and below which

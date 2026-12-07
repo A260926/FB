@@ -1,5 +1,6 @@
 import drag from '@interactjs/actions/drag/plugin'
 import drop from '@interactjs/actions/drop/plugin'
+import gesture from '@interactjs/actions/gesture/plugin'
 import autoStart from '@interactjs/auto-start/base'
 import extend from '@interactjs/utils/extend'
 import * as pointerUtils from '@interactjs/utils/pointerUtils'
@@ -489,5 +490,81 @@ describe('core/Interaction', () => {
 
     // interaction.prevEvent is updated
     expect(interaction.prevEvent).toBe(iEvent)
+  })
+
+  test('Interaction.transition', () => {
+    const {
+      scope,
+      interaction,
+      interactable,
+      target: element,
+      down,
+    } = helpers.testEnv({
+      plugins: [drag, gesture],
+    })
+
+    interactable.draggable(true).gesturable(true)
+    scope.actions.phaselessTypes.transition = true
+
+    const fired: any[] = []
+    interactable.on('transition', (event: any) => fired.push(event))
+
+    // doesn't transition when not interacting
+    expect(interaction.transition({ name: 'gesture' }, interactable, element)).toBe(false)
+
+    down()
+    interaction.start({ name: 'drag' }, interactable, element)
+
+    // doesn't transition to the same action
+    expect(interaction.transition({ name: 'drag' }, interactable, element)).toBe(false)
+
+    // doesn't transition to an action with too few pointers
+    expect(interaction.transition({ name: 'gesture' }, interactable, element)).toBe(false)
+
+    // doesn't transition to a disabled action
+    interactable.gesturable(false)
+    expect(interaction.transition({ name: 'gesture' }, interactable, element)).toBe(false)
+    interactable.gesturable(true)
+
+    // add a second pointer
+    interaction.pointerType = 'touch'
+    const pointer2 = { ...helpers.newPointer(), preventDefault: () => {} }
+    interaction.pointerDown(pointer2, pointer2, element)
+
+    const curPage = { ...interaction.coords.cur.page }
+
+    expect(interaction.transition({ name: 'gesture' }, interactable, element)).toBe(true)
+
+    // the interaction keeps interacting with the new action
+    expect(interaction.interacting()).toBe(true)
+    expect(interaction.prepared.name).toBe('gesture')
+
+    // the coordinate bases were reset to the takeover point
+    expect(interaction.coords.start.page).toEqual(curPage)
+    expect(interaction.coords.prev.page).toEqual(curPage)
+
+    // the velocity was reset
+    expect(interaction.coords.velocity.client).toMatchObject({ x: 0, y: 0 })
+    expect(interaction.coords.velocity.page).toMatchObject({ x: 0, y: 0 })
+
+    // a transition event with the old and new actions and active pointers was fired
+    expect(fired).toHaveLength(1)
+    expect(fired[0].type).toBe('transition')
+    expect(fired[0].prevAction).toBe('drag')
+    expect(fired[0].action).toBe('gesture')
+    expect(fired[0].pointers).toEqual(interaction.pointers.map((p) => p.pointer))
+    expect(fired[0].interaction).toBe(interaction._proxy)
+
+    // the transition event has zero delta
+    expect([fired[0].dx, fired[0].dy]).toEqual([0, 0])
+
+    // a listener that prevents the transition stops the interaction cleanly
+    scope.addListeners({
+      'interactions:before-action-transition': () => false,
+    })
+
+    expect(interaction.transition({ name: 'drag' }, interactable, element)).toBe(false)
+    expect(interaction.interacting()).toBe(false)
+    expect(interaction._stopped).toBe(true)
   })
 })

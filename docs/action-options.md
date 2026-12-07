@@ -50,6 +50,29 @@ be started with a call to [`Interaction#start`][interaction-start] as the usual
 
 The action will start after the pointer is held down for the given number of milliseconds.
 
+### `takeover`
+
+```js
+interact(target)
+  .draggable({ takeover: 'gesture' })
+  .gesturable({ takeover: 'drag' })
+```
+
+The `takeover` option lets another action take over an ongoing interaction
+when pointers are added or removed. With `takeover: 'gesture'` on a draggable,
+pressing a second finger while dragging switches the interaction to a gesture
+without a jump; with `takeover: 'drag'` on a gesturable, lifting one of two
+fingers lets the remaining finger continue dragging. `takeover: true` enables
+this automatic strategy in both directions.
+
+The interaction keeps its identity and a
+[`transition` event](/docs/events#transition-events) with the previous action,
+the new action and the active pointers is fired instead of an end/start event
+pair. The coordinate bases are reset at the takeover point so the first move
+of the new action has zero delta, and the previous action's velocity and
+modifier (snap/restrict) state are not reused. `takeover: false` (the default)
+keeps the previous behaviour.
+
 ### `inertia`
 
 Change inertia settings for drag, and resize. See [docs/inertia](/docs/inertia).

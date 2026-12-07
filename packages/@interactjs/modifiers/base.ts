@@ -112,6 +112,17 @@ const modifiersBase: Plugin = {
       modification.applyToInteraction(arg)
     },
 
+    'interactions:before-action-transition': (arg) => {
+      const { interaction } = arg
+      const modification = arg.interaction.modification!
+
+      // re-prepare modifier states for the new action at the reset coords so
+      // that snap/restrict state from the previous action isn't reused
+      modification.start(arg, interaction.coords.start.page)
+      interaction.edges = modification.edges
+      modification.applyToInteraction(arg)
+    },
+
     'interactions:before-action-move': (arg) => {
       const { interaction } = arg
       const { modification } = interaction
@@ -133,9 +144,11 @@ const modifiersBase: Plugin = {
     'interactions:action-start': addEventModifiers,
     'interactions:action-move': addEventModifiers,
     'interactions:action-end': addEventModifiers,
+    'interactions:action-transition': addEventModifiers,
 
     'interactions:after-action-start': (arg) => arg.interaction.modification.restoreInteractionCoords(arg),
     'interactions:after-action-move': (arg) => arg.interaction.modification.restoreInteractionCoords(arg),
+    'interactions:after-action-transition': (arg) => arg.interaction.modification.restoreInteractionCoords(arg),
 
     'interactions:stop': (arg) => arg.interaction.modification.stop(arg),
   },

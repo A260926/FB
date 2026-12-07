@@ -156,7 +156,7 @@ export class Modification {
     const { result, startDelta } = this
     const curDelta = result.delta
 
-    if (phase === 'start') {
+    if (phase === 'start' || phase === 'transition') {
       extend(this.startDelta, result.delta)
     }
 
@@ -341,7 +341,7 @@ export class Modification {
       // don't apply endOnly modifiers when not ending
       (options.endOnly && !preEnd) ||
       // check if modifier should run be applied on start
-      (phase === 'start' && !options.setStart)
+      ((phase === 'start' || phase === 'transition') && !options.setStart)
     ) {
       return false
     }

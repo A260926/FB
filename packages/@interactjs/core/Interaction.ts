@@ -17,7 +17,7 @@ import type {
 } from '@interactjs/core/types'
 
 import type { Interactable } from './Interactable'
-import type { EventPhase } from './InteractEvent'
+import type { EventPhase, TransitionEvent } from './InteractEvent'
 import { InteractEvent } from './InteractEvent'
 import type { ActionDefaults } from './options'
 import { PointerInfo } from './PointerInfo'
@@ -56,6 +56,8 @@ export interface DoPhaseArg<T extends ActionName, P extends EventPhase> {
   iEvent: InteractEvent<T, P>
   preEnd?: boolean
   type?: string
+  /** the action being switched from - only set for 'transition' phases */
+  prevAction?: ActionName | null
 }
 
 export type DoAnyPhaseArg = DoPhaseArg<ActionName, EventPhase>
@@ -94,6 +96,9 @@ declare module '@interactjs/core/scope' {
     'interactions:before-action-end': Omit<DoAnyPhaseArg, 'iEvent'>
     'interactions:action-end': DoAnyPhaseArg
     'interactions:after-action-end': DoAnyPhaseArg
+    'interactions:before-action-transition': Omit<DoAnyPhaseArg, 'iEvent'>
+    'interactions:action-transition': DoAnyPhaseArg
+    'interactions:after-action-transition': DoAnyPhaseArg
     'interactions:stop': { interaction: Interaction }
   }
 }
@@ -287,6 +292,81 @@ export class Interaction<T extends ActionName | null = ActionName> {
     return this._interacting
   }
 
+  /**
+   * ```js
+   * interact(target).draggable(true).gesturable(true)
+   * ```
+   *
+   * Switch the current action of this interaction to another action without
+   * ending the interaction. The coordinate bases are reset to the current
+   * pointer position(s) so that the first move of the new action has zero
+   * delta and movement, rotation and scaling continue smoothly from the
+   * switch point. The velocity is also reset so inertia, snap and restrict
+   * modifiers don't reuse the previous action's state.
+   *
+   * A `'transition'` event ({@link TransitionEvent}) with the previous action,
+   * the new action and the active pointers is fired instead of an end/start
+   * event pair, and this interaction keeps its identity.
+   *
+   * @param action - The action to switch to
+   * @param interactable - The Interactable to target
+   * @param element - The DOM Element to target
+   * @returns Whether the interaction is still interacting after the transition
+   */
+  transition<A extends ActionName>(action: ActionProps<A>, interactable: Interactable, element: Element): boolean {
+    if (
+      !this.interacting() ||
+      this._ending ||
+      this.simulation ||
+      !interactable ||
+      (this.prepared.name as ActionName | null) === (action.name as ActionName | null) ||
+      this.pointers.length < (action.name === 'gesture' ? 2 : 1) ||
+      !interactable.options[action.name as keyof ActionDefaults]?.enabled
+    ) {
+      return false
+    }
+
+    const prevAction = this.prepared.name
+
+    if (interactable !== this.interactable || element !== this.element) {
+      this.rect = interactable.getRect(element)
+    }
+
+    copyAction(this.prepared, action)
+
+    this.interactable = interactable
+    this.element = element
+    this.edges = this.prepared.edges
+      ? extend({}, this.prepared.edges)
+      : { left: true, right: true, top: true, bottom: true }
+
+    // reset the coordinate bases so that the first move of the new action has
+    // zero delta and the previous action's velocity isn't reused
+    pointerUtils.copyCoords(this.coords.start, this.coords.cur)
+    pointerUtils.copyCoords(this.coords.prev, this.coords.cur)
+    pointerUtils.setZeroCoords(this.coords.delta)
+    pointerUtils.setZeroCoords(this.coords.velocity)
+    this.coords.delta.timeStamp = 0
+    this.coords.velocity.timeStamp = 0
+
+    const transitioned = this._doPhase({
+      interaction: this,
+      event: this._latestPointer.event,
+      phase: 'transition',
+      type: 'transition',
+      prevAction,
+    })
+
+    if (!transitioned) {
+      // a listener prevented the transition - end the interaction cleanly
+      this.stop()
+      return false
+    }
+
+    // the interaction may have been stopped or ended by a transition listener
+    return !this._stopped
+  }
+
   pointerMove(pointer: PointerType, event: PointerEventType, eventTarget: Node) {
     if (!this.simulation && !(this.modification && this.modification.endResult)) {
       this.updatePointer(pointer, event, eventTarget, false)
@@ -394,7 +474,7 @@ export class Interaction<T extends ActionName | null = ActionName> {
 
     const type = /cancel$/i.test(event.type) ? 'cancel' : 'up'
 
-    this._scopeFire(`interactions:${type}` as 'interactions:up' | 'interactions:cancel', {
+    const signalResult = this._scopeFire(`interactions:${type}` as 'interactions:up' | 'interactions:cancel', {
       pointer,
       pointerIndex,
       pointerInfo: this.pointers[pointerIndex],
@@ -405,7 +485,9 @@ export class Interaction<T extends ActionName | null = ActionName> {
       interaction: this as unknown as Interaction<never>,
     })
 
-    if (!this.simulation) {
+    // a listener may return false to take over the interaction with the
+    // remaining pointers instead of letting it end (e.g. gesture -> drag)
+    if (!this.simulation && signalResult !== false) {
       this.end(event)
     }
 
@@ -619,6 +701,14 @@ export class Interaction<T extends ActionName | null = ActionName> {
     }
 
     const iEvent = (signalArg.iEvent = this._createPreparedEvent(event, phase, preEnd, type))
+
+    if (phase === 'transition') {
+      const transitionEvent = iEvent as unknown as TransitionEvent
+
+      transitionEvent.prevAction = signalArg.prevAction ?? null
+      transitionEvent.action = this.prepared.name
+      transitionEvent.pointers = this.pointers.map((pointerInfo) => pointerInfo.pointer)
+    }
 
     this._scopeFire(`interactions:action-${phase}` as any, signalArg)
 

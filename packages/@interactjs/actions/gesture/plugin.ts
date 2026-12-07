@@ -115,7 +115,9 @@ function updateGestureProps({ interaction, iEvent, phase }: GestureSignalArg) {
   if (interaction.prepared.name !== 'gesture') return
 
   const pointers = interaction.pointers.map((p) => p.pointer)
-  const starting = phase === 'start'
+  // on transition to a gesture the start distance and angle are reset so
+  // that scale and rotation continue smoothly from the takeover point
+  const starting = phase === 'start' || phase === 'transition'
   const ending = phase === 'end'
   const deltaSource = interaction.interactable.options.deltaSource
 
@@ -166,6 +168,7 @@ const gesture: Plugin = {
     'interactions:action-start': updateGestureProps,
     'interactions:action-move': updateGestureProps,
     'interactions:action-end': updateGestureProps,
+    'interactions:action-transition': updateGestureProps,
 
     'interactions:new': ({ interaction }) => {
       interaction.gesture = {

@@ -1,0 +1,88 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+#controls {
+  position: relative;
+  z-index: 1;
+  padding: 1rem;
+  background-color: #fff;
+  border-bottom: 1px solid #ddd;
+}
+
+#controls h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+#controls p {
+  max-width: 60ch;
+  margin: 0.25rem 0;
+  font-size: 0.9rem;
+}
+
+#controls label {
+  display: inline-block;
+  margin-right: 1rem;
+  user-select: none;
+}
+
+#arena {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 160px;
+  height: 160px;
+  padding: 0.5rem;
+  margin: 120px 0 0 120px;
+  font-size: 1rem;
+  color: #fff;
+  text-align: center;
+  touch-action: none;
+  user-select: none;
+  background-color: #29e;
+  border-radius: 0.5rem;
+}
+
+.takeover-flash {
+  animation: takeover-flash 0.4s;
+}
+
+@keyframes takeover-flash {
+  0% {
+    background-color: #f40;
+  }
+
+  100% {
+    background-color: #29e;
+  }
+}
+
+#log {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 30vh;
+  padding: 0.5rem 1rem;
+  margin: 0;
+  overflow-y: auto;
+  font-size: 0.75rem;
+  color: #cde;
+  pointer-events: none;
+  background-color: #222;
+}
