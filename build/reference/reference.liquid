@@ -1,0 +1,12 @@
+{%- for ns in namespaces %}
+<article id='{{ ns.id }}'>
+<h2><a class='permalink' href='#{{ ns.id }}' aria-label='Permalink'></a>{{ ns.name | escape }}</h2>
+{{ ns.comments | markdown: true }}
+{%- for ss in ns.supersections %}{% render 'supersection', ss: ss, columns: columns %}{% endfor %}
+{%- for mini in ns.miniclasses %}
+<span id='{{ mini.id }}'></span>
+{{ mini.comments | markdown: true }}
+{%- for ss in mini.supersections %}{% render 'supersection', ss: ss, columns: columns %}{% endfor %}
+{%- endfor %}
+</article>
+{%- endfor %}

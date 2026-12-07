@@ -1,0 +1,15 @@
+---
+root: "../../"
+layout: v2
+tutorial: true
+---
+{%- assign major = site.latest_leaflet_version | split: "." | first %}
+{% if major == "1" -%}
+<p class="tutorials-back"><a href="../../examples-v1.html">&larr; Tutorials</a> <span class="version-label">For Leaflet 1.9</span> <a href="../../examples.html">Tutorials for Leaflet 2.0</a></p>
+{%- else -%}
+<p class="tutorials-back"><a href="../../examples.html">&larr; Tutorials</a> <span class="version-label">For Leaflet 2.0 beta</span></p>
+{%- endif %}
+
+{{ content }}
+
+<p class="quiet">Tutorial code is in the public domain (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>), free to use without attribution.</p>

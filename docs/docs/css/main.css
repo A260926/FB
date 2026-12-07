@@ -1,0 +1,1413 @@
+
+/* general styles */
+
+html, body, input, select, button, textarea, table {
+	font-size: 100%;
+	font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	text-rendering: optimizeLegibility;
+}
+
+html {
+	-webkit-text-size-adjust: 100%;
+}
+
+body {
+	margin: 0;
+	line-height: 1.5;
+	color: black;
+	background-color: white;
+}
+
+button {
+	color: inherit;
+	line-height: inherit;
+}
+
+pre {
+	/* the doubled family opts out of the smaller default size browsers give a lone monospace */
+	font-family: monospace, monospace;
+	font-size: 1em;
+	overflow: auto;
+}
+
+sup {
+	line-height: 0;
+}
+
+p {
+	margin: 24px 0;
+}
+
+a {
+	color: #178400;
+	text-decoration-thickness: 1px;
+	text-underline-offset: .2em;
+	text-decoration-color: color-mix(in srgb, currentColor 60%, transparent);
+}
+
+a:hover, a:focus {
+	color: #160;
+	text-decoration-color: currentColor;
+}
+
+hr {
+	background: #ccc;
+	color: #ccc;
+	height: 1px;
+	margin: 0 0 1.4em;
+	border: none;
+	clear: both;
+}
+
+.clearfix:before,
+.clearfix:after {
+	content: " ";
+	display: table;
+}
+
+.clearfix:after {
+	clear: both;
+}
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+	margin-bottom: 2em;
+}
+
+th, td {
+	text-align: left;
+	border: 0;
+	border: 1px solid #eee;
+	padding: 0.5em 1em 0.5em 1em;
+}
+
+table th {
+	background: #eee;
+}
+
+table td {
+	color: #666;
+}
+
+table td:first-child {
+	color: #777;
+}
+
+table td:last-child {
+	color: black;
+}
+
+table td code i {
+	color: #00A707;
+}
+
+table td code b {
+	color: black;
+	font-weight: normal;
+}
+
+iframe {
+	border: none;
+}
+
+.example-frame {
+	margin: 1.5em 0;
+	text-align: center;
+}
+.example-frame iframe {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0 auto;
+	max-height: 90vh;
+}
+.example-frame figcaption {
+	margin-top: 0.3em;
+	font-size: 0.85em;
+}
+
+img {
+	height: auto;
+}
+
+img,
+video {
+	max-width: 100%;
+}
+
+/* headings */
+
+h2 {
+	font-size: 2em;
+	font-weight: 300;
+	color: black;
+	margin: 1.25em 0 .5em;
+}
+
+h2, h3, h4 {
+	line-height: 1.25;
+}
+
+h2:first-child {
+	margin-top: 1em;
+}
+
+article:target > h2 {
+	color: #1EB300;
+}
+
+h3 {
+	margin: 1.5em 0 .4em;
+	color: black;
+	font-weight: 500;
+	font-size: 1.4em;
+}
+
+h4 {
+	font-size: 1.1em;
+	font-weight: 600;
+	margin: 1.5em 0 .4em;
+}
+
+/* a heading's small bottom margin would otherwise collapse into the larger top margin of the text it
+   introduces; boxes like maps and code keep their margin, since they lack the leading text has */
+body:not(.api-page) :is(h2, h3, h4) + :is(p, ul, ol) {
+	margin-top: 0;
+}
+
+/* general layout */
+
+.container {
+	max-width: 54rem;
+	padding: 0 6em 1.5em;
+	margin: 0 auto;
+	font-size: 1.0625rem;
+}
+
+.api-page .container {
+	max-width: 60em;
+	font-size: 1rem;
+}
+
+.footer {
+	color: #757575;
+}
+.footer p {
+	margin-top: 0;
+}
+
+#back-to-top {
+	position: fixed;
+	z-index: 400;
+	right: 1.5em;
+	bottom: 1.5em;
+	width: 46px;
+	height: 46px;
+	border: none;
+	border-radius: 50%;
+	background-color: #eee;
+	box-shadow: rgba(14, 15, 15, 0.3) 0px 2px 10px 0px;
+	opacity: 0;
+	visibility: hidden;
+	transform: translateY(15px);
+	transition: 0.2s all;
+	cursor: pointer;
+}
+
+#back-to-top svg {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	height: 50%;
+	width: 50%;
+	fill: #666;
+}
+
+#back-to-top:hover {
+	background-color: #eaffea;
+}
+
+#back-to-top:hover svg {
+	fill: #160;
+}
+
+#back-to-top.is-visible {
+	opacity: 1;
+	visibility: visible;
+	transform: translateY(0px);
+}
+
+/* header */
+
+h1 {
+	margin: 1em 0 .5em;
+	text-align: center;
+}
+
+h1 a {
+	display: block;
+	box-sizing: border-box;
+	max-width: 54rem;
+	margin: auto;
+	padding: 0 2em;
+	transition: 0.8s all;
+	animation: leafanim 3s ease 3s 1 normal none;
+}
+
+@keyframes leafanim {
+	50% { filter: hue-rotate(-70deg) saturate(1.2); }
+}
+
+h1 a img {
+	display: block;
+	margin: auto;
+	max-width: 100%;
+}
+
+h1 a:hover, h1 a:focus {
+	filter: hue-rotate(-70deg) saturate(1.5);
+}
+
+.nav {
+	overflow: hidden;
+	list-style: none;
+	padding: 0 30px;
+	text-align: center;
+	font-size: 1.25em;
+	margin: 0 0 24px;
+	border-bottom: 1px solid #ccc;
+	padding-bottom: 12px;
+}
+
+.nav li {
+	display: inline-block;
+	padding: .333em .5em;
+	color: #666;
+}
+
+.nav li a {
+	font-weight: 400;
+	text-decoration: none;
+}
+
+/* the current page is a span, the current section (a tutorial, a reference page) an a.active */
+.nav li > span, .nav a.active {
+	color: black;
+	text-decoration: underline 1px #8cc480;
+	text-underline-offset: .4em;
+}
+
+.nav .nav-social {
+	position: fixed;
+	z-index: 400;
+	top: 15px;
+	right: 15px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 0;
+}
+
+.nav-social a {
+	display: block;
+	padding: 3px;
+	color: #888;
+}
+
+.nav-social svg {
+	display: block;
+	width: 28px;
+	height: 28px;
+	fill: currentColor;
+}
+
+.nav-social a:hover, .nav-social a:focus-visible {
+	color: #333;
+}
+
+/* content */
+
+.container code {
+	/* eslint-disable-next-line css/use-baseline -- browsers without ui-monospace skip to the next font */
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+	font-size: .9em;
+}
+.container pre code {
+	display: block;
+	font-size: 14.5px;
+	padding: .75em 1em;
+	border-left: 3px solid #8cc480;
+	border-radius: 0 6px 6px 0;
+	background: #f8f8f8;
+	color: #1f2328;
+	white-space: pre;
+	tab-size: 4;
+	overflow: auto;
+}
+.container pre {
+	border-radius: 0 6px 6px 0;
+}
+
+.container .map {
+	border: 1px solid #ccc;
+}
+.container .map:focus {
+	border-color: #999;
+}
+
+.quiet {
+	color: #767676;
+}
+
+/* frontpage */
+
+.map-home {
+	height: 300px;
+	margin-top: 32px;
+	margin-bottom: 32px;
+}
+
+.features {
+	column-count: 3;
+	margin-bottom: -1.8em;
+}
+.features ul {
+	padding-left: 1.6em;
+	margin: 0 0 1.8em;
+}
+.features h3 {
+	margin: 0 0 .6em;
+	padding: 0;
+	font-size: 1.15em;
+	font-weight: 600;
+}
+.features h4 {
+	margin: 0 0 0.3em;
+}
+
+/* tutorials */
+
+.example-img {
+	float: left;
+	width: 14rem;
+	max-width: 100%;
+	border-radius: 5px;
+	margin: 0 1.5em 1.5em 0;
+	border: thin solid #ccc;
+}
+
+.examples .container h3 {
+	margin-top: 0;
+}
+.post-date {
+	float: left;
+	width: 130px;
+	line-height: 1.6;
+	color: #999;
+	font-size: 18px;
+}
+.post-info {
+	overflow: hidden;
+}
+.post-title {
+	margin-top: 0;
+}
+
+/* plugins */
+
+.plugins td:first-child,
+.plugins td:last-child a {
+	white-space: nowrap;
+}
+
+table.plugins td:first-child a {
+	font-weight: bold;
+}
+
+/* the padding stands in for the bottom margin of the last list, which a column break drops */
+.plugins-page #toc .toc-groups {
+	columns: 3;
+	margin-left: 0;
+	padding-bottom: 25px;
+}
+.plugins-page #toc .toc-dev a {
+	font-weight: 700;
+}
+
+/* only in the floating TOC, since the section follows the TOC right away */
+#toc .toc-v2 {
+	display: none;
+}
+
+.toc-count {
+	display: inline-block; /* keeps it out of the link underline */
+	width: 1.5em;
+	margin-right: .6em;
+	text-align: right;
+	text-indent: 0;
+	color: #999;
+	font-size: .8em;
+	font-weight: 400;
+}
+
+/* hanging indent past the count (its width and margin at .8em), for names that wrap */
+.plugins-page #toc li a {
+	display: block;
+	padding-left: 1.68em;
+	text-indent: -1.68em;
+}
+
+/* API docs */
+
+.api-page .toc-col {
+	position: relative;
+	float: left;
+	width: 20%;
+	padding-right: 1em;
+	margin: 0;
+	box-sizing: border-box;
+}
+
+.api-page .toc-col.map-col {
+	border-right: thin solid #eee;
+}
+
+.api-page .toc-col.map-col ~ .toc-col {
+	right: -1.5em;
+}
+
+/* the generated TOC: Map's column, then the groups flowing through the rest */
+.api-page .toc-flow {
+	display: flex;
+}
+.api-page .toc-flow > .map-col {
+	flex: none;
+}
+#toc .toc-groups {
+	flex: 1;
+	columns: 4;
+	gap: .75em 1em;
+	margin-left: 1.5em;
+}
+#toc .toc-group {
+	break-inside: avoid;
+}
+
+.api-page h2:has(+ .reference-versions) {
+	margin-bottom: .5em;
+}
+.reference-versions ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .5em;
+	padding: 0;
+	margin: 0 0 1.25em;
+	list-style: none;
+}
+.reference-versions li > * {
+	display: block;
+	padding: .3em .75em;
+	border: 1px solid #ddd;
+	border-radius: 4px;
+	text-decoration: none;
+}
+.reference-versions a:hover {
+	border-color: #aaa;
+}
+.reference-versions [aria-current] {
+	border-color: #8cc480;
+	background: #f8f8f8;
+	color: black;
+}
+.reference-versions small {
+	font-size: 85%;
+	font-weight: 400;
+	color: #767676;
+}
+
+.api-page #toc ~ article > h2 {
+	margin-top: 1.6em;
+	padding-top: .2em;
+	line-height: 1.5;
+	font-weight: 700;
+	font-size: 1.75em;
+	color: #333;
+	border-bottom: 3px solid #555;
+	transition: border-color .25s ease;
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background-color: white;
+}
+.api-page #toc ~ article:target > h2 {
+	border-color: #1EB300;
+}
+.api-page h2:first-child {
+	border: none;
+}
+
+.api-page h4 {
+	margin-top: 1em;
+}
+
+#toc h4 {
+	margin-top: 0;
+	margin-bottom: .5em;
+	font-weight: 500;
+}
+
+#toc ul {
+	padding: 0;
+	list-style: none;
+	margin-top: 0;
+	margin-bottom: 25px;
+}
+
+#toc .colborder {
+	padding-right: 14px;
+}
+
+#toc .span-3 {
+	margin: 0;
+	padding-right: 3em;
+	width: 16.825%;
+	box-sizing: border-box;
+}
+
+#toc .span-3.last {
+	padding-right: 0;
+}
+
+#toc-copy {
+	display: none;
+	z-index: 1;
+}
+
+#toc-copy div {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	width: auto;
+	float: none;
+}
+
+#toc-copy h4 {
+	margin: 0;
+	padding-bottom: .333em;
+	font-size: 1em;
+	font-weight: 400;
+}
+
+#toc-copy hr {
+	background-color: transparent;
+	margin: 0 0 .5em;
+}
+
+#toc-copy ul {
+	display: none;
+	list-style: none;
+}
+
+#toc-copy h4.open + ul {
+	display: block;
+	margin: .1em 0 .6em;
+	padding: 0;
+	font-size: .9375em;
+}
+
+#toc-copy ul li {
+	padding: .15em 0 .15em .75em;
+	border-left: 2px solid #eee;
+}
+
+#toc-copy li:has(> a.current) {
+	border-color: #178400;
+}
+
+#toc-copy h4.current {
+	color: black;
+	font-weight: 600;
+}
+
+#toc-copy a {
+	color: #555;
+	text-decoration: none;
+}
+
+#toc-copy a:hover {
+	color: black;
+}
+
+#toc-copy a.current {
+	color: #178400;
+	font-weight: 600;
+}
+
+#toc-copy ul li a {
+	display: block;
+}
+#toc-copy .toc-count {
+	display: none;
+}
+
+#toc-copy .toc-col {
+	position: static;
+}
+
+@media screen and (max-width: 1350px) {
+	#toc-copy {
+		display: block;
+		position: fixed;
+		top: 0.1em;
+		left: 0.25em;
+		width: 32px;
+		height: 32px;
+		opacity: 0;
+		cursor: pointer;
+		transition: opacity .2s ease;
+	}
+
+	#toc-copy > div { display: none; }
+
+	.scrolled #toc-copy {
+		opacity: 1;
+		background: white;
+	}
+
+	/* a drawer over the dimmed page */
+	#toc-copy.active {
+		background-color: white;
+		padding: 2em 1.5em 2em 2em;
+		width: min(17em, 85vw);
+		height: 100%;
+		overflow-x: hidden;
+		overflow-y: auto;
+		cursor: default;
+		box-sizing: border-box;
+		box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .3);
+	}
+
+	#toc-copy:before,
+	#toc-copy:after {
+		content: '';
+		position: absolute;
+		left: 5px;
+		width: 22px;
+		height: 14px;
+		border-top: 2px solid black;
+		cursor: pointer;
+		box-sizing: border-box;
+		transition: transform .25s ease;
+	}
+
+	#toc-copy:before {
+		top: 9px;
+		border-bottom: 2px solid black;
+	}
+
+	#toc-copy:after {
+		top: 15px;
+	}
+
+	#toc-copy.active:before {
+		top: 5px;
+		left: 9px;
+		border-bottom: 0;
+		transform: rotate(-135deg);
+	}
+
+	#toc-copy.active:after {
+		top: 13px;
+		left: 9px;
+		transform: rotate(-45deg);
+	}
+
+	#toc-copy.active div { display: block; }
+
+	#toc-copy h4.open, #toc-copy h4:hover {
+		color: black;
+		cursor: pointer;
+	}
+
+	#toc-copy ul li {
+		padding-top: .2em;
+		padding-bottom: .2em;
+	}
+}
+
+@media screen and (min-width: 900px) and (max-width: 1350px) {
+	#toc-copy {
+		width: 40px;
+		height: 40px;
+	}
+
+	#toc-copy.active {
+		padding: 2.5em 1.5em 2.5em 2.5em;
+		width: min(17.5em, 85vw);
+	}
+
+	#toc-copy:before,
+	#toc-copy:after {
+		left: 8px;
+	}
+
+	#toc-copy:before { top: 13px; }
+
+	#toc-copy:after { top: 19px; }
+
+	#toc-copy.active:before {
+		top: 7px;
+		left: 10px;
+	}
+
+	#toc-copy.active:after {
+		top: 15px;
+		left: 10px;
+	}
+}
+
+@media screen and (width > 1350px) and (min-height: 600px) {
+	/* fills the margin left of the content text: (viewport - content width) / 2, less a gap */
+	#toc-copy {
+		display: block;
+		position: fixed;
+		top: 0;
+		left: 0;
+		box-sizing: border-box;
+		width: calc((100vw - 54em) / 2 - 1.5em);
+		max-height: 100vh;
+		overflow-y: auto;
+		padding: 2em 0 2em 1.5em;
+		opacity: 0;
+		visibility: hidden;
+		transition: opacity .25s ease, visibility .25s;
+	}
+
+	.api-page #toc-copy {
+		width: calc((100vw - 60em) / 2 - 1.5em);
+	}
+
+	#toc-copy:before {
+		content: 'Table of contents';
+		display: block;
+		margin: -.25em 0 1em;
+		font-size: 75%;
+		font-weight: 300;
+		text-transform: uppercase;
+	}
+
+	.scrolled #toc-copy {
+		opacity: 1;
+		visibility: visible;
+	}
+
+	#toc-copy h4:hover {
+		color: black;
+		cursor: pointer;
+	}
+
+}
+
+/* API docs - tables */
+
+.api-page table td {
+	color: #666;
+}
+.api-page table td:first-child {
+	color: #777;
+}
+.api-page table td:last-child {
+	color: black;
+	overflow-wrap: anywhere;
+}
+.api-page table td:last-child code {
+	word-break: break-word;
+	white-space: pre-wrap;
+}
+.api-page table td:first-child code {
+	color: #555;
+}
+.api-page table td code i {
+	color: #999;
+}
+.api-page table td code b {
+	color: black;
+}
+.api-page table td code .this {
+	color: #aaa;
+}
+/* default values, in the code blocks' colors */
+.api-page table td code.string {
+	color: #0a3069;
+}
+.api-page table td code.literal {
+	color: #0550ae;
+}
+.api-page table td,
+.api-page table th {
+	font-size: 15px;
+	vertical-align: top;
+}
+.api-page table td code {
+	font-size: 14.5px;
+}
+@media screen and (min-width: 768px) {
+	/* otherwise the column takes the full width of its longest signature, squeezing descriptions */
+	.api-page table.signatures th:first-child {
+		width: 45%;
+	}
+	/* hanging indent for wrapped params */
+	.api-page table.signatures td:first-child code {
+		display: inline-block;
+		padding-left: 2ch;
+		text-indent: -2ch;
+	}
+}
+
+main .api-page p {
+	margin-top: 0;
+}
+
+tr:target {
+	background: yellow;
+	        animation: highlight 2s ease 0.5s 1 normal forwards;
+}
+
+@keyframes highlight {
+	0%   { background: yellow; }
+	100% { background: white; }
+}
+
+.api-page .permalink {
+	display: inline-block;
+	margin: 0px 5px 0px -35px;
+	width: 30px;
+	height: 20px;
+	background: url(../images/sprite.svg) -0px -0px no-repeat;
+	opacity: 0.2;
+	border-radius: 50%;
+	position: absolute;
+	z-index: 1;
+}
+
+.api-page h2 > .permalink {
+	margin-left: -32px;
+	margin-top: 14px;
+}
+
+.api-page article[id] > h2:after {
+	content: '';
+	margin-left: -32px;
+	margin-top: 19px;
+	width: 23px;
+	height: 23px;
+	background-color: #fff;
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+
+.api-page tr[id] .permalink {
+	opacity: 0;
+}
+
+.api-page tr[id]:hover .permalink,
+.api-page .permalink:focus {
+	opacity: 1;
+}
+
+.api-page h2:hover > .permalink { opacity: 1; }
+
+@media screen and (max-width: 767px) {
+	#toc .colborder {
+		padding: 0;
+	}
+
+	.colborder {
+		margin: 0;
+		border: 0;
+	}
+
+	#toc .toc-col {
+		width: 50%;
+		float: none;
+		position: static;
+		display: inline-block;
+		margin: 0;
+		border: 0;
+		padding-right: .5em;
+		margin-right: -.25em;
+		vertical-align: top;
+		box-sizing: border-box;
+	}
+
+	.toc-col.last-col {
+		clear: both;
+	}
+
+	.api-page .toc-flow {
+		display: block;
+	}
+	#toc.toc-flow > .map-col {
+		width: 100%;
+		margin-bottom: 25px;
+		columns: 2;
+	}
+	#toc .toc-groups,
+	.plugins-page #toc .toc-groups {
+		columns: 2;
+		margin: 0;
+	}
+
+	th,
+	td {
+		border: 0;
+	}
+
+	tr {
+		border-bottom: 1px solid #eee;
+	}
+
+	table.plugins tbody tr {
+		display: block;
+		padding-bottom: 1em;
+	}
+
+	table.plugins tbody tr td {
+		white-space: normal;
+		display: inline-block;
+		padding-bottom: 0;
+	}
+
+	table.plugins tr:first-child {
+		padding-bottom: 0;
+	}
+
+	table.plugins tr:first-child th {
+		display: block;
+	}
+
+	table.plugins tr:first-child th ~ th {
+		display: none;
+	}
+
+	table.plugins td:first-child {
+		display: block;
+		white-space: normal;
+	}
+
+	.api-page table tbody tr {
+		display: block;
+	}
+
+	.api-page table tbody tr th,
+	.api-page table tbody tr td {
+		display: inline-block;
+		background-color: transparent;
+		width: auto;
+	}
+
+	.api-page table tr:first-child th ~ th {
+		display: none;
+	}
+
+	.api-page table tbody tr th:nth-child(2),
+	.api-page table tbody tr th:nth-child(3) {
+		display: inline-block;
+	}
+
+	.api-page table tbody tr th:last-child {
+		display: none;
+	}
+
+	.api-page table tbody tr td:last-child {
+		display: block;
+		border-top: thin dashed #ddd;
+		padding: 1em;
+	}
+
+	/*.api-page table tbody tr td:last-child:before {
+		content: 'Description';
+		display: block;
+		text-transform: uppercase;
+		font-size: 90%;
+		margin-bottom: .75em;
+		color: #666;
+	}*/
+
+	td code {
+		word-break: break-word;
+	}
+}
+
+@media screen and (max-width: 56em) {
+	.container {
+		padding: 0 2em 1.5em;
+	}
+
+	/* the narrow side padding puts the permalink, and then the stuck class heading, under the ToC button */
+	.api-page article[id] > h2 { text-indent: 40px; }
+	.api-page h2 > .permalink { margin-left: -28px; }
+
+	.nav .nav-social {
+		position: static;
+		display: inline-block;
+		padding-left: .75em;
+	}
+
+	.nav-social a {
+		display: inline-block;
+		padding: 0 .3em;
+		vertical-align: -.15em;
+	}
+
+	.nav-social svg {
+		width: 1em;
+		height: 1em;
+	}
+
+	/* the GitHub text link right before it covers this one */
+	.nav-social .nav-social-github {
+		display: none;
+	}
+
+	.footer {
+		text-align: center;
+	}
+
+	.footer {
+		margin-top: 2em;
+	}
+
+	.features {
+		column-count: 2;
+	}
+}
+
+@media screen and (max-width: 500px) {
+	.nav {
+		font-size: 1.1em;
+		padding: 0 16px 1em;
+		line-height: 1;
+	}
+
+	.nav li {
+		padding: .333em .35em;
+	}
+
+	h1 {
+		margin: 1em 0 .5em;
+	}
+
+	.container {
+		padding: 0 1.5em 1.5em;
+	}
+
+	.features {
+		column-count: 1;
+	}
+
+	.example-img {
+		float: none;
+		display: block;
+		width: auto;
+		margin: 0 0 -.25em;
+		border: 0;
+	}
+
+	.post-date {
+		float: none;
+		width: auto;
+		margin: 0 0 .333em;
+	}
+
+	.api-page h2, section:has(table) {
+		overflow-x: auto;
+	}
+}
+
+/* the longest unbreakable signature chunks are wider than the table here */
+@media screen and (max-width: 360px) {
+	.api-page td code nobr {
+		white-space: normal;
+	}
+}
+
+.width250 {
+	width: 250px;
+}
+.width200 {
+	width: 200px;
+}
+.width300 {
+	width: 300px;
+}
+.width100 {
+	width: 100px;
+}
+.width140 {
+	width: 140px;
+}
+.minwidth {
+	width: 1px;
+}
+
+.download-page table td a {
+	white-space: nowrap;
+}
+
+.tutorials-back {
+	display: flex;
+	justify-content: space-between;
+	margin-bottom: -1.5em;
+}
+.version-label {
+	padding: 0 .6em;
+	border-radius: 1em;
+	background: #eee;
+	font-size: .875em;
+	line-height: 1.75;
+}
+
+.post-page h2 {
+	margin-top: 0;
+}
+
+.post-meta {
+	color: #888;
+	margin-top: -1em;
+}
+
+iframe[src*='youtube.com'] {
+	max-width: 100%;
+}
+
+.no-break {
+	display: inline-block;
+	width: 100%;
+}
+
+abbr {
+	white-space: nowrap;
+	text-decoration: underline dotted #999;
+	text-decoration-thickness: 1px;
+	text-underline-offset: .2em;
+}
+
+.announcement {
+	padding: .35em .9em;
+	border-left: 3px solid #8cc480;
+	border-radius: 0 6px 6px 0;
+	background: #f8f8f8;
+}
+.announcement a {
+	color: #147000;
+}
+
+/** Begin site dialog **/
+#dialog {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 42em;
+	max-height: 90%;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
+	outline: none;
+}
+
+#dialog::backdrop {
+	background: rgba(0, 0, 0, 0.4);
+}
+
+html:has(#dialog[open]) {
+	overflow: hidden;
+}
+
+#dialog .container {
+	position: relative;
+	padding: 10px 2em;
+}
+
+@media screen and (max-width: 500px) {
+	#dialog .container {
+		padding: 10px 1.5em;
+	}
+}
+
+#dialog h1 {
+	margin: 0.75em 0;
+}
+
+#dialog h1 img {
+	max-width: 100%;
+	height: auto;
+}
+
+.close-dialog {
+	width: 40px;
+	height: 40px;
+	top: 8px;
+	right: 8px;
+	position: absolute;
+	font-size: 32px;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	color: #797979;
+	overflow: hidden;
+}
+
+.close-dialog:hover, .close-dialog:focus-visible {
+	color: #000;
+}
+
+/* sits next to the signature so that it doesn't add to the dialog height */
+.continue-dialog {
+	position: absolute;
+	right: 2em;
+	bottom: calc(1em + 10px);
+	padding: 0.3em 0.9em;
+	border: 1px solid #ccc;
+	border-radius: 4px;
+	background: #fff;
+	color: #555;
+	cursor: pointer;
+}
+
+.continue-dialog:hover, .continue-dialog:focus-visible {
+	border-color: #999;
+	color: #000;
+}
+
+@media screen and (max-width: 500px) {
+	.continue-dialog {
+		right: 1.5em;
+	}
+}
+
+blockquote {
+	font-style: italic;
+}
+
+/** End site dialog **/
+
+/* API reference pages; :where adds no specificity, so the more specific rules above (h2:first-child) still win */
+
+html:has(.reference-page) {
+	scroll-padding-top: 5rem;
+	overflow: auto;
+}
+
+:where(.reference-page) h2 {
+	margin-top: 2em;
+	margin-bottom: .83em;
+}
+
+:where(.reference-page) #toc ~ article > h2 {
+	margin-top: 2em;
+}
+
+/* class headings are sticky within their article, so a linked one scrolls to the very top to cover the one stuck
+   there; the id is on the article since browsers scroll a sticky element to where it's stuck, e.g. its article's end */
+:where(.reference-page) #toc ~ article {
+	scroll-margin-top: -5rem;
+}
+
+:where(.reference-page) h3 {
+	margin-top: 1.75em;
+	margin-bottom: .25em;
+	padding-top: 0;
+}
+
+/* open and closed summaries share the box model, so toggling one doesn't shift it */
+:where(.reference-page) details.inherited > summary,
+:where(.reference-page) section > h4 {
+	display: block;
+	font-weight: 500;
+	margin: 1.5em 0 0;
+	padding: 0.25em 0;
+	border-bottom: 1px solid transparent;
+}
+:where(.reference-page) details.inherited:not([open]) + details.inherited > summary,
+:where(.reference-page) h3 + section > h4,
+:where(.reference-page) h3 + details.inherited > summary {
+	margin-top: 0;
+}
+:where(.reference-page) details.inherited[open] > summary,
+:where(.reference-page) section > h4 {
+	position: sticky;
+	top: 2.8em;
+	background-color: white;
+	border-bottom-color: #eee;
+}
+
+/* the id is on the section since its heading is sticky; a linked section lands with its heading where it sticks,
+   hiding the previous one behind the class heading, and the first one of a supersection shows the supersection
+   heading above it */
+:where(.reference-page) section[id] {
+	scroll-margin-top: -2rem;
+}
+:where(.reference-page) h3 + section[id] {
+	scroll-margin-top: 3rem;
+}
+
+:where(.reference-page) details.inherited > summary {
+	cursor: pointer;
+	list-style: none;
+}
+:where(.reference-page) details.inherited > summary::-webkit-details-marker {
+	display: none;
+}
+:where(.reference-page) details.inherited > summary::before {
+	content: '▶';
+	display: inline-block;
+	margin-right: 0.3em;
+	font-size: 12px;
+	transition: transform 0.4s ease-out;
+}
+:where(.reference-page) details.inherited[open] > summary::before {
+	transform: rotate(90deg);
+}
+
+:where(.reference-page) table {
+	margin-bottom: 0;
+}
+
+/* 	Markdown renders some spurious <p>s inside the table cells */
+:where(.reference-page) td > p {
+	margin:0;
+}
+
+/* 	This just looks bad (with the current grey headers for sections which Vlad doesn't really like, so might have to change this) */
+:where(.reference-page) section.collapsable > div.section-comments > p {
+	margin:0;
+}
+
+:where(.reference-page) div.section-comments {
+	margin-bottom: 0.5em;
+}
+
+:where(.reference-page) section.collapsable pre {
+	margin:0;
+}
+
+:where(.reference-page) .translatable-badge {
+	display: inline-block;
+	padding: 0.15em 0.5em;
+	color: #105c00;
+	background-color: #b5d99c;
+	border-radius: 100px;
+	font-size: 0.75em;
+	margin: 0 0.5em;
+	font-weight: 700;
+	text-decoration: none;
+}

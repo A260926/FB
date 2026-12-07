@@ -1,0 +1,10 @@
+---
+name: Leaflet Control Geocoder
+repo: https://github.com/perliedman/leaflet-control-geocoder
+author: Per Liedman
+author-url: https://github.com/perliedman
+demo: 
+compatible-v2: true
+---
+
+A clean and extensible control for both geocoding and reverse geocoding. Built-in support for Nominatim, Bing, MapQuest, Mapbox, What3Words, Google and Photon. Easy to extend to other providers.

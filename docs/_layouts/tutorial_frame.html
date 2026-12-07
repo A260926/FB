@@ -1,0 +1,37 @@
+---
+root: "../../"
+---
+<!DOCTYPE html>
+<!-- Public domain (CC0): https://creativecommons.org/publicdomain/zero/1.0/ -->
+<html lang="en">
+<head>
+	<base target="_top">
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	{% capture title %}{% if page.title %}{{ page.title }} - {% elsif post.title %}{{ post.title }} - {% endif %}{% endcapture %}
+	<title>{{ title }}Leaflet</title>
+	{% capture root %}{% if page.root %}{{ page.root }}{% else %}{{ layout.root }}{% endif %}{% endcapture %}
+	<link rel="icon" href="{{ root }}docs/images/favicon.svg" type="image/svg+xml" />
+
+	{% include leaflet.html %}
+
+	<style>
+		html, body {
+			height: 100%;
+			margin: 0;
+		}
+		.leaflet-container {
+			height: 100%;
+		}
+	</style>
+
+	{% if page.css %}<style>{{ page.css }}</style>{% endif %}
+</head>
+<body{% if page.bodyclass %} class="{{ page.bodyclass }}"{% endif %}>
+
+{% unless page.customMapContainer %}<div id='map'></div>{% endunless %}
+
+{{ content }}
+
+</body>
+</html>
