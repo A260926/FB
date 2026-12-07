@@ -1,0 +1,39 @@
+{
+  "id": "quantum-demo",
+  "format": 1,
+  "qubits": 2,
+  "initial": "00",
+  "gates": [
+    {
+      "id": "h",
+      "op": "H",
+      "target": 0
+    },
+    {
+      "id": "cx",
+      "op": "CNOT",
+      "control": 0,
+      "target": 1
+    },
+    {
+      "id": "m0",
+      "op": "MEASURE",
+      "target": 0,
+      "bit": "m"
+    },
+    {
+      "id": "feed",
+      "op": "X",
+      "target": 1,
+      "if": {
+        "bit": "m",
+        "equals": 1
+      }
+    },
+    {
+      "id": "forget",
+      "op": "FORGET",
+      "bit": "m"
+    }
+  ]
+}
