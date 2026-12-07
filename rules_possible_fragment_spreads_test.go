@@ -58,15 +58,25 @@ func TestValidate_PossibleFragmentSpreads_InterfaceIntoImplementedObject(t *test
     `)
 }
 func TestValidate_PossibleFragmentSpreads_InterfaceIntoOverlappingInterface(t *testing.T) {
-	testutil.ExpectPassesRule(t, graphql.PossibleFragmentSpreadsRule, `
+	// Pet and Being are unrelated interfaces (no inheritance edge), so sharing
+	// possible object types must not make them overlap.
+	testutil.ExpectFailsRule(t, graphql.PossibleFragmentSpreadsRule, `
       fragment interfaceWithinInterface on Pet { ...beingFragment }
       fragment beingFragment on Being { name }
-    `)
+    `, []gqlerrors.FormattedError{
+		testutil.RuleError(`Fragment "beingFragment" cannot be spread here as objects of `+
+			`type "Pet" can never be of type "Being".`, 2, 50),
+	})
 }
 func TestValidate_PossibleFragmentSpreads_InterfaceIntoOverlappingInterfaceInInlineFragment(t *testing.T) {
-	testutil.ExpectPassesRule(t, graphql.PossibleFragmentSpreadsRule, `
+	// Pet and Being are unrelated interfaces (no inheritance edge), so sharing
+	// possible object types must not make them overlap.
+	testutil.ExpectFailsRule(t, graphql.PossibleFragmentSpreadsRule, `
       fragment interfaceWithinInterface on Pet { ... on Being { name } }
-    `)
+    `, []gqlerrors.FormattedError{
+		testutil.RuleError(`Fragment cannot be spread here as objects of `+
+			`type "Pet" can never be of type "Being".`, 2, 50),
+	})
 }
 func TestValidate_PossibleFragmentSpreads_InterfaceIntoOverlappingUnion(t *testing.T) {
 	testutil.ExpectPassesRule(t, graphql.PossibleFragmentSpreadsRule, `

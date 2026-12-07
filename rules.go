@@ -1170,11 +1170,21 @@ func doTypesOverlap(schema *Schema, t1 Type, t2 Type) bool {
 			}
 			return false
 		}
-		t1TypeNames := map[string]bool{}
-		for _, ttype := range schema.PossibleTypes(t1) {
-			t1TypeNames[ttype.Name()] = true
-		}
 		if t2, ok := t2.(Abstract); ok {
+			// Two interfaces overlap only through explicit inheritance.
+			// Unrelated interfaces never overlap, even with identical
+			// possible types or no concrete implementations at all.
+			if t1Iface, ok := t1.(*Interface); ok {
+				if t2Iface, ok := t2.(*Interface); ok {
+					return isInterfaceSubTypeOf(schema, t1Iface, t2Iface) ||
+						isInterfaceSubTypeOf(schema, t2Iface, t1Iface)
+				}
+			}
+			// Unions cannot inherit, so unions keep set intersection.
+			t1TypeNames := map[string]bool{}
+			for _, ttype := range schema.PossibleTypes(t1) {
+				t1TypeNames[ttype.Name()] = true
+			}
 			for _, ttype := range schema.PossibleTypes(t2) {
 				if hasT1TypeName, _ := t1TypeNames[ttype.Name()]; hasT1TypeName {
 					return true

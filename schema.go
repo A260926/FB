@@ -16,21 +16,23 @@ type TypeMap map[string]Type
 // query, mutation (optional) and subscription (optional). A schema definition is then supplied to the
 // validator and executor.
 // Example:
-//     myAppSchema, err := NewSchema(SchemaConfig({
-//       Query: MyAppQueryRootType,
-//       Mutation: MyAppMutationRootType,
-//       Subscription: MyAppSubscriptionRootType,
-//     });
+//
+//	myAppSchema, err := NewSchema(SchemaConfig({
+//	  Query: MyAppQueryRootType,
+//	  Mutation: MyAppMutationRootType,
+//	  Subscription: MyAppSubscriptionRootType,
+//	});
+//
 // Note: If an array of `directives` are provided to GraphQLSchema, that will be
 // the exact list of directives represented and allowed. If `directives` is not
 // provided then a default set of the specified directives (e.g. @include and
 // @skip) will be used. If you wish to provide *additional* directives to these
 // specified directives, you must explicitly declare them. Example:
 //
-//     const MyAppSchema = new GraphQLSchema({
-//       ...
-//       directives: specifiedDirectives.concat([ myCustomDirective ]),
-//     })
+//	const MyAppSchema = new GraphQLSchema({
+//	  ...
+//	  directives: specifiedDirectives.concat([ myCustomDirective ]),
+//	})
 type Schema struct {
 	typeMap    TypeMap
 	directives []*Directive
@@ -106,6 +108,12 @@ func NewSchema(config SchemaConfig) (Schema, error) {
 
 	schema.typeMap = typeMap
 
+	// Validate the interface inheritance graph: explicit declarations, no
+	// duplicates, no cycles and all ancestors listed explicitly.
+	if err = validateInterfaceInheritance(&schema); err != nil {
+		return schema, err
+	}
+
 	// Keep track of all implementations by interface name.
 	if schema.implementations == nil {
 		schema.implementations = map[string][]*Object{}
@@ -113,21 +121,25 @@ func NewSchema(config SchemaConfig) (Schema, error) {
 	for _, ttype := range schema.typeMap {
 		if ttype, ok := ttype.(*Object); ok {
 			for _, iface := range ttype.Interfaces() {
-				impls, ok := schema.implementations[iface.Name()]
-				if impls == nil || !ok {
-					impls = []*Object{}
-				}
-				impls = append(impls, ttype)
-				schema.implementations[iface.Name()] = impls
+				schema.implementations[iface.Name()] = appendObjectImplementation(
+					schema.implementations[iface.Name()], ttype)
 			}
 		}
 	}
 
 	// Enforce correct interface implementations
 	for _, ttype := range schema.typeMap {
-		if ttype, ok := ttype.(*Object); ok {
+		switch ttype := ttype.(type) {
+		case *Object:
 			for _, iface := range ttype.Interfaces() {
 				err := assertObjectImplementsInterface(&schema, ttype, iface)
+				if err != nil {
+					return schema, err
+				}
+			}
+		case *Interface:
+			for _, iface := range ttype.Interfaces() {
+				err := assertInterfaceImplementsInterface(&schema, ttype, iface)
 				if err != nil {
 					return schema, err
 				}
@@ -143,9 +155,14 @@ func NewSchema(config SchemaConfig) (Schema, error) {
 	return schema, nil
 }
 
-//Added Check implementation of interfaces at runtime..
-//Add Implementations at Runtime..
+// Added Check implementation of interfaces at runtime..
+// Add Implementations at Runtime..
 func (gq *Schema) AddImplementation() error {
+
+	// Validate the interface inheritance graph of any newly appended types.
+	if err := validateInterfaceInheritance(gq); err != nil {
+		return err
+	}
 
 	// Keep track of all implementations by interface name.
 	if gq.implementations == nil {
@@ -154,21 +171,25 @@ func (gq *Schema) AddImplementation() error {
 	for _, ttype := range gq.typeMap {
 		if ttype, ok := ttype.(*Object); ok {
 			for _, iface := range ttype.Interfaces() {
-				impls, ok := gq.implementations[iface.Name()]
-				if impls == nil || !ok {
-					impls = []*Object{}
-				}
-				impls = append(impls, ttype)
-				gq.implementations[iface.Name()] = impls
+				gq.implementations[iface.Name()] = appendObjectImplementation(
+					gq.implementations[iface.Name()], ttype)
 			}
 		}
 	}
 
 	// Enforce correct interface implementations
 	for _, ttype := range gq.typeMap {
-		if ttype, ok := ttype.(*Object); ok {
+		switch ttype := ttype.(type) {
+		case *Object:
 			for _, iface := range ttype.Interfaces() {
 				err := assertObjectImplementsInterface(gq, ttype, iface)
+				if err != nil {
+					return err
+				}
+			}
+		case *Interface:
+			for _, iface := range ttype.Interfaces() {
+				err := assertInterfaceImplementsInterface(gq, ttype, iface)
 				if err != nil {
 					return err
 				}
@@ -179,8 +200,8 @@ func (gq *Schema) AddImplementation() error {
 	return nil
 }
 
-//Edited. To check add Types at RunTime..
-//Append Runtime schema to typeMap
+// Edited. To check add Types at RunTime..
+// Append Runtime schema to typeMap
 func (gq *Schema) AppendType(objectType Type) error {
 	if objectType.Error() != nil {
 		return objectType.Error()
@@ -232,6 +253,11 @@ func (gq *Schema) PossibleTypes(abstractType Abstract) []*Object {
 	case *Union:
 		return abstractType.Types()
 	case *Interface:
+		// With the explicit-ancestor declaration rule, an object
+		// implementing a sub-interface must also list every ancestor
+		// directly, so the implementations map already holds the complete
+		// set of possible objects. The map itself is built without
+		// duplicate objects.
 		if impls, ok := gq.implementations[abstractType.Name()]; ok {
 			return impls
 		}
@@ -309,6 +335,23 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 			}
 			if typeMap, err = typeMapReducer(schema, typeMap, innerObjectType); err != nil {
 				return typeMap, err
+			}
+		}
+		// Parent interfaces must enter the type map even when they are only
+		// reachable through an inheritance edge (no field or object points
+		// directly at them).
+		if iface, ok := objectType.(*Interface); ok {
+			iface.Interfaces()
+			if objectType.Error() != nil {
+				return typeMap, objectType.Error()
+			}
+			for _, parent := range iface.Interfaces() {
+				if parent.err != nil {
+					return typeMap, parent.err
+				}
+				if typeMap, err = typeMapReducer(schema, typeMap, parent); err != nil {
+					return typeMap, err
+				}
 			}
 		}
 	case *Object:
@@ -473,6 +516,258 @@ func assertObjectImplementsInterface(schema *Schema, object *Object, iface *Inte
 	return nil
 }
 
+// isInterfaceSubTypeOf reports whether subInterface is the same interface as
+// superInterface or explicitly inherits from it, directly or transitively.
+// Two unrelated interfaces are never subtypes even if they share possible
+// types or happen to declare the same fields.
+func isInterfaceSubTypeOf(schema *Schema, subInterface *Interface, superInterface *Interface) bool {
+	if subInterface == nil || superInterface == nil {
+		return false
+	}
+	if subInterface == superInterface {
+		return true
+	}
+	visited := map[string]bool{}
+	stack := append([]*Interface{}, subInterface.Interfaces()...)
+	for len(stack) > 0 {
+		iface := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if iface == nil || visited[iface.Name()] {
+			continue
+		}
+		visited[iface.Name()] = true
+		if iface == superInterface {
+			return true
+		}
+		stack = append(stack, iface.Interfaces()...)
+	}
+	return false
+}
+
+// validateInterfaceInheritance walks every interface reachable from the
+// schema type map and enforces the explicit-declaration rules: parent lists
+// contain no duplicates and no nil entry (nil and config-type errors are
+// surfaced earlier while defining the interface), an interface cannot
+// inherit from itself, the inheritance graph must be acyclic, and any
+// interface or object implementing a sub-interface must list every one of
+// its ancestors explicitly.
+func validateInterfaceInheritance(schema *Schema) error {
+	for _, ttype := range schema.typeMap {
+		iface, ok := ttype.(*Interface)
+		if !ok {
+			continue
+		}
+		if err := iface.Error(); err != nil {
+			return err
+		}
+		parents := iface.Interfaces()
+		if err := iface.Error(); err != nil {
+			return err
+		}
+
+		seen := map[string]bool{}
+		for _, parent := range parents {
+			if err := invariantf(
+				!seen[parent.Name()],
+				`%v may only implement %v once.`, iface, parent,
+			); err != nil {
+				return err
+			}
+			seen[parent.Name()] = true
+
+			if err := invariantf(
+				parent != iface,
+				`%v cannot implement itself.`, iface,
+			); err != nil {
+				return err
+			}
+
+			// Every ancestor of a declared parent must be listed explicitly.
+			for _, ancestor := range parent.Interfaces() {
+				if err := invariantf(
+					seen[ancestor.Name()] || containsInterface(parents, ancestor),
+					`%v implements %v, but does not list its ancestor `+
+						`interface %v explicitly.`, iface, parent, ancestor,
+				); err != nil {
+					return err
+				}
+			}
+		}
+
+		// Reject any cycle, including indirect ones reachable through the
+		// declarations of this interface.
+		visiting := map[string]bool{}
+		visited := map[string]bool{}
+		var detectCycle func(current *Interface) error
+		detectCycle = func(current *Interface) error {
+			if visiting[current.Name()] {
+				return invariantf(false, `Interface %v cannot implement itself, `+
+					`the interface inheritance graph must be acyclic.`, current)
+			}
+			if visited[current.Name()] {
+				return nil
+			}
+			visiting[current.Name()] = true
+			for _, parent := range current.Interfaces() {
+				if err := detectCycle(parent); err != nil {
+					return err
+				}
+			}
+			delete(visiting, current.Name())
+			visited[current.Name()] = true
+			return nil
+		}
+		if err := detectCycle(iface); err != nil {
+			return err
+		}
+	}
+
+	// Objects follow the same explicit-declaration rule: implementing a
+	// sub-interface requires every ancestor interface to be listed.
+	for _, ttype := range schema.typeMap {
+		object, ok := ttype.(*Object)
+		if !ok {
+			continue
+		}
+		if err := object.Error(); err != nil {
+			return err
+		}
+		declared := map[string]bool{}
+		for _, iface := range object.Interfaces() {
+			if err := object.Error(); err != nil {
+				return err
+			}
+			if err := invariantf(
+				!declared[iface.Name()],
+				`%v may only implement %v once.`, object, iface,
+			); err != nil {
+				return err
+			}
+			declared[iface.Name()] = true
+		}
+		for _, iface := range object.Interfaces() {
+			for _, ancestor := range iface.Interfaces() {
+				if err := invariantf(
+					declared[ancestor.Name()],
+					`%v implements %v, but does not list its ancestor `+
+						`interface %v explicitly.`, object, iface, ancestor,
+				); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func containsInterface(interfaces []*Interface, expected *Interface) bool {
+	for _, iface := range interfaces {
+		if iface == expected {
+			return true
+		}
+	}
+	return false
+}
+
+// appendObjectImplementation keeps the implementations list free of
+// duplicate object pointers.
+func appendObjectImplementation(impls []*Object, object *Object) []*Object {
+	for _, existing := range impls {
+		if existing == object {
+			return impls
+		}
+	}
+	return append(impls, object)
+}
+
+// assertInterfaceImplementsInterface applies the same field-contract rules
+// as assertObjectImplementsInterface to interface inheritance: no field may
+// be missing, output types may be covariant (recursively through List and
+// NonNull), argument types must stay identical and a sub-interface may not
+// require arguments the parent interface does not declare.
+func assertInterfaceImplementsInterface(schema *Schema, subInterface *Interface, superInterface *Interface) error {
+	subFieldMap := subInterface.Fields()
+	superFieldMap := superInterface.Fields()
+
+	for fieldName := range superFieldMap {
+		subField := subFieldMap[fieldName]
+		superField := superFieldMap[fieldName]
+
+		if err := invariantf(
+			subField != nil,
+			`"%v" expects field "%v" but "%v" does not `+
+				`provide it.`, superInterface, fieldName, subInterface,
+		); err != nil {
+			return err
+		}
+
+		if err := invariantf(
+			isTypeSubTypeOf(schema, subField.Type, superField.Type),
+			`%v.%v expects type "%v" but `+
+				`%v.%v provides type "%v".`,
+			superInterface, fieldName, superField.Type,
+			subInterface, fieldName, subField.Type,
+		); err != nil {
+			return err
+		}
+
+		for _, superArg := range superField.Args {
+			argName := superArg.PrivateName
+			var subArg *Argument
+			for _, arg := range subField.Args {
+				if arg.PrivateName == argName {
+					subArg = arg
+					break
+				}
+			}
+			if err := invariantf(
+				subArg != nil,
+				`%v.%v expects argument "%v" but `+
+					`%v.%v does not provide it.`,
+				superInterface, fieldName, argName,
+				subInterface, fieldName,
+			); err != nil {
+				return err
+			}
+
+			if err := invariantf(
+				isEqualType(superArg.Type, subArg.Type),
+				`%v.%v(%v:) expects type "%v" `+
+					`but %v.%v(%v:) provides `+
+					`type "%v".`,
+				superInterface, fieldName, argName, superArg.Type,
+				subInterface, fieldName, argName, subArg.Type,
+			); err != nil {
+				return err
+			}
+		}
+		for _, subArg := range subField.Args {
+			argName := subArg.PrivateName
+			var superArg *Argument
+			for _, arg := range superField.Args {
+				if arg.PrivateName == argName {
+					superArg = arg
+					break
+				}
+			}
+
+			if superArg == nil {
+				_, ok := subArg.Type.(*NonNull)
+				if err := invariantf(
+					!ok,
+					`%v.%v(%v:) is of required type `+
+						`"%v" but is not also provided by the interface %v.%v.`,
+					subInterface, fieldName, argName,
+					subArg.Type, superInterface, fieldName,
+				); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func isEqualType(typeA Type, typeB Type) bool {
 	// Equivalent type is a valid subtype
 	if typeA == typeB {
@@ -525,10 +820,14 @@ func isTypeSubTypeOf(schema *Schema, maybeSubType Type, superType Type) bool {
 		return false
 	}
 
-	// If superType type is an abstract type, maybeSubType type may be a currently
-	// possible object type.
+	// If superType type is an abstract type, maybeSubType type may be a
+	// currently possible object type, or an interface that explicitly
+	// inherits from the super interface.
 	if superType, ok := superType.(*Interface); ok {
 		if maybeSubType, ok := maybeSubType.(*Object); ok && schema.IsPossibleType(superType, maybeSubType) {
+			return true
+		}
+		if maybeSubType, ok := maybeSubType.(*Interface); ok && isInterfaceSubTypeOf(schema, maybeSubType, superType) {
 			return true
 		}
 	}

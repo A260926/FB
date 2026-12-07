@@ -675,14 +675,17 @@ type Interface struct {
 	PrivateDescription string `json:"description"`
 	ResolveType        ResolveTypeFn
 
-	typeConfig        InterfaceConfig
-	initialisedFields bool
-	fields            FieldDefinitionMap
-	err               error
+	typeConfig            InterfaceConfig
+	initialisedFields     bool
+	fields                FieldDefinitionMap
+	initialisedInterfaces bool
+	interfaces            []*Interface
+	err                   error
 }
 type InterfaceConfig struct {
 	Name        string      `json:"name"`
 	Fields      interface{} `json:"fields"`
+	Interfaces  interface{} `json:"interfaces"`
 	ResolveType ResolveTypeFn
 	Description string `json:"description"`
 }
@@ -729,6 +732,51 @@ func (it *Interface) AddFieldConfig(fieldName string, fieldConfig *Field) {
 		fields[fieldName] = fieldConfig
 		it.initialisedFields = false
 	}
+}
+
+// Interfaces returns the parent interfaces explicitly declared on this
+// interface. Parent fields are never copied: an interface only exposes the
+// fields declared in its own Fields config.
+func (it *Interface) Interfaces() []*Interface {
+	if it.initialisedInterfaces {
+		return it.interfaces
+	}
+
+	var configInterfaces []*Interface
+	switch iface := it.typeConfig.Interfaces.(type) {
+	case InterfacesThunk:
+		configInterfaces = iface()
+	case []*Interface:
+		configInterfaces = iface
+	case nil:
+	default:
+		it.err = fmt.Errorf("Unknown Interface.Interfaces type: %T", it.typeConfig.Interfaces)
+		it.initialisedInterfaces = true
+		return nil
+	}
+
+	it.interfaces, it.err = defineInterfaceInterfaces(it, configInterfaces)
+	it.initialisedInterfaces = true
+	return it.interfaces
+}
+
+func defineInterfaceInterfaces(ttype *Interface, interfaces []*Interface) ([]*Interface, error) {
+	ifaces := []*Interface{}
+
+	if len(interfaces) == 0 {
+		return ifaces, nil
+	}
+	for _, iface := range interfaces {
+		if err := invariantf(
+			iface != nil,
+			`%v may only implement Interface types, it cannot implement: %v.`, ttype, iface,
+		); err != nil {
+			return ifaces, err
+		}
+		ifaces = append(ifaces, iface)
+	}
+
+	return ifaces, nil
 }
 
 func (it *Interface) Name() string {
