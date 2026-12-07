@@ -11,6 +11,56 @@ const __filename = import.meta.url;
 const wmrClientPromise = fs.readFile(new URL('./client.js', __filename), 'utf-8');
 const wmrProdClientPromise = fs.readFile(new URL('./client-prod.js', __filename), 'utf-8');
 
+/**
+ * Logical identity of a same-origin HMR URL without a fragment.
+ *
+ * Must stay in sync with `hotModuleIdentity` in `client.js` (the client is
+ * read as a standalone source string and cannot import this module). A `t`
+ * query item whose raw value is a complete run of decimal digits is the
+ * internal cache stamp and is dropped; every other query item keeps its
+ * order, multiplicity and raw encoding.
+ *
+ * @param {string} input
+ * @param {string} [base]
+ * @returns {string | null}
+ */
+export function hotModuleIdentity(input, base = 'http://localhost/') {
+	let parsed;
+	try {
+		parsed = new URL(input, base);
+	} catch {
+		return null;
+	}
+	if (parsed.hash) return null;
+	let origin;
+	try {
+		origin = new URL(base).origin;
+	} catch {
+		origin = parsed.origin;
+	}
+	if (parsed.origin !== origin) return null;
+
+	const kept = [];
+	if (parsed.search.length > 1) {
+		for (const item of parsed.search.slice(1).split('&')) {
+			if (item === '') continue;
+			const eq = item.indexOf('=');
+			const key = eq === -1 ? item : item.slice(0, eq);
+			const value = eq === -1 ? '' : item.slice(eq + 1);
+			if (key === 't' && /^[0-9]+$/.test(value)) continue;
+			kept.push(item);
+		}
+	}
+	return parsed.origin + parsed.pathname + (kept.length ? '?' + kept.join('&') : '');
+}
+
+// Extension checks operate on the request path, not the full id: view modules
+// arrive as `/panel.js?view=compact` (and may carry the internal `t` stamp),
+// so testing the whole id against `/\.[tj]sx?$/` would skip them.
+function hotRequestPath(id) {
+	return id.split('?', 1)[0].split('#', 1)[0];
+}
+
 export function getWmrClient({ hot = true } = {}) {
 	if (BYPASS_HMR) hot = false;
 	return hot ? wmrClientPromise : wmrProdClientPromise;
@@ -43,7 +93,8 @@ export default function wmrPlugin({ hot = true, sourcemap } = {}) {
 		},
 		transform(code, id) {
 			const ch = id[0];
-			if (ch === '\0' || !/\.[tj]sx?$/.test(id) || /\.worker\.[tj]sx?$/.test(id)) return;
+			const requestPath = hotRequestPath(id);
+			if (ch === '\0' || !/\.[tj]sx?$/.test(requestPath) || /\.worker\.[tj]sx?$/.test(requestPath)) return;
 			let hasHot = /(import\.meta\.hot|\$IMPORT_META_HOT\$)/.test(code);
 			let before = '';
 			let after = '';
