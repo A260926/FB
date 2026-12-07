@@ -1,0 +1,19 @@
+# Settled in the repo rather than left to each local core.autocrlf setting.
+# Without this, a Windows clone can rewrite bytes inside binary files.
+
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.ico  binary
+*.epub binary
+
+*.html text eol=lf
+*.md   text eol=lf
+*.mjs  text eol=lf
+*.js   text eol=lf
+*.yml  text eol=lf
+*.json text eol=lf
