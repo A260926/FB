@@ -1,6 +1,7 @@
 package httprate
 
 import (
+	"math"
 	"sync"
 	"time"
 
@@ -13,33 +14,37 @@ import (
 // All methods are guaranteed to always return nil error.
 func NewLocalLimitCounter(windowLength time.Duration) *localCounter {
 	return &localCounter{
-		windowLength:     windowLength,
-		latestWindow:     time.Now().UTC(),
-		latestCounters:   make(map[uint64]int),
-		previousCounters: make(map[uint64]int),
+		windowLength: windowLength,
+		counters:     make(map[windowKey]map[uint64]int),
+		latest:       make(map[time.Duration]time.Time),
 	}
 }
 
 var _ LimitCounter = (*localCounter)(nil)
+var _ LimitCounterBatcher = (*localCounter)(nil)
+
+// windowKey identifies a counter bucket. Buckets are namespaced by window
+// length, so the same key tracked under different window lengths (e.g. a
+// per-minute and a per-hour dimension of a MultiRateLimiter) lives in
+// independent bucket series and never double-counts.
+type windowKey struct {
+	length time.Duration
+	start  time.Time
+}
 
 type localCounter struct {
-	windowLength     time.Duration
-	latestWindow     time.Time
-	latestCounters   map[uint64]int
-	previousCounters map[uint64]int
-	mu               sync.RWMutex
+	windowLength time.Duration
+	counters     map[windowKey]map[uint64]int // window -> key hash -> count
+	latest       map[time.Duration]time.Time  // window length -> newest window start seen so far
+	mu           sync.RWMutex
 }
 
 func (c *localCounter) IncrementBy(key string, currentWindow time.Time, amount int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.evict(currentWindow)
-
-	hkey := limitCounterKey(key)
-
-	count, _ := c.latestCounters[hkey]
-	c.latestCounters[hkey] = count + amount
+	c.evict(currentWindow, c.windowLength)
+	c.increment(key, windowKey{length: c.windowLength, start: currentWindow}, amount)
 
 	return nil
 }
@@ -48,47 +53,89 @@ func (c *localCounter) Get(key string, currentWindow, previousWindow time.Time) 
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	if c.latestWindow == currentWindow {
-		curr, _ := c.latestCounters[limitCounterKey(key)]
-		prev, _ := c.previousCounters[limitCounterKey(key)]
-		return curr, prev, nil
-	}
-
-	if c.latestWindow == previousWindow {
-		prev, _ := c.latestCounters[limitCounterKey(key)]
-		return 0, prev, nil
-	}
-
-	return 0, 0, nil
+	length := currentWindow.Sub(previousWindow)
+	curr, _ := c.counters[windowKey{length: length, start: currentWindow}][limitCounterKey(key)]
+	prev, _ := c.counters[windowKey{length: length, start: previousWindow}][limitCounterKey(key)]
+	return curr, prev, nil
 }
 
 func (c *localCounter) Config(requestLimit int, windowLength time.Duration) {
 	c.windowLength = windowLength
-	c.latestWindow = time.Now().UTC().Truncate(windowLength)
 }
 
 func (c *localCounter) Increment(key string, currentWindow time.Time) error {
 	return c.IncrementBy(key, currentWindow, 1)
 }
 
-func (c *localCounter) evict(currentWindow time.Time) {
-	if c.latestWindow == currentWindow {
-		return
+// CheckAndIncrement implements LimitCounterBatcher: the sliding-window rate of
+// every item is computed under a single lock, and only if every item fits its
+// limit is any counter incremented — a rejected batch changes nothing.
+func (c *localCounter) CheckAndIncrement(now time.Time, items []CheckAndIncrementItem) (CheckAndIncrementResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	res := CheckAndIncrementResult{Rates: make([]float64, len(items)), Rejected: -1}
+	for i, item := range items {
+		length := item.CurrentWindow.Sub(item.PreviousWindow)
+		c.evict(item.CurrentWindow, length)
+
+		hkey := limitCounterKey(item.Key)
+		curr, _ := c.counters[windowKey{length: length, start: item.CurrentWindow}][hkey]
+		prev, _ := c.counters[windowKey{length: length, start: item.PreviousWindow}][hkey]
+
+		// Same sliding-window weight as RateLimiter.calculateRate.
+		rate := float64(curr)
+		if length > 0 {
+			rate += float64(prev) * (float64(length) - float64(now.Sub(item.CurrentWindow))) / float64(length)
+		}
+		res.Rates[i] = rate
+		if res.Rejected < 0 && int(math.Round(rate))+item.Increment > item.Limit {
+			res.Rejected = i
+		}
 	}
 
-	previousWindow := currentWindow.Add(-c.windowLength)
-	if c.latestWindow == previousWindow {
-		c.latestWindow = currentWindow
-		// Shift the windows without map re-allocation.
-		clear(c.previousCounters)
-		c.latestCounters, c.previousCounters = c.previousCounters, c.latestCounters
-		return
+	if res.Rejected >= 0 {
+		return res, nil
 	}
 
-	c.latestWindow = currentWindow
+	for _, item := range items {
+		length := item.CurrentWindow.Sub(item.PreviousWindow)
+		c.increment(item.Key, windowKey{length: length, start: item.CurrentWindow}, item.Increment)
+	}
+	return res, nil
+}
 
-	clear(c.previousCounters)
-	clear(c.latestCounters)
+func (c *localCounter) increment(key string, wk windowKey, amount int) {
+	hkey := limitCounterKey(key)
+	counts, ok := c.counters[wk]
+	if !ok {
+		counts = make(map[uint64]int)
+		c.counters[wk] = counts
+	}
+	count, _ := counts[hkey]
+	counts[hkey] = count + amount
+}
+
+// evict drops buckets of the given window length that no sliding-window rate
+// can ask for anymore: with the newest window starting at windowStart, the
+// oldest window still queried is its previous window, so anything starting at
+// or before windowStart-2*length is dead weight. Must be called with c.mu held.
+func (c *localCounter) evict(windowStart time.Time, length time.Duration) {
+	if length <= 0 {
+		return
+	}
+	latest, ok := c.latest[length]
+	if ok && !windowStart.After(latest) {
+		return
+	}
+	c.latest[length] = windowStart
+
+	horizon := windowStart.Add(-2 * length)
+	for wk := range c.counters {
+		if wk.length == length && !wk.start.After(horizon) {
+			delete(c.counters, wk)
+		}
+	}
 }
 
 func limitCounterKey(key string) uint64 {

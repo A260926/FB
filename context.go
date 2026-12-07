@@ -7,6 +7,7 @@ type ctxKey int
 const (
 	incrementKey ctxKey = iota
 	requestLimitKey
+	rejectionKey
 )
 
 func WithIncrement(ctx context.Context, value int) context.Context {

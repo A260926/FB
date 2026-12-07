@@ -159,6 +159,46 @@ r.Use(httprate.LimitBy(
 ))
 ```
 
+### Rate limit by multiple dimensions at once (atomic)
+
+Chaining several `httprate.LimitBy` middlewares (e.g. per-tenant, per-client
+and global) charges the earlier dimensions even when a later one rejects the
+request. `httprate.LimitByDimensions` instead checks all dimensions first and
+consumes quota from every dimension only when all of them allow the request:
+
+```go
+limit, err := httprate.LimitByDimensions([]httprate.Dimension{
+	{Name: "tenant", Limit: 100, WindowLength: time.Minute, KeyFunc: tenantKey},
+	{Name: "client", Limit: 20, WindowLength: time.Minute, KeyFunc: clientIPKey},
+	{Name: "global", Limit: 10000, WindowLength: time.Minute, KeyFunc: httprate.Key("*")},
+})
+if err != nil {
+	log.Fatal(err)
+}
+r.Use(limit)
+```
+
+- Each dimension keeps its own limit, window and counter key (unlike
+  `JoinKeys`, which folds several keys into a single shared bucket). The
+  request's weight comes from the usual `httprate.WithIncrement` context value
+  and is consumed once per dimension — dimensions resolving to the same
+  counter key and window are merged and charged once, while all their limits
+  still apply.
+- The 429 response names the dimension that limited the request and carries
+  that dimension's remaining quota and retry-after time. A custom
+  `httprate.WithMultiLimitHandler` can read them via
+  `httprate.DimensionRejectionFrom`.
+- Atomicity is provided by the counter: the in-memory counter implements
+  `httprate.LimitCounterBatcher`, an atomic check-and-consume over a batch of
+  (key, window) items. A custom counter supplied via
+  `httprate.WithMultiLimitCounter` must implement it too —
+  `httprate.NewMultiRateLimiter` returns an error otherwise, rather than
+  emulating atomicity with deduct-then-refund.
+
+For non-middleware use, `ml, err := httprate.NewMultiRateLimiter(dims, ...)`
+exposes `OnLimit` / `RespondOnLimit` with the same admission behavior as the
+middleware.
+
 ### Rate limit by arbitrary keys
 ```go
 r.Use(httprate.LimitBy(

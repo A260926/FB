@@ -15,6 +15,51 @@ type LimitCounter interface {
 	Get(key string, currentWindow, previousWindow time.Time) (int, int, error)
 }
 
+// CheckAndIncrementItem is a single (key, window) unit of an atomic
+// multi-dimensional rate-limit check. PreviousWindow must be exactly one
+// window length before CurrentWindow; the window length is derived as
+// CurrentWindow.Sub(PreviousWindow).
+type CheckAndIncrementItem struct {
+	Key            string
+	Limit          int
+	Increment      int
+	CurrentWindow  time.Time
+	PreviousWindow time.Time
+}
+
+// CheckAndIncrementResult reports the outcome of
+// LimitCounterBatcher.CheckAndIncrement.
+type CheckAndIncrementResult struct {
+	// Rates holds the weighted sliding-window rate of each item, aligned with
+	// the input items, measured just before any increment was applied.
+	Rates []float64
+	// Rejected is the index of the first item whose rate plus its increment
+	// would exceed its limit, or -1 if every item fit and was incremented.
+	Rejected int
+}
+
+// LimitCounterBatcher is an optional LimitCounter capability: an atomic
+// check-and-consume across a batch of (key, window) items. It is what makes
+// multi-dimensional rate limiting (see NewMultiRateLimiter) all-or-nothing —
+// quota of every dimension is consumed only when all of them fit.
+//
+// CheckAndIncrement computes the weighted sliding-window rate of each item at
+// `now`. If every item's rate plus its increment is within its limit, each
+// item's current-window counter is incremented by its increment and the
+// result's Rejected is -1. Otherwise Rejected is the index of the first item
+// that does not fit and NO item is incremented. The same all-or-nothing rule
+// applies to errors: a non-nil error means no counter changed.
+// Implementations must not emulate atomicity by incrementing first and
+// refunding on failure.
+//
+// The in-memory counter (NewLocalLimitCounter) implements this interface.
+// External counters (e.g. Redis, via a Lua script) can implement it too;
+// NewMultiRateLimiter rejects counters that don't.
+type LimitCounterBatcher interface {
+	LimitCounter
+	CheckAndIncrement(now time.Time, items []CheckAndIncrementItem) (CheckAndIncrementResult, error)
+}
+
 func NewRateLimiter(requestLimit int, windowLength time.Duration, options ...Option) *RateLimiter {
 	rl := &RateLimiter{
 		requestLimit: requestLimit,
