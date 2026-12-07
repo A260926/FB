@@ -21,7 +21,13 @@ export function createElement(type, props, children) {
 		length = arguments.length;
 	for (i in props) {
 		if (i == 'key') key = props[i];
-		else if (i == 'ref' && typeof type != 'function') ref = props[i];
+		// Explicit Fragments keep their `ref` so it can receive a FragmentHandle;
+		// other function components still ignore refs at this layer.
+		else if (
+			i == 'ref' &&
+			(typeof type != 'function' || type === Fragment)
+		)
+			ref = props[i];
 		else normalizedProps[i] = props[i];
 	}
 
@@ -50,7 +56,11 @@ export function cloneElement(vnode, props, children) {
 
 	for (i in props) {
 		if (i == 'key') key = props[i];
-		else if (i == 'ref' && typeof vnode.type != 'function') ref = props[i];
+		else if (
+			i == 'ref' &&
+			(typeof vnode.type != 'function' || vnode.type === Fragment)
+		)
+			ref = props[i];
 		else normalizedProps[i] = props[i];
 	}
 

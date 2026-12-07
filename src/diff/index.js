@@ -22,6 +22,12 @@ import options from '../options';
 import { assign, removeNode, slice } from '../util';
 import { diffChildren } from './children';
 import { setProperty } from './props';
+import {
+	FragmentHandle,
+	attachFragmentRef,
+	refreshFragmentHandles,
+	unmountFragmentRefs
+} from '../fragment';
 
 /**
  * @typedef {import('../internal').ComponentType} ComponentType
@@ -279,8 +285,11 @@ export function diff(
 				snapshot = c.getSnapshotBeforeUpdate(oldProps, oldState);
 			}
 
+			// A keyless Fragment is normally collapsed into the component's
+			// children; when it carries a ref it stays a real child vnode so its
+			// FragmentHandle can own the group's lifetime.
 			const renderResult =
-				tmp && tmp.type === Fragment && tmp.key == NULL
+				tmp && tmp.type === Fragment && tmp.key == NULL && !tmp.ref
 					? tmp.props.children
 					: tmp;
 
@@ -480,8 +489,19 @@ function markAsForce(vnode) {
  * @param {VNode} root
  */
 export function commitRoot(commitQueue, root, refQueue) {
+	// Re-collect every live Fragment group first, so the refs applied below and
+	// the layout effects run afterwards all observe the committed member set.
+	refreshFragmentHandles();
+
 	for (let i = 0; i < refQueue.length; ) {
-		applyRef(refQueue[i++], refQueue[i++], refQueue[i++]);
+		const ref = refQueue[i++],
+			value = refQueue[i++],
+			vnode = refQueue[i++];
+		if (value instanceof FragmentHandle) {
+			attachFragmentRef(ref, value, vnode);
+		} else {
+			applyRef(ref, value, vnode);
+		}
 	}
 
 	if (options._commit) options._commit(root, commitQueue);
@@ -771,7 +791,14 @@ export function unmount(vnode, parentVNode, skipRemove) {
 	let r, end, nodes;
 	if (options.unmount) options.unmount(vnode);
 
-	if ((r = vnode.ref) && (!r.current || r.current == vnode._dom)) {
+	// Ref Fragments own their own detach/dispose sequence below; keep them
+	// out of the DOM/component ref path so the ref isn't cleared twice.
+	const isFragmentRef = !!vnode._fragmentHandle;
+	if (isFragmentRef) {
+		unmountFragmentRefs(vnode);
+	}
+
+	if (!isFragmentRef && (r = vnode.ref) && (!r.current || r.current == vnode._dom)) {
 		applyRef(r, NULL, parentVNode, vnode);
 	}
 

@@ -13,6 +13,12 @@ import {
 } from '../constants';
 import { isArray } from '../util';
 import { getDomSibling } from '../component';
+import {
+	collectFragmentDOM,
+	detachFragmentRef,
+	ensureFragmentHandle,
+	isRefFragment
+} from '../fragment';
 
 /**
  * @typedef {import('../internal').ComponentChildren} ComponentChildren
@@ -115,16 +121,52 @@ export function diffChildren(
 
 		// Adjust DOM nodes
 		newDom = childVNode._dom;
-		// A ref detached while its subtree was parked by Suspense is attached
-		// again on reveal.
-		if (oldVNode.ref != childVNode.ref || oldVNode._flags & REF_DETACHED) {
-			if (oldVNode.ref) applyRef(oldVNode.ref, NULL, childVNode, oldVNode);
-			if (childVNode.ref) {
-				refQueue.push(
-					childVNode.ref,
-					childVNode._component || newDom,
-					childVNode
-				);
+		// Explicit Fragments expose a stable FragmentHandle through their ref
+		// rather than a DOM node, so they bypass the regular ref machinery.
+		if (isRefFragment(childVNode)) {
+			const handle = ensureFragmentHandle(childVNode, oldVNode);
+			if (
+				oldVNode.ref != childVNode.ref ||
+				oldVNode._flags & REF_DETACHED ||
+				!oldVNode._original
+			) {
+				// Mirror the regular ref order: the old ref leaves during diff,
+				// the new one is invoked at commit after the DOM is in place.
+				if (oldVNode.ref && oldVNode.ref != childVNode.ref) {
+					detachFragmentRef(oldVNode.ref, handle, oldVNode);
+				}
+				refQueue.push(childVNode.ref, handle, childVNode);
+			}
+			// Keep the membership current immediately; the commit-time refresh
+			// also re-runs this for descendant-only updates that skip us.
+			handle._setNodes(collectFragmentDOM(childVNode));
+		} else {
+			if (isRefFragment(oldVNode) && oldVNode._fragmentHandle) {
+				// The Fragment lost its ref: retire the previous handle instead
+				// of running it through the regular DOM/component ref path.
+				if (oldVNode.ref) {
+					detachFragmentRef(
+						oldVNode.ref,
+						oldVNode._fragmentHandle,
+						oldVNode
+					);
+				}
+				oldVNode._fragmentHandle._dispose();
+				oldVNode._fragmentHandle = NULL;
+			} else if (
+				oldVNode.ref != childVNode.ref ||
+				oldVNode._flags & REF_DETACHED
+			) {
+				// A ref detached while its subtree was parked by Suspense is
+				// attached again on reveal.
+				if (oldVNode.ref) applyRef(oldVNode.ref, NULL, childVNode, oldVNode);
+				if (childVNode.ref) {
+					refQueue.push(
+						childVNode.ref,
+						childVNode._component || newDom,
+						childVNode
+					);
+				}
 			}
 		}
 

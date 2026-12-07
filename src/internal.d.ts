@@ -158,6 +158,11 @@ export interface VNode<P = {}> extends preact.VNode<P> {
 	_original: number;
 	_index: number;
 	_flags: number;
+	/**
+	 * The stable handle backing a ref-carrying Fragment vnode, kept across
+	 * matched re-renders and keyed reorders until the Fragment unmounts.
+	 */
+	_fragmentHandle?: preact.FragmentHandle | null;
 }
 
 export interface Component<P = {}, S = {}> extends Omit<

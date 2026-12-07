@@ -95,6 +95,17 @@ export interface FunctionComponent<P = {}> {
 }
 export interface FunctionalComponent<P = {}> extends FunctionComponent<P> {}
 
+/** Props accepted by the built-in Fragment, whose ref receives a FragmentHandle. */
+export interface FragmentAttributes extends Attributes {
+	ref?: Ref<FragmentHandle> | undefined;
+	children?: ComponentChildren;
+}
+
+export interface FragmentFunctionComponent {
+	(props: FragmentAttributes, context?: any): ComponentChildren;
+	displayName?: string;
+}
+
 export interface ComponentClass<P = {}, S = {}> {
 	new (props: P, context?: any): Component<P, S>;
 	displayName?: string;
@@ -293,7 +304,37 @@ export function cloneElement<P>(
 // -----------------------------------
 
 // TODO: Revisit what the public type of this is...
-export const Fragment: FunctionComponent<{}>;
+export const Fragment: FragmentFunctionComponent;
+
+/**
+ * Handle exposed through the `ref` of an explicit Fragment. It describes the
+ * Fragment's current top-level DOM nodes without inserting a wrapper element:
+ * function components and nested Fragments stay flattened, empty output takes
+ * no slot, and portal content rendered elsewhere is never part of the group.
+ * The same handle instance persists for the Fragment's lifetime, including
+ * keyed reorders; a new handle is created for each separately mounted group.
+ */
+export class FragmentHandle {
+	/**
+	 * The group's current top-level Element and Text nodes in render order.
+	 * Every call returns a new array; an earlier result remains a snapshot of
+	 * the members as they were when it was taken. Returns an empty array once
+	 * the owning Fragment has unmounted.
+	 */
+	getDOMNodes(): Array<Element | Text>;
+	/**
+	 * Listen for a native bubbling event dispatched from any current member
+	 * of the group. The same `type`/`listener` pair is only registered once;
+	 * bindings follow the members as roots are added and removed, and two
+	 * groups sharing a root each keep their own binding.
+	 */
+	addEventListener(type: string, listener: (event: Event) => void): void;
+	/**
+	 * Remove a listener previously added through this handle. Removing a
+	 * listener that was never registered has no effect.
+	 */
+	removeEventListener(type: string, listener: (event: Event) => void): void;
+}
 
 //
 // Preact options
