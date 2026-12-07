@@ -1,0 +1,71 @@
+{
+  "measures": [
+    {
+      "id": "m1",
+      "label": "1"
+    },
+    {
+      "id": "m2",
+      "label": "2"
+    },
+    {
+      "id": "m3",
+      "label": "3"
+    },
+    {
+      "id": "m4",
+      "label": "4"
+    },
+    {
+      "id": "m5",
+      "label": "5"
+    },
+    {
+      "id": "m6",
+      "label": "6"
+    }
+  ],
+  "repeats": [
+    {
+      "id": "R",
+      "start": 0,
+      "end": 4,
+      "times": 2,
+      "endings": [
+        {
+          "start": 2,
+          "end": 3,
+          "passes": [
+            1
+          ]
+        },
+        {
+          "start": 3,
+          "end": 4,
+          "passes": [
+            2
+          ]
+        }
+      ]
+    }
+  ],
+  "segno": {
+    "S": 0
+  },
+  "coda": {
+    "C": 4
+  },
+  "navigation": {
+    "m2": {
+      "kind": "toCoda",
+      "target": "C"
+    },
+    "m6": {
+      "kind": "ds",
+      "target": "S",
+      "al": "coda"
+    }
+  },
+  "repeatsAfterJump": "ignore",
+  "maxOccurrences": 512
+}
