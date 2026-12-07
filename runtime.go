@@ -21,6 +21,16 @@ var FuncMap = template.FuncMap{
 
 	"json":      runtime_json,
 	"unescaped": runtime_unescaped,
+
+	// Optional navigation support (see optional.go).
+	"__amber_nav_missing":       func() interface{} { return navMissing },
+	"__amber_nav_is_missing":    navIsMissing,
+	"__amber_nav_present":       navPresent,
+	"__amber_nav_finish":        navFinish,
+	"__amber_nav_member_opt":    navMemberOptional,
+	"__amber_nav_member_strict": navMemberStrict,
+	"__amber_nav_index_opt":     navIndexOptional,
+	"__amber_nav_index_strict":  navIndexStrict,
 }
 
 func runtime_add(x, y interface{}) interface{} {

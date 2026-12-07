@@ -264,22 +264,64 @@ func newMixinCall(name, args string) *MixinCall {
 	mixinCall.Name = name
 
 	if args != "" {
-		const t = "%s"
-		quoteExp := regexp.MustCompile(`"(.*?)"`)
-		delExp := regexp.MustCompile(`,\s`)
-
-		quotes := quoteExp.FindAllString(args, -1)
-		replaced := quoteExp.ReplaceAllString(args, t)
-		mixinCall.Args = delExp.Split(replaced, -1)
-
-		qi := 0
-		for i, arg := range mixinCall.Args {
-			if arg == t {
-				mixinCall.Args[i] = quotes[qi]
-				qi++
-			}
-		}
+		mixinCall.Args = splitCallArguments(args)
 	}
 
 	return mixinCall
+}
+
+// skipCallStringLiteral returns the index just past the string/rune literal
+// starting at p (args[p] is the quote byte).
+func skipCallStringLiteral(args string, p int) int {
+	quote := args[p]
+	p++
+	for p < len(args) {
+		if (quote == '"' || quote == '\'') && args[p] == '\\' && p+1 < len(args) {
+			p += 2
+			continue
+		}
+		if args[p] == quote {
+			return p + 1
+		}
+		p++
+	}
+	return p
+}
+
+// splitCallArguments splits a comma-separated call argument list at top-level
+// commas only. Commas (and brackets) inside string literals or nested
+// parentheses/brackets are treated as content, so navigation chains and
+// nested calls in mixin arguments survive intact.
+func splitCallArguments(args string) []string {
+	result := make([]string, 0)
+	start := 0
+	depth := 0
+
+	for i := 0; i < len(args); {
+		ch := args[i]
+		switch ch {
+		case '"', '`', '\'':
+			i = skipCallStringLiteral(args, i)
+			continue
+		case '(', '[', '{':
+			depth++
+			i++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+			i++
+		case ',':
+			if depth == 0 {
+				result = append(result, strings.TrimSpace(args[start:i]))
+				start = i + 1
+			}
+			i++
+		default:
+			i++
+		}
+	}
+
+	result = append(result, strings.TrimSpace(args[start:]))
+	return result
 }

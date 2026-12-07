@@ -42,8 +42,9 @@ const (
 // Compiler is the main interface of Amber Template Engine.
 // In order to use an Amber template, it is required to create a Compiler and
 // compile an Amber source to native Go template.
+//
 //	compiler := amber.New()
-// 	// Parse the input file
+//	// Parse the input file
 //	err := compiler.ParseFile("./input.amber")
 //	if err == nil {
 //		// Compile input file to Go template
@@ -63,6 +64,11 @@ type Compiler struct {
 	buffer       *bytes.Buffer
 	tempvarIndex int
 	mixins       map[string]*parser.Mixin
+	// navResultVars holds the template variable names produced by compiled
+	// optional-navigation chains. Selector/index access whose receiver is one
+	// of these variables crosses a parenthesis/expression boundary and keeps
+	// strict error semantics instead of the chain's skip propagation.
+	navResultVars map[string]bool
 }
 
 // New creates and initialize a new Compiler.
@@ -618,6 +624,11 @@ func (c *Compiler) visitInterpolation(value string) string {
 func (c *Compiler) visitRawInterpolation(value string) string {
 	if value == "" {
 		value = "\"\""
+	} else {
+		// Rewrite optional navigation (value?.Name, value?[key],
+		// value?.Method(args)) into guarded template actions. Expressions
+		// without the new operators are returned unchanged.
+		value = c.expandOptionalChains(value)
 	}
 
 	value = strings.Replace(value, "$", dollar, -1)
@@ -749,7 +760,27 @@ func (c *Compiler) visitExpression(outerexpr ast.Expr) string {
 			}
 
 			name := c.tempvar()
-			c.write(`{{` + name + ` := ` + x + `.` + se.Sel.Name + `}}`)
+			if c.navResultVars[x] {
+				// The receiver is the normalized result of an optional chain
+				// used as a sub-expression (for example (Profile?.Owner).Name):
+				// the parenthesis ended skip propagation, so this access stays
+				// strict and reports nil/missing/type errors.
+				c.write(`{{` + name + ` := __amber_nav_member_strict ` + x + ` ` + strconv.Quote(se.Sel.Name) + `}}`)
+			} else {
+				c.write(`{{` + name + ` := ` + x + `.` + se.Sel.Name + `}}`)
+			}
+			stack.PushFront(name)
+		case *ast.IndexExpr:
+			ie := expr
+
+			exec(ie.X)
+			exec(ie.Index)
+
+			index := pop()
+			x := pop()
+
+			name := c.tempvar()
+			c.write(`{{` + name + ` := __amber_nav_index_strict ` + x + ` ` + index + `}}`)
 			stack.PushFront(name)
 		case *ast.CallExpr:
 			ce := expr
