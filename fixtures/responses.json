@@ -1,0 +1,56 @@
+[
+  {
+    "id": "unicode",
+    "kind": "text",
+    "length": "6",
+    "body": "你好"
+  },
+  {
+    "id": "zero",
+    "kind": "bytes",
+    "length": "0",
+    "body": []
+  },
+  {
+    "id": "exact",
+    "kind": "stream",
+    "length": "6",
+    "chunks": [
+      "abc",
+      "def"
+    ]
+  },
+  {
+    "id": "long",
+    "kind": "stream",
+    "length": "6",
+    "chunks": [
+      "abc",
+      "defg"
+    ]
+  },
+  {
+    "id": "short",
+    "kind": "stream",
+    "length": "6",
+    "chunks": [
+      "abc"
+    ]
+  },
+  {
+    "id": "blob",
+    "kind": "blob",
+    "length": "6",
+    "body": "你好"
+  },
+  {
+    "id": "octets",
+    "kind": "bytes",
+    "length": "3",
+    "body": [
+      0,
+      255,
+      1
+    ]
+  }
+]
