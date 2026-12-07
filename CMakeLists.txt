@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.16)
+project(authentication_context C)
+include(GNUInstallDirs)
+set(MBEDTLS_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+set(GEN_FILES OFF)
+# Release-generated sources are already present. No generators are required.
+function(link_to_source base_name)
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${base_name}
+                 ${CMAKE_CURRENT_BINARY_DIR}/${base_name} COPYONLY)
+endfunction()
+add_subdirectory(3rdparty)
+add_subdirectory(library)
+add_executable(policy_demo examples/policy_demo.c examples/local_tls.c)
+target_include_directories(policy_demo PRIVATE examples)
+target_link_libraries(policy_demo PRIVATE mbedtls)
