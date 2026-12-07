@@ -1,0 +1,1 @@
+Author support runs the five original upstream Go tests with module downloads disabled and a cache under the source root. Target mode requires the future scrollback_target_test.go and a real TestScrollbackContract before running all tests. No scrollback code or target tests are included.
