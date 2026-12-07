@@ -1,0 +1,1 @@
+{"name":"virtual-scroller-retained-row-workspace","private":true,"type":"module","scripts":{"baseline":"node support/baseline.mjs"},"engines":{"node":">=26"}}
