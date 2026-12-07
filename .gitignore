@@ -1,0 +1,15 @@
+# Keep the bundled runtime and future checks tracked.
+.task-build/
+.task-output/
+!task_support/
+!task_support/**
+!checks/
+!checks/*.mjs
+!examples/
+!examples/*.mjs
+!node_modules/
+!node_modules/three/
+!node_modules/three/package.json
+!node_modules/three/LICENSE
+!node_modules/three/build/
+!node_modules/three/build/three.module.js

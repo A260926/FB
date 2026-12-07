@@ -1,0 +1,10 @@
+{
+  "groups": [
+    "identity",
+    "corners",
+    "continuation"
+  ],
+  "target": "checks/topology.target.mjs",
+  "example": "examples/topology.mjs",
+  "label": "TOPOLOGY"
+}
