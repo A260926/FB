@@ -1,0 +1,4 @@
+*.o
+/src/Makefile.var
+/bin/
+/.task-build/
