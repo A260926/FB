@@ -1,0 +1,17 @@
+{
+  "imports": {
+    "../src/AutoNumeric": "../src/AutoNumeric.js",
+    "../src/AutoNumericOptions": "../src/AutoNumericOptions.js",
+    "../src/AutoNumericPredefinedOptions": "../src/AutoNumericPredefinedOptions.js",
+    "../src/AutoNumericEvents": "../src/AutoNumericEvents.js",
+    "../src/AutoNumericEnum": "../src/AutoNumericEnum.js",
+    "../src/main": "../src/main.js",
+    "../src/AutoNumericDefaultSettings": "../src/AutoNumericDefaultSettings.js",
+    "../src/AutoNumericHelper": "../src/AutoNumericHelper.js",
+    "../src/maths/ASTNode": "../src/maths/ASTNode.js",
+    "../src/maths/Token": "../src/maths/Token.js",
+    "../src/maths/Evaluator": "../src/maths/Evaluator.js",
+    "../src/maths/Parser": "../src/maths/Parser.js",
+    "../src/maths/Lexer": "../src/maths/Lexer.js"
+  }
+}
