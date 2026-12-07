@@ -1,6 +1,7 @@
 import {Node, Mark, Schema} from "prosemirror-model"
 
 import {Selection, TextSelection} from "./selection"
+import {MultiTextSelection, normalizeCursorMarks, type CursorMarks} from "./multi-selection"
 import {Transaction} from "./transaction"
 import {Plugin, StateField} from "./plugin"
 
@@ -31,7 +32,17 @@ const baseFields = [
 
   new FieldDesc<readonly Mark[] | null>("storedMarks", {
     init(config) { return config.storedMarks || null },
-    apply(tr, _marks, _old, state) { return (state.selection as TextSelection).$cursor ? tr.storedMarks : null }
+    apply(tr, _marks, _old, state) {
+      if (state.selection instanceof MultiTextSelection)
+        // The legacy stored marks are the primary cursor slot's projection.
+        return tr.cursorMarks ? (tr.cursorMarks[state.selection.primary] ?? null) : null
+      return (state.selection as TextSelection).$cursor ? tr.storedMarks : null
+    }
+  }),
+
+  new FieldDesc<CursorMarks | null>("cursorMarks", {
+    init(config, instance) { return initCursorMarks(config, instance.selection) },
+    apply(tr) { return tr.cursorMarks }
   }),
 
   new FieldDesc<number>("scrollToSelection", {
@@ -39,6 +50,18 @@ const baseFields = [
     apply(tr, prev) { return tr.scrolledIntoView ? prev + 1 : prev }
   })
 ]
+
+/// Build the initial per-cursor mark slots for a state. An explicit
+/// `config.cursorMarks` array is validated and copied; otherwise the
+/// legacy `config.storedMarks` value is broadcast to every slot (which
+/// is also what older JSON state without a `cursorMarks` field means).
+function initCursorMarks(config: EditorStateConfig, selection: Selection): CursorMarks | null {
+  if (!(selection instanceof MultiTextSelection)) return null
+  let count = selection.positions.length
+  if (config.cursorMarks) return normalizeCursorMarks(config.cursorMarks, count)
+  let broadcast = config.storedMarks ? config.storedMarks.slice() : null
+  return selection.positions.map(() => (broadcast ? broadcast.slice() : null))
+}
 
 // Object wrapping the part of a state object that stays the same
 // across transactions. Stored in the state's `config` property.
@@ -76,6 +99,15 @@ export interface EditorStateConfig {
   /// The initial set of [stored marks](#state.EditorState.storedMarks).
   storedMarks?: readonly Mark[] | null
 
+  /// The initial per-cursor pending mark sets for a
+  /// [`MultiTextSelection`](#multi-selection.MultiTextSelection),
+  /// aligned with its ascending positions. Each entry is a `Mark`
+  /// array, an empty array (explicitly no marks), or `null` (inherit
+  /// from the document). When omitted with a multi-cursor selection,
+  /// `storedMarks` (if any) is broadcast to every slot. Ignored for
+  /// ordinary selections.
+  cursorMarks?: CursorMarks | null
+
   /// The plugins that should be active in this state.
   plugins?: readonly Plugin[]
 }
@@ -101,8 +133,19 @@ export class EditorState {
   declare selection: Selection
 
   /// A set of marks to apply to the next input. Will be null when
-  /// no explicit marks have been set.
+  /// no explicit marks have been set. Under a multi-cursor selection
+  /// this is the projection of the primary cursor's slot in
+  /// [`cursorMarks`](#cursorMarks).
   declare storedMarks: readonly Mark[] | null
+
+  /// Per-cursor pending mark sets, aligned with
+  /// [`MultiTextSelection.positions`](#multi-selection.MultiTextSelection.positions)
+  /// when the selection is a `MultiTextSelection`; null for ordinary
+  /// selections. Entries are `Mark` arrays (an empty array means
+  /// explicit no formatting) or `null` (inherit the marks at that
+  /// cursor). The array and its inner arrays are owned by the state and
+  /// must not be mutated.
+  declare cursorMarks: CursorMarks | null
 
   /// The schema of the state's document.
   get schema(): Schema {
@@ -217,6 +260,8 @@ export class EditorState {
   toJSON(pluginFields?: {[propName: string]: Plugin}): any {
     let result: any = {doc: this.doc.toJSON(), selection: this.selection.toJSON()}
     if (this.storedMarks) result.storedMarks = this.storedMarks.map(m => m.toJSON())
+    if (this.cursorMarks)
+      result.cursorMarks = this.cursorMarks.map(slot => slot ? slot.map(m => m.toJSON()) : null)
     if (pluginFields && typeof pluginFields == 'object') for (let prop in pluginFields) {
       if (prop == "doc" || prop == "selection")
         throw new RangeError("The JSON fields `doc` and `selection` are reserved")
@@ -247,7 +292,26 @@ export class EditorState {
       } else if (field.name == "selection") {
         instance.selection = Selection.fromJSON(instance.doc, json.selection)
       } else if (field.name == "storedMarks") {
-        if (json.storedMarks) instance.storedMarks = json.storedMarks.map(config.schema.markFromJSON)
+        instance.storedMarks = json.storedMarks
+          ? json.storedMarks.map((markJSON: any) => config.schema.markFromJSON(markJSON))
+          : null
+      } else if (field.name == "cursorMarks") {
+        if (instance.selection instanceof MultiTextSelection) {
+          let count = instance.selection.positions.length
+          if (Array.isArray(json.cursorMarks)) {
+            let parsed = json.cursorMarks.map((slotJSON: any) =>
+              slotJSON === null ? null : slotJSON.map((markJSON: any) => config.schema.markFromJSON(markJSON)))
+            instance.cursorMarks = normalizeCursorMarks(parsed, count)
+          } else {
+            // Older state JSON has no cursorMarks: broadcast the legacy
+            // storedMarks set (or inheritance) to every slot.
+            let broadcast = instance.storedMarks ? instance.storedMarks.slice() : null
+            instance.cursorMarks = instance.selection.positions.map(() => (broadcast ? broadcast.slice() : null))
+          }
+          instance.storedMarks = instance.cursorMarks[instance.selection.primary] ?? null
+        } else {
+          instance.cursorMarks = null
+        }
       } else {
         if (pluginFields) for (let prop in pluginFields) {
           let plugin = pluginFields[prop], state = plugin.spec.state

@@ -2,6 +2,14 @@ import {Transform, Step} from "prosemirror-transform"
 import {Mark, MarkType, Node, Slice} from "prosemirror-model"
 import {type EditorView} from "prosemirror-view"
 import {Selection} from "./selection"
+import {
+  MultiTextSelection,
+  normalizeCursorMarks,
+  assertClosedInlineSlice,
+  mapMultiThrough,
+  resolveMultiPositions,
+  type CursorMarks
+} from "./multi-selection"
 import {Plugin, PluginKey} from "./plugin"
 import {EditorState} from "./state"
 
@@ -53,8 +61,18 @@ export class Transaction extends Transform {
   // Object used to store metadata properties for the transaction.
   private meta: {[name: string]: any} = Object.create(null)
 
-  /// The stored marks set by this transaction, if any.
+  /// The stored marks set by this transaction, if any. Under a
+  /// [`MultiTextSelection`](#multi-selection.MultiTextSelection) this
+  /// is a projection of the primary cursor's slot in
+  /// [`cursorMarks`](#cursorMarks).
   storedMarks: readonly Mark[] | null
+
+  /// The per-cursor pending mark sets, aligned with the sorted
+  /// positions of the current `MultiTextSelection`. Null for ordinary
+  /// selections. Each entry is a `Mark` array (an empty array means
+  /// explicit no-formatting) or `null` (inherit the marks at that
+  /// cursor's document position).
+  cursorMarks: CursorMarks | null
 
   /// @internal
   constructor(state: EditorState) {
@@ -62,6 +80,11 @@ export class Transaction extends Transform {
     this.time = Date.now()
     this.curSelection = state.selection
     this.storedMarks = state.storedMarks
+    this.cursorMarks = state.cursorMarks
+      ? state.cursorMarks.map((slot) => (slot === null ? null : slot.slice()))
+      : state.selection instanceof MultiTextSelection
+        ? state.selection.positions.map(() => null)
+        : null
   }
 
   /// The transaction's current selection. This defaults to the editor
@@ -70,7 +93,18 @@ export class Transaction extends Transform {
   /// [`setSelection`](#state.Transaction.setSelection).
   get selection(): Selection {
     if (this.curSelectionFor < this.steps.length) {
-      this.curSelection = this.curSelection.map(this.doc, this.mapping.slice(this.curSelectionFor))
+      let mapping = this.mapping.slice(this.curSelectionFor)
+      if (this.curSelection instanceof MultiTextSelection) {
+        let mapped = mapMultiThrough(this.curSelection, this.doc, mapping, this.cursorMarks)
+        let mappedSelection = mapped.selection
+        this.curSelection = mappedSelection
+        this.cursorMarks = mapped.cursorMarks
+        this.storedMarks = mappedSelection instanceof MultiTextSelection
+          ? (this.cursorMarks?.[mappedSelection.primary] ?? null)
+          : null
+      } else {
+        this.curSelection = this.curSelection.map(this.doc, mapping)
+      }
       this.curSelectionFor = this.steps.length
     }
     return this.curSelection
@@ -84,7 +118,13 @@ export class Transaction extends Transform {
     this.curSelection = selection
     this.curSelectionFor = this.steps.length
     this.updated = (this.updated | UPDATED_SEL) & ~UPDATED_MARKS
+    // Explicitly choosing a selection discards all pending input
+    // formats. A multi selection starts with every slot inheriting
+    // its document marks.
     this.storedMarks = null
+    this.cursorMarks = selection instanceof MultiTextSelection
+      ? selection.positions.map(() => null)
+      : null
     return this
   }
 
@@ -93,30 +133,82 @@ export class Transaction extends Transform {
     return (this.updated & UPDATED_SEL) > 0
   }
 
-  /// Set the current stored marks.
+  /// Set the current stored marks. Under a multi-cursor selection the
+  /// same format is assigned to every cursor slot.
   setStoredMarks(marks: readonly Mark[] | null): this {
+    let selection = this.selection
+    if (selection instanceof MultiTextSelection)
+      return this.setCursorMarks(selection.positions.map(() => marks))
     this.storedMarks = marks
+    this.updated |= UPDATED_MARKS
+    return this
+  }
+
+  /// Set the per-cursor pending mark sets. `values` must be an array
+  /// with exactly as many entries as the current (possibly mapped and
+  /// merged) multi-cursor selection has positions. Each entry is a
+  /// `Mark` array (an empty array explicitly disables marks for that
+  /// cursor) or `null` to inherit the marks at that cursor. Throws a
+  /// `RangeError` and leaves the transaction unchanged when the array
+  /// is invalid or the count does not match.
+  setCursorMarks(values: CursorMarks): this {
+    let selection = this.selection
+    if (!(selection instanceof MultiTextSelection))
+      throw new RangeError("setCursorMarks requires a MultiTextSelection")
+    // Validate and copy before touching any transaction state, so a
+    // rejected call leaves the transaction as it was.
+    let normalized = normalizeCursorMarks(values, selection.positions.length)
+    this.cursorMarks = normalized
+    this.storedMarks = normalized[selection.primary] ?? null
     this.updated |= UPDATED_MARKS
     return this
   }
 
   /// Make sure the current stored marks or, if that is null, the marks
   /// at the selection, match the given set of marks. Does nothing if
-  /// this is already the case.
+  /// this is already the case. Under a multi-cursor selection the
+  /// given format is applied to every cursor slot.
   ensureMarks(marks: readonly Mark[]): this {
-    if (!Mark.sameSet(this.storedMarks || this.selection.$from.marks(), marks))
+    let selection = this.selection
+    if (selection instanceof MultiTextSelection)
+      return this.setStoredMarks(marks)
+    if (!Mark.sameSet(this.storedMarks || selection.$from.marks(), marks))
       this.setStoredMarks(marks)
     return this
   }
 
-  /// Add a mark to the set of stored marks.
+  /// Add a mark to the set of stored marks. Under a multi-cursor
+  /// selection the mark is added to each cursor's own explicit mark
+  /// set, or to the marks inherited at its position when its slot is
+  /// `null`; the other slots' formats are left untouched.
   addStoredMark(mark: Mark): this {
-    return this.ensureMarks(mark.addToSet(this.storedMarks || this.selection.$head.marks()))
+    let selection = this.selection
+    if (selection instanceof MultiTextSelection) {
+      let values = selection.positions.map((_pos, i) => {
+        let slot = this.cursorMarks ? this.cursorMarks[i] : null
+        let base = slot !== null && slot !== undefined ? slot : selection.ranges[i].$from.marks()
+        return mark.addToSet(base)
+      })
+      return this.setCursorMarks(values)
+    }
+    return this.ensureMarks(mark.addToSet(this.storedMarks || selection.$head.marks()))
   }
 
-  /// Remove a mark or mark type from the set of stored marks.
+  /// Remove a mark or mark type from the set of stored marks. Under a
+  /// multi-cursor selection the mark is removed from each cursor's own
+  /// explicit or inherited mark set, without affecting the other
+  /// slots.
   removeStoredMark(mark: Mark | MarkType): this {
-    return this.ensureMarks(mark.removeFromSet(this.storedMarks || this.selection.$head.marks()))
+    let selection = this.selection
+    if (selection instanceof MultiTextSelection) {
+      let values = selection.positions.map((_pos, i) => {
+        let slot = this.cursorMarks ? this.cursorMarks[i] : null
+        let base = slot !== null && slot !== undefined ? slot : selection.ranges[i].$from.marks()
+        return mark.removeFromSet(base)
+      })
+      return this.setCursorMarks(values)
+    }
+    return this.ensureMarks(mark.removeFromSet(this.storedMarks || selection.$head.marks()))
   }
 
   /// Whether the stored marks were explicitly set for this transaction.
@@ -145,13 +237,73 @@ export class Transaction extends Transform {
 
   /// Replace the selection with the given node. When `inheritMarks` is
   /// true and the content is inline, it inherits the marks from the
-  /// place where it is inserted.
+  /// place where it is inserted. Under a
+  /// [`MultiTextSelection`](#multi-selection.MultiTextSelection) the
+  /// node is inserted at every cursor, using each cursor's own mark
+  /// slot when `inheritMarks` is true. Block-level nodes are rejected
+  /// before any step is produced.
   replaceSelectionWith(node: Node, inheritMarks = true): this {
     let selection = this.selection
+    if (selection instanceof MultiTextSelection) {
+      let nodes = selection.positions.map((_pos, i) => {
+        if (!inheritMarks) return node
+        let slot = this.cursorMarks ? this.cursorMarks[i] : null
+        let marks = slot !== null && slot !== undefined ? slot : selection.ranges[i].$from.marks()
+        return node.mark(marks)
+      })
+      return this.replaceMultiNodes(selection, nodes)
+    }
     if (inheritMarks)
       node = node.mark(this.storedMarks || (selection.empty ? selection.$from.marks() : (selection.$from.marksAcross(selection.$to) || Mark.none)))
     selection.replaceWith(this, node)
     return this
+  }
+
+  /// Insert the same closed inline slice at every cursor of a
+  /// multi-cursor selection. Open or block-level slices are rejected
+  /// before any step is produced.
+  /// @internal
+  replaceMultiSlice(sel: MultiTextSelection, slice: Slice): this {
+    assertClosedInlineSlice(slice)
+    this.broadcastMulti(sel, (_i, pos) => { this.replaceRange(pos, pos, slice) })
+    return this
+  }
+
+  /// Insert one (already mark-prepared) inline node per cursor of a
+  /// multi-cursor selection. All nodes must be inline; validation
+  /// happens before any step is added.
+  /// @internal
+  replaceMultiNodes(sel: MultiTextSelection, nodes: readonly Node[]): this {
+    if (nodes.length !== sel.positions.length)
+      throw new RangeError("MultiTextSelection broadcast expects one node per cursor")
+    for (let node of nodes)
+      if (!node.isInline)
+        throw new RangeError("MultiTextSelection can only insert inline nodes")
+    this.broadcastMulti(sel, (i, pos) => { this.replaceRangeWith(pos, pos, nodes[i]) })
+    return this
+  }
+
+  /// Perform a broadcast insertion at every cursor. Insertions run from
+  /// the last (highest) position to the first so earlier coordinates
+  /// stay valid, then the new cursor ends and the mark slots are
+  /// resolved through the same survivor mapping used for ordinary
+  /// document changes.
+  private broadcastMulti(
+    sel: MultiTextSelection,
+    insertAt: (index: number, pos: number) => void
+  ): void {
+    let positions = sel.positions.slice()
+    for (let i = positions.length - 1; i >= 0; i--) insertAt(i, positions[i])
+
+    let ends = positions.map((pos) => this.mapping.map(pos, 1))
+    let finalized = resolveMultiPositions(this.doc, ends, sel.primary, this.cursorMarks)
+    this.curSelection = finalized.selection
+    this.cursorMarks = finalized.cursorMarks
+    this.curSelectionFor = this.steps.length
+    this.updated |= UPDATED_SEL
+    this.storedMarks = finalized.selection instanceof MultiTextSelection
+      ? (this.cursorMarks?.[finalized.selection.primary] ?? null)
+      : null
   }
 
   /// Delete the selection.
@@ -161,10 +313,23 @@ export class Transaction extends Transform {
   }
 
   /// Replace the given range, or the selection if no range is given,
-  /// with a text node containing the given string.
+  /// with a text node containing the given string. Without explicit
+  /// coordinates and with a multi-cursor selection, the text is
+  /// inserted at every cursor, each using its own explicit or
+  /// inherited marks.
   insertText(text: string, from?: number, to?: number): this {
     let schema = this.doc.type.schema
     if (from == null) {
+      let selection = this.selection
+      if (selection instanceof MultiTextSelection) {
+        if (!text) return this.deleteSelection()
+        let nodes = selection.positions.map((_pos, i) => {
+          let slot = this.cursorMarks ? this.cursorMarks[i] : null
+          let marks = slot !== null && slot !== undefined ? slot : selection.ranges[i].$from.marks()
+          return schema.text(text, marks)
+        })
+        return this.replaceMultiNodes(selection, nodes)
+      }
       if (!text) return this.deleteSelection()
       return this.replaceSelectionWith(schema.text(text), true)
     } else {
