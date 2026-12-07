@@ -2262,7 +2262,12 @@ static int _editor_init_syntax_by_str(editor_t *editor, syntax_t **ret_syntax, c
 static int _editor_init_syntax_add_rule(syntax_t *syntax, srule_def_t *def) {
     srule_node_t *node;
     node = calloc(1, sizeof(srule_node_t));
-    if (def->re_end) {
+    if (def->re_end && def->re_end[0] == '@') {
+        // Capture rule: '<start>,@<capture_name>,<fg>,<bg>'. The end marker is
+        // the literal text captured by the named group in def->re. (An <end>
+        // regex that literally starts with @ can be written as \x40.)
+        node->srule = srule_new_capture(def->re, strlen(def->re), def->re_end + 1, def->fg, def->bg);
+    } else if (def->re_end) {
         node->srule = srule_new_multi(def->re, strlen(def->re), def->re_end, strlen(def->re_end), def->fg, def->bg);
     } else {
         node->srule = srule_new_single(def->re, strlen(def->re), 0, def->fg, def->bg);
@@ -2469,7 +2474,13 @@ static int _editor_init_from_args(editor_t *editor, int argc, char **argv) {
                 printf("    ltype        0=absolute, 1=relative, 2=both\n");
                 printf("    macro        '<name> <key1> <key2> ... <keyN>'\n");
                 printf("    syndef       '<name>,<path_pattern>,<tab_width>,<tab_to_space>'\n");
-                printf("    synrule      '<start>,<end>,<fg>,<bg>'\n");
+                printf("    synrule      '<start>,<end>,<fg>,<bg>' or '<regex>,<fg>,<bg>' or\n");
+                printf("                 '<start>,@<capture>,<fg>,<bg>'\n");
+                printf("                 With @<capture>, the region opened by <start> ends at the\n");
+                printf("                 first line consisting solely of the literal text captured by\n");
+                printf("                 the named group <capture> in <start>, e.g.,\n");
+                printf("                 '<<(?<tag>[A-Za-z_]+),@tag,3,0'. An <end> regex that\n");
+                printf("                 literally starts with @ may be written as \\x40.\n");
                 printf("    fg,bg        0=default     1=black       2=red         3=green\n");
                 printf("                 4=yellow      5=blue        6=magenta     7=cyan\n");
                 printf("                 8=white       256=bold      512=underline 1024=reverse\n");

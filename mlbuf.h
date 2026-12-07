@@ -81,6 +81,9 @@ struct bline_s {
     bint_t chars_cap;
     mark_t *marks;
     srule_t *eol_rule;
+    char *eol_capture; // Literal end marker of the capture srule open at EOL (owned)
+    bint_t eol_capture_len;
+    int eol_stale; // 1 if eol_rule/eol_capture may not reflect the current predecessor
     int is_chars_dirty;
     int is_slabbed;
     int is_data_slabbed;
@@ -157,6 +160,9 @@ struct srule_s {
     sblock_t style;
     smemo_t memo;
     smemo_t memo_end;
+    char *capture_name; // MLBUF_SRULE_TYPE_CAPTURE: named group whose match is the literal end marker
+    int capture_num;
+    pcre2_match_data *capture_md;
 };
 
 // srule_node_t
@@ -296,6 +302,7 @@ int mark_swap(mark_t *self, mark_t *other);
 // srule functions
 srule_t *srule_new_single(char *re, bint_t re_len, int caseless, uint16_t fg, uint16_t bg);
 srule_t *srule_new_multi(char *re, bint_t re_len, char *re_end, bint_t re_end_len, uint16_t fg, uint16_t bg);
+srule_t *srule_new_capture(char *re, bint_t re_len, char *capture_name, uint16_t fg, uint16_t bg);
 srule_t *srule_new_range(mark_t *range_a, mark_t *range_b, uint16_t fg, uint16_t bg);
 int srule_destroy(srule_t *srule);
 
@@ -338,6 +345,7 @@ extern pcre2_match_data *pcre2_md;
 #define MLBUF_SRULE_TYPE_SINGLE 0
 #define MLBUF_SRULE_TYPE_MULTI 1
 #define MLBUF_SRULE_TYPE_RANGE 2
+#define MLBUF_SRULE_TYPE_CAPTURE 3
 
 #define MLBUF_MIN(a,b) (((a)<(b)) ? (a) : (b))
 #define MLBUF_MAX(a,b) (((a)>(b)) ? (a) : (b))

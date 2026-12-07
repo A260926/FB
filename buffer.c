@@ -25,8 +25,10 @@ static int _buffer_truncate_undo_stack(buffer_t *self, baction_t *action_from);
 static int _buffer_add_to_undo_stack(buffer_t *self, baction_t *action);
 static int _buffer_apply_styles_all(bline_t *bline, bint_t min_nlines);
 static int _buffer_match_srule(bline_t *bline, bint_t look_offset, srule_t *srule, int end_rule, bint_t *ret_start, bint_t *ret_stop);
+static int _buffer_match_srule_capture(bline_t *bline, bint_t col, srule_t *srule, char **ret_cap, bint_t *ret_cap_len);
 static void _buffer_bline_reset_styles(bline_t *bline);
 static void _buffer_bline_style(bline_t *bline, bint_t start, bint_t stop, sblock_t *style);
+static void _buffer_bline_set_eol_capture(bline_t *bline, char *data, bint_t data_len);
 static bline_t *_buffer_bline_new(buffer_t *self);
 static int _buffer_bline_free(bline_t *bline, bline_t *maybe_mark_line, bint_t col_delta);
 static bline_t *_buffer_bline_break(bline_t *bline, bint_t col);
@@ -565,7 +567,14 @@ int buffer_delete_w_bline(buffer_t *self, bline_t *start_line, bint_t start_col,
         tmp_line = next_line;
     }
     start_line->next = swap_line;
-    if (swap_line) swap_line->prev = start_line;
+    if (swap_line) {
+        swap_line->prev = start_line;
+        if (num_lines_removed > 0) {
+            // swap_line's stored eol state was computed from a freed
+            // predecessor; force styling to propagate into it
+            swap_line->eol_stale = 1;
+        }
+    }
 
     // Add baction
     action = calloc(1, sizeof(baction_t));
@@ -796,7 +805,7 @@ int buffer_add_srule(buffer_t *self, srule_t *srule) {
     srule_node_t *node;
     node = calloc(1, sizeof(srule_node_t));
     node->srule = srule;
-    if (srule->type == MLBUF_SRULE_TYPE_SINGLE || srule->type == MLBUF_SRULE_TYPE_MULTI) {
+    if (srule->type == MLBUF_SRULE_TYPE_SINGLE || srule->type == MLBUF_SRULE_TYPE_MULTI || srule->type == MLBUF_SRULE_TYPE_CAPTURE) {
         DL_APPEND(self->srules, node);
     } else if (srule->type == MLBUF_SRULE_TYPE_RANGE) {
         srule->range_a->range_srule = srule;
@@ -816,7 +825,8 @@ int buffer_remove_srule(buffer_t *self, srule_t *srule) {
     srule_node_t **head;
     srule_node_t *node;
     srule_node_t *node_tmp;
-    if (srule->type == MLBUF_SRULE_TYPE_SINGLE || srule->type == MLBUF_SRULE_TYPE_MULTI) {
+    bline_t *tmp_line;
+    if (srule->type == MLBUF_SRULE_TYPE_SINGLE || srule->type == MLBUF_SRULE_TYPE_MULTI || srule->type == MLBUF_SRULE_TYPE_CAPTURE) {
         head = &self->srules;
     } else if (srule->type == MLBUF_SRULE_TYPE_RANGE) {
         head = &self->range_srules;
@@ -836,6 +846,13 @@ int buffer_remove_srule(buffer_t *self, srule_t *srule) {
         break;
     }
     if (!found) return MLBUF_ERR;
+    // Release per-line region state referencing this rule
+    for (tmp_line = self->first_line; tmp_line; tmp_line = tmp_line->next) {
+        if (tmp_line->eol_rule == srule) {
+            tmp_line->eol_rule = NULL;
+            _buffer_bline_set_eol_capture(tmp_line, NULL, 0);
+        }
+    }
     if (srule->type == MLBUF_SRULE_TYPE_RANGE) {
         return MLBUF_OK; // range styles get applied in bview_draw
     }
@@ -1494,11 +1511,28 @@ static int _buffer_apply_styles_all(bline_t *bline, bint_t min_nlines) {
     srule_t *open_rule, *found_rule, *eol_rule_orig;
     bint_t col, styled_nlines, start, stop;
     int eol_rule_changed;
+    char *open_cap;
+    bint_t open_cap_len;
 
     buffer = bline->buffer;
     open_rule = bline->prev ? bline->prev->eol_rule : NULL;
     styled_nlines = 0;
     col = 0;
+    open_cap = NULL;
+    open_cap_len = 0;
+
+    // Resume capture state from previous line
+    if (open_rule && open_rule->type == MLBUF_SRULE_TYPE_CAPTURE) {
+        if (bline->prev->eol_capture && bline->prev->eol_capture_len > 0) {
+            open_cap_len = bline->prev->eol_capture_len;
+            open_cap = malloc((open_cap_len + 1) * sizeof(char));
+            memcpy(open_cap, bline->prev->eol_capture, open_cap_len);
+            open_cap[open_cap_len] = '\0';
+        } else {
+            // Capture state missing; cannot resume
+            open_rule = NULL;
+        }
+    }
 
     _buffer_bline_reset_styles(bline);
 
@@ -1516,8 +1550,23 @@ static int _buffer_apply_styles_all(bline_t *bline, bint_t min_nlines) {
         if (bline->char_count <= 0) {
             // Nothing to do on empty line
         } else if (open_rule) {
-            // Look for end of open_rule
-            if (_buffer_match_srule(bline, col, open_rule, 1, &start, &stop)) {
+            if (open_rule->type == MLBUF_SRULE_TYPE_CAPTURE) {
+                // Style entire line; close rule if the line consists of
+                // exactly the captured end marker
+                found_rule = open_rule;
+                start = 0;
+                stop = bline->char_count;
+                if (open_cap_len > 0
+                    && (bint_t)bline->data_len == open_cap_len
+                    && memcmp(bline->data, open_cap, (size_t)open_cap_len) == 0
+                ) {
+                    // Literal end marker found; close rule
+                    open_rule = NULL;
+                    free(open_cap);
+                    open_cap = NULL;
+                    open_cap_len = 0;
+                }
+            } else if (_buffer_match_srule(bline, col, open_rule, 1, &start, &stop)) {
                 // End of open_rule found; close rule
                 found_rule = open_rule;
                 open_rule = NULL;
@@ -1530,11 +1579,24 @@ static int _buffer_apply_styles_all(bline_t *bline, bint_t min_nlines) {
         } else {
             // Look for any rule
             DL_FOREACH(buffer->srules, srule_node) {
-                if (_buffer_match_srule(bline, col, srule_node->srule, 0, &start, &stop) && start == col) {
+                if (!_buffer_match_srule(bline, col, srule_node->srule, 0, &start, &stop) || start != col) {
+                    continue;
+                }
+                if (srule_node->srule->type == MLBUF_SRULE_TYPE_CAPTURE) {
+                    // Extract end marker from named capture group. Skip rule
+                    // if the group did not participate, is empty, or contains
+                    // CR/LF; other rules may still match here.
+                    if (!_buffer_match_srule_capture(bline, col, srule_node->srule, &open_cap, &open_cap_len)) {
+                        continue;
+                    }
+                    found_rule = srule_node->srule;
+                    open_rule = srule_node->srule;
+                    stop = bline->char_count; // Style thru end of line
+                } else {
                     found_rule = srule_node->srule;
                     if (srule_node->srule->cre_end) open_rule = srule_node->srule;
-                    break;
                 }
+                break;
             }
         }
 
@@ -1550,10 +1612,27 @@ static int _buffer_apply_styles_all(bline_t *bline, bint_t min_nlines) {
         if (col >= bline->char_count) {
             // At end of line
 
-            // Set eol_rule and already_open
+            // Set eol_rule and eol_capture, and detect eol state change. A
+            // line marked eol_stale (e.g., created by a line break, or
+            // surviving a line delete) always counts as changed so that
+            // styling propagates past the structural edit boundary.
             eol_rule_orig = bline->eol_rule;
+            eol_rule_changed = eol_rule_orig != open_rule || bline->eol_stale ? 1 : 0;
+            if (open_rule && open_rule->type == MLBUF_SRULE_TYPE_CAPTURE) {
+                if (!eol_rule_changed) {
+                    eol_rule_changed = bline->eol_capture_len != open_cap_len
+                        || (open_cap_len > 0 && memcmp(bline->eol_capture, open_cap, (size_t)open_cap_len) != 0)
+                        ? 1 : 0;
+                }
+                _buffer_bline_set_eol_capture(bline, open_cap, open_cap_len);
+            } else {
+                if (!eol_rule_changed && bline->eol_capture) {
+                    eol_rule_changed = 1;
+                }
+                _buffer_bline_set_eol_capture(bline, NULL, 0);
+            }
             bline->eol_rule = open_rule; // can be NULL
-            eol_rule_changed = eol_rule_orig != bline->eol_rule ? 1 : 0;
+            bline->eol_stale = 0;
 
             // Advance to next line
             styled_nlines += 1;
@@ -1570,7 +1649,57 @@ static int _buffer_apply_styles_all(bline_t *bline, bint_t min_nlines) {
         }
     }
 
+    if (open_cap) free(open_cap);
+
     return MLBUF_OK;
+}
+
+// Match a capture srule at col and return a copy of the text captured by its
+// named group. Returns 1 and sets ret_cap (caller frees) and ret_cap_len if
+// the group participated, is non-empty, and contains no CR/LF. Else returns 0.
+static int _buffer_match_srule_capture(bline_t *bline, bint_t col, srule_t *srule, char **ret_cap, bint_t *ret_cap_len) {
+    int rc;
+    bint_t index;
+    bint_t cap_len;
+    bint_t i;
+    PCRE2_SIZE *ovector;
+    PCRE2_SIZE cap_start;
+    PCRE2_SIZE cap_stop;
+    char *cap;
+
+    *ret_cap = NULL;
+    *ret_cap_len = 0;
+
+    index = _buffer_bline_col_to_index(bline, col);
+    rc = pcre2_match(srule->cre, (PCRE2_SPTR)bline->data, (PCRE2_SIZE)bline->data_len, (PCRE2_SIZE)index, 0, srule->capture_md, NULL);
+    if (rc < 0) {
+        return 0;
+    }
+
+    ovector = pcre2_get_ovector_pointer(srule->capture_md);
+    if (ovector[0] != (PCRE2_SIZE)index) {
+        return 0;
+    }
+    cap_start = ovector[2 * srule->capture_num];
+    cap_stop = ovector[2 * srule->capture_num + 1];
+    if (cap_start == PCRE2_UNSET || cap_stop == PCRE2_UNSET || cap_stop <= cap_start) {
+        return 0;
+    }
+
+    // Reject captures containing CR/LF
+    cap_len = (bint_t)(cap_stop - cap_start);
+    for (i = 0; i < cap_len; i++) {
+        if (bline->data[cap_start + i] == '\n' || bline->data[cap_start + i] == '\r') {
+            return 0;
+        }
+    }
+
+    cap = malloc((cap_len + 1) * sizeof(char));
+    memcpy(cap, bline->data + cap_start, cap_len);
+    cap[cap_len] = '\0';
+    *ret_cap = cap;
+    *ret_cap_len = cap_len;
+    return 1;
 }
 
 static int _buffer_match_srule(bline_t *bline, bint_t look_offset, srule_t *srule, int end_rule, bint_t *ret_start, bint_t *ret_stop) {
@@ -1625,6 +1754,25 @@ static void _buffer_bline_style(bline_t *bline, bint_t start, bint_t stop, sbloc
     }
 }
 
+// Set the literal end marker of the capture srule open at EOL (copies data).
+// Pass NULL data or non-positive data_len to clear.
+static void _buffer_bline_set_eol_capture(bline_t *bline, char *data, bint_t data_len) {
+    if (!data || data_len <= 0) {
+        if (bline->eol_capture) {
+            free(bline->eol_capture);
+            bline->eol_capture = NULL;
+        }
+        bline->eol_capture_len = 0;
+        return;
+    }
+    if (bline->eol_capture_len != data_len) {
+        bline->eol_capture = realloc(bline->eol_capture, (data_len + 1) * sizeof(char));
+    }
+    memcpy(bline->eol_capture, data, data_len);
+    bline->eol_capture[data_len] = '\0';
+    bline->eol_capture_len = data_len;
+}
+
 static bline_t *_buffer_bline_new(buffer_t *self) {
     bline_t *bline;
     bline = calloc(1, sizeof(bline_t));
@@ -1639,6 +1787,7 @@ static int _buffer_bline_free(bline_t *bline, bline_t *maybe_mark_line, bint_t c
         if (bline->data) free(bline->data);
         if (bline->chars) free(bline->chars);
     }
+    if (bline->eol_capture) free(bline->eol_capture);
     if (bline->marks) {
         DL_FOREACH_SAFE(bline->marks, mark, mark_tmp) {
             if (maybe_mark_line) {
@@ -1667,6 +1816,7 @@ static bline_t *_buffer_bline_break(bline_t *bline, bint_t col) {
 
     // Make new_line
     new_line = _buffer_bline_new(bline->buffer);
+    new_line->eol_stale = 1; // Stored eol state is not yet computed
 
     // Find byte index to break on
     index = _buffer_bline_col_to_index(bline, col);
@@ -1954,6 +2104,44 @@ srule_t *srule_new_multi(char *re, bint_t re_len, char *re_end, bint_t re_end_le
     return rule;
 }
 
+// Make a new capture style rule. The text captured by the named group
+// capture_name in re becomes the literal end marker of the styled region: the
+// region extends from the start match thru the first subsequent line whose
+// entire content equals the captured text.
+srule_t *srule_new_capture(char *re, bint_t re_len, char *capture_name, uint16_t fg, uint16_t bg) {
+    srule_t *rule;
+    int re_errcode;
+    PCRE2_SIZE re_erroffset;
+    if (!capture_name || strlen(capture_name) < 1) {
+        return NULL;
+    }
+    rule = calloc(1, sizeof(srule_t));
+    rule->type = MLBUF_SRULE_TYPE_CAPTURE;
+    rule->style.fg = fg;
+    rule->style.bg = bg;
+    rule->re = malloc((re_len + 1) * sizeof(char));
+    snprintf(rule->re, re_len + 1, "%.*s", (int)re_len, re);
+    rule->capture_name = strdup(capture_name);
+    rule->cre = pcre2_compile((PCRE2_SPTR)rule->re, (PCRE2_SIZE)strlen(rule->re), PCRE2_NO_AUTO_CAPTURE, &re_errcode, &re_erroffset, NULL);
+    if (!rule->cre) {
+        // TODO log error
+        srule_destroy(rule);
+        return NULL;
+    }
+    rule->capture_num = pcre2_substring_number_from_name(rule->cre, (PCRE2_SPTR)rule->capture_name);
+    if (rule->capture_num < 0) {
+        // Named group does not exist in re
+        srule_destroy(rule);
+        return NULL;
+    }
+    rule->capture_md = pcre2_match_data_create_from_pattern(rule->cre, NULL);
+    if (!rule->capture_md) {
+        srule_destroy(rule);
+        return NULL;
+    }
+    return rule;
+}
+
 // Make a new range style rule
 srule_t *srule_new_range(mark_t *range_a, mark_t *range_b, uint16_t fg, uint16_t bg) {
     srule_t *rule;
@@ -1970,8 +2158,10 @@ srule_t *srule_new_range(mark_t *range_a, mark_t *range_b, uint16_t fg, uint16_t
 int srule_destroy(srule_t *srule) {
     if (srule->re) free(srule->re);
     if (srule->re_end) free(srule->re_end);
+    if (srule->capture_name) free(srule->capture_name);
     if (srule->cre) pcre2_code_free(srule->cre);
     if (srule->cre_end) pcre2_code_free(srule->cre_end);
+    if (srule->capture_md) pcre2_match_data_free(srule->capture_md);
     free(srule);
     return MLBUF_OK;
 }

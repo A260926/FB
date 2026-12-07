@@ -142,6 +142,26 @@ If only
 is specified, the rule applies to text matched by the regex
 on a single line.
 .Pp
+.Ar end
+may also take the form
+.Li @<capture> ,
+in which case
+.Ar start
+must contain a named capture group with that name, e.g.
+.Li (?<tag>...) .
+The region opened by a
+.Ar start
+match then ends at the first subsequent line whose entire content equals the
+literal text captured by that group (compared byte for byte, with no regex
+special meaning), e.g.
+.Li '<<(?<tag>[A-Za-z_]+),@tag,3,0' .
+An
+.Ar end
+regex that literally starts with
+.Li @
+may be written as
+.Li \ex40 .
+.Pp
 Attributes for
 .Ar fg
 and
