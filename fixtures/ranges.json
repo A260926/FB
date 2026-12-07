@@ -1,0 +1,42 @@
+{
+  "value": "left aa right\nmiddle bb end\nlast cc done",
+  "ranges": [
+    {
+      "anchor": {
+        "line": 0,
+        "ch": 5
+      },
+      "head": {
+        "line": 0,
+        "ch": 7
+      }
+    },
+    {
+      "anchor": {
+        "line": 1,
+        "ch": 9
+      },
+      "head": {
+        "line": 1,
+        "ch": 7
+      }
+    },
+    {
+      "anchor": {
+        "line": 2,
+        "ch": 5
+      },
+      "head": {
+        "line": 2,
+        "ch": 7
+      }
+    }
+  ],
+  "primary": 1,
+  "candidates": [
+    "zhong",
+    "中",
+    "中文"
+  ],
+  "final": "中文"
+}

@@ -1,0 +1,8 @@
+{
+  "runtime_packages": [],
+  "production": "CodeMirror 5 source and MIT LICENSE, unchanged",
+  "platform": [
+    "Node.js >=22",
+    "Chrome/Chromium"
+  ]
+}
