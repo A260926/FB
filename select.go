@@ -52,13 +52,17 @@ func (d *selectData) QueryRow() RowScanner {
 }
 
 func (d *selectData) ToSql() (sqlStr string, args []interface{}, err error) {
+	if containsBinding(*d) {
+		return renderRootWithBindings(d, d.PlaceholderFormat)
+	}
+
 	sqlStr, args, err = d.toSqlRaw()
 	if err != nil {
 		return
 	}
 
 	sqlStr, err = d.PlaceholderFormat.ReplacePlaceholders(sqlStr)
-	return
+	return validateBindingArgs(sqlStr, args, err)
 }
 
 func (d *selectData) toSqlRaw() (sqlStr string, args []interface{}, err error) {

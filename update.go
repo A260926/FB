@@ -55,6 +55,10 @@ func (d *updateData) QueryRow() RowScanner {
 }
 
 func (d *updateData) ToSql() (sqlStr string, args []interface{}, err error) {
+	if containsBinding(*d) {
+		return renderRootWithBindings(d, d.PlaceholderFormat)
+	}
+
 	if len(d.Table) == 0 {
 		err = fmt.Errorf("update statements must specify a table")
 		return
@@ -141,7 +145,7 @@ func (d *updateData) ToSql() (sqlStr string, args []interface{}, err error) {
 	}
 
 	sqlStr, err = d.PlaceholderFormat.ReplacePlaceholders(sql.String())
-	return
+	return validateBindingArgs(sqlStr, args, err)
 }
 
 // Builder

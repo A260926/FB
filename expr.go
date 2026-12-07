@@ -29,6 +29,10 @@ func Expr(sql string, args ...interface{}) Sqlizer {
 }
 
 func (e expr) ToSql() (sql string, args []interface{}, err error) {
+	if containsBinding(e) {
+		return renderRootWithBindings(e, Question)
+	}
+
 	simple := true
 	for _, arg := range e.args {
 		if _, ok := arg.(Sqlizer); ok {
@@ -84,6 +88,10 @@ func (e expr) ToSql() (sql string, args []interface{}, err error) {
 type concatExpr []interface{}
 
 func (ce concatExpr) ToSql() (sql string, args []interface{}, err error) {
+	if containsBinding(ce) {
+		return renderRootWithBindings(ce, Question)
+	}
+
 	for _, part := range ce {
 		switch p := part.(type) {
 		case string:
@@ -126,6 +134,10 @@ func Alias(expr Sqlizer, alias string) aliasExpr {
 }
 
 func (e aliasExpr) ToSql() (sql string, args []interface{}, err error) {
+	if containsBinding(e) {
+		return renderRootWithBindings(e, Question)
+	}
+
 	sql, args, err = e.expr.ToSql()
 	if err == nil {
 		sql = fmt.Sprintf("(%s) AS %s", sql, e.alias)
@@ -137,6 +149,10 @@ func (e aliasExpr) ToSql() (sql string, args []interface{}, err error) {
 type Eq map[string]interface{}
 
 func (eq Eq) toSQL(useNotOpr bool) (sql string, args []interface{}, err error) {
+	if containsBinding(eq) {
+		return renderRootWithBindings(eq, Question)
+	}
+
 	if len(eq) == 0 {
 		// Empty Sql{} evaluates to true.
 		sql = sqlTrue
@@ -225,6 +241,10 @@ func (neq NotEq) ToSql() (sql string, args []interface{}, err error) {
 type Like map[string]interface{}
 
 func (lk Like) toSql(opr string) (sql string, args []interface{}, err error) {
+	if containsBinding(lk) {
+		return renderRootWithBindings(lk, Question)
+	}
+
 	var exprs []string
 	for key, val := range lk {
 		expr := ""
@@ -291,6 +311,10 @@ func (nilk NotILike) ToSql() (sql string, args []interface{}, err error) {
 type Lt map[string]interface{}
 
 func (lt Lt) toSql(opposite, orEq bool) (sql string, args []interface{}, err error) {
+	if containsBinding(lt) {
+		return renderRootWithBindings(lt, Question)
+	}
+
 	var (
 		exprs []string
 		opr   = "<"
@@ -367,6 +391,18 @@ func (gtOrEq GtOrEq) ToSql() (sql string, args []interface{}, err error) {
 type conj []Sqlizer
 
 func (c conj) join(sep, defaultExpr string) (sql string, args []interface{}, err error) {
+	if containsBinding(c) {
+		ctx, ctxErr := newRenderContext(Question)
+		if ctxErr != nil {
+			return "", nil, ctxErr
+		}
+		sql, err = ctx.renderConjunction(c, sep, defaultExpr)
+		if err != nil {
+			return "", nil, err
+		}
+		return sql, ctx.args, nil
+	}
+
 	if len(c) == 0 {
 		return defaultExpr, []interface{}{}, nil
 	}

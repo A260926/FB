@@ -106,6 +106,55 @@ will generate with the Dollar Placeholder:
 SELECT * FROM nodes WHERE meta->'format' ?| array[$1,$2]
 ```
 
+## Sharing one parameter across a query
+
+When the same logical value must appear several times, especially across
+subqueries, wrap it once with `BindOnce`. A `*Binding` represents one parameter
+no matter how many places it is used. Identity comes from the object itself:
+two separate `BindOnce` calls are two parameters even when their values are
+equal, and a plain unwrapped value is never merged with anything.
+
+```go
+tenant := sq.BindOnce("acme")
+
+query := sq.Select("id").
+    From("items").
+    Where(sq.Expr("(tenant = ? OR owner_tenant = ?)", tenant, tenant)).
+    Where("active = ?", true).
+    PlaceholderFormat(sq.Dollar)
+
+sql, args, err := query.ToSql()
+// sql:  SELECT id FROM items WHERE (tenant = $1 OR owner_tenant = $1) AND active = $2
+// args: []interface{}{"acme", true}
+```
+
+A binding can be used anywhere a value is accepted: `Expr` arguments, `Eq`
+values and lists, `Alias`, `Case`, `And`/`Or`, `Insert.Values`,
+`Update.Set`, and in nested subqueries. Numbering is assigned only when the
+outermost `ToSql` runs, in the order the parameters actually appear in the SQL
+text.
+
+The placeholder format of the outermost builder applies to the whole query:
+
+* `Dollar`, `Colon` and `AtP` reuse one numbered placeholder per binding.
+* `Question` has no reusable number, so each occurrence appends its value to
+  `args` separately (the example above would return
+  `{"acme", "acme", true}`).
+
+`BindOnce(nil)` is an explicit parameter, unlike an unwrapped `nil` in `Eq`
+(which becomes `IS NULL`). A slice wrapped by `BindOnce` stays one value and is
+not expanded into an `IN` list. The wrapped value is stored as given: it is not
+deep-copied and a `driver.Valuer` inside it is not evaluated while building
+SQL. Each `ToSql` call has its own numbering table and args slice, so an
+immutable builder or binding can be rendered repeatedly or concurrently, and
+mutating a returned args slice cannot affect later calls.
+
+Third-party `Sqlizer` values are still treated as opaque fragments and called
+once. Their internal binding identity cannot be recovered; if one puts a
+`*Binding` directly into its returned args slice, Squirrel returns an error
+wrapping `ErrUnsupportedBindingArg` instead of passing the object to a driver.
+Queries that do not use `BindOnce` keep their previous `ToSql` behavior.
+
 ## FAQ
 
 * **How can I build an IN query on composite keys / tuples, e.g. `WHERE (col1, col2) IN ((1,2),(3,4))`? ([#104](https://github.com/Masterminds/squirrel/issues/104))**

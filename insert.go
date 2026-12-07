@@ -51,6 +51,10 @@ func (d *insertData) QueryRow() RowScanner {
 }
 
 func (d *insertData) ToSql() (sqlStr string, args []interface{}, err error) {
+	if containsBinding(*d) {
+		return renderRootWithBindings(d, d.PlaceholderFormat)
+	}
+
 	if len(d.Into) == 0 {
 		err = errors.New("insert statements must specify a table")
 		return
@@ -111,7 +115,7 @@ func (d *insertData) ToSql() (sqlStr string, args []interface{}, err error) {
 	}
 
 	sqlStr, err = d.PlaceholderFormat.ReplacePlaceholders(sql.String())
-	return
+	return validateBindingArgs(sqlStr, args, err)
 }
 
 func (d *insertData) appendValuesToSQL(w io.Writer, args []interface{}) ([]interface{}, error) {

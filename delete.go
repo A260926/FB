@@ -29,6 +29,10 @@ func (d *deleteData) Exec() (sql.Result, error) {
 }
 
 func (d *deleteData) ToSql() (sqlStr string, args []interface{}, err error) {
+	if containsBinding(*d) {
+		return renderRootWithBindings(d, d.PlaceholderFormat)
+	}
+
 	if len(d.From) == 0 {
 		err = fmt.Errorf("delete statements must specify a From table")
 		return
@@ -80,7 +84,7 @@ func (d *deleteData) ToSql() (sqlStr string, args []interface{}, err error) {
 	}
 
 	sqlStr, err = d.PlaceholderFormat.ReplacePlaceholders(sql.String())
-	return
+	return validateBindingArgs(sqlStr, args, err)
 }
 
 // Builder

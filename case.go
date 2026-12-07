@@ -97,6 +97,9 @@ type CaseBuilder builder.Builder
 // ToSql builds the query into a SQL string and bound args.
 func (b CaseBuilder) ToSql() (string, []interface{}, error) {
 	data := builder.GetStruct(b).(caseData)
+	if caseDataContainsBinding(data) {
+		return renderRootWithBindings(&data, Question)
+	}
 	return data.ToSql()
 }
 
