@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>国际化消息工作台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>国际化消息工作台</h1>
+    <div class="toolbar">
+      <label>消息键
+        <select id="keySelect"></select>
+      </label>
+      <button id="addKeyBtn" type="button">新增消息键</button>
+      <button id="saveBtn" type="button">保存版本</button>
+      <label>历史版本
+        <select id="versionSelect"></select>
+      </label>
+      <span id="status" role="status"></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="editors" aria-label="消息编辑">
+      <h2>消息（按 locale）</h2>
+      <div id="editors"></div>
+    </section>
+
+    <aside class="panel">
+      <section aria-label="变量">
+        <h2>变量（带类型，可按 locale 覆盖）</h2>
+        <table id="varsTable">
+          <thead>
+            <tr><th>名称</th><th>类型</th><th>默认值</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <button id="addVarBtn" type="button">添加变量</button>
+      </section>
+
+      <section aria-label="富文本槽">
+        <h2>富文本槽（命名 → 安全标签）</h2>
+        <table id="slotsTable">
+          <thead>
+            <tr><th>槽名</th><th>安全标签</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <button id="addSlotBtn" type="button">添加槽</button>
+      </section>
+
+      <section aria-label="错误">
+        <h2>错误（点击定位到消息范围）</h2>
+        <ul id="errorsList" class="errors"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <section class="previews" aria-label="预览">
+    <h2>预览（并排）</h2>
+    <div id="previews" class="preview-row"></div>
+  </section>
+
+  <details class="help">
+    <summary>输入说明（语法与转义规则）</summary>
+    <ul>
+      <li>普通文本直接书写；<code>{name}</code> 插入变量。</li>
+      <li><code>{name, select, key {...} other {...}}</code> 按字符串键选择；缺项取 <code>other</code>。</li>
+      <li><code>{n, plural, offset:1 =0 {...} one {...} other {...}}</code>：显式 <code>=n</code> 用原始 n 精确匹配且优先；否则按 <code>n-offset</code> 经该 locale 的 <code>Intl.PluralRules</code> 取类别。<code>other</code> 分支必填。</li>
+      <li>select / plural 可互相嵌套；<code>#</code> 仅在最近一层 plural 分支内表示 <code>n-offset</code>，并按同 locale 的 <code>Intl.NumberFormat</code> 输出；在 plural 之外 <code>#</code> 是字面文本。</li>
+      <li>单引号转义（固定规则）：两个单引号 <code>''</code> 表示一个字面单引号；单引号包围的内容按字面文本（如 <code>'{'</code> 输出字面 <code>{</code>）；引号未闭合报错。绝不使用 eval 解释消息。</li>
+      <li>富文本槽写作 <code>&lt;b&gt;...&lt;/b&gt;</code>，可用名字由右侧 slots 声明，只生成对应的安全 DOM 节点；消息内不允许任何 HTML 属性或脚本。</li>
+      <li>草稿无效时保留上一版成功预览，并标注预览来源版本。</li>
+    </ul>
+  </details>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
