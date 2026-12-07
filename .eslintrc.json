@@ -45,7 +45,8 @@
         "playground/scripts/*.js",
         "rollup-common.js",
         "rollup.config.js",
-        "web-test-runner.config.js"
+        "web-test-runner.config.js",
+        "packages/reactive-element/scripts/run-update-transaction-node-tests.mjs"
       ],
       "env": {
         "node": true

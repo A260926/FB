@@ -423,6 +423,85 @@ export type WarningKind =
 
 export type Initializer = (element: ReactiveElement) => void;
 
+/**
+ * A callback executed inside an {@link ReactiveElement.runInUpdateTransaction}
+ * call. Reactive property assignments and `requestUpdate()` calls made while
+ * the callback (or any nested transaction) is running only accumulate changes;
+ * no element update is scheduled until the outermost transaction commits.
+ *
+ * @typeParam T the type of the value returned by the callback
+ */
+export type UpdateTransactionCallback<T> = () => T | Promise<T>;
+
+/**
+ * Controls when the updates collected by an
+ * {@link ReactiveElement.runInUpdateTransaction} call are performed after the
+ * outermost transaction callback returns.
+ *
+ * The scheduler receives a `performUpdates` function. Calling it runs the
+ * participating elements once, in parent-to-child order. It may be called
+ * multiple times if updates request further updates; the scheduler can delay
+ * each call, for example until a frame or a microtask, but it must eventually
+ * call it and await the result so the transaction can converge.
+ *
+ * The default scheduler performs all updates in the current microtask, which
+ * keeps transactional updates as close as possible to the normal microtask
+ * scheduling of non-transactional updates.
+ */
+export type UpdateTransactionScheduler = (
+  performUpdates: () => Promise<void>
+) => void | Promise<void>;
+
+/**
+ * Bookkeeping for a single (possibly nested) update transaction.
+ *
+ * Transactions form a stack. Every nested call shares the state of the
+ * outermost transaction; only the outermost call commits the collected
+ * changes.
+ */
+class UpdateTransaction {
+  /** Elements that accumulated at least one change while participating. */
+  readonly participants = new Set<ReactiveElement>();
+  /**
+   * Participants that already had a normal update queued (or running) when
+   * they first accumulated a transactional change. That normal update chain
+   * also processes the transactional changes, so the commit must not force a
+   * redundant empty update for them.
+   */
+  readonly coveredByNormalUpdate = new WeakSet<ReactiveElement>();
+  /** Resolved or rejected once the commit has converged. */
+  readonly completion: Promise<void>;
+  resolveCompletion!: () => void;
+  rejectCompletion!: (error: unknown) => void;
+  readonly scheduler: UpdateTransactionScheduler | undefined;
+  /** Number of still-open nested transaction calls. */
+  depth = 1;
+
+  constructor(scheduler?: UpdateTransactionScheduler) {
+    this.scheduler = scheduler;
+    this.completion = new Promise<void>((resolve, reject) => {
+      this.resolveCompletion = resolve;
+      this.rejectCompletion = reject;
+    });
+    // Avoid unhandled rejection warnings when a scheduler fails and nobody
+    // happens to read `updateComplete`. The scheduler error is still
+    // propagated to `updateComplete` consumers and the updates are run
+    // directly so no element is stranded.
+    this.completion.catch(() => {});
+  }
+}
+
+/** The stack of active transactions; the last entry is the innermost. */
+const updateTransactionStack: UpdateTransaction[] = [];
+
+/**
+ * The default transaction scheduler: converge immediately in the current
+ * microtask.
+ */
+const defaultUpdateTransactionScheduler: UpdateTransactionScheduler = (
+  performUpdates
+) => performUpdates();
+
 // Temporary, until google3 is on TypeScript 5.2
 declare global {
   interface SymbolConstructor {
@@ -992,6 +1071,34 @@ export abstract class ReactiveElement
   private __updatePromise!: Promise<boolean>;
 
   /**
+   * Transactions this element is currently participating in. A nested
+   * transaction does not create a new entry: an element is tracked against
+   * the outermost transaction that first records a change for it.
+   *
+   * @internal
+   */
+  _$pendingTransactions?: Set<UpdateTransaction>;
+
+  /**
+   * Transactions whose commit this element has joined, in commit order. The
+   * last entry's completion promise is what `updateComplete` waits on while
+   * transactions are in flight.
+   *
+   * @internal
+   */
+  _$joinedTransactions?: UpdateTransaction[];
+
+  /**
+   * True while the element's update cycle (from `__enqueueUpdate` through
+   * `performUpdate`) is running synchronously. Transactions started or joined
+   * while this is true never block the in-flight update; they schedule a
+   * follow-up update instead.
+   *
+   * @internal
+   */
+  _$isPerformingUpdate = false;
+
+  /**
    * True if there is a pending update as a result of calling `requestUpdate()`.
    * Should only be read.
    * @category updates
@@ -1318,14 +1425,415 @@ export abstract class ReactiveElement
         return;
       }
     }
+    // While a transaction is active (and the element is not already running
+    // an update), only accumulate the change. The outermost transaction
+    // schedules the update on commit.
+    const transaction = this._$getTransaction();
+    if (transaction !== undefined && !this._$isPerformingUpdate) {
+      this._$recordTransactionChange(transaction);
+      return;
+    }
     if (this.isUpdatePending === false) {
       this.__updatePromise = this.__enqueueUpdate();
     }
   }
 
   /**
+   * Returns the outermost active transaction this element should accumulate
+   * into, or `undefined` when no transaction is active.
+   *
    * @internal
    */
+  _$getTransaction(): UpdateTransaction | undefined {
+    const stack = updateTransactionStack;
+    if (stack.length === 0) {
+      return undefined;
+    }
+    // Nested transactions share the outermost transaction's state, but an
+    // element that already joined an earlier outer transaction keeps
+    // reporting that one so its completion ordering is stable.
+    const outermost = stack[0];
+    return this._$pendingTransactions?.values().next().value ?? outermost;
+  }
+
+  /**
+   * Records that this element has a change that belongs to the given
+   * transaction, without scheduling an update.
+   *
+   * @internal
+   */
+  _$recordTransactionChange(transaction: UpdateTransaction) {
+    const pending = (this._$pendingTransactions ??= new Set());
+    if (!pending.has(transaction)) {
+      pending.add(transaction);
+      transaction.participants.add(this);
+      // If a normal update was already queued or running, its chain will
+      // process the transactional changes as well; the commit only needs to
+      // drain that chain rather than forcing another update.
+      if (this.isUpdatePending || this._$isPerformingUpdate) {
+        transaction.coveredByNormalUpdate.add(this);
+      }
+      // Join at participation time so that `updateComplete` read while the
+      // transaction is still open already waits for its final commit.
+      (this._$joinedTransactions ??= []).push(transaction);
+    }
+  }
+
+  /**
+   * Runs `callback` inside an update transaction.
+   *
+   * While the callback runs, reactive property assignments and
+   * {@linkcode requestUpdate} calls only accumulate changes on the affected
+   * elements; they do not schedule updates. When the outermost transaction
+   * callback returns, all participating elements update together, scheduled in
+   * parent-to-child order, so that a child element observes the final
+   * transaction value of a parent property rather than an intermediate one.
+   *
+   * Transactions may be nested. Nested calls share the outermost transaction;
+   * only the outermost call commits the accumulated changes. Every call's
+   * returned promise resolves (or rejects) with its callback's result once
+   * the callback settles and the commit has been released; nested calls never
+   * wait for the coordinated updates themselves.
+   *
+   * A transaction is not a rollback. If the callback throws, property values
+   * already assigned are kept, the accumulated scheduling is released
+   * (participating elements still converge), and the original error is
+   * propagated to the caller. If a custom scheduler itself throws, the
+   * commit runs the updates directly so no element is stranded, and the
+   * scheduler error rejects the participating elements' `updateComplete`.
+   *
+   * To wait for the coordinated updates themselves to finish, await an
+   * element's `updateComplete`; it resolves once the last transaction the
+   * element joined has converged.
+   *
+   * Elements that are already updating when a transaction starts or commits
+   * are never permanently blocked: the in-flight update finishes normally,
+   * and any transactional changes are applied in a follow-up update.
+   *
+   * @param callback the work to run transactionally; may be async
+   * @param scheduler optional override controlling when each coordinated
+   *     update pass runs; defaults to converging in the current microtask
+   * @returns a promise resolving to the callback's result once the callback
+   *     has settled and the coordinated commit has been released
+   * @category updates
+   */
+  static runInUpdateTransaction<T>(
+    callback: UpdateTransactionCallback<T>,
+    scheduler?: UpdateTransactionScheduler
+  ): Promise<T> {
+    const parent = updateTransactionStack[updateTransactionStack.length - 1];
+    if (parent !== undefined) {
+      // Nested frame: reuse the outermost transaction and keep the depth
+      // balanced on both the success and failure paths. The callback runs
+      // synchronously so that sibling transactions started in the same
+      // synchronous tick do not falsely nest. Nested calls settle once their
+      // own callback settles; they never await the coordinated commit, so a
+      // nested callback that awaits an enclosing transaction's promise cannot
+      // deadlock.
+      parent.depth++;
+      let result: T | Promise<T>;
+      try {
+        result = callback();
+      } catch (error) {
+        this.__exitTransaction(parent);
+        return Promise.reject(error);
+      }
+      return Promise.resolve(result).then(
+        (value) => {
+          this.__exitTransaction(parent);
+          return value;
+        },
+        (error) => {
+          this.__exitTransaction(parent);
+          throw error;
+        }
+      );
+    }
+    const transaction = new UpdateTransaction(scheduler);
+    updateTransactionStack.push(transaction);
+    let result: T | Promise<T>;
+    try {
+      result = callback();
+    } catch (error) {
+      // A transaction is not a rollback: keep assigned property values and
+      // release the coordinated scheduling; the commit still converges and
+      // the original error is rethrown to the caller.
+      this.__exitTransaction(transaction);
+      return Promise.reject(error);
+    }
+    // The transaction promise settles once the callback has settled and the
+    // commit has been released. Awaiting the coordinated updates happens via
+    // `updateComplete` (which waits on the transaction completion), so the
+    // returned promise never deadlocks when a nested callback awaits it.
+    return Promise.resolve(result).then(
+      (value) => {
+        this.__exitTransaction(transaction);
+        return value;
+      },
+      (error) => {
+        this.__exitTransaction(transaction);
+        throw error;
+      }
+    );
+  }
+
+  /**
+   * Balances one transaction frame. The transaction leaves the stack and
+   * commits only once the outermost frame and every nested frame have all
+   * unwound.
+   */
+  private static __exitTransaction(transaction: UpdateTransaction): void {
+    if (--transaction.depth > 0) {
+      return;
+    }
+    const index = updateTransactionStack.indexOf(transaction);
+    if (index >= 0) {
+      updateTransactionStack.splice(index, 1);
+    }
+    this.__commitTransaction(transaction);
+  }
+
+  /**
+   * Detaches the transaction from its participants and runs the coordinated
+   * commit. The transaction completion resolves once every participant has
+   * converged, or rejects if the scheduler itself fails (element update
+   * errors surface through the elements' own `updateComplete` promises).
+   */
+  private static __commitTransaction(transaction: UpdateTransaction) {
+    // Snapshot the participants: changes made after the callback unwinds must
+    // not join a transaction that has already left the stack.
+    const participants = [...transaction.participants];
+    for (const element of participants) {
+      this.__detachTransaction(element, transaction);
+    }
+    // Defer the commit by one microtask so it starts after the callback's
+    // returned promise has settled and any synchronous `updateComplete`
+    // access has attached to the transaction completion.
+    Promise.resolve()
+      .then(() => this.__runTransactionCommit(transaction, participants))
+      .then(
+        () => this.__settleTransaction(transaction, participants),
+        (error) => this.__settleTransaction(transaction, participants, error)
+      );
+  }
+
+  /**
+   * Resolves or rejects the transaction completion and unlinks it from its
+   * participants so later `updateComplete` reads do not wait on a settled
+   * transaction.
+   */
+  private static __settleTransaction(
+    transaction: UpdateTransaction,
+    participants: ReactiveElement[],
+    error?: unknown
+  ) {
+    for (const element of participants) {
+      const joined = element._$joinedTransactions;
+      if (joined === undefined) {
+        continue;
+      }
+      const index = joined.indexOf(transaction);
+      if (index >= 0) {
+        joined.splice(index, 1);
+      }
+      if (joined.length === 0) {
+        element._$joinedTransactions = undefined;
+      }
+    }
+    if (error !== undefined) {
+      transaction.rejectCompletion(error);
+    } else {
+      transaction.resolveCompletion();
+    }
+  }
+
+  /**
+   * Removes the transaction from an element's pending set.
+   */
+  private static __detachTransaction(
+    element: ReactiveElement,
+    transaction: UpdateTransaction
+  ) {
+    const pending = element._$pendingTransactions;
+    if (pending === undefined) {
+      return;
+    }
+    pending.delete(transaction);
+    if (pending.size === 0) {
+      element._$pendingTransactions = undefined;
+    }
+  }
+
+  /**
+   * Runs coordinated update passes through the configured scheduler until
+   * every participant has converged. Each pass updates ancestors before
+   * descendants; elements that request another update while updating join
+   * the following pass.
+   *
+   * Rejects with the scheduler's error if the scheduler fails, but only after
+   * the updates have been run directly so that no participant is left stuck
+   * with a permanently pending update.
+   */
+  private static async __runTransactionCommit(
+    transaction: UpdateTransaction,
+    participants: ReactiveElement[]
+  ): Promise<void> {
+    const scheduler =
+      transaction.scheduler ?? defaultUpdateTransactionScheduler;
+    let batch = [...participants].sort((a, b) =>
+      this.__compareUpdateOrder(a, b)
+    );
+    let schedulerError: unknown;
+    const covered = transaction.coveredByNormalUpdate;
+    while (batch.length > 0) {
+      const followups = new Set<ReactiveElement>();
+      const performed = new Set<ReactiveElement>();
+      try {
+        await scheduler(() =>
+          this.__performTransactionPass(batch, followups, performed, covered)
+        );
+      } catch (error) {
+        // A broken scheduler must not strand participating elements: run the
+        // pass directly, remember the first failure, and keep converging.
+        schedulerError ??= error;
+        if (followups.size === 0 && batch.length > 0) {
+          await this.__performTransactionPass(
+            batch,
+            followups,
+            performed,
+            covered
+          );
+        }
+      }
+      batch = [...followups].sort((a, b) => this.__compareUpdateOrder(a, b));
+    }
+    if (schedulerError !== undefined) {
+      throw schedulerError;
+    }
+  }
+
+  /**
+   * Performs one parent-to-child update pass.
+   */
+  private static async __performTransactionPass(
+    elements: ReactiveElement[],
+    followups: Set<ReactiveElement>,
+    performed: Set<ReactiveElement>,
+    covered: WeakSet<ReactiveElement>
+  ) {
+    for (const element of elements) {
+      await element._$performTransactionalUpdate(followups, performed, covered);
+    }
+  }
+
+  /**
+   * Orders elements so that ancestors always update before their descendants.
+   * Elements that are not in the same tree keep the order in which they first
+   * participated, so unrelated components update deterministically.
+   */
+  private static __compareUpdateOrder(
+    a: ReactiveElement,
+    b: ReactiveElement
+  ): number {
+    if (a === b) {
+      return 0;
+    }
+    // `Node.prototype.contains` is also implemented by the Node DOM shim.
+    if (typeof a.contains === 'function' && a.contains(b)) {
+      return -1;
+    }
+    if (typeof b.contains === 'function' && b.contains(a)) {
+      return 1;
+    }
+    return 0;
+  }
+
+  /**
+   * Whether the element has changes (or an in-flight update) that a
+   * transaction pass still needs to process.
+   *
+   * @internal
+   */
+  _$isTransactionDirty(): boolean {
+    return this.isUpdatePending || this._$changedProperties.size > 0;
+  }
+
+  /**
+   * Performs this element's update as part of a transaction commit. An
+   * element already running a normal update is never blocked: the in-flight
+   * update is awaited and any remaining transactional changes are processed
+   * in a follow-up pass.
+   *
+   * Every participant performs at least one update, which also honors
+   * argument-less `requestUpdate()` calls that carry no changed properties.
+   *
+   * @internal
+   */
+  async _$performTransactionalUpdate(
+    followups: Set<ReactiveElement>,
+    performed: Set<ReactiveElement>,
+    covered: WeakSet<ReactiveElement>
+  ) {
+    if (this._$isPerformingUpdate) {
+      // A normal update is on the stack right now. Wait for it rather than
+      // entering `performUpdate` re-entrantly; the follow-up pass picks up
+      // anything left over.
+      try {
+        await this.__updatePromise;
+      } catch {
+        // Update errors reject `updateComplete`; the commit keeps converging.
+      }
+      performed.add(this);
+      if (this._$isTransactionDirty()) {
+        followups.add(this);
+      }
+      return;
+    }
+    if (!this._$isTransactionDirty() && performed.has(this)) {
+      return;
+    }
+    // If a normal update chain was already responsible for this element, do
+    // not force a redundant first update; just drain the existing chain.
+    if (covered.has(this) && !this._$isTransactionDirty()) {
+      performed.add(this);
+      return;
+    }
+    // First coordinated update for this element: guarantee one even when the
+    // participation came from an argument-less `requestUpdate()`.
+    if (!this._$isTransactionDirty()) {
+      this.__updatePromise = this.__enqueueUpdate();
+    }
+    // Drive updates through the normal `__enqueueUpdate` machinery so
+    // re-requests made from `willUpdate`/`update`/`updated` chain exactly as
+    // they do outside a transaction, including the boolean
+    // `updateComplete` semantics. Drain the whole chain before returning so
+    // that a descendant updated later in the same pass always observes the
+    // converged ancestor state.
+    let guard = 0;
+    while (this._$isTransactionDirty() || !performed.has(this)) {
+      if (++guard > 1000) {
+        // Defensive bound: without it an element that requests an update on
+        // every cycle would loop here forever, just as it would keep queuing
+        // microtask updates forever outside a transaction.
+        break;
+      }
+      if (!this.isUpdatePending) {
+        this.__updatePromise = this.__enqueueUpdate();
+      }
+      try {
+        await this.__updatePromise;
+      } catch {
+        // Surface through `updateComplete`; keep converging the other
+        // participants.
+      }
+      performed.add(this);
+    }
+  }
+
+  /**
+   * @internal
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   _$changeProperty(
     name: PropertyKey,
     oldValue: unknown,
@@ -1444,6 +1952,15 @@ export abstract class ReactiveElement
     if (!this.isUpdatePending) {
       return;
     }
+    this._$isPerformingUpdate = true;
+    try {
+      this.__performUpdate();
+    } finally {
+      this._$isPerformingUpdate = false;
+    }
+  }
+
+  private __performUpdate(): void {
     debugLogEvent?.({kind: 'update'});
     if (!this.hasUpdated) {
       // Create renderRoot before first update. This occurs in `connectedCallback`
@@ -1629,7 +2146,17 @@ export abstract class ReactiveElement
    * @category updates
    */
   protected getUpdateComplete(): Promise<boolean> {
-    return this.__updatePromise;
+    const joined = this._$joinedTransactions;
+    if (joined === undefined) {
+      return this.__updatePromise;
+    }
+    // While participating in one or more transactions, wait for every joined
+    // commit (in join order) and then for the update promise produced by them.
+    // A scheduler failure rejects one of the transaction completions and is
+    // propagated; element update errors surface through `__updatePromise`.
+    return Promise.all(
+      joined.map((transaction) => transaction.completion)
+    ).then(() => this.__updatePromise);
   }
 
   /**

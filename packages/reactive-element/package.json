@@ -229,6 +229,8 @@
     "test:prod": "wireit",
     "test:node": "wireit",
     "test:node-dev": "wireit",
+    "test:node-transactions": "wireit",
+    "test:node-transactions-dev": "wireit",
     "test:node-dom-shim": "wireit",
     "test:node-dom-shim-dev": "wireit"
   },
@@ -366,6 +368,8 @@
         "test:prod",
         "test:node",
         "test:node-dev",
+        "test:node-transactions",
+        "test:node-transactions-dev",
         "test:node-dom-shim",
         "test:node-dom-shim-dev",
         "check-version"
@@ -419,6 +423,24 @@
       "dependencies": [
         "build:ts",
         "build:ts:std-decorators-tests",
+        "build:rollup"
+      ],
+      "files": [],
+      "output": []
+    },
+    "test:node-transactions": {
+      "command": "node --test-timeout=60000 scripts/run-update-transaction-node-tests.mjs",
+      "dependencies": [
+        "build:ts",
+        "build:rollup"
+      ],
+      "files": [],
+      "output": []
+    },
+    "test:node-transactions-dev": {
+      "command": "node --conditions=development --test-timeout=60000 scripts/run-update-transaction-node-tests.mjs",
+      "dependencies": [
+        "build:ts",
         "build:rollup"
       ],
       "files": [],
