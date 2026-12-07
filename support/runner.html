@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>CHECK browser runner</title>
+<style>html,body{margin:0;padding:0}#result{position:absolute;left:0;top:600px;white-space:pre-wrap}</style>
+<pre id="result" data-status="pending"></pre>
+<script>delete window.IntersectionObserver;delete window.IntersectionObserverEntry;</script>
+<script src="../intersection-observer.js"></script>
+<script type="module">
+import * as checks from './assert.js';
+const result = document.querySelector('#result');
+try {
+  if (!IntersectionObserver.prototype._computeTargetAndRootIntersection) throw Error('upstream polyfill not installed');
+  IntersectionObserver.prototype.THROTTLE_TIMEOUT = 1;
+  const mode = new URL(location.href).searchParams.get('mode');
+  const path = mode === 'baseline' ? './baseline.browser.js' : '../tests/scroll-margin.browser.js';
+  const test = await import(path);
+  if (typeof test.default !== 'function') throw Error('default async test function missing');
+  const observations = await test.default(checks);
+  if (checks.assertions() === 0) throw Error('no assertions executed');
+  result.dataset.status = 'passed';
+  result.textContent = JSON.stringify({status:'passed',mode,assertions:checks.assertions(),observations});
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = JSON.stringify({status:'failed',error:String(error.stack || error)});
+}
+</script>

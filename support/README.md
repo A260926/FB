@@ -1,0 +1,9 @@
+Use Node.js 22 or newer. No npm packages are required.
+
+`node support/run.mjs baseline` loads the unmodified upstream production file in a Node VM. The DOM, rectangles, event dispatch and timer boundaries are controlled models. It covers existing configuration, nested clipping, edge contact, threshold delivery, removal, frame coordinate conversion and monitor cleanup. This command does not exercise browser layout or implement scrollMargin.
+
+`node support/run.mjs browser-baseline` runs the same production script against browser DOM and layout. `node support/run.mjs target` imports the future `tests/scroll-margin.browser.js` default async function and requires it to execute assertions from `support/assert.js`. Both commands require an installed Chrome/Chromium; set CHROME_BIN to its executable if needed. The runner uses an isolated temporary browser profile and local file URLs, and disables network name resolution. It does not download a browser or npm packages. A missing target module is an error.
+
+The target function receives `{assert, equal, near}`. `assert(value, message)` checks truth, `equal(actual, expected, message)` compares node identity or JSON-compatible values, and `near(actual, expected, epsilon, message)` checks numeric geometry. The function must return a JSON-compatible observation object and must not suppress assertion failures. Browser test pages remove the native constructors before loading the actual polyfill, so the native implementation cannot stand in for the source under development.
+
+The main source and upstream test files carry the W3C Software and Document License header; its full notice is provided here. Upstream package.json separately declares Apache-2.0. Original source headers and package metadata are preserved. The upstream CDN-based Mocha/expect/sinon page is not used by the local runner.
