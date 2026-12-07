@@ -1,0 +1,1 @@
+{"id":"CHECK","required":["app/reveal.mjs","tests/reveal.test.mjs","examples/reveal.mjs"],"groups":["planning","atomicity","lifecycle","production-consumer","production-blocked","production-cancel","example"]}

@@ -1,0 +1,7 @@
+# Sources
+
+Floating UI upstream repository: https://github.com/floating-ui/floating-ui, commit 7c33a3d0198a9b523d54ae2c37cedb315a309452, tag @floating-ui/dom@1.7.4, MIT.
+
+vendor/floating-ui.core.umd.js is unchanged package/dist/floating-ui.core.umd.js from https://registry.npmjs.org/@floating-ui/core/-/core-1.7.3.tgz. vendor/floating-ui.dom.umd.js is unchanged package/dist/floating-ui.dom.umd.js from https://registry.npmjs.org/@floating-ui/dom/-/dom-1.7.4.tgz. Their versions equal packages/core/package.json and packages/dom/package.json at the fixed commit. The distributions bundle the required @floating-ui/utils code; the UMD DOM build consumes the UMD core global. No runtime import is downloaded. The MIT license is copied unchanged from upstream LICENSE. These npm artifacts are public distributions, not claimed to be byte-for-byte rebuilds from this checkout.
+
+app/, docs/, tools/, tests/, index.html and README.md are original synthetic application context and support, not upstream files. The initial inspector opens, positions and closes a real detail panel with the original library. No reveal controller is supplied. tools/baseline.mjs uses fixed platform measurements to test existing production code under Node; it does not simulate or certify browser layout. tools/check.mjs uses a separate actual Chrome process and native CDP input. It requires a local browser binary, not an npm runtime. No compatibility changes to the vendored JavaScript were made.
