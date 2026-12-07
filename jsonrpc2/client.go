@@ -236,6 +236,7 @@ type Client struct {
 	*rpc.Client
 
 	codec rpc.ClientCodec
+	peer  *peerClient // non-nil when this client belongs to a Peer
 }
 
 // NewClient returns a new Client to handle requests to the
@@ -247,7 +248,7 @@ func NewClient(conn io.ReadWriteCloser) *Client {
 // NewClientWithCodec returns a new Client using the given [rpc.ClientCodec].
 func NewClientWithCodec(codec rpc.ClientCodec) *Client {
 	client := rpc.NewClientWithCodec(codec)
-	return &Client{client, codec}
+	return &Client{Client: client, codec: codec}
 }
 
 // Notify try to invoke the named function. It return error only in case

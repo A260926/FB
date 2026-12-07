@@ -41,6 +41,23 @@ struct then you can just embed Ctx into your struct as shown in example.)
 This way you can get access to client IP address or details of client HTTP
 request etc. in RPC method.
 
+# Bidirectional endpoints
+
+A [Peer] serves JSON-RPC 2.0 requests on a connection and, at the same time,
+exposes a [Client] to call the other side of that same connection. Use
+[NewPeer] to create one and [PeerFromContext] inside a method served by a
+Peer to obtain the client for reverse calls:
+
+	func (svc *Service) Run(arg RunArg, reply *RunReply) error {
+		client := jsonrpc2.PeerFromContext(arg.Context())
+		return client.Call("Workspace.Read", arg.Name, &reply.Value)
+	}
+
+[Client.Batch] sends several calls as one JSON-RPC 2.0 request array and
+reports each member's business error separately. Only pure request batches and
+pure response batches are understood by a Peer; arrays mixing requests and
+responses in the same direction are not supported.
+
 # Decoding errors on client
 
 Because of net/rpc limitations client.Call() can't return JSON-RPC 2.0
