@@ -1,0 +1,20 @@
+{
+  "name": "typescript",
+  "version": "5.8.3",
+  "license": "Apache-2.0",
+  "url": "https://registry.npmjs.org/typescript/-/typescript-5.8.3.tgz",
+  "archive_sha256": "72e75dbeb92c2e6eb9a34cb59d74fab5c2ee6f32a0324a89405f6165d5a08374",
+  "files": [
+    {
+      "path": "vendor/typescript.cjs",
+      "upstream_path": "package/lib/typescript.js",
+      "sha256": "dd17428736a07e1db1a138d8a14295ddb2699ba780ee15038acdd2c6da5373a0",
+      "modification": "none; extension renamed to .cjs so root type=module can load CommonJS"
+    },
+    {
+      "path": "vendor/TYPESCRIPT-LICENSE.txt",
+      "upstream_path": "package/LICENSE.txt",
+      "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47"
+    }
+  ]
+}

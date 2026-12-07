@@ -1,0 +1,10 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { build } from './build.mjs';
+import { serve } from './site.mjs';
+const directory = await mkdtemp(path.join(tmpdir(), 'notyf-demo-'));
+await build(directory);
+const { server, url } = await serve(directory);
+console.log(`Open ${url} in Chrome/Chromium. The page runs the baseline; extend it with grouped examples.`);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {server.close(); await rm(directory,{recursive:true,force:true});process.exit(0);});
