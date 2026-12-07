@@ -1,0 +1,1 @@
+module.exports = {testEnvironment: 'jsdom', snapshotSerializers: [require.resolve('jest-snapshot-serializer-raw/always')], testMatch: ['<rootDir>/src/__tests__/**/*.js'], setupFilesAfterEnv: ['<rootDir>/tests/setup-env.js'], transform: {'^.+\\.[jt]sx?$': ['babel-jest', {configFile: './seed.babel.cjs'}]}}
