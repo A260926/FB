@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>noUiSlider valueGroups demo</title>
+<link rel="stylesheet" href="../nouislider.css">
+<style>
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 880px; padding: 0 1rem; color: #222; }
+    h1 { font-size: 1.4rem; }
+    h2 { font-size: 1.05rem; margin-top: 2rem; }
+    .slider-wrap { margin: 3.5rem 1rem 1rem; }
+    table { border-collapse: collapse; margin-top: 1rem; }
+    th, td { border: 1px solid #ccc; padding: 0.3rem 0.7rem; text-align: right; font-variant-numeric: tabular-nums; }
+    th { background: #f4f4f4; }
+    .diff { font-weight: 700; }
+    #events { list-style: none; padding: 0; max-height: 260px; overflow: auto; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+    #events li { padding: 0.15rem 0.4rem; border-bottom: 1px solid #eee; white-space: pre; }
+    #events li:nth-child(odd) { background: #fafafa; }
+    .note { color: #555; font-size: 0.9rem; }
+    code { background: #f0f0f0; padding: 0 0.25rem; }
+</style>
+</head>
+<body>
+<h1>noUiSlider <code>valueGroups</code> demo</h1>
+<p class="note">
+    Handles 1&ndash;3 form a value group: their pairwise value differences
+    (<strong>d1</strong> and <strong>d2</strong>) stay exactly constant, even
+    though the three range segments have different steps (1, 5 and 20).
+    Dragging, tapping, arrow keys, PageUp/PageDown, Home/End and the API all
+    move the whole group by one common legal delta. Handle 4 is an ordinary
+    out-of-group neighbour, kept at least <code>margin: 10</code> away.
+</p>
+
+<div class="slider-wrap">
+    <div id="slider"></div>
+</div>
+
+<table>
+    <thead>
+        <tr><th>handle</th><th>value</th><th>segment step</th><th>difference to previous</th></tr>
+    </thead>
+    <tbody id="values"></tbody>
+</table>
+<p class="note">
+    Group differences: <span class="diff" id="d1"></span> and
+    <span class="diff" id="d2"></span> (invariant). Try dragging any of the
+    first three handles, tap the rail, or focus a handle and use the
+    keyboard.
+</p>
+
+<h2>Events</h2>
+<ul id="events"></ul>
+
+<script type="module">
+import { create } from '../.task-build/esm/nouislider.js';
+
+const slider = document.getElementById('slider');
+
+const api = create(slider, {
+    start: [10, 70, 180, 280],
+    range: {
+        min: [0, 1],        // segment 0..60, step 1
+        '40%': [60, 5],     // segment 60..160, step 5
+        '70%': [160, 20],   // segment 160..300, step 20
+        max: 300,
+    },
+    margin: 10,
+    valueGroups: [[0, 1, 2]],
+    connect: [false, true, true, true, false],
+    tooltips: true,
+    keyboardPageMultiplier: 3,
+});
+
+const valueRows = document.getElementById('values');
+const eventList = document.getElementById('events');
+const segmentSteps = [1, 5, 20, 20];
+
+function segmentStepFor(value) {
+    if (value < 60) return 1;
+    if (value < 160) return 5;
+    return 20;
+}
+
+function renderValues(values) {
+    valueRows.innerHTML = values
+        .map((value, index) => {
+            const difference = index === 0 ? '&ndash;' : String(value - values[index - 1]);
+            const grouped = index < 3 ? ` (group)` : '';
+            return `<tr><td>${index + 1}${grouped}</td><td>${value}</td>` +
+                `<td>${segmentStepFor(value)}</td><td class="diff">${difference}</td></tr>`;
+        })
+        .join('');
+    document.getElementById('d1').textContent = String(values[1] - values[0]);
+    document.getElementById('d2').textContent = String(values[2] - values[1]);
+}
+
+function logEvent(name, handleNumber, unencoded) {
+    const item = document.createElement('li');
+    item.textContent = `${name.padEnd(6)} handle ${handleNumber}  values [${unencoded.join(', ')}]`;
+    eventList.prepend(item);
+    while (eventList.children.length > 60) {
+        eventList.lastChild.remove();
+    }
+}
+
+renderValues(api.get(true));
+
+for (const name of ['slide', 'update', 'set', 'change', 'start', 'end']) {
+    api.on(name, (values, handleNumber, unencoded) => {
+        renderValues(unencoded);
+        logEvent(name, handleNumber, unencoded);
+    });
+}
+</script>
+</body>
+</html>

@@ -1,5 +1,14 @@
 "use strict";
 
+import {
+    GROUP_EPSILON,
+    GroupSegment,
+    ValueGroupConstraint,
+    isSafeIntegerValue,
+    parseValueGroups,
+    validateGroupSegments,
+} from "./nouislider.groups";
+
 interface CssClasses {
     target: string;
     base: string;
@@ -149,6 +158,7 @@ export interface Options extends UpdatableOptions {
     ariaFormat?: PartialFormatter;
     animationDuration?: number;
     handleAttributes?: HandleAttributes[];
+    valueGroups?: number[][];
 }
 
 interface Behaviour {
@@ -187,6 +197,10 @@ interface ParsedOptions {
     snap?: boolean;
     format: Formatter;
     handleAttributes?: HandleAttributes[];
+    valueGroups: number[][] | null;
+    marginRaw: number | null;
+    limitRaw: number | null;
+    paddingRaw: [number, number] | null;
 
     range: Range;
     singleStep: number;
@@ -245,6 +259,7 @@ interface EventData {
     handleNumbers: number[];
     buttonsProperty?: number;
     locations?: number[];
+    startValues?: number[];
     doNotReject?: boolean;
     hover?: boolean;
 }
@@ -768,6 +783,22 @@ class Spectrum {
         return this.xVal[0] === this.xVal[this.xVal.length - 1];
     }
 
+    // The range as a list of value segments with their (numeric) steps.
+    // Used by the value group constraint solver.
+    public getSegments(): GroupSegment[] {
+        const segments: GroupSegment[] = [];
+
+        for (let index = 0; index < this.xVal.length - 1; index++) {
+            segments.push({
+                start: this.xVal[index],
+                end: this.xVal[index + 1],
+                step: this.xNumSteps[index],
+            });
+        }
+
+        return segments;
+    }
+
     // Outside testing
     public convert(value: number): number {
         return this.getStep(this.toStepping(value));
@@ -953,6 +984,9 @@ function testRange(parsed: ParsedOptions, entry: Range): void {
         throw new Error("noUiSlider: Missing 'min' or 'max' in 'range'.");
     }
 
+    // Keep the raw range so group validation can check for explicit steps.
+    parsed.range = entry;
+
     parsed.spectrum = new Spectrum(entry, parsed.snap || false, parsed.singleStep);
 }
 
@@ -1049,6 +1083,9 @@ function testMargin(parsed: ParsedOptions, entry: unknown): void {
         throw new Error("noUiSlider: 'margin' option must be numeric.");
     }
 
+    // Keep the provided (value space) number for the value group constraints.
+    parsed.marginRaw = entry;
+
     // Issue #582
     if (entry === 0) {
         return;
@@ -1061,6 +1098,9 @@ function testLimit(parsed: ParsedOptions, entry: unknown): void {
     if (!isNumeric(entry)) {
         throw new Error("noUiSlider: 'limit' option must be numeric.");
     }
+
+    // Keep the provided (value space) number for the value group constraints.
+    parsed.limitRaw = entry;
 
     parsed.limit = parsed.spectrum.getDistance(entry);
 
@@ -1087,6 +1127,9 @@ function testPadding(parsed: ParsedOptions, entry: number | [number, number]): v
     if (!Array.isArray(entry)) {
         entry = [entry, entry];
     }
+
+    // Keep the provided (value space) numbers for the value group constraints.
+    parsed.paddingRaw = entry;
 
     // 'getDistance' returns false for invalid values.
     parsed.padding = [parsed.spectrum.getDistance(entry[0]), parsed.spectrum.getDistance(entry[1])];
@@ -1169,6 +1212,11 @@ function testBehaviour(parsed: ParsedOptions, entry: unknown): void {
         unconstrained: unconstrained,
         invertConnects: invertConnects,
     };
+}
+
+function testValueGroups(parsed: ParsedOptions, entry: unknown): void {
+    // Structural validation: consecutive, ascending, non-overlapping groups.
+    parsed.valueGroups = parseValueGroups(entry, parsed.handles);
 }
 
 function testTooltips(parsed: ParsedOptions, entry: boolean | Formatter | (boolean | Formatter)[]): void {
@@ -1260,6 +1308,111 @@ function testCssClasses(parsed: ParsedOptions, entry: CssClasses): void {
     }
 }
 
+// Whether every segment of the range got an explicit step from its range
+// entry, in the same (value sorted) order the Spectrum uses.
+function groupRangeExplicitSteps(range: Range): boolean[] {
+    const ordered: WrappedSubRange[] = [];
+
+    Object.keys(range).forEach(function (index: keyof Range) {
+        ordered.push(asArray(range[index]) as WrappedSubRange);
+    });
+
+    ordered.sort(function (a, b) {
+        return a[0] - b[0];
+    });
+
+    return ordered.slice(0, ordered.length - 1).map(function (entry) {
+        return entry.length === 2 && !isNaN(Number(entry[1]));
+    });
+}
+
+// Build the reusable group constraint solver from parsed options.
+function createGroupConstraint(parsed: ParsedOptions): ValueGroupConstraint {
+    return new ValueGroupConstraint(
+        parsed.spectrum.getSegments(),
+        parsed.valueGroups as number[][],
+        parsed.handles,
+        {
+            margin: parsed.marginRaw ? parsed.marginRaw : null,
+            limit: parsed.limitRaw ? parsed.limitRaw : null,
+            padding:
+                parsed.paddingRaw && (parsed.paddingRaw[0] || parsed.paddingRaw[1])
+                    ? [parsed.paddingRaw[0], parsed.paddingRaw[1]]
+                    : null,
+        }
+    );
+}
+
+// Validate everything group mode imposes on top of the regular options:
+// behaviour restrictions, integer range/steps/start and a legal start state.
+function validateGroupOptions(parsed: ParsedOptions): void {
+    if (!parsed.valueGroups) {
+        return;
+    }
+
+    if (
+        parsed.events.fixed ||
+        parsed.events.drag ||
+        parsed.events.dragAll ||
+        parsed.events.smoothSteps ||
+        parsed.events.snap ||
+        parsed.events.unconstrained
+    ) {
+        throw new Error(
+            "noUiSlider: 'valueGroups' cannot be combined with 'fixed', 'drag', 'drag-all', 'smooth-steps', 'snap' or 'unconstrained' behaviour."
+        );
+    }
+
+    if (parsed.snap) {
+        throw new Error("noUiSlider: the 'snap' option cannot be used with 'valueGroups'.");
+    }
+
+    validateGroupSegments(parsed.spectrum.getSegments(), groupRangeExplicitSteps(parsed.range));
+
+    if (parsed.marginRaw !== null && (!isSafeIntegerValue(parsed.marginRaw) || parsed.marginRaw < 0)) {
+        throw new Error("noUiSlider: 'margin' must be a non-negative safe integer when 'valueGroups' is used.");
+    }
+
+    if (parsed.limitRaw !== null && (!isSafeIntegerValue(parsed.limitRaw) || parsed.limitRaw <= 0)) {
+        throw new Error("noUiSlider: 'limit' must be a positive safe integer when 'valueGroups' is used.");
+    }
+
+    if (
+        parsed.paddingRaw !== null &&
+        parsed.paddingRaw.some(function (padding) {
+            return !isSafeIntegerValue(padding) || padding < 0;
+        })
+    ) {
+        throw new Error("noUiSlider: 'padding' must be non-negative safe integers when 'valueGroups' is used.");
+    }
+
+    // The start values must be safe integers, legal values of the range and
+    // a complete legal state for the groups.
+    const constraint = createGroupConstraint(parsed);
+
+    const startValues = parsed.start.map(function (entry) {
+        const value = typeof entry === "string" ? parsed.format.from(entry) : entry;
+
+        if (typeof value !== "number" || isNaN(value)) {
+            throw new Error("noUiSlider: 'start' values must be numeric when 'valueGroups' is used.");
+        }
+
+        if (!isSafeIntegerValue(value)) {
+            throw new Error("noUiSlider: 'start' values must be safe integers when 'valueGroups' is used.");
+        }
+
+        if (!constraint.isLegalValue(value)) {
+            throw new Error("noUiSlider: 'start' value " + value + " is not a legal stepped value.");
+        }
+
+        return value;
+    });
+
+    if (!constraint.validateState(startValues)) {
+        throw new Error("noUiSlider: 'start' values do not satisfy the 'valueGroups' constraints.");
+    }
+}
+
 // Test all developer settings and parse to assumption-safe values.
 function testOptions(options: Options): ParsedOptions {
     // To prove a fix for #537, freeze options here.
@@ -1274,6 +1427,10 @@ function testOptions(options: Options): ParsedOptions {
         animationDuration: 300,
         ariaFormat: defaultFormatter,
         format: defaultFormatter,
+        valueGroups: null,
+        marginRaw: null,
+        limitRaw: null,
+        paddingRaw: null,
     } as ParsedOptions;
 
     // Tests are executed in the order they are presented here.
@@ -1294,6 +1451,7 @@ function testOptions(options: Options): ParsedOptions {
         limit: { r: false, t: testLimit },
         padding: { r: false, t: testPadding },
         behaviour: { r: true, t: testBehaviour },
+        valueGroups: { r: false, t: testValueGroups },
         ariaFormat: { r: false, t: testAriaFormat },
         format: { r: false, t: testFormat },
         tooltips: { r: false, t: testTooltips },
@@ -1340,6 +1498,9 @@ function testOptions(options: Options): ParsedOptions {
 
     // Forward pips options
     parsed.pips = options.pips;
+
+    // Validate the group constraints now that every option is parsed.
+    validateGroupOptions(parsed);
 
     // All recent browsers accept unprefixed transform.
     // We need -ms- for IE9 and -webkit- for older Android;
@@ -1388,6 +1549,15 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
     let scope_ActiveHandlesCount = 0;
     const scope_Events: { [key: string]: EventCallback[] } = {};
     let scope_ConnectsInverted = false;
+
+    // Reusable group constraint solver, present only in valueGroups mode.
+    let scope_GroupConstraint: ValueGroupConstraint | null = options.valueGroups
+        ? createGroupConstraint(options)
+        : null;
+
+    // Document listeners of in-progress drags, so a reconfiguration or
+    // destroy can end them and discard their start points.
+    let scope_ActiveInteractions: { listeners: [string, EventHandler][]; handle?: HTMLElement }[] = [];
 
     // Document Nodes
     const scope_Document = target.ownerDocument;
@@ -2102,7 +2272,7 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         // Convert the movement into a percentage of the slider width/height
         const proposal = (movement * 100) / data.baseSize;
 
-        moveHandles(movement > 0, proposal, data.locations, data.handleNumbers, data.connect);
+        moveHandles(movement > 0, proposal, data.locations, data.handleNumbers, data.connect, data.startValues);
     }
 
     // Unbind move events on document, call callbacks.
@@ -2117,6 +2287,12 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         data.listeners.forEach(function (c: [string, EventHandler]) {
             scope_DocumentElement.removeEventListener(c[0], c[1]);
         });
+
+        if (scope_GroupConstraint) {
+            scope_ActiveInteractions = scope_ActiveInteractions.filter(function (interaction) {
+                return interaction.listeners !== data.listeners;
+            });
+        }
 
         if (scope_ActiveHandlesCount === 0) {
             // Remove dragging class.
@@ -2140,7 +2316,7 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
             });
         }
 
-        data.handleNumbers.forEach(function (handleNumber: number) {
+        expandGroupHandles(data.handleNumbers).forEach(function (handleNumber: number) {
             fireEvent("change", handleNumber);
             fireEvent("set", handleNumber);
             fireEvent("end", handleNumber);
@@ -2150,7 +2326,7 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
     // Bind move events on document.
     function eventStart(event: BrowserEvent, data: EventData): void {
         // Ignore event if any handle is disabled
-        if (data.handleNumbers.some(isHandleDisabled)) {
+        if (expandGroupHandles(data.handleNumbers).some(isHandleDisabled)) {
             return;
         }
 
@@ -2186,6 +2362,7 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
             handleNumbers: data.handleNumbers,
             buttonsProperty: event.buttons,
             locations: scope_Locations.slice(),
+            startValues: scope_Values.slice(),
         });
 
         const endEvent = attachEvent(actions.end, scope_DocumentElement, eventEnd, {
@@ -2208,6 +2385,11 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         // a new one as it has already been passed to the event handlers.
         listeners.push.apply(listeners, moveEvent.concat(endEvent, outEvent));
 
+        // Track the interaction so a reconfiguration or destroy can end it.
+        if (scope_GroupConstraint) {
+            scope_ActiveInteractions.push({ listeners: listeners, handle: handle });
+        }
+
         // Text selection isn't an issue on touch devices,
         // so adding cursor styles can be skipped.
         if (event.cursor) {
@@ -2228,7 +2410,7 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
             scope_Body.addEventListener("selectstart", preventDefault, false);
         }
 
-        data.handleNumbers.forEach(function (handleNumber: number) {
+        expandGroupHandles(data.handleNumbers).forEach(function (handleNumber: number) {
             fireEvent("start", handleNumber);
         });
     }
@@ -2243,6 +2425,30 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
 
         // Tackle the case that all handles are 'disabled'.
         if (handleNumber === false) {
+            return;
+        }
+
+        // A tapped group member moves its whole group by one common value delta.
+        if (scope_GroupConstraint && scope_GroupConstraint.isGrouped(handleNumber)) {
+            const baseValues = scope_Values.slice();
+            const requestedDelta = scope_Spectrum.fromStepping(proposal) - baseValues[handleNumber];
+            const delta = scope_GroupConstraint.solveDelta(baseValues, handleNumber, requestedDelta);
+
+            if (delta === null) {
+                return;
+            }
+
+            // Flag the slider as it is now in a transitional state.
+            if (!options.events.snap) {
+                addClassFor(scope_Target, options.cssClasses.tap, options.animationDuration);
+            }
+
+            const members = applyGroupDelta(handleNumber, baseValues, delta);
+
+            setZindex();
+
+            fireGroupEvent(members, ["slide", "update", "change", "set"], true);
+
             return;
         }
 
@@ -2319,6 +2525,32 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         }
 
         event.preventDefault();
+
+        // A group member moves to the next common legal position(s) of its group.
+        if (scope_GroupConstraint && scope_GroupConstraint.isGrouped(handleNumber)) {
+            let delta: number | null = null;
+
+            if (isUp || isDown) {
+                const count = isLargeUp || isLargeDown ? options.keyboardPageMultiplier : 1;
+                delta = scope_GroupConstraint.stepDelta(scope_Values, handleNumber, isDown ? -1 : 1, count);
+            } else {
+                delta = scope_GroupConstraint.extremeDelta(scope_Values, handleNumber, isMax ? 1 : -1);
+            }
+
+            // At the edge of the legal positions, do nothing
+            if (delta === null) {
+                return false;
+            }
+
+            fireGroupEvent(applyGroupDelta(handleNumber, scope_Values.slice(), delta), [
+                "slide",
+                "update",
+                "change",
+                "set",
+            ]);
+
+            return false;
+        }
 
         let to;
 
@@ -2500,6 +2732,107 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         });
     }
 
+    //region Value Groups
+
+    // All handles that move together with the given ones, in handle order.
+    function expandGroupHandles(handleNumbers: number[]): number[] {
+        if (!scope_GroupConstraint) {
+            return handleNumbers;
+        }
+
+        const expanded: number[] = [];
+
+        handleNumbers.forEach(function (handleNumber) {
+            const group = (scope_GroupConstraint as ValueGroupConstraint).groupOf(handleNumber);
+
+            (group || [handleNumber]).forEach(function (member) {
+                if (expanded.indexOf(member) === -1) {
+                    expanded.push(member);
+                }
+            });
+        });
+
+        return expanded.sort(function (a, b) {
+            return a - b;
+        });
+    }
+
+    // Set a handle to an exact value, keeping the value (not the stepped
+    // percentage round-trip) so group differences stay exact.
+    function setHandleExactValue(handleNumber: number, value: number): void {
+        updateHandlePosition(handleNumber, scope_Spectrum.toStepping(value));
+        scope_Values[handleNumber] = value;
+    }
+
+    // Move every member of the group containing handleNumber by the same
+    // delta. All values and the DOM settle before any event is fired.
+    function applyGroupDelta(handleNumber: number, baseValues: number[], delta: number): number[] {
+        const members = (scope_GroupConstraint as ValueGroupConstraint).groupOf(handleNumber) as number[];
+
+        members.forEach(function (member) {
+            setHandleExactValue(member, baseValues[member] + delta);
+        });
+
+        return members;
+    }
+
+    // Notify every group member, per member, with the original event kinds.
+    function fireGroupEvent(members: number[], events: string[], tap?: boolean): void {
+        members.forEach(function (member) {
+            events.forEach(function (eventName) {
+                fireEvent(eventName, member, tap);
+            });
+        });
+    }
+
+    // Group replacement for moveHandles when a group member is dragged.
+    function moveValueGroup(handleNumber: number, proposal: number, startLocations: number[], startValues: number[]): void {
+        const constraint = scope_GroupConstraint as ValueGroupConstraint;
+
+        // Translate the dragged handle's target position into a requested
+        // value delta; the whole group uses one common delta.
+        const target = limit(startLocations[handleNumber] + proposal);
+        const requestedDelta = scope_Spectrum.fromStepping(target) - startValues[handleNumber];
+        const delta = constraint.solveDelta(startValues, handleNumber, requestedDelta);
+
+        if (delta === null) {
+            return;
+        }
+
+        fireGroupEvent(applyGroupDelta(handleNumber, startValues, delta), ["update", "slide"]);
+    }
+
+    // End every in-progress interaction: remove its document listeners and
+    // discard its start points, so late move/end events have no effect and
+    // no 'end' is fired twice. Does not fire events.
+    function terminateInteractions(): void {
+        if (!scope_ActiveInteractions.length) {
+            return;
+        }
+
+        scope_ActiveInteractions.forEach(function (interaction) {
+            interaction.listeners.forEach(function (listener) {
+                scope_DocumentElement.removeEventListener(listener[0], listener[1]);
+            });
+
+            if (interaction.handle) {
+                removeClass(interaction.handle, options.cssClasses.active);
+            }
+        });
+
+        scope_ActiveInteractions = [];
+        scope_ActiveHandlesCount = 0;
+
+        removeClass(scope_Target, options.cssClasses.drag);
+
+        scope_Body.style.cursor = "";
+        scope_Body.removeEventListener("selectstart", preventDefault);
+
+        setZindex();
+    }
+
+    //endregion
+
     // Split out the handle positioning logic so the Move event can use it, too
     function checkHandlePosition(
         reference: number[],
@@ -2583,8 +2916,19 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         proposal: number,
         locations: number[],
         handleNumbers: number[],
-        connect?: HTMLElement
+        connect?: HTMLElement,
+        startValues?: number[]
     ): void {
+        // A dragged group member moves its whole group by one common value delta.
+        if (
+            scope_GroupConstraint &&
+            handleNumbers.length === 1 &&
+            scope_GroupConstraint.isGrouped(handleNumbers[0])
+        ) {
+            moveValueGroup(handleNumbers[0], proposal, locations, startValues || scope_Values);
+            return;
+        }
+
         const proposals = locations.slice();
 
         // Store first handle now, so we still have it in case handleNumbers is reversed
@@ -2812,6 +3156,11 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
 
     // Set the slider value.
     function valueSet(input: StartValues, fireSetEvent?: boolean, exactInput?: boolean): void {
+        if (scope_GroupConstraint) {
+            valueSetGrouped(input, fireSetEvent);
+            return;
+        }
+
         const values = asArray(input);
         const isInit = scope_Locations[0] === undefined;
 
@@ -2871,6 +3220,139 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         valueSet(options.start, fireSetEvent);
     }
 
+    // Set the slider value in valueGroups mode. Explicit values for one
+    // group member move the whole group by the resolved delta; conflicting
+    // deltas within a group throw; the complete resulting state must be
+    // legal, otherwise the entire input is rejected without side effects.
+    function valueSetGrouped(input: StartValues, fireSetEvent?: boolean): void {
+        const constraint = scope_GroupConstraint as ValueGroupConstraint;
+        const values = asArray(input);
+        const isInit = scope_Locations[0] === undefined;
+
+        // Event fires by default
+        fireSetEvent = fireSetEvent === undefined ? true : fireSetEvent;
+
+        // Resolve explicit inputs. Unresolvable inputs keep the current
+        // value, like resolveToValue does.
+        const explicit: (number | null)[] = scope_HandleNumbers.map(function (handleNumber) {
+            const entry = values[handleNumber] as ValueArgument | false | undefined;
+
+            if (entry === null || entry === undefined || entry === false) {
+                return null;
+            }
+
+            const resolved = typeof entry === "number" ? entry : options.format.from(entry);
+
+            if (resolved === false || !isNumeric(resolved)) {
+                return null;
+            }
+
+            return resolved;
+        });
+
+        let candidate: number[];
+
+        if (isInit) {
+            candidate = explicit.slice() as number[];
+        } else {
+            candidate = scope_HandleNumbers.map(function (handleNumber) {
+                return constraint.isGrouped(handleNumber)
+                    ? scope_Values[handleNumber]
+                    : constraint.canonicalize(scope_Values[handleNumber]);
+            });
+
+            // Every explicit value inside a group must resolve to the same
+            // delta, which then drives the other members.
+            constraint.getGroups().forEach(function (group) {
+                const deltas: number[] = [];
+
+                group.forEach(function (member) {
+                    if (explicit[member] !== null) {
+                        deltas.push((explicit[member] as number) - scope_Values[member]);
+                    }
+                });
+
+                if (!deltas.length) {
+                    return;
+                }
+
+                const delta = deltas[0];
+
+                deltas.forEach(function (other) {
+                    if (Math.abs(other - delta) > GROUP_EPSILON) {
+                        throw new Error(
+                            "noUiSlider: 'set' input resolves to conflicting deltas within a value group."
+                        );
+                    }
+                });
+
+                group.forEach(function (member) {
+                    candidate[member] = scope_Values[member] + delta;
+                });
+            });
+
+            // Explicit values outside groups are rounded to their step.
+            scope_HandleNumbers.forEach(function (handleNumber) {
+                if (explicit[handleNumber] !== null && !constraint.isGrouped(handleNumber)) {
+                    candidate[handleNumber] = constraint.canonicalize(
+                        scope_Spectrum.fromStepping(
+                            scope_Spectrum.getStep(scope_Spectrum.toStepping(explicit[handleNumber] as number))
+                        )
+                    );
+                }
+            });
+        }
+
+        // The complete candidate state must be legal, otherwise the whole
+        // input is rejected: no writes, no events.
+        if (!constraint.validateState(candidate)) {
+            return;
+        }
+
+        // Nothing to do when no value changes; do not fake events.
+        if (
+            !isInit &&
+            candidate.every(function (value, handleNumber) {
+                return value === scope_Values[handleNumber];
+            })
+        ) {
+            return;
+        }
+
+        // Animation is optional.
+        if (options.animate && !isInit) {
+            addClassFor(scope_Target, options.cssClasses.tap, options.animationDuration);
+        }
+
+        candidate.forEach(function (value, handleNumber) {
+            setHandleExactValue(handleNumber, value);
+        });
+
+        // Spread handles evenly across the slider if the range has no size (min=max)
+        if (isInit && scope_Spectrum.hasNoSize()) {
+            scope_Locations[0] = 0;
+
+            if (scope_HandleNumbers.length > 1) {
+                const space = 100 / (scope_HandleNumbers.length - 1);
+
+                scope_HandleNumbers.forEach(function (handleNumber) {
+                    scope_Locations[handleNumber] = handleNumber * space;
+                });
+            }
+        }
+
+        setZindex();
+
+        scope_HandleNumbers.forEach(function (handleNumber) {
+            fireEvent("update", handleNumber);
+
+            // Fire the event only for handles that received a new value, as per #579
+            if (explicit[handleNumber] !== null && fireSetEvent) {
+                fireEvent("set", handleNumber);
+            }
+        });
+    }
+
     // Set value for a single handle
     function valueSetHandle(
         handleNumber: number,
@@ -2883,6 +3365,33 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
 
         if (!(handleNumber >= 0 && handleNumber < scope_HandleNumbers.length)) {
             throw new Error("noUiSlider: invalid handle number, got: " + handleNumber);
+        }
+
+        // Group members go through the same group constraints as dragging;
+        // exactInput cannot bypass them.
+        if (scope_GroupConstraint && scope_GroupConstraint.isGrouped(handleNumber)) {
+            const raw = value as ValueArgument | false | undefined;
+
+            if (raw === null || raw === false || raw === undefined) {
+                return;
+            }
+
+            const requested = typeof raw === "number" ? raw : options.format.from(raw);
+
+            if (requested === false || !isNumeric(requested)) {
+                return;
+            }
+
+            const baseValues = scope_Values.slice();
+            const delta = scope_GroupConstraint.solveDelta(baseValues, handleNumber, requested - baseValues[handleNumber]);
+
+            if (delta === null) {
+                return;
+            }
+
+            fireGroupEvent(applyGroupDelta(handleNumber, baseValues, delta), fireSetEvent ? ["update", "set"] : ["update"]);
+
+            return;
         }
 
         // Look both backward and forward, since we don't want this handle to "push" other handles (#960);
@@ -2914,6 +3423,11 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
 
     // Removes classes from the root and empties it.
     function destroy(): void {
+        // End any active interaction and discard its listeners first.
+        if (scope_GroupConstraint) {
+            terminateInteractions();
+        }
+
         // remove protected internal listeners
         removeEvent(INTERNAL_EVENT_NS.aria);
         removeEvent(INTERNAL_EVENT_NS.tooltips);
@@ -2930,6 +3444,14 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
     }
 
     function getNextStepsForHandle(handleNumber: number): NextStepsForHandle {
+        // Group members report the common deltas of their group.
+        if (scope_GroupConstraint && scope_GroupConstraint.isGrouped(handleNumber)) {
+            const down = scope_GroupConstraint.stepDelta(scope_Values, handleNumber, -1, 1);
+            const up = scope_GroupConstraint.stepDelta(scope_Values, handleNumber, 1, 1);
+
+            return [down === null ? null : -down, up === null ? null : up];
+        }
+
         const location = scope_Locations[handleNumber];
         const nearbySteps = scope_Spectrum.getNearbySteps(location);
         const value: number = scope_Values[handleNumber];
@@ -2993,6 +3515,11 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
 
     // Updatable: margin, limit, padding, step, range, animate, snap
     function updateOptions(optionsToUpdate: UpdatableOptions, fireSetEvent: boolean): void {
+        if (scope_GroupConstraint) {
+            updateOptionsGrouped(optionsToUpdate, fireSetEvent);
+            return;
+        }
+
         // Spectrum is created using the range, snap, direction and step options.
         // 'snap' and 'step' can be updated.
         // If 'snap' and 'step' are not passed, they should remain unchanged.
@@ -3054,6 +3581,131 @@ function scope(target: TargetElement, options: ParsedOptions, originalOptions: O
         scope_Locations = [];
 
         valueSet(isSet(optionsToUpdate.start) ? optionsToUpdate.start : v, fireSetEvent);
+
+        // Update connects only if it was set
+        if (optionsToUpdate.connect) {
+            updateConnectOption();
+        }
+    }
+
+    // Update options in valueGroups mode. The complete candidate (new
+    // configuration plus the values it would set) is validated before
+    // anything changes: groups stay intact and their value differences are
+    // preserved. On failure the original configuration, values, DOM and
+    // events are kept. On success any active interaction is ended and its
+    // listeners and start points are discarded.
+    function updateOptionsGrouped(optionsToUpdate: UpdatableOptions, fireSetEvent: boolean): void {
+        const constraint = scope_GroupConstraint as ValueGroupConstraint;
+        const updateAble: OptionKey[] = [
+            "margin",
+            "limit",
+            "padding",
+            "range",
+            "animate",
+            "snap",
+            "step",
+            "format",
+            "pips",
+            "tooltips",
+            "connect",
+        ];
+
+        const currentValues = scope_HandleNumbers.map(function (handleNumber) {
+            return constraint.isGrouped(handleNumber)
+                ? scope_Values[handleNumber]
+                : constraint.canonicalize(scope_Values[handleNumber]);
+        });
+
+        // Build the candidate configuration without touching the live one.
+        const candidateOptions = {} as Options;
+
+        Object.keys(originalOptions).forEach(function (key) {
+            (candidateOptions as any)[key] = (originalOptions as any)[key];
+        });
+
+        updateAble.forEach(function (name: OptionKey) {
+            if (optionsToUpdate[name] !== undefined) {
+                (candidateOptions as any)[name] = optionsToUpdate[name];
+            }
+        });
+
+        // Validate exactly the values that would be set: explicit start, or
+        // the current values.
+        const targetInput = isSet(optionsToUpdate.start) ? asArray(optionsToUpdate.start) : currentValues;
+
+        candidateOptions.start = targetInput;
+
+        // Throws on any invalid option or group constraint; nothing is
+        // changed yet at this point.
+        const newOptions: ParsedOptions = testOptions(candidateOptions);
+
+        // Resolve the target values with the new format.
+        const resolved = scope_HandleNumbers.map(function (handleNumber) {
+            const entry = targetInput[handleNumber] as ValueArgument | false | undefined;
+
+            if (entry === null || entry === undefined || entry === false) {
+                return currentValues[handleNumber];
+            }
+
+            const value = typeof entry === "number" ? entry : newOptions.format.from(entry);
+
+            return value === false || !isNumeric(value) ? currentValues[handleNumber] : value;
+        });
+
+        // The value differences inside every group must be preserved.
+        constraint.getGroups().forEach(function (group) {
+            const delta = resolved[group[0]] - currentValues[group[0]];
+
+            group.forEach(function (member) {
+                if (Math.abs(resolved[member] - currentValues[member] - delta) > GROUP_EPSILON) {
+                    throw new Error("noUiSlider: 'updateOptions' cannot change the differences inside a value group.");
+                }
+            });
+        });
+
+        const newConstraint = createGroupConstraint(newOptions);
+
+        if (!newConstraint.validateState(resolved)) {
+            throw new Error("noUiSlider: 'updateOptions' would leave the value groups in an illegal state.");
+        }
+
+        // The candidate is valid; end any active interaction and discard
+        // the old listeners and start points before swapping the config.
+        terminateInteractions();
+
+        updateAble.forEach(function (name: OptionKey) {
+            if (optionsToUpdate[name] !== undefined) {
+                (originalOptions[name] as any) = optionsToUpdate[name];
+                (options[name] as any) = newOptions[name];
+            }
+        });
+
+        scope_Spectrum = newOptions.spectrum;
+        scope_GroupConstraint = newConstraint;
+
+        // Limit, margin and padding depend on the spectrum but are stored outside of it. (#677)
+        options.margin = newOptions.margin;
+        options.limit = newOptions.limit;
+        options.padding = newOptions.padding;
+
+        // Update pips, removes existing.
+        if (options.pips) {
+            pips(options.pips);
+        } else {
+            removePips();
+        }
+
+        // Update tooltips, removes existing.
+        if (options.tooltips) {
+            tooltips();
+        } else {
+            removeTooltips();
+        }
+
+        // Invalidate the current positioning so valueSet forces an update.
+        scope_Locations = [];
+
+        valueSetGrouped(resolved, fireSetEvent);
 
         // Update connects only if it was set
         if (optionsToUpdate.connect) {
