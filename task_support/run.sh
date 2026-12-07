@@ -9,7 +9,7 @@ CXX=${CXX:-c++}
 mv ./*.o .task-build/
 if [[ $mode == target ]]; then
   "$CXX" -std=c++17 -O1 -I. -Ianimation task_support/driver.c tests/distance_motion.cpp .task-build/*.o -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp .task-build/target-log.XXXXXX)
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
@@ -21,6 +21,8 @@ if [[ $mode == target ]]; then
     grep -Eq "^GROUP ${group} cases=[1-9][0-9]* checks=[1-9][0-9]* COMPLETE$" "$output_log"
   done
   grep -Eq '^TARGET_COMPLETE cases=[1-9][0-9]*$' "$output_log"
+  "$CXX" -std=c++17 -O1 -I. -Ianimation examples/distance_motion.cpp .task-build/*.o -o .task-build/distance_example
+  .task-build/distance_example
 fi
 "$CXX" -std=c++17 -O1 -I. -Ianimation checks/baseline.cpp .task-build/*.o -o .task-build/baseline
 .task-build/baseline
