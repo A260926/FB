@@ -1,0 +1,1 @@
+{"target":"test/style-session.js","groups":["cascade","hydration","isolation"],"demo":"examples/style-session.js","ssr":"test/style-session-ssr.mjs"}

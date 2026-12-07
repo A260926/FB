@@ -1,0 +1,11 @@
+# Offline source exercise
+
+Node 22+ is needed. No npm install is required. Source imports are resolved by the bundled Node loader, or by the browser server's extension fallback; production files are unchanged.
+
+`node task_support/run.mjs baseline` executes the unmodified public SSR entry in Node. It checks generated CSS, same-content hashes across targets, exact-string deduplication, keyframes and extract-and-clear. It proves absence of the new API, not its correctness. Browser observation was blocked by the authoring macOS process sandbox and is not claimed.
+
+`node task_support/run.mjs target` first executes `test/style-session-ssr.mjs`, which exports `async function run(check)` and returns a JSON serializable fixture object. Use the new session API to produce real server snapshots and markup; exercise two interleaved sessions and call check on actual results. The fixture is forwarded unchanged to the browser cases and demonstration. At least two server assertions are required.
+
+`test/style-session.js` exports a default array of `{group, name, async run({check, fixture})}`. Required groups are cascade, hydration, isolation. Every case must invoke check with actual observable assertions. Empty arrays/modules, missing groups, skip/todo and zero assertions fail. Test valid style-node adoption and getComputedStyle, including important layer reversal, styled composition, animations, independent roots and rejected snapshots before writes. `examples/style-session.js` exports `async function runDemo({check, fixture})`; it must mount and return a connected Element, add visible controls for late-loading base/override rules, show actual resulting colors and style identity, and perform check calls. The runner executes it after all cases.
+
+A Chrome/Chromium executable is a system prerequisite for target mode; set CHROME if it is outside standard macOS/Linux locations. The local HTTP server and module loading need no internet or npm packages. This is a real browser runner, not a DOM imitation. Node SSR baseline and assertion-engine guard probes run without a browser. `node task_support/guard-probe.mjs` exercises the same cases engine imported by the browser against missing/empty modules, empty arrays, no assertions, skipped/todo cases, and a passing assertion; all negative probes must fail.
