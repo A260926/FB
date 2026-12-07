@@ -1,0 +1,4 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>异步城市选择</title>
+<link rel="stylesheet" href="/src/autocomplete.css"><script type="importmap">{"imports":{"preact":"/vendor/preact/dist/preact.mjs"}}</script>
+<body><h1>城市选择</h1><form id="demo"><label for="destination">目的地</label><select id="destination" name="destination"><option value="" selected>请选择</option><option value="FR">Paris</option><option value="IT">Parma</option></select><button>读取提交值</button><button type="reset">复位</button></form><pre id="output"></pre>
+<script type="module">import autocomplete from '/.generated/wrapper.js';const form=document.querySelector('form');autocomplete.enhanceSelectElement({selectElement:form.querySelector('select'),confirmOnBlur:false});form.addEventListener('submit',e=>{e.preventDefault();document.querySelector('#output').textContent=JSON.stringify([...new FormData(form)],null,2)});</script></body></html>
