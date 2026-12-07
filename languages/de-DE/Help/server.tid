@@ -1,0 +1,57 @@
+title: $:/language/Help/server
+description: (Dieser Befehl ist abgekündigt! - Neu ist: "listen") -- Stellt einen HTTP server für TiddlyWiki zur Verfügung.
+
+''WICHTIG:''
+
+* Dieser Befehl ist abgekündigt!
+* Wird durch: "listen" ersetzt.
+
+TiddlyWiki bringt einen einfachen Web-Server mit.
+
+Der Server kann spezifische Tiddler im angegebenen Format anzeigen (rendern). Zudem können einzelne, oder mehrere Tiddler im JSON Format übertragen werden. Die unterstützten HTTP Funktionen sind: `GET`, `PUT` und `DELETE`
+
+```
+--server <port> <root-tiddler> <root-render-type> <root-serve-type> <username> <password> <host> <path-prefix> <debug-level>
+```
+
+Die Parameter sind: 
+
+```
+  port              Port Nummer; nicht-numerische Werte werden als
+                    System-Umgebungsvariable interpretiert
+                    (Standard: "8080")
+  root-tiddler      Basis-Tiddler (Standard: "$:/core/save/all")
+  root-render-type  MIME-Type für das Rendering
+                    (Standard: "text/plain")
+  root-serve-type   MIME-Type für die Auslieferung
+                    (Standard: "text/html")
+  username          Benutzer Name für Tiddler Signierung
+  password          Passwort für Zugangsbeschränkung
+  host              Host-Name (Standard: "127.0.0.1")
+  path-prefix       Prefix für Pfade
+  debug-level       "debug" für detailierte HTTP Anfrage-Parameter
+                    (Standard: "none")
+```
+
+Wenn beim Serverstart ein Passwort angegeben wird, dann wird der Benutzer aufgefordert den Benutzernamen und das Passwort einzugeben, bevor ein Wiki angezeigt wird. ACHTUNG: Das Passwort wird im Klartext übertragen. Diese Vorgehensweise ist nicht für den Einsatz im Netz geeignet.
+
+Beispiel:
+
+```
+--server 8080 $:/core/save/all text/plain text/html MeinBenutzerName passw0rt
+```
+
+Der Name und das Passwort können als "leere" Zeichenketten definiert werden, wenn ein "hostname" oder "pathprefix" nötig ist, jedoch kein Passwort verwendet werden soll.
+
+```
+--server 8080 $:/core/save/all text/plain text/html "" "" 192.168.0.245
+```
+
+Wenn Sie eine Addresse wie oben verwenden, dann ist der Server für das lokale Netzwerk sichtbar. Weitere Sicherheitshinweise finden sie unter: WebServer auf tiddlywiki.com
+
+Es ist möglich mehrere TiddlyWiki Server gleichzeitig zu starten. Jeder Server muss jedoch mit einem eigenen Port gestartet werden. Es kann sinnvoll sein, den Prozess mit lokalen "Umgebungsvariable" zu starten. Hier wird "MEINE_PORT_NUMMER" als Beispiel verwendet.
+
+
+```
+--server MEINE_PORT_NUMMER $:/core/save/all text/plain text/html MyUserName passw0rd
+```

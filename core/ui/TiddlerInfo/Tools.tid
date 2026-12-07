@@ -1,0 +1,14 @@
+title: $:/core/ui/TiddlerInfo/Tools
+tags: $:/tags/TiddlerInfo
+caption: {{$:/language/TiddlerInfo/Tools/Caption}}
+
+\define lingo-base() $:/language/TiddlerInfo/
+\define config-title()
+$:/config/ViewToolbarButtons/Visibility/$(listItem)$
+\end
+
+<$let tv-config-toolbar-icons="yes" tv-config-toolbar-text="yes" tv-config-toolbar-class="">
+<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]]" variable="listItem">
+<div class="tc-info-list-item tc-tiny-v-gap-bottom"><$checkbox tiddler=<<config-title>> field="text" checked="show" unchecked="hide" default="show"/> <$transclude tiddler=<<listItem>>/> <i class="tc-muted"><$transclude tiddler=<<listItem>> field="description"/></i></div>
+</$list>
+</$let>

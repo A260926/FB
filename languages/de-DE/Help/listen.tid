@@ -1,0 +1,50 @@
+title: $:/language/Help/listen
+description: Definiert das HTTP-Server Interface für Tiddlywiki
+
+Stellt das Wiki mit einem HTTP-Server zur Verfügung.
+
+Der "listen" Parameter wird wie folgt verwendet:
+
+```
+--listen [<name>=<wert>]...
+```
+
+Alle Parameter sind optional, die Reihenfolge ist beliebig und es werden "sichere" standard Parameter verwendet.
+
+Mögliche Parameter:
+
+```
+  host                       Host-Name, von dem übertragen wird
+                             (Standard: "127.0.0.1")
+  path-prefix                Pfad-prefix für alle Pfade
+  port                       Port Nummer; nicht-numerische Werte werden als
+                             System-Umgebungsvariable interpretiert
+                             (Standard: "8080")
+  credentials                Pfad zur Authentifizierungsdatei im CSV-Format
+                             (relativ zum Wiki-Verzeichnis)
+  anon-username              Name für anonyme Benutzer
+  username                   Benutzername für Basis-Authentifizierung
+  password                   Passwort für Basis-Authentifizierung
+  authenticated-user-header  HTTP Header-Name für vertrauenswürdige
+                             Authentifizierung
+  readers                    Komma-separierte Liste für Benutzer mit
+                             Leseerlaubnis
+  writers                    Komma-separierte Liste für Benutzer mit
+                             Schreiberlaubnis
+  csrf-disable               "yes" deaktiviert CSRF Überprüfungen
+                             (Standard: "no")
+  root-tiddler               Tiddler für den Root-Pfad
+                             (Standard: "$:/core/save/all")
+  root-render-type           Darstellungs-Type für den Root-Tiddler
+                             (Standard: "text/plain")
+  root-serve-type            Inhalts-Type für den Root-Tiddler
+                             (Standard: "text/html")
+  tls-cert                   Pfad zur TLS Zertifikat Datei
+  tls-key                    Pfad zur TLS Schlüssel Datei
+  debug-level                "debug" für detailierte HTTP Anfrage-Parameter
+                             (Standard: "none")
+  gzip                       "yes" aktiviert gzip Kompression (Standard: "no")
+  use-browser-cache          "yes" erlaubt Browser-Caching (Standard: "no")
+```
+
+Für weitere Sicherheitshinweise und Informationen für die Verwendung in lokalen Netzwerken siehe: WebServer auf TiddlyWiki.com
