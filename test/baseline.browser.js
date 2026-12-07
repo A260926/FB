@@ -1,0 +1,26 @@
+window.runBaseline=async function({check}) {
+ const text=await (await fetch('/fixtures/overlapping.svg')).text();
+ const startChecks=window.taskAssertions;
+ check(svgCanvas.setSvgString(text),'load actual SVG');
+ const rack=document.getElementById('rack'), sensor=document.getElementById('sensor'), spare=document.getElementById('spare');
+ check(sensor.parentNode===rack,'nested production DOM');
+ check(Math.abs(rack.getCTM().b)>.01,'real browser computes rotation');
+ svgCanvas.clearSelection();svgCanvas.addToSelection([rack,spare],true);
+ const start=svgCanvas.undoMgr.getUndoStackSize();
+ document.getElementById('tool_group').click();
+ const group=rack.parentNode;
+ check(group===spare.parentNode&&group!==document.getElementById('layer'),'menu groups objects');
+ check(svgCanvas.undoMgr.getUndoStackSize()===start+1,'group is one history item');
+ editor.undo();check(rack.parentNode.id==='layer'&&spare.parentNode.id==='layer','undo restores parents');
+ check(document.getElementById('sensor')===sensor,'undo retains node identity');
+ editor.redo();check(rack.parentNode===group,'redo retains group identity');
+ svgCanvas.clearSelection();svgCanvas.addToSelection([group],true);
+ svgCanvas.copySelectedElements();svgCanvas.pasteElements('in_place');
+ const clone=svgCanvas.getSelectedElems().filter(Boolean)[0];
+ check(clone!==group&&clone.id!==group.id,'production clipboard creates fresh object');
+ check(clone.querySelectorAll('rect').length===2,'clipboard copies nested content');
+ const saved=svgCanvas.getSvgString();check(saved.includes('sensor'),'production SVG export');
+ check(svgCanvas.setSvgString(saved),'production SVG reload');
+ check(document.querySelectorAll('#svgcontent rect').length>=5,'reload retains copies');
+ return {count:window.taskAssertions-startChecks,rects:document.querySelectorAll('#svgcontent rect').length};
+};
