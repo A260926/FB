@@ -89,14 +89,18 @@ func (node *tagIncludeNode) Execute(ctx *ExecutionContext, writer TemplateWriter
 			}
 			return err2
 		}
-		err2 = includedTpl.ExecuteWriter(includeCtx, writer)
+		// The per-render filter snapshot is shared with the included template;
+		// "only" above only isolates page data, not the filter bindings.
+		err2 = includedTpl.executeWriterBufferedWith(includeCtx, writer, ctx.filterOverrides)
 		if err2 != nil {
 			return err2
 		}
 		return nil
 	}
-	// Template is already parsed with static filename
-	err := node.tpl.ExecuteWriter(includeCtx, writer)
+	// Template is already parsed with static filename. The per-render filter
+	// snapshot is shared with the included template; "only" above only isolates
+	// page data, not the filter bindings.
+	err := node.tpl.executeWriterBufferedWith(includeCtx, writer, ctx.filterOverrides)
 	if err != nil {
 		return err
 	}

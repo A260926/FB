@@ -41,7 +41,9 @@ func (node *tagSSINode) Execute(ctx *ExecutionContext, writer TemplateWriter) er
 		includeCtx.Update(ctx.Public)
 		includeCtx.Update(ctx.Private)
 
-		err := node.template.execute(includeCtx, writer)
+		// Execute the template within the current context. The per-render
+		// filter snapshot is shared with the included template.
+		err := node.template.executeWith(includeCtx, writer, ctx.filterOverrides)
 		if err != nil {
 			return err
 		}

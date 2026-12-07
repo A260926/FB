@@ -57,6 +57,21 @@ func (c Context) Update(other Context) Context {
 	return c
 }
 
+// filterOverrideMap is an immutable per-render snapshot of filter replacements.
+// It maps filter names to the FilterFunction that must be used for the whole
+// render. It is built once at the render entry point and is never mutated
+// afterwards, so child contexts can share the same instance safely.
+type filterOverrideMap map[string]FilterFunction
+
+// lookup returns the per-render override for name, or nil when this render
+// uses the TemplateSet's registered binding. A nil map is a valid receiver.
+func (m filterOverrideMap) lookup(name string) FilterFunction {
+	if m == nil {
+		return nil
+	}
+	return m[name]
+}
+
 // ExecutionContext holds the runtime state during template rendering.
 //
 // Custom tags receive this in their Execute() method. Use NewChildExecutionContext
@@ -89,6 +104,12 @@ type ExecutionContext struct {
 	// tag communication.
 	Shared Context
 
+	// filterOverrides holds the per-render filter replacement snapshot. It is
+	// shared unchanged by every child context (blocks, block.Super, macros,
+	// loops) and propagated to included templates, so an entire page render
+	// uses the same bindings. nil means the TemplateSet registry is used.
+	filterOverrides filterOverrideMap
+
 	// tagState stores per-execution mutable state for tags that need it
 	// (e.g., cycle index, ifchanged last values). Keyed by the tag node
 	// pointer to ensure each tag instance has its own state. This map is
@@ -101,7 +122,7 @@ var pongo2MetaContext = Context{
 	"version": Version,
 }
 
-func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
+func newExecutionContext(tpl *Template, ctx Context, overrides filterOverrideMap) *ExecutionContext {
 	privateCtx := make(Context)
 
 	// Make the pongo2-related funcs/vars available to the context
@@ -110,11 +131,12 @@ func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
 	return &ExecutionContext{
 		template: tpl,
 
-		Public:     ctx,
-		Private:    privateCtx,
-		Shared:     make(Context),
-		Autoescape: tpl.set.autoescape,
-		tagState:   make(map[any]any),
+		Public:          ctx,
+		Private:         privateCtx,
+		Shared:          make(Context),
+		Autoescape:      tpl.set.autoescape,
+		filterOverrides: overrides,
+		tagState:        make(map[any]any),
 	}
 }
 
@@ -123,14 +145,19 @@ func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
 // context as the parent, but gets its own Private context (pre-populated with
 // copies of the parent's private data). This is useful for custom tags that need
 // to create isolated scopes while maintaining access to the template's data.
+//
+// The per-render filter override snapshot is shared unchanged, so blocks,
+// block.Super, macros and loops render with the same filter bindings as the
+// rest of the page.
 func NewChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 	newctx := &ExecutionContext{
 		template: parent.template,
 
-		Public:     parent.Public,
-		Private:    make(Context),
-		Autoescape: parent.Autoescape,
-		tagState:   parent.tagState,
+		Public:          parent.Public,
+		Private:         make(Context),
+		Autoescape:      parent.Autoescape,
+		filterOverrides: parent.filterOverrides,
+		tagState:        parent.tagState,
 	}
 	newctx.Shared = parent.Shared
 
@@ -142,6 +169,37 @@ func NewChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 
 func (ctx *ExecutionContext) Error(msg string, token *Token) error {
 	return ctx.OrigError(errors.New(msg), token)
+}
+
+// resolveFilter returns the FilterFunction bound to name for this render.
+// A per-render override (see Template.ExecuteWithFilters) takes precedence;
+// otherwise the TemplateSet's registry is consulted. It returns nil when the
+// filter is not registered, mirroring a direct map lookup on the set.
+func (ctx *ExecutionContext) resolveFilter(name string) FilterFunction {
+	if fn := ctx.filterOverrides.lookup(name); fn != nil {
+		return fn
+	}
+	return ctx.template.set.filters[name]
+}
+
+// applyFilter invokes the filter bound to name for this render, preferring a
+// per-render override over the TemplateSet registry. The not-found error
+// matches TemplateSet.ApplyFilter so existing tag error handling is unchanged.
+func (ctx *ExecutionContext) applyFilter(name string, value, param *Value) (*Value, error) {
+	fn := ctx.resolveFilter(name)
+	if fn == nil {
+		return nil, &Error{
+			Sender:    "applyfilter",
+			OrigError: fmt.Errorf("filter with name '%s' not found", name),
+		}
+	}
+
+	// Make sure param is a *Value
+	if param == nil {
+		param = AsValue(nil)
+	}
+
+	return fn(value, param)
 }
 
 func (ctx *ExecutionContext) OrigError(err error, token *Token) error {

@@ -218,8 +218,11 @@ func (tpl *Template) applyWhitespaceOptions() {
 //  3. Validates context keys are valid identifiers
 //  4. Checks for naming conflicts between context keys and macros
 //
+// overrides is the per-render filter replacement snapshot (nil for renders
+// using the TemplateSet's registered bindings).
+//
 // Returns the root parent template to execute, the execution context, and any error.
-func (tpl *Template) newContextForExecution(context Context) (*Template, *ExecutionContext, error) {
+func (tpl *Template) newContextForExecution(context Context, overrides filterOverrideMap) (*Template, *ExecutionContext, error) {
 	// Apply TrimBlocks/LStripBlocks whitespace options exactly once.
 	// Using sync.Once ensures thread-safety for concurrent execution.
 	tpl.whitespaceOnce.Do(tpl.applyWhitespaceOptions)
@@ -259,7 +262,7 @@ func (tpl *Template) newContextForExecution(context Context) (*Template, *Execut
 	}
 
 	// Create operational context
-	ctx := newExecutionContext(parent, newContext)
+	ctx := newExecutionContext(parent, newContext, overrides)
 
 	return parent, ctx, nil
 }
@@ -268,7 +271,15 @@ func (tpl *Template) newContextForExecution(context Context) (*Template, *Execut
 // It prepares the execution context and runs the root document node's Execute method.
 // This is the core execution path used by all public Execute* methods.
 func (tpl *Template) execute(context Context, writer TemplateWriter) error {
-	parent, ctx, err := tpl.newContextForExecution(context)
+	return tpl.executeWith(context, writer, nil)
+}
+
+// executeWith is the internal execution method used by both the regular
+// Execute* methods (overrides == nil) and the per-render filter override
+// methods. The same snapshot is handed to the root execution context and is
+// therefore shared by the whole page render, including included templates.
+func (tpl *Template) executeWith(context Context, writer TemplateWriter, overrides filterOverrideMap) error {
+	parent, ctx, err := tpl.newContextForExecution(context, overrides)
 	if err != nil {
 		return err
 	}
@@ -284,7 +295,7 @@ func (tpl *Template) execute(context Context, writer TemplateWriter) error {
 // newTemplateWriterAndExecute wraps an io.Writer in a templateWriter and executes.
 // This allows any io.Writer to be used for template output.
 func (tpl *Template) newTemplateWriterAndExecute(context Context, writer io.Writer) error {
-	return tpl.execute(context, &templateWriter{w: writer})
+	return tpl.executeWith(context, &templateWriter{w: writer}, nil)
 }
 
 // newBufferAndExecute creates a pre-sized buffer and executes the template into it.
@@ -292,13 +303,33 @@ func (tpl *Template) newTemplateWriterAndExecute(context Context, writer io.Writ
 // expand during rendering (variables, loops, includes, etc.).
 // Returns the filled buffer or an error if execution fails.
 func (tpl *Template) newBufferAndExecute(context Context) (*bytes.Buffer, error) {
+	return tpl.newBufferAndExecuteWith(context, nil)
+}
+
+// newBufferAndExecuteWith is the buffered execution path carrying a per-render
+// filter override snapshot. Like newBufferAndExecute, nothing reaches an
+// external writer until the whole render has succeeded.
+func (tpl *Template) newBufferAndExecuteWith(context Context, overrides filterOverrideMap) (*bytes.Buffer, error) {
 	// Create output buffer. We assume that the rendered template will be 30%
 	// larger
 	buffer := bytes.NewBuffer(make([]byte, 0, int(float64(tpl.size)*1.3)))
-	if err := tpl.execute(context, buffer); err != nil {
+	if err := tpl.executeWith(context, buffer, overrides); err != nil {
 		return nil, err
 	}
 	return buffer, nil
+}
+
+// executeWriterBufferedWith renders into an internal buffer and only forwards
+// it to writer after a successful render, carrying the per-render filter
+// snapshot. This preserves the per-include buffering of ExecuteWriter when an
+// included template is rendered into an already running execution.
+func (tpl *Template) executeWriterBufferedWith(context Context, writer TemplateWriter, overrides filterOverrideMap) error {
+	buf, err := tpl.newBufferAndExecuteWith(context, overrides)
+	if err != nil {
+		return err
+	}
+	_, err = buf.WriteTo(writer)
+	return err
 }
 
 // ExecuteWriter executes the template with the given context and writes to writer.
@@ -361,6 +392,126 @@ func (tpl *Template) Execute(context Context) (string, error) {
 	return buffer.String(), nil
 }
 
+// prepareFilterOverrides validates a per-render filter override mapping and
+// turns it into the immutable snapshot used by one render.
+//
+// Only filters already registered as custom filters on the owning TemplateSet
+// may be replaced: an unregistered name, the name of a built-in filter, or a
+// nil FilterFunction are rejected. The mapping is copied here, so any later
+// mutation by the caller cannot affect the render. Validation and copying run
+// before any filter is called or any output is written.
+func (tpl *Template) prepareFilterOverrides(overrides map[string]FilterFunction) (filterOverrideMap, error) {
+	if len(overrides) == 0 {
+		return nil, nil
+	}
+
+	tpl.set.initOnce.Do(tpl.set.initBuiltins)
+
+	snapshot := make(filterOverrideMap, len(overrides))
+	for name, fn := range overrides {
+		if fn == nil {
+			return nil, &Error{
+				Filename:  tpl.name,
+				Sender:    "execution",
+				OrigError: fmt.Errorf("filter override for '%s' must not be nil", name),
+			}
+		}
+		if _, registered := tpl.set.filters[name]; !registered {
+			return nil, &Error{
+				Filename:  tpl.name,
+				Sender:    "execution",
+				OrigError: fmt.Errorf("filter override '%s' does not match a filter registered in this template set", name),
+			}
+		}
+		if _, builtin := builtinFilters[name]; builtin {
+			return nil, &Error{
+				Filename:  tpl.name,
+				Sender:    "execution",
+				OrigError: fmt.Errorf("filter '%s' is a built-in filter and cannot be overridden per render", name),
+			}
+		}
+		snapshot[name] = fn
+	}
+
+	return snapshot, nil
+}
+
+// ExecuteWithFilters works like Execute but replaces the given custom filters
+// for this render only. Every name in overrides must reference a custom filter
+// registered on the owning TemplateSet; unregistered names, built-in filter
+// names and nil functions are rejected before rendering starts. Names that are
+// not overridden keep their TemplateSet binding, as do renders started through
+// the regular Execute methods.
+//
+// The overrides mapping is copied on entry: later changes to it never reach the
+// render, and a cached Template can serve concurrent requests with different
+// mappings. The same snapshot applies to the whole page render, including
+// template inheritance, block.Super, macros and static/dynamic includes; an
+// include's "only" still isolates page data but keeps these filter bindings.
+// Strings returned by replacement filters are still HTML-escaped and safe
+// values keep their existing handling.
+func (tpl *Template) ExecuteWithFilters(context Context, overrides map[string]FilterFunction) (string, error) {
+	snapshot, err := tpl.prepareFilterOverrides(overrides)
+	if err != nil {
+		return "", err
+	}
+
+	buffer, err := tpl.newBufferAndExecuteWith(context, snapshot)
+	if err != nil {
+		return "", err
+	}
+
+	return buffer.String(), nil
+}
+
+// ExecuteBytesWithFilters works like ExecuteBytes but applies the given
+// per-render filter overrides. See ExecuteWithFilters for the override rules.
+func (tpl *Template) ExecuteBytesWithFilters(context Context, overrides map[string]FilterFunction) ([]byte, error) {
+	snapshot, err := tpl.prepareFilterOverrides(overrides)
+	if err != nil {
+		return nil, err
+	}
+
+	buffer, err := tpl.newBufferAndExecuteWith(context, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+}
+
+// ExecuteWriterWithFilters works like ExecuteWriter but applies the given
+// per-render filter overrides. Output is still buffered internally, so an
+// invalid override mapping or a render error leaves writer untouched. See
+// ExecuteWithFilters for the override rules.
+func (tpl *Template) ExecuteWriterWithFilters(context Context, writer io.Writer, overrides map[string]FilterFunction) error {
+	snapshot, err := tpl.prepareFilterOverrides(overrides)
+	if err != nil {
+		return err
+	}
+
+	buf, err := tpl.newBufferAndExecuteWith(context, snapshot)
+	if err != nil {
+		return err
+	}
+	_, err = buf.WriteTo(writer)
+	return err
+}
+
+// ExecuteWriterUnbufferedWithFilters works like ExecuteWriterUnbuffered but
+// applies the given per-render filter overrides, writing straight to writer.
+// Override validation still happens before any output is produced, so an
+// invalid mapping never triggers a partial write; errors raised while the
+// business filters run retain the usual partial-write behavior of the
+// unbuffered path. See ExecuteWithFilters for the override rules.
+func (tpl *Template) ExecuteWriterUnbufferedWithFilters(context Context, writer io.Writer, overrides map[string]FilterFunction) error {
+	snapshot, err := tpl.prepareFilterOverrides(overrides)
+	if err != nil {
+		return err
+	}
+
+	return tpl.executeWith(context, &templateWriter{w: writer}, snapshot)
+}
+
 // ExecuteBlocks executes only the specified named blocks and returns their rendered
 // content as a map. This is useful when you need to render specific blocks without
 // rendering the entire template, such as for AJAX partial page updates.
@@ -403,7 +554,7 @@ func (tpl *Template) ExecuteBlocks(context Context, blocks []string) (map[string
 				}
 				// assign the context if we haven't done so
 				if ctx == nil {
-					_, ctx, err = t.newContextForExecution(context)
+					_, ctx, err = t.newContextForExecution(context, nil)
 					if err != nil {
 						return nil, err
 					}

@@ -77,6 +77,8 @@ type filterCall struct {
 	name      string
 	parameter IEvaluator
 
+	// filterFunc is the TemplateSet binding resolved at parse time. It stays
+	// the fallback for renders without per-render overrides.
 	filterFunc FilterFunction
 }
 
@@ -93,7 +95,16 @@ func (fc *filterCall) Execute(v *Value, ctx *ExecutionContext) (*Value, error) {
 		param = AsValue(nil)
 	}
 
-	filteredValue, err := fc.filterFunc(v, param)
+	// Prefer the per-render override snapshot; otherwise keep the binding
+	// frozen at parse time (so a later ReplaceFilter does not change an
+	// already compiled template). Overrides are validated at the render
+	// entry point, so a non-nil snapshot entry is always usable.
+	filterFn := ctx.filterOverrides.lookup(fc.name)
+	if filterFn == nil {
+		filterFn = fc.filterFunc
+	}
+
+	filteredValue, err := filterFn(v, param)
 	if err != nil {
 		return nil, updateErrorToken(err, ctx.template, fc.token)
 	}

@@ -180,3 +180,47 @@ func main() {
     http.ListenAndServe(":8080", nil)
 }
 ```
+
+### Per-request filter overrides (multi-brand rendering)
+
+One compiled (and cached) template can serve many requests while each request
+supplies its own implementation of an already-registered **custom** filter —
+without touching the `TemplateSet` registry, rebuilding templates, or disabling
+the cache. Use the `...WithFilters` entry points, which mirror `Execute`,
+`ExecuteBytes`, `ExecuteWriter` (buffered) and `ExecuteWriterUnbuffered`
+(direct writes). Unregistered names, built-in filter names and `nil` functions
+are rejected before any output is produced, and the mapping is copied on entry,
+so later changes by the caller cannot affect the render. The same snapshot
+covers the whole page: inheritance, `block.Super`, macros and static/dynamic
+`include` (an `only` include still isolates page data but keeps these
+bindings).
+
+```go
+set := pongo2.NewSet("web", pongo2.MustNewLocalFileSystemLoader("templates"))
+if err := set.RegisterFilter("money", func(in, param *pongo2.Value) (*pongo2.Value, error) {
+    return pongo2.AsValue(in.String() + " USD"), nil // default binding
+}); err != nil {
+    panic(err)
+}
+
+// Compiled once, reused for every brand/request.
+page := pongo2.Must(set.FromCache("page.html"))
+
+func renderBrand(w http.ResponseWriter, r *http.Request) {
+    // Per-request replacement of a registered custom filter.
+    overrides := map[string]pongo2.FilterFunction{
+        "money": func(in, param *pongo2.Value) (*pongo2.Value, error) {
+            return pongo2.AsValue("€" + in.String()), nil
+        },
+    }
+    // Buffered: nothing is written if validation or rendering fails.
+    if err := page.ExecuteWriterWithFilters(pongo2.Context{}, w, overrides); err != nil {
+        http.Error(w, err.Error(), http.StatusInternalServerError)
+    }
+}
+```
+
+Plain `Execute*` calls — and any filter name left out of the override map —
+keep using the `TemplateSet`'s registered binding; the next request never
+inherits a previous request's overrides.
+

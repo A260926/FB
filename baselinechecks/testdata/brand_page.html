@@ -1,0 +1,1 @@
+{% extends "brand_base.html" %}{% block body %}{% macro price(x) %}[{{ x|money }}]{% endmacro %}S={{ block.Super }}|M={{ price(amount) }}|P={% include "brand_part.html" %}|O={% include "brand_part.html" with amount=7 only %}|D={% include part %}{% endblock %}
