@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import wretch from '../.task-build/index.js';
+import { dedupe } from '../.task-build/middlewares/dedupe.js';
+const seen = [];
+const original = wretch('https://app.invalid/api').auth('Bearer old');
+const client = original.fetchPolyfill(async (url, options) => {
+  seen.push([url, new Headers(options.headers).get('authorization'), options.method, options.body]);
+  return new Response(JSON.stringify({ value: 7 }), { headers: { 'Content-Type': 'application/json' } });
+});
+assert.deepEqual(await client.get().json(), { value: 7 });
+assert.equal(seen[0][1], 'Bearer old');
+await client.auth('Bearer new').post({ n: 2 }).json();
+assert.equal(seen[1][1], 'Bearer new');
+assert.equal(seen[1][3], '{"n":2}');
+assert.equal(original._options.headers.Authorization, 'Bearer old');
+console.log('BASELINE immutable_auth_and_json OK');
+const denied = wretch('/denied').fetchPolyfill(async () => new Response('expired', { status: 401 }));
+assert.equal(await denied.get().unauthorized(e => e.status).json(), 401);
+console.log('BASELINE resolver_401_catcher OK');
+let calls = 0, release;
+const gate = new Promise(resolve => { release = resolve; });
+const sharing = wretch('/same').middlewares([dedupe()]).fetchPolyfill(async () => {
+  calls++; await gate; return new Response('shared');
+});
+const one = sharing.get().text(), two = sharing.get().text();
+release();
+assert.deepEqual(await Promise.all([one, two]), ['shared', 'shared']);
+assert.equal(calls, 1);
+console.log('BASELINE existing_get_dedupe OK');
+const api = await import('../.task-build/index.js');
+assert.equal(typeof api.createAuthSession, 'undefined');
+console.log('GAP createAuthSession absent; no_auth_session_or_replay_contract');
