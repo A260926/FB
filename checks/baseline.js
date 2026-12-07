@@ -1,0 +1,22 @@
+window.runChecks = async function (h) {
+  const $=window.jQuery;
+  const fixture=document.getElementById('fixture');
+  fixture.innerHTML='<form id="f"><select id="s" name="items" multiple><option value="a">Alpha</option><option value="b">Bravo</option><option value="c">Charlie</option></select></form>';
+  const s=$('#s');s.select2({closeOnSelect:false});
+  const core=s.data('select2');
+  const data=id=>core.dataAdapter.item(s.find('option[value="'+id+'"]'));
+  h.check('baseline',core.data().length===0,'empty initial selected set');
+  core.trigger('select',{data:data('b')});
+  h.check('baseline',core.data().map(x=>x.id).join(',')==='b','production select b');
+  core.trigger('select',{data:data('a')});
+  h.check('baseline',core.data().map(x=>x.id).join(',')==='a,b','existing current is DOM ordered after b then a');
+  h.check('baseline',core.selection.$selection.find('.select2-selection__choice').map(function(){return $(this).text().replace('×','').trim();}).get().join(',')==='Alpha,Bravo','render follows adapter order');
+  core.trigger('unselect',{data:data('b')});
+  h.check('baseline',core.data().map(x=>x.id).join(',')==='a','production unselect');
+  s.val(['c']).trigger('change');
+  h.check('baseline',core.data().map(x=>x.id).join(',')==='c','external change re-renders from native select');
+  core.open();
+  h.check('baseline',core.results.$results.find('.select2-results__option--selectable').length===3,'production result list contains three options');
+  core.destroy();
+  h.check('baseline',!s.hasClass('select2-hidden-accessible'),'destroy restores source control');
+};

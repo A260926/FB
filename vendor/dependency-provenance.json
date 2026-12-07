@@ -1,0 +1,1105 @@
+{
+  "tldts": {
+    "name": "tldts",
+    "version": "6.1.86",
+    "gitHead": "94251baa0e4ee46df6fd06fcd3749fcdf9b14ebc",
+    "license": "MIT",
+    "repository": {
+      "url": "git+ssh://git@github.com/remusao/tldts.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "087e0555b31b9725ee48ca7e77edc56115cd82f7",
+      "tarball": "https://registry.npmjs.org/tldts/-/tldts-6.1.86.tgz",
+      "fileCount": 30,
+      "integrity": "sha512-WMi/OQ2axVTf/ykqCQgXiIct+mSQDFdH2fkwhPwgEwvJ1kSzZRiinb0zF2Xb8u4+OqPChmyI6MEu4EezNJz+FQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIFxsUiogFjnZKfnV05iW9zem9vKWH3FD48G1QIZWS5VlAiEAqwJb58AJY1lorRmv/1jBLnWe0geue5sFdmC79AMo5mc=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 2977311
+    },
+    "effective_commit": "94251baa0e4ee46df6fd06fcd3749fcdf9b14ebc",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "agent-base": {
+    "name": "agent-base",
+    "version": "7.1.4",
+    "gitHead": "b923f5363875d8fd56477094d5ffc562840a4b76",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/TooTallNate/proxy-agents.git",
+      "type": "git",
+      "directory": "packages/agent-base"
+    },
+    "dist": {
+      "shasum": "e3cd76d4c548ee895d3c3fd8dc1f6c5b9032e7a8",
+      "tarball": "https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz",
+      "fileCount": 12,
+      "integrity": "sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIQCryPXT4Bh1HMfaPyzZ2zOs4VS+D695o5R3xI6DRBrp3QIgVka0YoK/gflyRjfhqwJ6sNrhwcUY6lQj0xrRBTV1j0A=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 31286
+    },
+    "commit_resolution": {
+      "source": "git ls-remote --tags repository tag and peeled commit",
+      "tag": "agent-base@7.1.4",
+      "commit": "b923f5363875d8fd56477094d5ffc562840a4b76"
+    },
+    "effective_commit": "b923f5363875d8fd56477094d5ffc562840a4b76",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "ms": {
+    "name": "ms",
+    "version": "2.1.3",
+    "gitHead": "1c6264b795492e8fdecbc82cb8802fcfbfc08d26",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/vercel/ms.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "574c8138ce1d2b5861f0b44579dbadd60c6615b2",
+      "tarball": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+      "fileCount": 4,
+      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+      "signatures": [
+        {
+          "sig": "MEYCIQCpp8dz4QhYMwrrNgFARRXozR4wAyDcUVNXEBw0PmSj+wIhALlCZH2KJyCo9qv/3CfMFsvx9bXKQNQBOqmLstIPXP2L",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 6721,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJfz4WbCRA9TVsSAnZWagAA5A8P/jNowbVOl1ORENKivAXb\nQ3NncrkWHdRjUGeUhX89Ih3N+woNugnSTOEKACswARtqXMf5M1Iy8GODorDp\noz+pqU0HGU+KjLO/sL+TGxJJJAMfX3vhRZTHk5ZzKDi9s6iAM3nMeE5rwNUS\n7wprOzbKNE9hev82zLgfY8kF7UhxY09BH/GBS+kWGD3ViM8R5vl49JEfrvN9\nSKris0FTSP/YL1QrRNjvMMfGh9WhMOC/FLkJnIErcw2I8g/XmBOApjqM9KhG\n42/ls4gXuaUinNXC68wAbntxhHtJo2403NVmU7UJDDdulEBbTXZ18cKHt520\nUkRZp8piQb1m3QR8XPjvpnShlOutYdQJfjltY5z12Wfwj5OBVsurWeFtJRme\nBxn9pdrKW45doypT1Lc7LXoIftLBtToVtWRThEVihq4I9f4zpR9Uzc3qp1jU\nlEo9ndqf9rg9oVV8fSK+dIDuUUyp7NrI5uCfcUMfKEgwWortapNKNvMuHp7r\noZhuGRekRc1kG8YmsYfLKv3kRS8uiXa/jbwD4PkNGbev7KhEptCnGZm78z9k\nV0KOdaCU3Igo6rK23kgsAFhxDvMANHby3dLYQMbZOoqkZLv4qiPS/7raPOLc\n5q/ezwT2JZLWZlTbZnigAVuZ5aHmLb6QEuMLcIQaelDkH7XWCNpED8cM2pFX\nTllW\r\n=eZCP\r\n-----END PGP SIGNATURE-----\r\n"
+    },
+    "effective_commit": "1c6264b795492e8fdecbc82cb8802fcfbfc08d26",
+    "license_files": [
+      "license.md"
+    ]
+  },
+  "cssstyle": {
+    "name": "cssstyle",
+    "version": "4.6.0",
+    "gitHead": "b4b9ddd17e44c0b9d5011348f1fb8856f652a8ac",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/cssstyle.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "ea18007024e3167f4f105315f3ec2d982bf48ed9",
+      "tarball": "https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz",
+      "fileCount": 86,
+      "integrity": "sha512-2z+rWdzbbSZv6/rhtvzvqeZQHrBaqgogqt85sqFNbabZOuFbCVFb8kPeEtZjiKkbrm395irpNKiYeFeLiQnFPg==",
+      "signatures": [
+        {
+          "sig": "MEYCIQDw0BmAqx8LpyOG+39bGS6Ej6UYscrMzU3fxTbRsaAUFgIhALp/ZBkPQ6nNr6AgByNGt1LqntTGwqCPKOikd8ujhAWB",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 216766
+    },
+    "effective_commit": "b4b9ddd17e44c0b9d5011348f1fb8856f652a8ac",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "lru-cache": {
+    "name": "lru-cache",
+    "version": "10.4.3",
+    "gitHead": "228d71964978ad71a7dcea664c494468c780b956",
+    "license": "ISC",
+    "repository": {
+      "url": "git://github.com/isaacs/node-lru-cache.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "410fc8a17b70e598013df257c2446b7f3383f119",
+      "tarball": "https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz",
+      "fileCount": 17,
+      "integrity": "sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDE9j3XqgM58+QJC4D3liZT4PFtynHR8pJJQEU7KGW1kAIgWdnTxB1ZZ9Omsiz583CKbQddaJjNP9Tdg9ZkvJ/5Ttg=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 804301
+    },
+    "effective_commit": "228d71964978ad71a7dcea664c494468c780b956",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "punycode": {
+    "name": "punycode",
+    "version": "2.3.1",
+    "gitHead": "9e1b2cda98d215d3a73fcbfe93c62e021f4ba768",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/mathiasbynens/punycode.js.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "027422e2faec0b25e1549c3e1bd8309b9133b6e5",
+      "tarball": "https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz",
+      "fileCount": 5,
+      "integrity": "sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==",
+      "signatures": [
+        {
+          "sig": "MEUCIHZvXa/+EopO0I7a00fXXIlm21laKpF9NAascJaEmE6gAiEAueild+KrVfZMTffBSXj1LfptDjmXF437Aet8pmmV9m8=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 33514
+    },
+    "effective_commit": "9e1b2cda98d215d3a73fcbfe93c62e021f4ba768",
+    "license_files": [
+      "LICENSE-MIT.txt"
+    ]
+  },
+  "html-encoding-sniffer": {
+    "name": "html-encoding-sniffer",
+    "version": "4.0.0",
+    "gitHead": "d655e5adef00678d24d228c1cd8e34f1299c2e1f",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/html-encoding-sniffer.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "696df529a7cfd82446369dc5193e590a3735b448",
+      "tarball": "https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz",
+      "fileCount": 4,
+      "integrity": "sha512-Y22oTqIU4uuPgEemfz7NDJz6OeKf12Lsu+QC+s3BVpda64lTiMYCyGwg5ki4vFxkMwQdeZDl2adZoqUgdFuTgQ==",
+      "signatures": [
+        {
+          "sig": "MEQCIA3R8wVVN8vxa/J2Th/35LgD9fOwH/68s6hOF4ymJ839AiAbXAQJDq7NjdARWIawmRpjKHRJdilzUHTy2zSxApNybw==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 11662
+    },
+    "effective_commit": "d655e5adef00678d24d228c1cd8e34f1299c2e1f",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "decimal.js": {
+    "name": "decimal.js",
+    "version": "10.6.0",
+    "gitHead": "f1ee2f404d6bf96d59c04db80c1f404742afa3fa",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/MikeMcl/decimal.js.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "e649a43e3ab953a72192ff5983865e509f37ed9a",
+      "tarball": "https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz",
+      "fileCount": 6,
+      "integrity": "sha512-YpgQiITW3JXGntzdUmyUR1V812Hn8T1YVXhCu+wO3OpS4eU9l4YdD3qjyiKdV6mvV29zapkMeD390UVEf2lkUg==",
+      "signatures": [
+        {
+          "sig": "MEQCIE8Noe/kFkXqd7U0p6BdIRJBgjhXhJ8YzdLtey37SsKQAiA2U3gBgxYqs4Fl4BCI8hDwg7/9C9e9RQVMStBg2iQMjQ==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 284347
+    },
+    "effective_commit": "f1ee2f404d6bf96d59c04db80c1f404742afa3fa",
+    "license_files": [
+      "LICENCE.md"
+    ]
+  },
+  "tldts-core": {
+    "name": "tldts-core",
+    "version": "6.1.86",
+    "gitHead": "94251baa0e4ee46df6fd06fcd3749fcdf9b14ebc",
+    "license": "MIT",
+    "repository": {
+      "url": "git+ssh://git@github.com/remusao/tldts.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "a93e6ed9d505cb54c542ce43feb14c73913265d8",
+      "tarball": "https://registry.npmjs.org/tldts-core/-/tldts-core-6.1.86.tgz",
+      "fileCount": 71,
+      "integrity": "sha512-Je6p7pkk+KMzMv2XXKmAE3McmolOQFdxkKw0R8EYNr7sELW46JqnNeTX8ybPiQgvg1ymCoF8LXs5fzFaZvJPTA==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDTWZ6RlRY8AnTXxS73uVQsqQwfuHzGyE8BxnGEHb48AAIgVZnt1mbQN0GLh0cmbp18hYGyyDWMYV5SHPV//UWU10s=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 222678
+    },
+    "effective_commit": "94251baa0e4ee46df6fd06fcd3749fcdf9b14ebc",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "is-potential-custom-element-name": {
+    "name": "is-potential-custom-element-name",
+    "version": "1.0.1",
+    "gitHead": "e24778654416e14cfcf259253b916e32e53aaa75",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/mathiasbynens/is-potential-custom-element-name.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "171ed6f19e3ac554394edf78caa05784a45bebb5",
+      "tarball": "https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz",
+      "fileCount": 4,
+      "integrity": "sha512-bCYeRA2rVibKZd+s2625gGnGF/t7DSqDs4dP7CrLA1m7jKWz6pps0LpYLJN8Q64HtmPKJ1hrN3nzPNKFEKOUiQ==",
+      "signatures": [
+        {
+          "sig": "MEUCICmMQK4mcP4FqRbI7mviVApWjKxB5IkWCevFwVCGwt/BAiEA4D7WcsbaCbpkD8rfQgHqlMAr9JOCOEF6feRFSVVDFQk=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 3918,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJgbWKFCRA9TVsSAnZWagAAo+0P/RI23vJJOYxiajcBt+n6\nvQlcEOpOBwXY625Rq6lNhLp/j4zqbcVvdnJElMIqQY/sLlZYj3VxT1593e8H\nFlxbzXTxsqIJNQQJwRlrcmbSVnkd1xjaK0NFFHYw+bttdW3tHwcRjRSWpsIr\nrjvIUOSEUvcBIhkBGOly3NhWSqaLcx94TPUD2/hSaOQrOWPtzdL63q/HYQVO\nRqersTJNHdQcLuQnao94Ot5b4DGBOlCn0+46rs4PQwq8ouwuutAkIxAL5pNr\n+bg/y0fXEXCV0VC6s8jeW6mNBvVAZWKINjZynraCdu1x5gsvs7NJoNsJksvi\ny/4tRl3rDp/ckOLB/3XkMORTcG6enzFZdp3mALL1IYvIJutwSrZtCU1GVkpJ\nhRYkS8iKMLYTdY38iCK/2y7uzruN9llUfTqWpStPPtRNacnmKPYS2bRdTeQa\n8M4h9qU2RVIJ80qEvCghKWw9Junm1N+5l9t4l38neVn8g63WomyCqYXJ/QPS\n6x0o3MjMdMRyK8bWCgGznKc3+OmEll4BDuH4Hu8zEOO0Igw02AgBsbSylPKw\niPee7Vz2oGCn4UAY40XlfsLLTvYQTiEq6JIcjKxPoU6UCfrjYHmAFPYCvhxz\nEwSvW4UO6w5Az3RbQBvy5KCelxeudBUgVW3ULrO1USBT3ZcGzYwb4hiPD9bB\nwWkk\r\n=zUTJ\r\n-----END PGP SIGNATURE-----\r\n"
+    },
+    "effective_commit": "e24778654416e14cfcf259253b916e32e53aaa75",
+    "license_files": [
+      "LICENSE-MIT.txt"
+    ]
+  },
+  "nwsapi": {
+    "name": "nwsapi",
+    "version": "2.2.28",
+    "gitHead": "1e098b1134f5351f00acccde86421af692f66278",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/dperini/nwsapi.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "f958de0c1ad3fc7c2575a3adb4a802e64587b094",
+      "tarball": "https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-IlVB7OS7qrOsVYlpnFIkETjMwT9jwvmocJmmM+GZU/PAB3uGi9Ezd7vcWhWBUnSc0ya4ppmQITOyP1ez9gg8cg==",
+      "signatures": [
+        {
+          "sig": "MEYCIQDTmg53fl0XZNmNqtrkjSEdhVNOxDiusIy7p1bXM7AfzQIhAPKGN2YYoxGhkZJd8I5b12wcySqZ69wss7ATqfoeRrNZ",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "sig": "MEQCIB5t6vsxX6Tx34zvMm31TsyXCd+asXhnnl+kwEPZKtqkAiBorZ2sVs02hyEK4sS6kN6gVZu0rYayzw9EpihbcGIc+A==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 104024
+    },
+    "effective_commit": "1e098b1134f5351f00acccde86421af692f66278",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "iconv-lite": {
+    "name": "iconv-lite",
+    "version": "0.6.3",
+    "gitHead": "d13de386c07a1574425811f8f219c181c633e88d",
+    "license": "MIT",
+    "repository": {
+      "url": "git://github.com/ashtuchkin/iconv-lite.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "a52f80bf38da1952eb5c681790719871a1a72501",
+      "tarball": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz",
+      "fileCount": 33,
+      "integrity": "sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==",
+      "signatures": [
+        {
+          "sig": "MEQCIDSW7M7mQIAkBr00ylKb0LSsUZcoFW209OCE5NNaW1gbAiAbeRO4nflTwu3LXel4cm/zTmdXnshjnilZrIfaimURZA==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 348518,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJgqxbCCRA9TVsSAnZWagAAcroP/Rqrts1/wHN9dJXkXtdS\n1IKvYULE9ATmoW937FdYmVJmSy8Z1WOYvqmcF+W1o5m/Gseo5fb1VevT/bqE\nSsIThcPU4MU9EN6uLTgA4Z6YJwtuzdaCVOq6q6KAYmZSI2Vp4qxf5OYarvfv\nF42y8mxy9NoE6X2bIGZW8yqbcam5TmxwU9T5NDhP3eCTp9d7n+E4uBOf8oLt\np6fDhCw1vOSOkbz2x8Bar/J8vR+JWOTUbiIrXyRA6eAYcGz61VZcqEd1rR5G\nGrNTBVAdPE/MXvwdhiQQ++BEWCwyE3NLjz4VZeRy0P0ZfSPRl0Qbm2ZbdoUU\nMh69bc2luE+6yXom6quHlkmchMNngdt5sNUh0cGnBRa98hLjz0qUTxTloTWS\nXp3fxFUwO1v6jCnihnhUV1R4DCu1OgQp8bJs9JXMsgtvvwjf7mFPGbtxSLoh\nFqCJBWDieN/4OsaLGb/BkdLRK9L1RWylQS+DE2XqgKc4Ag13vesKrtAa1poR\nLWKe5olRcM8YCDuJBhqSMjsPeZcbL/BMhVDcXi0xrenBIbt2DbLYdac4K4JT\n0BiCApA+LH8Jqa/NX43XVVHdnYTC+s9HhLtIsEHEv5U948SzhSKpDerZozbO\nmJ4m6Omg/zo2Q5E1QOBhYmI4hPUw9776hvkOkidQJt66OKmwaynx4nsfdG2/\nt5o+\r\n=//pT\r\n-----END PGP SIGNATURE-----\r\n"
+    },
+    "effective_commit": "d13de386c07a1574425811f8f219c181c633e88d",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "whatwg-url": {
+    "name": "whatwg-url",
+    "version": "14.2.0",
+    "gitHead": "414f17a3459b0872baee7a2b77e23953b8a5ccd9",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/whatwg-url.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "4ee02d5d725155dae004f6ae95c73e7ef5d95663",
+      "tarball": "https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz",
+      "fileCount": 17,
+      "integrity": "sha512-De72GdQZzNTUBBChsXueQUnPKDkg/5A5zp7pFDuQAj5UFoENpiACU0wlCvzpAGnTkj++ihpKwKyYewn/XNUbKw==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDDwtNT4nXObRhvdP9yEeuTkn825rEZ8BV//O1ec/UMtwIgCcoxF6hi4Ff8T7v4XF3A4yKYKDYrm6vAx5gQXH69Wng=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 98558
+    },
+    "effective_commit": "414f17a3459b0872baee7a2b77e23953b8a5ccd9",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "safer-buffer": {
+    "name": "safer-buffer",
+    "version": "2.1.2",
+    "gitHead": "e8ac214944eda30e1e6c6b7d7e7f6a21cf7dce7c",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/ChALkeR/safer-buffer.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "44fa161b0187b9549dd84bb91802f9bd8385cd6a",
+      "tarball": "https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
+      "signatures": [
+        {
+          "sig": "MEYCIQCiWlmbOFsq/xKEX4UKFrw7JuXKDGPMQwhMUq5cAT6LggIhAIHQagK183Vhp/6SzFuUWxphk7AbQiAzPiOAMO7etVRH",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 42299
+    },
+    "effective_commit": "e8ac214944eda30e1e6c6b7d7e7f6a21cf7dce7c",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "webidl-conversions": {
+    "name": "webidl-conversions",
+    "version": "7.0.0",
+    "gitHead": "7b8f708ffd7476fb60d18cef75bbdf4e60831191",
+    "license": "BSD-2-Clause",
+    "repository": {
+      "url": "git+https://github.com/jsdom/webidl-conversions.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "256b4e1882be7debbf01d05f0aa2039778ea080a",
+      "tarball": "https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz",
+      "fileCount": 4,
+      "integrity": "sha512-VwddBukDzu71offAQR975unBIGqfKZpM+8ZX6ySk8nYhVoo5CYaZyzt3YBvYtRtO+aoGlqxPg/B87NGVZ/fu6g==",
+      "signatures": [
+        {
+          "sig": "MEQCIHyXRqxzmxnnM8Ki06j4FTK42iKSO7EEoNpF5/wz1hJ7AiAXyuglgTQI9q+xpyB4sNm+Mp4en4OyMDXQMzcB4KsUgg==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 24242,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJhPVHKCRA9TVsSAnZWagAAQf8P/3MK9mHGqmcyYC+udJ2M\nPCRfgJqenbBMzAh7MULPImllbS6Uqx8eovj77reae34qtFEXeCXtZWghniBi\nTbGqYF+ZMYBcdAj6tbtL+J6Y71G58BnD+/3albTjuUJ+eoEePpZxOS3iU9yg\nls45OrTiyoJx6hCyRtRK08O/2LhryYmKhNqrIWJ6M59UEcZERLlL7DP9+F1Z\nSY5orK40kgtxAtdnMmEW3HWWkCeznaSeRUf644fV5Im0ZVABlO5O2hTI4oqm\nEhMaTJL2KmBEAXONP1YQ/3xc+n8By2AJ3dZ7XXefb8ZHOPAL5wkoCG844Qxo\nJOlLkQVaZSiTOBZuQMKTHWaCtLXXmxpUEe/u69wruaBJGnPIvDt/4RVfFqq3\n12LrHOj2W6gLsK7+8B2rhRH1K45CSsjjll1F5UTulWJEFGvmiOdWNPYjnMVf\n9yjlhIkHsDcuMDJdKseD3yjZRHpfZCd7v7UADwjgBt11s3Pb5+SfWkidkY63\nwdHGh4rwvZMxu5NvmL4YmwhdDzU2REMOuqacf/QQ552wqBKKwECYeMpgz1gE\nxVSgUrf4B2F+5uZibM2vssHsfkSSQMJqB+kZ8K4PsLGPG/Z2hsByWAozDIzv\ndUbUp3CTg/WGwkbZxqGTsleeS8/WGceaoggedc3VdMY640W5laLyLvKx2WfB\nfbZx\r\n=Lefy\r\n-----END PGP SIGNATURE-----\r\n"
+    },
+    "effective_commit": "7b8f708ffd7476fb60d18cef75bbdf4e60831191",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "xml-name-validator": {
+    "name": "xml-name-validator",
+    "version": "5.0.0",
+    "gitHead": "836f307eec81279d2b1655587892e38a1effe039",
+    "license": "Apache-2.0",
+    "repository": {
+      "url": "git+https://github.com/jsdom/xml-name-validator.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "82be9b957f7afdacf961e5980f1bf227c0bf7673",
+      "tarball": "https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz",
+      "fileCount": 4,
+      "integrity": "sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==",
+      "signatures": [
+        {
+          "sig": "MEQCIFLZ1eC1pNLglk7HSDKZaoNZhDb136x5+Mb13I6EpD4aAiAo4SGBqzx8oxERLUEU/yMRfPaz2m1MZzH289FI7RTN6w==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 13574
+    },
+    "effective_commit": "836f307eec81279d2b1655587892e38a1effe039",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "rrweb-cssom": {
+    "name": "rrweb-cssom",
+    "version": "0.8.0",
+    "gitHead": "c92a277c1e8f86a682b1b29a9554f8b564bc240e",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/rrweb-io/CSSOM.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "3021d1b4352fbf3b614aaeed0bc0d5739abe0bc2",
+      "tarball": "https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz",
+      "fileCount": 30,
+      "integrity": "sha512-guoltQEx+9aMf2gDZ0s62EcV8lsXR+0w8915TC3ITdn2YueuNjdAYh/levpU9nFaoChh9RUS5ZdQMrKfVEN9tw==",
+      "signatures": [
+        {
+          "sig": "MEUCIQC8mSx/O7SQiJNzqouF1LabKDDlZ7WpLjBbZF8aEltd5AIgc/XGNwDcoKEsgnHhQUXgXGnI1G6/TArmsZ7d7NEJ1AU=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 105478
+    },
+    "effective_commit": "c92a277c1e8f86a682b1b29a9554f8b564bc240e",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "@asamuzakjp/css-color": {
+    "name": "@asamuzakjp/css-color",
+    "version": "3.2.0",
+    "gitHead": "9e713cbe49d8cb510d68f21f9a22f694710ff57e",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/asamuzaK/cssColor.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "cc42f5b85c593f79f1fa4f25d2b9b321e61d1794",
+      "tarball": "https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz",
+      "fileCount": 58,
+      "integrity": "sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==",
+      "signatures": [
+        {
+          "sig": "MEUCIQCyxisP1OifoyRTASkl0AYLRkHFMbtQEWEEiDpJO4Y8sgIgY42gn85Zr9hrKyEM1aufq/SfGG5JQhS+Z7qiMG5vYnc=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 2097817
+    },
+    "effective_commit": "9e713cbe49d8cb510d68f21f9a22f694710ff57e",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "@csstools/css-parser-algorithms": {
+    "name": "@csstools/css-parser-algorithms",
+    "version": "3.0.5",
+    "gitHead": "5ab78eca30b46bc86fd6c571d2014e524b8f89cf",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/csstools/postcss-plugins.git",
+      "type": "git",
+      "directory": "packages/css-parser-algorithms"
+    },
+    "dist": {
+      "shasum": "5755370a9a29abaec5515b43c8b3f2cf9c2e3076",
+      "tarball": "https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-DaDeUkXZKjdGhgYaHNJTV9pV7Y9B3b644jCLs9Upc3VeNGg6LWARAT6O+Q+/COo+2gg/bM5rhpMAtf70WqfBdQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIQCpaCBEtl/3omcnqC9WOyWiafdqY3k31V1D6+34TzVoIAIgbjOBUWzduyP1pOISHcMW7JmMRsW26uSjos8DhflZiyc=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 45381
+    },
+    "effective_commit": "5ab78eca30b46bc86fd6c571d2014e524b8f89cf",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "@csstools/css-tokenizer": {
+    "name": "@csstools/css-tokenizer",
+    "version": "3.0.4",
+    "gitHead": "a3e4776ae125d52acc5cfb9b250a7625c968c7fd",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/csstools/postcss-plugins.git",
+      "type": "git",
+      "directory": "packages/css-tokenizer"
+    },
+    "dist": {
+      "shasum": "333fedabc3fd1a8e5d0100013731cf19e6a8c5d3",
+      "tarball": "https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-Vd/9EVDiu6PPJt9yAh6roZP6El1xHrdvIVGjyBsHR0RYwNHgL7FJPyIIW4fANJNG6FtyZfvlRPpFI4ZM/lubvw==",
+      "signatures": [
+        {
+          "sig": "MEQCIFkpVTh3FbkNTVDT3KwRK60S4gYKgJRVFZrh55pPCtXkAiBCxpLqbeT3U51ScJsjJ0WlfYkvYEkgk+PU0peV97oDTw==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 72983
+    },
+    "effective_commit": "a3e4776ae125d52acc5cfb9b250a7625c968c7fd",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "@csstools/color-helpers": {
+    "name": "@csstools/color-helpers",
+    "version": "5.1.0",
+    "gitHead": "132530a36b9f711a886602ce4bf1e95de95f2a5b",
+    "license": "MIT-0",
+    "repository": {
+      "url": "git+https://github.com/csstools/postcss-plugins.git",
+      "type": "git",
+      "directory": "packages/color-helpers"
+    },
+    "dist": {
+      "shasum": "106c54c808cabfd1ab4c602d8505ee584c2996ef",
+      "tarball": "https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-S11EXWJyy0Mz5SYvRmY8nJYTFFd1LCNV+7cXyAgQtOOuzb4EsgfqDufL+9esx72/eLhsRdGZwaldu/h+E4t4BA==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDbtA9ZbDt7ybkCczwSBz6CxT6xxBcDWjLmS9NOsdPG/QIgFBsK+4WZOvNvyo0TqFJJc6RZEOqnnq6nMRuCBTOFgM0=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 80870
+    },
+    "effective_commit": "132530a36b9f711a886602ce4bf1e95de95f2a5b",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "@csstools/css-calc": {
+    "name": "@csstools/css-calc",
+    "version": "2.1.4",
+    "gitHead": "7a21bdf28305a0915af8e002b98ba82bc25a1573",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/csstools/postcss-plugins.git",
+      "type": "git",
+      "directory": "packages/css-calc"
+    },
+    "dist": {
+      "shasum": "8473f63e2fcd6e459838dd412401d5948f224c65",
+      "tarball": "https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-3N8oaj+0juUw/1H3YwmDDJXCgTB1gKU6Hc/bB502u9zR0q2vd786XJH9QfrKIEgFlZmhZiq6epXl4rHqhzsIgQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDvhPy0nwpA33lpHyiREpwn9tAedgWa3g2RLmzkaZROQAIgHFqbHVR1KAIJ819dfJZ5CWGvWM11/aLgFxIz7dqTug0=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 71012
+    },
+    "effective_commit": "7a21bdf28305a0915af8e002b98ba82bc25a1573",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "@csstools/css-color-parser": {
+    "name": "@csstools/css-color-parser",
+    "version": "3.1.0",
+    "gitHead": "d10b12a1eee5466bd2c3f3030a71efeaca1ce43b",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/csstools/postcss-plugins.git",
+      "type": "git",
+      "directory": "packages/css-color-parser"
+    },
+    "dist": {
+      "shasum": "4e386af3a99dd36c46fef013cfe4c1c341eed6f0",
+      "tarball": "https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-nbtKwh3a6xNVIp/VRuXV64yTKnb1IjTAEEh3irzS+HkKjAOYLTGNb9pmVNntZ8iVBHcWDA2Dof0QtPgFI1BaTA==",
+      "signatures": [
+        {
+          "sig": "MEYCIQCgEuoVq9UzwywiWKku5Fyhb2ss8npkIXtSHbpu0eBHcAIhAIKFk5eLg7ksXt/vt1X3KYY7nhviFUcPx9qu4N6GyObP",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 105150
+    },
+    "effective_commit": "d10b12a1eee5466bd2c3f3030a71efeaca1ce43b",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "jsdom": {
+    "name": "jsdom",
+    "version": "26.1.0",
+    "gitHead": "1911c806c0d5a1b7e27686e09369f36c58dd3cc5",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/jsdom.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "ab5f1c1cafc04bd878725490974ea5e8bf0c72b3",
+      "tarball": "https://registry.npmjs.org/jsdom/-/jsdom-26.1.0.tgz",
+      "fileCount": 500,
+      "integrity": "sha512-Cvc9WUhxSMEo4McES3P7oK3QaXldCfNWp7pl2NNeiIFlCoLr3kfq9kb1fxftiwk1FLV7CvpvDfonxtzUDeSOPg==",
+      "signatures": [
+        {
+          "sig": "MEUCIESDP2vzYRijZ0A+KNHo5xRvRxuxrn1AFyWLv0A8ZutlAiEA5bvHwWVlLaCJEU9sTWUEeU0d2pl1+j3W7nKy27+xPX4=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 3179723
+    },
+    "effective_commit": "1911c806c0d5a1b7e27686e09369f36c58dd3cc5",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "saxes": {
+    "name": "saxes",
+    "version": "6.0.0",
+    "gitHead": "211fa0ebec9b628affc09219199639887174bfc3",
+    "license": "ISC",
+    "repository": {
+      "url": "git+https://github.com/lddubeau/saxes.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "fe5b4a4768df4f14a201b1ba6a65c1f3d9988cc5",
+      "tarball": "https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz",
+      "fileCount": 5,
+      "integrity": "sha512-xAg7SOnEhrm5zI3puOOKyy1OMcMlIJZYNJY7xLBwSze0UjhPLnWfj2GF2EpT0jmzaJKIWKHLsaSSajf35bcYnA==",
+      "signatures": [
+        {
+          "sig": "MEQCIEh9ie7kr9Lfo7fxKJxjPMxIn7WiBNPtBXMAX/DkUCnNAiAKaHKUSl26HoAV+VRW88hxl1Ikhfy8wL8YfzgrEbHu2g==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 163774,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJh26Y0CRA9TVsSAnZWagAAohkP/RUOoFgRjj2DmMQCBCef\nw7iqt1qVkFSl1G1GZ8IKfreJKmQiHdtRnwxJtv03Bm//KVqkuwO+JHiojMJO\nPGDlHzCx/NJUo27Y+BL3hRUQtdCN1PMquQIlZP6bLkM8OPwLcrRj7xIyQ6Xp\nOQM4oeoXiwAKWmYPSelmFeXLO2gBBMEVZvfSjWSW8NuGgtBHN0XOFy/fExov\ngv9GD611RPZsZKyn05WLwNMyeB6jIssX1NcTEwWA1RlpVbBdkiEm6kypVwMx\nm5U5suKkUyKZ9kPtJxcNUhytzyzrUb74fec0QXozkIbvC4yrcf0oxSD/LXZU\n8bnD+qSmaI3+S+wEJiQHfO/MHjgPBSC+QCwR3Zn0cDmqlvfz5ShQ2Qs3CIqE\nNOwy7JXhIfzMMdlM8o0Jmv64OeBLus5ELM91Tt2T4ejm0y85UTGjkrXGhclY\nwP3O2vCzFzbEHR7CDB+SN1KcHt3Z7kK3TvFwH2F9ry3/QfkEzXitnvfOPHvR\n93BGG+8mhICYsrv2BHN+6UPrMAQDNJuazAECG5I0fzn7qDESnhUDSfyuCFBN\nHT2XveaSxBMSOy83Jzb5GS6mf5RtuSgaX0FaAbrfH+e+koN7MoC88OEoDv1X\nZgu2dVjwWdb2PD4bO9e+fnLql4h9Qt/PitVb0ISjwN5CYfqiMTskf214BsTe\nlKJn\r\n=cdou\r\n-----END PGP SIGNATURE-----\r\n"
+    },
+    "effective_commit": "211fa0ebec9b628affc09219199639887174bfc3",
+    "license_files": [
+      "../../licenses/saxes-6.0.0-LICENSE"
+    ],
+    "supplemental_license": "vendor/licenses/saxes-6.0.0-LICENSE"
+  },
+  "xmlchars": {
+    "name": "xmlchars",
+    "version": "2.2.0",
+    "gitHead": "1b54de0e417a1744a505f101b28314466b380bb0",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/lddubeau/xmlchars.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "060fe1bcb7f9c76fe2a17db86a9bc3ab894210cb",
+      "tarball": "https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz",
+      "fileCount": 18,
+      "integrity": "sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==",
+      "signatures": [
+        {
+          "sig": "MEYCIQCI5wV+vpqPkhdGrrZUHvNMbELOY7jb8JzvlE2jp5ebRgIhAMOID9EcC6gHgOmSZmRFfPlbBv1UbQx+toX48fdgRlKn",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 58957,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.4\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJdcoucCRA9TVsSAnZWagAAiHUP/3TGNViRDuMi9TowSTnE\nSg74kVTWRTgCaANLqM/Ng4OazPTrWKc6NwsbF+/CNTlB47LAoSiVRQkTuKSI\ng2v2tkcCGPaTb9XJ4o6HKjOCDqsBK92IpWquFKB5i3ctQT+z2X6KKjPsBBWQ\noCrb9pvN0KgMhN7OEnXytxb7Up/IcmoiKC4nDQoG3zMGU0Sjz9nOYpwnAnXx\n4w7v+NLusys+t4F7z7V8K74ut2YGF8GeHsWAk0wXAwV0SNrHEmXbbkoCNQKz\nuhpMn4iE3k/7YCVgFx7Irx128Dt6wHafoEiFFXj9MkvSQm3M/kCNWPUPqT0y\nxqKXKHJxKcg02U3gkM/OqbsNLWMjGxpjL0ImNAcQUR0j5zFdPtEUChz8nw+j\n4C0ao8/K0b3s2LTS6qKjd8fCcGyrB6UjPQzWNGgZ5RFk+8xKGPkxAFVwcuHm\nMmTL/O+MIcynJCsZfqOzOJrRfQh+m2LppruqRe48M/EIawX17TpN14O9I9to\n5OiquU1qhVZumL9GmBju7DC5iDS2Q0WypUNd8kVVQ+1u7g+s+QYJeFpdPHaK\n2zUMPgJbXeeVZ8auIKLDqtqX4aOPtZGamNflzzOAO+U/1/M1tmCWLGb0j1uE\nzqyc2lHbsQ9JnQV7r8hGim+Om0WIy1vZ2pmSbKg+Y0VswK8KYKhcCYYb3dEY\n6746\r\n=+Skd\r\n-----END PGP SIGNATURE-----\r\n"
+    },
+    "commit_resolution": {
+      "source": "git ls-remote --tags repository tag and peeled commit",
+      "tag": "v2.2.0",
+      "commit": "1b54de0e417a1744a505f101b28314466b380bb0"
+    },
+    "effective_commit": "1b54de0e417a1744a505f101b28314466b380bb0",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "tr46": {
+    "name": "tr46",
+    "version": "5.1.1",
+    "gitHead": "1999828c4c60e8f5672f0eb1fd4387e3f194923a",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/tr46.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "96ae867cddb8fdb64a49cc3059a8d428bcf238ca",
+      "tarball": "https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-hdF5ZgjTqgAntKkklYw0R03MG2x/bSzTtkxmIRw/sTNV8YXsCJ1tfLAX23lhxhHJlEf3CRCOCGGWw3vI3GaSPw==",
+      "signatures": [
+        {
+          "sig": "MEYCIQCM5FspyM1JqI952qATQNDdTUWl5ww/y+c4pbi1BkNOowIhAOr0kzhk2lavDFpu7UXMDicPJTpdYbzrlOysqVU3Yunr",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 225902
+    },
+    "effective_commit": "1999828c4c60e8f5672f0eb1fd4387e3f194923a",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "data-urls": {
+    "name": "data-urls",
+    "version": "5.0.0",
+    "gitHead": "3ee6d206c41247593507d3870accef2c9e950e60",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/data-urls.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "2f76906bce1824429ffecb6920f45a0b30f00dde",
+      "tarball": "https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz",
+      "fileCount": 5,
+      "integrity": "sha512-ZYP5VBHshaDAiVZxjbRVcFJpc+4xGgT0bK3vzy1HLN8jTO975HEbuYzZJcHoQEY5K1a0z8YayJkyVETa08eNTg==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDiU2fbaou9VtyS7p/6ablKDzn1/3DOHa0N0P0QIn6lbAIgZbTSJ5+0F6xnQ+ElkHwERVGq8otpopWl9cBtGCQWJfE=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 7834
+    },
+    "effective_commit": "3ee6d206c41247593507d3870accef2c9e950e60",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "whatwg-encoding": {
+    "name": "whatwg-encoding",
+    "version": "3.1.1",
+    "gitHead": "2231abe9ebd6e665da998eb57274d1e595020a2f",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/whatwg-encoding.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "d0f4ef769905d426e1688f3e34381a99b60b76e5",
+      "tarball": "https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz",
+      "fileCount": 6,
+      "integrity": "sha512-6qN4hJdMwfYBtE3YBTTHhoeuUrDBPZmbQaxWAqSALV/MeEnR5z1xd8UKud2RAkFoPkmB+hli1TZSnyi84xz1vQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIQChcmpvLSWtc9Rwn6hn9VpNM/8paRJ1KE18DjgYFcOF2wIgJJoeYs6ltMh0R4K9WAoOffVsc68hva36Ec2P42c6ccw=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 13339
+    },
+    "effective_commit": "2231abe9ebd6e665da998eb57274d1e595020a2f",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "whatwg-mimetype": {
+    "name": "whatwg-mimetype",
+    "version": "4.0.0",
+    "gitHead": "9e114f4ffb251026d33328c6666ff5af1dca9d69",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/whatwg-mimetype.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "bc1bf94a985dc50388d54a9258ac405c3ca2fc0a",
+      "tarball": "https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz",
+      "fileCount": 8,
+      "integrity": "sha512-QaKxh0eNIi2mE9p2vEdzfagOKHCcj1pJ56EEHGQOVxp8r9/iszLUUV7v89x9O1p/T+NlTM5W7jW6+cz4Fq1YVg==",
+      "signatures": [
+        {
+          "sig": "MEUCIQCXButTfX0quO+uswt3EB9umtoaUe1Km0fhjd9TS51yuwIgH09wxxTclzd3Mr2et7IIj0mJ71hseUYYzMsDINW+b/M=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 16721
+    },
+    "effective_commit": "9e114f4ffb251026d33328c6666ff5af1dca9d69",
+    "license_files": [
+      "LICENSE.txt"
+    ]
+  },
+  "https-proxy-agent": {
+    "name": "https-proxy-agent",
+    "version": "7.0.6",
+    "gitHead": "7cf0b795e05218d9e49047d5c93de77d2f606510",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/TooTallNate/proxy-agents.git",
+      "type": "git",
+      "directory": "packages/https-proxy-agent"
+    },
+    "dist": {
+      "shasum": "da8dfeac7da130b05c2ba4b59c9b6cd66611a6b9",
+      "tarball": "https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz",
+      "fileCount": 12,
+      "integrity": "sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==",
+      "signatures": [
+        {
+          "sig": "MEQCIGQmE/GtFh47FHNYydO0kHVKVPJ3xHC8374L5yFaZwr7AiBPZDC76EJqXcrgPjMTGm9K5WZjFnK9aQJZh1/K2XXGXQ==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 35157
+    },
+    "commit_resolution": {
+      "source": "git ls-remote --tags repository tag and peeled commit",
+      "tag": "https-proxy-agent@7.0.6",
+      "commit": "7cf0b795e05218d9e49047d5c93de77d2f606510"
+    },
+    "effective_commit": "7cf0b795e05218d9e49047d5c93de77d2f606510",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "symbol-tree": {
+    "name": "symbol-tree",
+    "version": "3.2.4",
+    "gitHead": "693669568538887e75181628c392668f8ff4a6d6",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/js-symbol-tree.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "430637d248ba77e078883951fb9aa0eed7c63fa2",
+      "tarball": "https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw==",
+      "signatures": [
+        {
+          "sig": "MEYCIQC9j38ONkS0ayyP1BChErxfiRxpQJuNbVcjhjIYQB5+EgIhAOHHkhabCx8YcUp0XsUPB7PCiay8VMNGn7ZC6kZULDrz",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 57073,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.4\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJdAUANCRA9TVsSAnZWagAAk84QAKFByTiC48Bfia1c3+bI\n+l6Bsi3Nc/RKxI9AwhJSrV57589VsqTgW7Scw9Kyhbh3Bpmln1R+1NSdp/Yp\nesSENi5Iy4OilFndzTUw0hLUQCyNy5WFEkYuCnpPJG5hlxpNzGg0zv+qNFG4\nS/thNAhO3hWGqL9+elFjz9u/YfIrQRCNYqdMqCYiaRE9Q1FHGifHGZ/Yerqo\nsDTys8ZfPAJfO+MwYOcaZMAiG/hDM8BO2DzgU7I+nCT8qfcxJe64VkBYTCwC\nIlCYPOvdS5sENxMtZ2TKdFxPQBNvh9B/55xKIGuv+Rj1vhJguCAjlYZx0yYM\nB7Q4yM4O+O9lJbPc52/afJttWp7ID94VBxCnhuZJaF/iUFkzLRLnoNhisnST\n4fOlOCU9/QYloaJxhqo7Z7dS47YNG3orC30BNhbmu+0il73nAeL5bn+558yW\nCBiweg6CJyssgv8pibgFbWIUNLM2/y1IYyyzDiBHsSjQUbxfJt2Ai9I7QvGN\nPjlkLCnvSLhhV5kHVvuL4U/oOUw7ShSOLfMJFWo3TXIRwpNlaJaPj93nXWmu\n0GYQ56M8mlu9GC/VHLceZ9FpRSXOCr5Tn7lJ7P8AXrpRPiD7UIC8QVTVMMSf\n8yemDBGXjBZg5JX0L/yr1+cxwuS3GrUWdEm8f2c3KnAttYi7oZfVrAJViQIH\n9LdS\r\n=ppAT\r\n-----END PGP SIGNATURE-----\r\n"
+    },
+    "effective_commit": "693669568538887e75181628c392668f8ff4a6d6",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "http-proxy-agent": {
+    "name": "http-proxy-agent",
+    "version": "7.0.2",
+    "gitHead": "b5f94e3222c0aaa3bc56218ff125e2c56417c86e",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/TooTallNate/proxy-agents.git",
+      "type": "git",
+      "directory": "packages/http-proxy-agent"
+    },
+    "dist": {
+      "shasum": "9a8b1f246866c028509486585f62b8f2c18c270e",
+      "tarball": "https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz",
+      "fileCount": 8,
+      "integrity": "sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig==",
+      "signatures": [
+        {
+          "sig": "MEUCIBi+r32oZ7TAb8M+r8gRNyTMLi4SMGeNoZOcOaBcXWBJAiEAgEJSlR5tDp/tFXfa6gKR+uqSbvjxJ3CwHII/T6GqKuk=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 23348
+    },
+    "commit_resolution": {
+      "source": "git ls-remote --tags repository tag and peeled commit",
+      "tag": "http-proxy-agent@7.0.2",
+      "commit": "b5f94e3222c0aaa3bc56218ff125e2c56417c86e"
+    },
+    "effective_commit": "b5f94e3222c0aaa3bc56218ff125e2c56417c86e",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "w3c-xmlserializer": {
+    "name": "w3c-xmlserializer",
+    "version": "5.0.0",
+    "gitHead": "83115f8ecce8ed77a2a907c74407b2c671751463",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/w3c-xmlserializer.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "f925ba26855158594d907313cedd1476c5967f6c",
+      "tarball": "https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz",
+      "fileCount": 6,
+      "integrity": "sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==",
+      "signatures": [
+        {
+          "sig": "MEQCIAbb9nUCPUFHanN4vdC/f+MVNQ2obxRCfbwitcVeBeG2AiBDrO+9yZ9a7/RKO7QF9k2aihqZNwJx85Fm1U1vOJIOPA==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 17973
+    },
+    "effective_commit": "83115f8ecce8ed77a2a907c74407b2c671751463",
+    "license_files": [
+      "LICENSE.md"
+    ]
+  },
+  "parse5": {
+    "name": "parse5",
+    "version": "7.3.0",
+    "gitHead": "d34155ca54783a382f6b5ecc1803c770553c19e6",
+    "license": "MIT",
+    "repository": {
+      "url": "git://github.com/inikulin/parse5.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "d7e224fa72399c7a175099f45fc2ad024b05ec05",
+      "tarball": "https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz",
+      "fileCount": 64,
+      "integrity": "sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDRY8XjVSuEbsWQGNFp6XX94SGLYiswz0ZysTJJ0+IaHAIgXa3mPnb63A7KGC1mW7E5pBxlGHRPysneJl38Zz/HRnc=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 695873
+    },
+    "effective_commit": "d34155ca54783a382f6b5ecc1803c770553c19e6",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "tough-cookie": {
+    "name": "tough-cookie",
+    "version": "5.1.2",
+    "gitHead": "a2c72efe202a2050e9e201d5a911680fb7e1a19c",
+    "license": "BSD-3-Clause",
+    "repository": {
+      "url": "git://github.com/salesforce/tough-cookie.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "66d774b4a1d9e12dc75089725af3ac75ec31bed7",
+      "tarball": "https://registry.npmjs.org/tough-cookie/-/tough-cookie-5.1.2.tgz",
+      "fileCount": 41,
+      "integrity": "sha512-FVDYdxtnj0G6Qm/DhNPSb8Ju59ULcup3tuJxkFb5K8Bv2pUXILbf0xZWU8PX8Ov19OXljbUyveOFwRMwkXzO+A==",
+      "signatures": [
+        {
+          "sig": "MEUCIGFarTXljj47LpUT1Q4IBND0NiHP9QPQKBsaSQAsVSS0AiEAh5LJWLi6BcsNEA2g81q1VGkFI+TIYiXg7nrznBfDlo0=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "attestations": {
+        "url": "https://registry.npmjs.org/-/npm/v1/attestations/tough-cookie@5.1.2",
+        "provenance": {
+          "predicateType": "https://slsa.dev/provenance/v1"
+        }
+      },
+      "unpackedSize": 227724
+    },
+    "effective_commit": "a2c72efe202a2050e9e201d5a911680fb7e1a19c",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "entities": {
+    "name": "entities",
+    "version": "6.0.1",
+    "gitHead": "9f7ca4c7b759151add244744deb2b99932f6048c",
+    "license": "BSD-2-Clause",
+    "repository": {
+      "url": "git://github.com/fb55/entities.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "c28c34a43379ca7f61d074130b2f5f7020a30694",
+      "tarball": "https://registry.npmjs.org/entities/-/entities-6.0.1.tgz",
+      "fileCount": 86,
+      "integrity": "sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==",
+      "signatures": [
+        {
+          "sig": "MEUCIQC3VvSO19lPnaq+4Txc7DJo5/IKsbFMacfN/ZIevM14ewIgONXumuj31t3ttXPY9aEy1yrsivfof3R8xPA84sfXIMI=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 540551
+    },
+    "effective_commit": "9f7ca4c7b759151add244744deb2b99932f6048c",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "ws": {
+    "name": "ws",
+    "version": "8.23.1",
+    "gitHead": "321d47c8ff234a400b55ec606b8aed589328e24b",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/websockets/ws.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "7e32c1948f0a77872fa2fd0580970683986b5fdc",
+      "tarball": "https://registry.npmjs.org/ws/-/ws-8.23.1.tgz",
+      "fileCount": 19,
+      "integrity": "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDzwFnrOxkypaIc191W1P9O2wh6z60Cm1QqZfShAI7DPwIgS9+oI4KHiqzTnEequQ9AcLT2sIvIwpRByK9N29+ImvQ=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "sig": "MEUCIDh6+4weIGoDtdL1+JJPW13ex2cDCV1zndzEiladm0TmAiEAkFbqg+4URHymcwe8HppHUSA+iM5s7fdgYstVQZlFkkk=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 154754
+    },
+    "effective_commit": "321d47c8ff234a400b55ec606b8aed589328e24b",
+    "license_files": [
+      "LICENSE"
+    ]
+  },
+  "debug": {
+    "name": "debug",
+    "version": "4.4.3",
+    "gitHead": "6b2c5fbdb7d414483d9e306ef234acb4cd7ea67c",
+    "license": "MIT",
+    "repository": {
+      "url": "git://github.com/debug-js/debug.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "c6ae432d9bd9662582fce08709b038c58e9e3d6a",
+      "tarball": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+      "fileCount": 7,
+      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+      "signatures": [
+        {
+          "sig": "MEQCICInafSZ+sajZhfNPQj8Qh6jqz8p8TN8EukVSyY1yMj+AiAptzBLrvHsI3+t0d+QToir6keiBEy9LngkCOpDUm81uA==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 42793
+    },
+    "effective_commit": "6b2c5fbdb7d414483d9e306ef234acb4cd7ea67c",
+    "license_files": [
+      "LICENSE"
+    ]
+  }
+}

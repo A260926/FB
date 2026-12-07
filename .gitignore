@@ -1,0 +1,7 @@
+/.task-build/
+!checks/
+!checks/**
+!examples/
+!examples/**
+!vendor/
+!vendor/**
