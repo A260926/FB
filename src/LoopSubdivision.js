@@ -128,6 +128,8 @@ export class LoopSubdivision {
      * @param {Boolean} flatOnly - If true, subdivision generates triangles, but does not modify positions
      * @param {Number} maxTriangles - If geometry contains more than this many triangles, subdivision will not continue
      * @param {Number} weight - How much to weigh favoring heavy corners vs favoring Loop's formula
+     * @param {Boolean} topologyAware - If true, use geometry.userData.loopVertexIds to preserve the true control cage
+     *        topology instead of matching vertices by hashed position (cannot be combined with uvSmooth)
      */
     static modify(bufferGeometry, iterations = 1, params = {}) {
         if (arguments.length > 3) console.warn(`LoopSubdivision.modify() now uses a parameter object. See readme for more info!`);
@@ -141,16 +143,26 @@ export class LoopSubdivision {
         if (params.flatOnly === undefined) params.flatOnly = false;
         if (params.maxTriangles === undefined) params.maxTriangles = Infinity;
         if (params.weight === undefined) params.weight = 1;
+        if (params.topologyAware === undefined) params.topologyAware = false;
         if (isNaN(params.weight) || !isFinite(params.weight)) params.weight = 1;
         params.weight = Math.max(0, (Math.min(1, params.weight)));
 
+        if (params.topologyAware && params.uvSmooth) {
+            throw new Error(`LoopSubdivision: 'topologyAware' cannot be combined with 'uvSmooth', UVs stay face linear`);
+        }
+
         ///// Geometries
-        if (! verifyGeometry(bufferGeometry)) return bufferGeometry;
+        // The topology path validates its own inputs and must never mutate the caller geometry
+        // (verifyGeometry would call computeVertexNormals() on it when normals are missing).
+        if (! params.topologyAware && ! verifyGeometry(bufferGeometry)) return bufferGeometry;
         let modifiedGeometry = bufferGeometry.clone();
 
         ///// Presplit
-        if (params.split) {
-            const splitGeometry = LoopSubdivision.edgeSplit(modifiedGeometry)
+        // In topology aware mode a result fed back into modify() already carries the prepared
+        // cage marker, so the coplanar presplit runs exactly once on the original control cage.
+        const alreadyPrepared = params.topologyAware && modifiedGeometry.userData && modifiedGeometry.userData.loopTopologyPrepared === true;
+        if (params.split && ! alreadyPrepared) {
+            const splitGeometry = LoopSubdivision.edgeSplit(modifiedGeometry, params)
             modifiedGeometry.dispose();
             modifiedGeometry = splitGeometry;
         }
@@ -192,10 +204,17 @@ export class LoopSubdivision {
      * Starts by splitting at longest shared edge, followed by splitting from that new center edge point to the
      * center of any other shared edges.
      */
-    static edgeSplit(geometry) {
+    static edgeSplit(geometry, params = {}) {
+
+        ///// Topology Aware Path: shared edges are identified by control vertex identity, not position.
+        ///// Runs before verifyGeometry so a missing normal is only computed on the internal clone.
+        if (params && params.topologyAware) {
+            return topologyEdgeSplit(geometry, params);
+        }
 
         ///// Geometries
         if (! verifyGeometry(geometry)) return geometry;
+
         const existing = (geometry.index !== null) ? geometry.toNonIndexed() : geometry.clone();
         const split = new THREE.BufferGeometry();
 
@@ -437,8 +456,15 @@ export class LoopSubdivision {
     /** Applies one iteration of Loop (flat) subdivision (1 triangle split into 4 triangles) */
     static flat(geometry, params = {}) {
 
+        ///// Topology Aware Path: identity is carried onto the subdivided corners.
+        ///// Runs before verifyGeometry so a missing normal is only computed on the internal clone.
+        if (params && params.topologyAware) {
+            return topologyFlat(geometry, params);
+        }
+
         ///// Geometries
         if (! verifyGeometry(geometry)) return geometry;
+
         const existing = (geometry.index !== null) ? geometry.toNonIndexed() : geometry.clone();
         const loop = new THREE.BufferGeometry();
 
@@ -515,9 +541,21 @@ export class LoopSubdivision {
         ///// Parameters
         if (params.uvSmooth === undefined) params.uvSmooth = false;
         if (params.preserveEdges === undefined) params.preserveEdges = false;
+        if (params.topologyAware === undefined) params.topologyAware = false;
+
+        if (params.topologyAware && params.uvSmooth) {
+            throw new Error(`LoopSubdivision: 'topologyAware' cannot be combined with 'uvSmooth', UVs stay face linear`);
+        }
+
+        ///// Topology Aware Path: adjacency comes from control vertex identity, not hashed positions.
+        ///// Runs before verifyGeometry so a missing normal is only computed on the internal clone.
+        if (params.topologyAware) {
+            return topologySmooth(geometry, params);
+        }
 
         ///// Geometries
         if (! verifyGeometry(geometry)) return geometry;
+
         const existing = (geometry.index !== null) ? geometry.toNonIndexed() : geometry.clone();
         const flat = LoopSubdivision.flat(existing, params);
         const loop = new THREE.BufferGeometry();
@@ -744,6 +782,619 @@ export class LoopSubdivision {
 
     }
 
+}
+
+/////////////////////////////////////////////////////////////////////////////////////
+/////   Local Functions, Topology Aware Subdivision
+/////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Topology aware subdivision keeps control cage connectivity through explicit vertex identities
+ * stored at geometry.userData.loopVertexIds. Every position entry (every triangle corner in the
+ * non-indexed representation) carries a non-negative safe integer id: corners split by UV seams
+ * share an id, coincident corners of separate components use different ids.
+ */
+
+/**
+ * Converts the incoming geometry to a non-indexed clone and resolves / validates one identity id
+ * per triangle corner. Throws before any result geometry is produced on invalid identity data.
+ */
+function topologyPrepare(geometry) {
+    if (geometry === undefined || ! geometry || ! geometry.isBufferGeometry) {
+        throw new Error(`LoopSubdivision: topology aware subdivision requires a BufferGeometry`);
+    }
+    if (geometry.attributes.position === undefined) {
+        throw new Error(`LoopSubdivision: Geometry provided missing required 'position' attribute`);
+    }
+
+    const indexed = geometry.index !== null;
+    let existing;
+    let ids;
+
+    if (indexed) {
+        // Indexed input without explicit ids: the original vertex index is the control identity.
+        existing = geometry.toNonIndexed();
+        const indexArray = geometry.index.array;
+        const provided = geometry.userData ? geometry.userData.loopVertexIds : undefined;
+        ids = new Array(indexArray.length);
+        if (provided !== undefined && provided !== null) {
+            if (provided.length !== geometry.attributes.position.count) {
+                throw new Error(`LoopSubdivision: loopVertexIds length (${provided.length}) must match indexed position count (${geometry.attributes.position.count})`);
+            }
+            for (let i = 0; i < indexArray.length; i++) ids[i] = provided[indexArray[i]];
+        } else {
+            for (let i = 0; i < indexArray.length; i++) ids[i] = indexArray[i];
+        }
+    } else {
+        const provided = geometry.userData ? geometry.userData.loopVertexIds : undefined;
+        if (provided === undefined || provided === null) {
+            throw new Error(`LoopSubdivision: topology aware subdivision requires 'geometry.userData.loopVertexIds' for non-indexed geometry`);
+        }
+        existing = geometry.clone();
+        ids = Array.from(provided);
+    }
+
+    // Never mutate the caller's geometry: missing normals are computed on the working copy.
+    if (existing.attributes.normal === undefined) existing.computeVertexNormals();
+
+    const positionCount = existing.attributes.position.count;
+    if (ids.length !== positionCount) {
+        throw new Error(`LoopSubdivision: loopVertexIds length (${ids.length}) must match position entry count (${positionCount})`);
+    }
+    for (let i = 0; i < ids.length; i++) {
+        if (! Number.isSafeInteger(ids[i]) || ids[i] < 0) {
+            throw new Error(`LoopSubdivision: loopVertexIds[${i}] must be a non-negative safe integer`);
+        }
+    }
+
+    // Positions must be finite and consistent within an identity.
+    const positionAttribute = existing.attributes.position;
+    const positionArray = positionAttribute.array;
+    const positionStep = positionAttribute.itemSize;
+    const identityPosition = new Map();
+    for (let c = 0; c < positionCount; c++) {
+        const id = ids[c];
+        const offset = c * positionStep;
+        const reference = identityPosition.get(id);
+        if (reference === undefined) {
+            const values = [];
+            for (let j = 0; j < positionStep; j++) {
+                const value = positionArray[offset + j];
+                if (! Number.isFinite(value)) {
+                    throw new Error(`LoopSubdivision: position at corner ${c} contains a non-finite value`);
+                }
+                values.push(value);
+            }
+            identityPosition.set(id, values);
+        } else {
+            for (let j = 0; j < positionStep; j++) {
+                if (positionArray[offset + j] !== reference[j]) {
+                    throw new Error(`LoopSubdivision: corners sharing loopVertexId ${id} have inconsistent positions`);
+                }
+            }
+        }
+    }
+
+    // Absolute and relative position morph targets must use the same identity consistency.
+    const morphPosition = existing.morphAttributes.position;
+    if (morphPosition) {
+        for (let m = 0; m < morphPosition.length; m++) {
+            const morphAttribute = morphPosition[m];
+            if (morphAttribute.count !== positionCount) continue;
+            const morphArray = morphAttribute.array;
+            const morphStep = morphAttribute.itemSize;
+            const identityMorph = new Map();
+            for (let c = 0; c < positionCount; c++) {
+                const id = ids[c];
+                const offset = c * morphStep;
+                const reference = identityMorph.get(id);
+                if (reference === undefined) {
+                    const values = [];
+                    for (let j = 0; j < morphStep; j++) values.push(morphArray[offset + j]);
+                    identityMorph.set(id, values);
+                } else {
+                    for (let j = 0; j < morphStep; j++) {
+                        if (morphArray[offset + j] !== reference[j]) {
+                            throw new Error(`LoopSubdivision: corners sharing loopVertexId ${id} have inconsistent position morph values`);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return { existing, ids };
+}
+
+/**
+ * Builds identity based edge connectivity. An edge is shared only when two faces use the same
+ * unordered pair of identities. Coincident positions belonging to different identities never
+ * connect, so touching components stay separate.
+ */
+function topologyBuild(ids, positions) {
+    const faceCount = ids.length / 3;
+    const edgeMap = new Map();
+    const faceEdges = new Array(faceCount);
+
+    for (let f = 0; f < faceCount; f++) {
+        const c0 = f * 3;
+        const c1 = c0 + 1;
+        const c2 = c0 + 2;
+        const id0 = ids[c0];
+        const id1 = ids[c1];
+        const id2 = ids[c2];
+
+        if (id0 === id1 || id1 === id2 || id2 === id0) {
+            throw new Error(`LoopSubdivision: face ${f} is degenerate, its three loopVertexIds must differ`);
+        }
+        if (positions) {
+            _vector0.fromBufferAttribute(positions, c0);
+            _vector1.fromBufferAttribute(positions, c1);
+            _vector2.fromBufferAttribute(positions, c2);
+            const area = _triangle.set(_vector0, _vector1, _vector2).getArea();
+            if (fuzzy(area, 0)) {
+                throw new Error(`LoopSubdivision: face ${f} is degenerate (zero area)`);
+            }
+        }
+
+        const directed = [ [id0, id1, c0, c1], [id1, id2, c1, c2], [id2, id0, c2, c0] ];
+        const edges = [];
+        for (const [a, b, ca, cb] of directed) {
+            const key = (a < b) ? `${a}|${b}` : `${b}|${a}`;
+            let record = edgeMap.get(key);
+            if (record === undefined) {
+                record = { key, lo: Math.min(a, b), hi: Math.max(a, b), faces: [] };
+                edgeMap.set(key, record);
+            }
+            if (record.faces.length === 2) {
+                throw new Error(`LoopSubdivision: edge (${record.lo}, ${record.hi}) touches more than two faces, geometry is not a 2-manifold`);
+            }
+            if (record.faces.length === 1 && record.faces[0].a === a && record.faces[0].b === b) {
+                throw new Error(`LoopSubdivision: shared edge (${record.lo}, ${record.hi}) has inconsistent face orientation`);
+            }
+            record.faces.push({ face: f, a, b, ca, cb });
+            edges.push(record);
+        }
+        faceEdges[f] = edges;
+    }
+
+    return { faceCount, edgeMap, faceEdges };
+}
+
+/** Allocates fresh edge point identities above every existing identity. */
+function topologyEdgeIdAllocator(ids) {
+    let nextId = 0;
+    for (let i = 0; i < ids.length; i++) if (ids[i] > nextId) nextId = ids[i];
+    const edgeIdByKey = new Map();
+    return function edgeId(record) {
+        let id = edgeIdByKey.get(record.key);
+        if (id === undefined) {
+            id = ++nextId;
+            edgeIdByKey.set(record.key, id);
+        }
+        return id;
+    };
+}
+
+/**
+ * Materializes an output BufferGeometry from a list of per-face sub triangles. Each corner spec
+ * is { id, refs: [[inputCorner, weight], ...], lin: [[inputCorner, weight], ...] }:
+ * 'refs' drives every smoothed attribute, 'lin' keeps an attribute face linear (uvSmooth = false).
+ * When 'normalLinear' is true (smooth pass), normals are first interpolated linearly and then
+ * blended within each identity by topologySmoothNormals(), matching the hash based normal rule.
+ */
+function topologyEmit(existing, triangles, ids, idsOut, groupsOut, normalLinear = false) {
+    const loop = new THREE.BufferGeometry();
+    const cornerCount = triangles.length * 3;
+
+    const writeAttribute = (source, isUv, isLinearNormal) => {
+        const step = source.itemSize;
+        const floatArray = new source.array.constructor(cornerCount * step);
+        let write = 0;
+        for (const triangle of triangles) {
+            for (const spec of triangle) {
+                const refs = (isUv || isLinearNormal) ? spec.lin : spec.refs;
+                for (let j = 0; j < step; j++) {
+                    let value = 0;
+                    for (const [corner, weight] of refs) {
+                        value += source.array[corner * step + j] * weight;
+                    }
+                    floatArray[write++] = value;
+                }
+            }
+        }
+        return new THREE.BufferAttribute(floatArray, step);
+    };
+
+    gatherAttributes(existing).forEach((attributeName) => {
+        const source = existing.getAttribute(attributeName);
+        if (! source) return;
+        loop.setAttribute(attributeName, writeAttribute(source, attributeName === 'uv', normalLinear && attributeName === 'normal'));
+    });
+
+    // Morph attributes reuse the exact same geometric weights as the base cage positions.
+    const morphAttributes = existing.morphAttributes;
+    for (const attributeName in morphAttributes) {
+        const array = [];
+        for (const source of morphAttributes[attributeName]) {
+            if (source.count !== existing.attributes.position.count) continue;
+            array.push(writeAttribute(source, attributeName === 'uv', normalLinear && attributeName === 'normal'));
+        }
+        loop.morphAttributes[attributeName] = array;
+    }
+    loop.morphTargetsRelative = existing.morphTargetsRelative;
+
+    if (groupsOut) groupsOut.forEach((group) => loop.addGroup(group.start, group.count, group.materialIndex));
+    loop.userData.loopVertexIds = Array.from(idsOut);
+    // Internal marker: the coplanar presplit / first subdivision has already run on this cage,
+    // so modify() must not presplit again when a previous result is fed back in.
+    loop.userData.loopTopologyPrepared = true;
+    return loop;
+}
+
+/**
+ * Re-evaluates normals the way the hash based path did: after face linear interpolation, every
+ * corner sharing one identity is blended with its identity mean (beta = 0.75 / k). Applied to
+ * the base normal and any normal morph targets so no averaging crosses a topology boundary.
+ */
+function topologySmoothNormals(loop, idsOut) {
+    const blendAttribute = (normalAttribute) => {
+        if (! normalAttribute) return;
+
+        const groups = new Map();
+        for (let c = 0; c < idsOut.length; c++) {
+            const id = idsOut[c];
+            if (! groups.has(id)) groups.set(id, []);
+            groups.get(id).push(c);
+        }
+
+        const step = normalAttribute.itemSize;
+        const array = normalAttribute.array;
+        for (const corners of groups.values()) {
+            const k = corners.length;
+            const beta = 0.75 / k;
+            const startWeight = 1.0 - (beta * k);
+            const means = [];
+            for (let j = 0; j < step; j++) {
+                let sum = 0;
+                for (const corner of corners) sum += array[corner * step + j];
+                means.push(sum / k);
+            }
+            for (const corner of corners) {
+                for (let j = 0; j < step; j++) {
+                    const own = array[corner * step + j];
+                    array[corner * step + j] = (own * startWeight) + (means[j] * beta * k);
+                }
+            }
+        }
+    };
+
+    blendAttribute(loop.getAttribute('normal'));
+    if (loop.morphAttributes.normal) {
+        for (const morphNormal of loop.morphAttributes.normal) blendAttribute(morphNormal);
+    }
+}
+
+/** Topology aware version of LoopSubdivision.flat(): one triangle becomes four, ids travel along. */
+function topologyFlat(geometry, params = {}) {
+    const { existing, ids } = topologyPrepare(geometry);
+    const { faceCount, faceEdges } = topologyBuild(ids);
+    const allocateEdgeId = topologyEdgeIdAllocator(ids);
+
+    const triangles = [];
+    const idsOut = [];
+    const oldSpec = (corner) => ({ id: ids[corner], refs: [[corner, 1]], lin: [[corner, 1]] });
+    const midSpec = (face, edgeIndex) => {
+        const record = faceEdges[face][edgeIndex];
+        const incidence = record.faces[0].face === face ? record.faces[0] : record.faces[1];
+        const refs = [ [incidence.ca, 0.5], [incidence.cb, 0.5] ];
+        return { id: allocateEdgeId(record), refs, lin: refs };
+    };
+
+    for (let f = 0; f < faceCount; f++) {
+        const c0 = f * 3;
+        const c1 = c0 + 1;
+        const c2 = c0 + 2;
+        const o0 = oldSpec(c0);
+        const o1 = oldSpec(c1);
+        const o2 = oldSpec(c2);
+        const m01 = midSpec(f, 0);
+        const m12 = midSpec(f, 1);
+        const m20 = midSpec(f, 2);
+
+        triangles.push([o0, m01, m20]);
+        triangles.push([o1, m12, m01]);
+        triangles.push([o2, m20, m12]);
+        triangles.push([m01, m12, m20]);
+    }
+
+    for (const triangle of triangles) for (const spec of triangle) idsOut.push(spec.id);
+    return topologyEmit(existing, triangles, ids, idsOut, null);
+}
+
+/** Topology aware version of LoopSubdivision.smooth(), adjacency is derived from identities. */
+function topologySmooth(geometry, params = {}) {
+    const { existing, ids } = topologyPrepare(geometry);
+    const positions = existing.getAttribute('position');
+    const { faceCount, faceEdges, edgeMap } = topologyBuild(ids, positions);
+    const allocateEdgeId = topologyEdgeIdAllocator(ids);
+
+    // Identity connectivity and deterministic representative corners.
+    const neighborIds = new Map();
+    const representative = new Map();
+    const boundaryEdgesByIdentity = new Map();
+    for (let c = 0; c < ids.length; c++) {
+        if (! representative.has(ids[c])) representative.set(ids[c], c);
+    }
+    for (const record of edgeMap.values()) {
+        const [r0, r1] = record.faces;
+        const addNeighbor = (a, b, edge) => {
+            if (! neighborIds.has(a)) neighborIds.set(a, new Map());
+            neighborIds.get(a).set(b, representative.get(b));
+            if (edge.faces.length === 1) {
+                if (! boundaryEdgesByIdentity.has(a)) boundaryEdgesByIdentity.set(a, []);
+                const boundaryEdges = boundaryEdgesByIdentity.get(a);
+                boundaryEdges.push(edge);
+                if (boundaryEdges.length > 2) {
+                    throw new Error(`LoopSubdivision: vertex ${a} touches more than two boundary edges, geometry is not a 2-manifold`);
+                }
+            }
+        };
+        addNeighbor(record.lo, record.hi, record);
+        addNeighbor(record.hi, record.lo, record);
+    }
+
+    const oldSpecs = new Array(ids.length);
+    for (let f = 0; f < faceCount; f++) {
+        for (let v = 0; v < 3; v++) {
+            const corner = f * 3 + v;
+            const id = ids[corner];
+            if (oldSpecs[corner] !== undefined) continue;
+
+            const boundaryEdges = boundaryEdgesByIdentity.get(id);
+            const onBoundary = boundaryEdges !== undefined;
+
+            if (onBoundary && boundaryEdges.length !== 2) {
+                throw new Error(`LoopSubdivision: boundary vertex ${id} must touch exactly two boundary edges, geometry is not a 2-manifold`);
+            }
+
+            if (params.preserveEdges && onBoundary) {
+                oldSpecs[corner] = { id, refs: [[corner, 1]], lin: [[corner, 1]] };
+                continue;
+            }
+
+            let refs;
+            if (onBoundary) {
+                // Boundary old point: 3/4 own, 1/8 for each of the two boundary neighbors.
+                const boundaryId0 = boundaryEdges[0].lo === id ? boundaryEdges[0].hi : boundaryEdges[0].lo;
+                const boundaryId1 = boundaryEdges[1].lo === id ? boundaryEdges[1].hi : boundaryEdges[1].lo;
+                refs = [
+                    [corner, 0.75],
+                    [representative.get(boundaryId0), 0.125],
+                    [representative.get(boundaryId1), 0.125],
+                ];
+            } else {
+                // Interior old point: Loop's beta (blended toward heavy corner by 'weight').
+                const neighbors = neighborIds.get(id);
+                const k = neighbors.size;
+                const beta = 1 / k * ((5 / 8) - Math.pow((3 / 8) + (1 / 4) * Math.cos(2 * Math.PI / k), 2));
+                const heavy = (1 / k) / k;
+                const weight = lerp(heavy, beta, params.weight === undefined ? 1 : params.weight);
+                const startWeight = 1.0 - (weight * k);
+                // Positions are identity consistent, so each neighbor contributes once via a
+                // representative corner regardless of how many UV seam copies it has.
+                refs = [ [corner, startWeight] ];
+                for (const [neighborId, neighborCorner] of neighbors) {
+                    refs.push([neighborCorner, weight]);
+                }
+            }
+            oldSpecs[corner] = { id, refs, lin: [[corner, 1]] };
+        }
+    }
+
+    const edgeBases = new Map();
+    const edgeSpec = (face, edgeIndex) => {
+        const record = faceEdges[face][edgeIndex];
+        let base = edgeBases.get(record.key);
+        if (base === undefined) {
+            // Geometric weights are shared by every face incident to the same edge identity.
+            let refs;
+            if (record.faces.length === 1) {
+                // Boundary new point is the edge midpoint.
+                const only = record.faces[0];
+                refs = [ [only.ca, 0.5], [only.cb, 0.5] ];
+            } else {
+                // Interior edge point: 3/8 endpoints, 1/8 each opposite corner.
+                const [r0, r1] = record.faces;
+                const oppositeOf = (inc) => {
+                    const f0 = inc.face * 3;
+                    const used = new Set([inc.ca, inc.cb]);
+                    for (let c = f0; c < f0 + 3; c++) if (! used.has(c)) return c;
+                };
+                refs = [
+                    [r0.ca, 0.375], [r0.cb, 0.375],
+                    [oppositeOf(r0), 0.125], [oppositeOf(r1), 0.125],
+                ];
+            }
+            base = { id: allocateEdgeId(record), refs };
+            edgeBases.set(record.key, base);
+        }
+
+        // UVs stay face linear: each incident face interpolates its own seam side endpoints.
+        const incidence = record.faces[0].face === face ? record.faces[0] : record.faces[1];
+        const lin = [ [incidence.ca, 0.5], [incidence.cb, 0.5] ];
+        return { id: base.id, refs: base.refs, lin };
+    };
+
+    const triangles = [];
+    const idsOut = [];
+    for (let f = 0; f < faceCount; f++) {
+        const c0 = f * 3;
+        const c1 = c0 + 1;
+        const c2 = c0 + 2;
+        const o0 = oldSpecs[c0];
+        const o1 = oldSpecs[c1];
+        const o2 = oldSpecs[c2];
+        const m01 = edgeSpec(f, 0);
+        const m12 = edgeSpec(f, 1);
+        const m20 = edgeSpec(f, 2);
+
+        triangles.push([o0, m01, m20]);
+        triangles.push([o1, m12, m01]);
+        triangles.push([o2, m20, m12]);
+        triangles.push([m01, m12, m20]);
+    }
+
+    for (const triangle of triangles) for (const spec of triangle) idsOut.push(spec.id);
+    const loop = topologyEmit(existing, triangles, ids, idsOut, null, true);
+    topologySmoothNormals(loop, idsOut);
+    return loop;
+}
+
+/**
+ * Topology aware coplanar presplit. The same edge selection rules apply, but edges only count as
+ * shared when both faces reference the same identities; coincident faces of touching components
+ * are never treated as neighbors.
+ */
+function topologyEdgeSplit(geometry, params = {}) {
+    const { existing, ids } = topologyPrepare(geometry);
+    const posAttribute = existing.getAttribute('position');
+    const { faceCount, faceEdges } = topologyBuild(ids, posAttribute);
+    const allocateEdgeId = topologyEdgeIdAllocator(ids);
+
+    const normalHashes = new Array(faceCount);
+    for (let f = 0; f < faceCount; f++) {
+        _vector0.fromBufferAttribute(posAttribute, f * 3 + 0);
+        _vector1.fromBufferAttribute(posAttribute, f * 3 + 1);
+        _vector2.fromBufferAttribute(posAttribute, f * 3 + 2);
+        calcNormal(_normal, _vector0, _vector1, _vector2);
+        normalHashes[f] = hashFromVector(_normal);
+    }
+
+    const isShared = (record) => {
+        if (record.faces.length !== 2) return false;
+        return normalHashes[record.faces[0].face] === normalHashes[record.faces[1].face];
+    };
+
+    const oldSpec = (corner) => ({ id: ids[corner], refs: [[corner, 1]], lin: [[corner, 1]] });
+    const midSpec = (face, edgeIndex) => {
+        const record = faceEdges[face][edgeIndex];
+        const incidence = record.faces[0].face === face ? record.faces[0] : record.faces[1];
+        const refs = [ [incidence.ca, 0.5], [incidence.cb, 0.5] ];
+        return { id: allocateEdgeId(record), refs, lin: refs };
+    };
+
+    const triangles = [];
+    const triCountByFace = new Array(faceCount);
+    for (let f = 0; f < faceCount; f++) {
+        const c0 = f * 3;
+        const c1 = c0 + 1;
+        const c2 = c0 + 2;
+        const e01 = faceEdges[f][0];
+        const e12 = faceEdges[f][1];
+        const e20 = faceEdges[f][2];
+        const shared01 = isShared(e01);
+        const shared12 = isShared(e12);
+        const shared20 = isShared(e20);
+        const sharedCount = (shared01 ? 1 : 0) + (shared12 ? 1 : 0) + (shared20 ? 1 : 0);
+
+        const o0 = oldSpec(c0);
+        const o1 = oldSpec(c1);
+        const o2 = oldSpec(c2);
+        const faceTriangles = [];
+
+        if (sharedCount === 0) {
+            faceTriangles.push([o0, o1, o2]);
+        } else {
+            const length01 = _vector0.fromBufferAttribute(posAttribute, c0).distanceTo(_temp.fromBufferAttribute(posAttribute, c1));
+            const length12 = _vector1.fromBufferAttribute(posAttribute, c1).distanceTo(_temp.fromBufferAttribute(posAttribute, c2));
+            const length20 = _vector2.fromBufferAttribute(posAttribute, c2).distanceTo(_temp.fromBufferAttribute(posAttribute, c0));
+
+            if ((length01 > length12 || ! shared12) && (length01 > length20 || ! shared20) && shared01) {
+                const m01 = midSpec(f, 0);
+                if (shared20) {
+                    const m20 = midSpec(f, 2);
+                    faceTriangles.push([o0, m01, m20]);
+                    faceTriangles.push([m01, o2, m20]);
+                } else {
+                    faceTriangles.push([o0, m01, o2]);
+                }
+                if (shared12) {
+                    const m12 = midSpec(f, 1);
+                    faceTriangles.push([m01, o1, m12]);
+                    faceTriangles.push([m12, o2, m01]);
+                } else {
+                    faceTriangles.push([o1, o2, m01]);
+                }
+            } else if ((length12 > length20 || ! shared20) && shared12) {
+                const m12 = midSpec(f, 1);
+                if (shared01) {
+                    const m01 = midSpec(f, 0);
+                    faceTriangles.push([m12, m01, o1]);
+                    faceTriangles.push([m01, m12, o0]);
+                } else {
+                    faceTriangles.push([o1, m12, o0]);
+                }
+                if (shared20) {
+                    const m20 = midSpec(f, 2);
+                    faceTriangles.push([m12, o2, m20]);
+                    faceTriangles.push([m20, o0, m12]);
+                } else {
+                    faceTriangles.push([o2, o0, m12]);
+                }
+            } else if (shared20) {
+                const m20 = midSpec(f, 2);
+                if (shared12) {
+                    const m12 = midSpec(f, 1);
+                    faceTriangles.push([o2, m20, m12]);
+                    faceTriangles.push([m20, o1, m12]);
+                } else {
+                    faceTriangles.push([o2, m20, o1]);
+                }
+                if (shared01) {
+                    const m01 = midSpec(f, 0);
+                    faceTriangles.push([o0, m01, m20]);
+                    faceTriangles.push([m01, o1, m20]);
+                } else {
+                    faceTriangles.push([o0, o1, m20]);
+                }
+            } else {
+                faceTriangles.push([o0, o1, o2]);
+            }
+        }
+
+        triCountByFace[f] = faceTriangles.length;
+        triangles.push(...faceTriangles);
+    }
+
+    const idsOut = [];
+    for (const triangle of triangles) for (const spec of triangle) idsOut.push(spec.id);
+
+    // Remap material groups from input face ranges onto the actual emitted sub faces.
+    const groupsOut = [];
+    const groups = existing.groups;
+    if (groups && groups.length > 0) {
+        let pointer = 0;
+        let outputVertex = 0;
+        for (let f = 0; f < faceCount; f++) {
+            const vertexStart = f * 3;
+            while (pointer < groups.length && vertexStart >= groups[pointer].start + groups[pointer].count) pointer++;
+            const group = groups[pointer];
+            const count = triCountByFace[f] * 3;
+            if (group && vertexStart >= group.start && vertexStart < group.start + group.count) {
+                const last = groupsOut[groupsOut.length - 1];
+                if (last && last.materialIndex === group.materialIndex && last.start + last.count === outputVertex) {
+                    last.count += count;
+                } else {
+                    groupsOut.push({ start: outputVertex, count, materialIndex: group.materialIndex });
+                }
+            }
+            outputVertex += count;
+        }
+    }
+
+    const split = topologyEmit(existing, triangles, ids, idsOut, groupsOut);
+    return split;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////
