@@ -1,0 +1,247 @@
+// Copyright 2016 Qiang Xue. All rights reserved.
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file.
+
+package is
+
+import (
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/asaskevich/govalidator"
+	"github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestAll(t *testing.T) {
+	domainLabel := strings.Repeat("a", 63)
+	domain255 := domainLabel + "." + domainLabel + "." + domainLabel + "." + strings.Repeat("a", 63)
+	origin255 := "https://" + strings.Repeat("a", 247)
+
+	tests := []struct {
+		tag            string
+		rule           validation.Rule
+		valid, invalid string
+		err            string
+	}{
+		{"Email", Email, "test@example.com", "example.com", "must be a valid email address"},
+		{"EmailFormat", EmailFormat, "test@example.com", "example.com", "must be a valid email address"},
+		{"URL", URL, "http://example.com", "examplecom", "must be a valid URL"},
+		{"RequestURL", RequestURL, "http://example.com", "examplecom", "must be a valid request URL"},
+		{"RequestURI", RequestURI, "http://example.com", "examplecom", "must be a valid request URI"},
+		{"Alpha", Alpha, "abcd", "ab12", "must contain English letters only"},
+		{"Digit", Digit, "123", "12ab", "must contain digits only"},
+		{"Alphanumeric", Alphanumeric, "abc123", "abc.123", "must contain English letters and digits only"},
+		{"UTFLetter", UTFLetter, "ａｂｃ", "１２３", "must contain unicode letter characters only"},
+		{"UTFDigit", UTFDigit, "１２３", "ａｂｃ", "must contain unicode decimal digits only"},
+		{"UTFNumeric", UTFNumeric, "１２３", "ａｂｃ.１２３", "must contain unicode number characters only"},
+		{"UTFLetterNumeric", UTFLetterNumeric, "ａｂｃ１２３", "ａｂｃ.１２３", "must contain unicode letters and numbers only"},
+		{"LowerCase", LowerCase, "ａｂc", "Aｂｃ", "must be in lower case"},
+		{"UpperCase", UpperCase, "ABC", "ABｃ", "must be in upper case"},
+		{"IP", IP, "74.125.19.99", "74.125.19.999", "must be a valid IP address"},
+		{"IPv4", IPv4, "74.125.19.99", "2001:4860:0:2001::68", "must be a valid IPv4 address"},
+		{"IPv6", IPv6, "2001:4860:0:2001::68", "74.125.19.99", "must be a valid IPv6 address"},
+		{"MAC", MAC, "0123.4567.89ab", "74.125.19.99", "must be a valid MAC address"},
+		{"Subdomain", Subdomain, "example-subdomain", "example.com", "must be a valid subdomain"},
+		{"Domain", Domain, "example-domain.com", "localhost", "must be a valid domain"},
+		{"Domain", Domain, "example-domain.com", strings.Repeat("a", 256), "must be a valid domain"},
+		{"Domain_max_length", Domain, domain255, domain255 + "a", "must be a valid domain"},
+		{"DNSName", DNSName, "example.com", "abc%", "must be a valid DNS name"},
+		{"Host", Host, "example.com", "abc%", "must be a valid IP address or DNS name"},
+		{"Port", Port, "123", "99999", "must be a valid port number"},
+		{"Latitude", Latitude, "23.123", "100", "must be a valid latitude"},
+		{"Longitude", Longitude, "123.123", "abc", "must be a valid longitude"},
+		{"SSN", SSN, "100-00-1000", "100-0001000", "must be a valid social security number"},
+		{"Semver", Semver, "1.0.0", "1.0.0.0", "must be a valid semantic version"},
+		{"ISBN", ISBN, "1-61729-085-8", "1-61729-085-81", "must be a valid ISBN"},
+		{"ISBN10", ISBN10, "1-61729-085-8", "1-61729-085-81", "must be a valid ISBN-10"},
+		{"ISBN13", ISBN13, "978-4-87311-368-5", "978-4-87311-368-a", "must be a valid ISBN-13"},
+		{"UUID", UUID, "a987fbc9-4bed-3078-cf07-9141ba07c9f1", "a987fbc9-4bed-3078-cf07-9141ba07c9f3a", "must be a valid UUID"},
+		{"UUIDv3", UUIDv3, "b987fbc9-4bed-3078-cf07-9141ba07c9f3", "b987fbc9-4bed-4078-cf07-9141ba07c9f3", "must be a valid UUID v3"},
+		{"UUIDv4", UUIDv4, "57b73598-8764-4ad0-a76a-679bb6640eb1", "b987fbc9-4bed-3078-cf07-9141ba07c9f3", "must be a valid UUID v4"},
+		{"UUIDv5", UUIDv5, "987fbc97-4bed-5078-af07-9141ba07c9f3", "b987fbc9-4bed-3078-cf07-9141ba07c9f3", "must be a valid UUID v5"},
+		{"UUIDv7", UUIDv7, "01890a5d-a4cc-7b6b-8000-000000000000", "b987fbc9-4bed-3078-cf07-9141ba07c9f3", "must be a valid UUID v7"},
+		{"UUIDv7_not_a_uuid", UUIDv7, "01890a5d-a4cc-7b6b-9000-000000000000", "not-a-uuid", "must be a valid UUID v7"},
+		{"UUIDv7_invalid_variant", UUIDv7, "01890a5d-a4cc-7b6b-a000-000000000000", "01890a5d-a4cc-7b6b-c000-000000000000", "must be a valid UUID v7"},
+		{"UUIDv7_variant_b", UUIDv7, "01890a5d-a4cc-7b6b-b000-000000000000", "57b73598-8764-4ad0-a76a-679bb6640eb1", "must be a valid UUID v7"},
+		{"ULID", ULID, "01ARZ3NDEKTSV4RRFFQ69G5FAV", "not-a-ulid", "must be a valid ULID"},
+		{"MongoID", MongoID, "507f1f77bcf86cd799439011", "507f1f77bcf86cd79943901", "must be a valid hex-encoded MongoDB ObjectId"},
+		{"CreditCard", CreditCard, "375556917985515", "375556917985516", "must be a valid credit card number"},
+		{"JSON", JSON, "[1, 2]", "[1, 2,]", "must be in valid JSON format"},
+		{"ASCII", ASCII, "abc", "ａabc", "must contain ASCII characters only"},
+		{"PrintableASCII", PrintableASCII, "abc", "ａabc", "must contain printable ASCII characters only"},
+		{"E164", E164, "+19251232233", "+00124222333", "must be a valid E164 number"},
+		{"CountryCode2", CountryCode2, "US", "XY", "must be a valid two-letter country code"},
+		{"CountryCode3", CountryCode3, "USA", "XYZ", "must be a valid three-letter country code"},
+		{"CurrencyCode", CurrencyCode, "USD", "USS", "must be valid ISO 4217 currency code"},
+		{"DialString", DialString, "localhost.local:1", "localhost.loc:100000", "must be a valid dial string"},
+		{"DataURI", DataURI, "data:image/png;base64,TG9yZW0gaXBzdW0gZG9sb3Igc2l0IGFtZXQsIGNvbnNlY3RldHVyIGFkaXBpc2NpbmcgZWxpdC4=", "image/gif;base64,U3VzcGVuZGlzc2UgbGVjdHVzIGxlbw==", "must be a Base64-encoded data URI"},
+		{"Base64", Base64, "TG9yZW0gaXBzdW0gZG9sb3Igc2l0IGFtZXQsIGNvbnNlY3RldHVyIGFkaXBpc2NpbmcgZWxpdC4=", "image", "must be encoded in Base64"},
+		{"Multibyte", Multibyte, "ａｂｃ", "abc", "must contain multibyte characters"},
+		{"FullWidth", FullWidth, "３ー０", "abc", "must contain full-width characters"},
+		{"HalfWidth", HalfWidth, "abc123い", "００１１", "must contain half-width characters"},
+		{"VariableWidth", VariableWidth, "３ー０123", "abc", "must contain both full-width and half-width characters"},
+		{"Hexadecimal", Hexadecimal, "FEF", "FTF", "must be a valid hexadecimal number"},
+		{"HexColor", HexColor, "F00", "FTF", "must be a valid hexadecimal color code"},
+		{"RGBColor", RGBColor, "rgb(100, 200, 1)", "abc", "must be a valid RGB color code"},
+		{"Int", Int, "100", "1.1", "must be an integer number"},
+		{"Float", Float, "1.1", "a.1", "must be a floating point number"},
+		{"VariableWidth", VariableWidth, "", "", ""},
+		{"Origin_https", Origin, "https://example.com", "example.com", "must be a valid origin"},
+		{"Origin_port", Origin, "https://127.0.0.1:8080", "ws://example.com", "must be a valid origin"},
+		{"Origin_http", Origin, "http://localhost", "ftp://example.com", "must be a valid origin"},
+		{"Origin_subdomain", Origin, "https://sub.example.com", "https://", "must be a valid origin"},
+		{"Origin_localhost_port", Origin, "http://localhost:3000", "https://-invalid.com", "must be a valid origin"},
+		{"Origin_max_length", Origin, origin255, origin255 + "a", "must be a valid origin"},
+	}
+
+	for _, test := range tests {
+		err := test.rule.Validate("")
+		assert.Nil(t, err, test.tag)
+		err = test.rule.Validate(test.valid)
+		assert.Nil(t, err, test.tag)
+		err = test.rule.Validate(&test.valid)
+		assert.Nil(t, err, test.tag)
+		err = test.rule.Validate(test.invalid)
+		assertError(t, test.err, err, test.tag)
+		err = test.rule.Validate(&test.invalid)
+		assertError(t, test.err, err, test.tag)
+	}
+}
+
+func TestCurrencyCode_ISO4217(t *testing.T) {
+	tests := []struct {
+		tag   string
+		value string
+		err   string
+	}{
+		// active codes added after govalidator's ISO4217List went stale (#206)
+		{"VES_valid", "VES", ""},
+		{"VED_valid", "VED", ""},
+		{"MRU_valid", "MRU", ""},
+		{"SLE_valid", "SLE", ""},
+		{"XCG_valid", "XCG", ""},
+		{"ZWG_valid", "ZWG", ""},
+		// withdrawn / never-valid codes must still be rejected
+		{"USS_withdrawn", "USS", "must be valid ISO 4217 currency code"},
+		{"ANG_withdrawn", "ANG", "must be valid ISO 4217 currency code"},
+		{"BGN_withdrawn", "BGN", "must be valid ISO 4217 currency code"},
+		{"XYZ_unknown", "XYZ", "must be valid ISO 4217 currency code"},
+	}
+	for _, test := range tests {
+		err := CurrencyCode.Validate(test.value)
+		assertError(t, test.err, err, test.tag)
+	}
+}
+
+func TestLatitudeLongitude_Numeric(t *testing.T) {
+	tests := []struct {
+		tag   string
+		rule  validation.Rule
+		value interface{}
+		err   string
+	}{
+		{"Latitude_float64_valid", Latitude, float64(45.5), ""},
+		{"Latitude_float64_boundary", Latitude, float64(90), ""},
+		{"Latitude_float64_invalid", Latitude, float64(90.1), "must be a valid latitude"},
+		{"Latitude_float32_valid", Latitude, float32(-90), ""},
+		{"Latitude_float32_invalid", Latitude, float32(-90.1), "must be a valid latitude"},
+		{"Longitude_float64_valid", Longitude, float64(-122.4), ""},
+		{"Longitude_float64_boundary", Longitude, float64(180), ""},
+		{"Longitude_float64_invalid", Longitude, float64(180.1), "must be a valid longitude"},
+		{"Longitude_float32_valid", Longitude, float32(180), ""},
+		{"Latitude_bytes_valid", Latitude, []byte("45.5"), ""},
+		{"Latitude_bytes_invalid", Latitude, []byte("abc"), "must be a valid latitude"},
+		{"Longitude_int_valid", Longitude, 45, ""},
+		{"Longitude_int_invalid", Longitude, 200, "must be a valid longitude"},
+		{"Longitude_int8_valid", Longitude, int8(-90), ""},
+		{"Latitude_uint_valid", Latitude, uint(90), ""},
+		{"Latitude_uint_invalid", Latitude, uint(91), "must be a valid latitude"},
+		{"Longitude_wrong_type", Longitude, true, "must be either a string or byte slice"},
+	}
+
+	for _, test := range tests {
+		err := test.rule.Validate(test.value)
+		assertError(t, test.err, err, test.tag)
+	}
+}
+
+func TestLatitudeLongitude_Error(t *testing.T) {
+	r := Latitude.Error("bad lat")
+	err := r.Validate(float64(100))
+	if assert.NotNil(t, err) {
+		assert.Equal(t, "bad lat", err.Error())
+	}
+
+	r2 := Longitude.ErrorObject(validation.NewError("code", "bad lng"))
+	err2 := r2.Validate(float64(200))
+	if assert.NotNil(t, err2) {
+		assert.Equal(t, "bad lng", err2.Error())
+		assert.Equal(t, "code", err2.(validation.Error).Code())
+	}
+}
+
+type geoPosition struct {
+	Latitude  float32
+	Longitude float32
+}
+
+func TestLatitudeLongitude_StructField(t *testing.T) {
+	g := geoPosition{Latitude: 45.5, Longitude: 200}
+	err := validation.ValidateStruct(&g,
+		validation.Field(&g.Latitude, validation.Required, Latitude),
+		validation.Field(&g.Longitude, validation.Required, Longitude),
+	)
+	if assert.NotNil(t, err) {
+		assert.Equal(t, "Longitude: must be a valid longitude.", err.Error())
+	}
+
+	g2 := geoPosition{Latitude: 45.5, Longitude: 100}
+	assert.Nil(t, validation.ValidateStruct(&g2,
+		validation.Field(&g2.Latitude, validation.Required, Latitude),
+		validation.Field(&g2.Longitude, validation.Required, Longitude),
+	))
+}
+
+func assertError(t *testing.T, expected string, err error, tag string) {
+	if expected == "" {
+		assert.Nil(t, err, tag)
+	} else if assert.NotNil(t, err, tag) {
+		assert.Equal(t, expected, err.Error(), tag)
+	}
+}
+
+// String coordinates must validate exactly as with govalidator's patterns up to v4.4.1:
+// strconv.ParseFloat syntax (exponents, hex, NaN, Inf) is not accepted.
+func TestLatitudeLongitude_StringsAsV441(t *testing.T) {
+	inputs := []string{
+		"0", "-0", "+0", "00", "45", "45.5", "-45.5", "+45.5", "89.999999", "90", "90.0", "90.000", "90.1", "-90", "-90.1",
+		"179.9", "180", "180.0", "180.1", "-180", "181", "1000",
+		"NaN", "nan", "Inf", "+Inf", "-Inf", "infinity", "1e1", "1E1", "4.5e1", "0x1p-2", "0x10",
+		"45.", ".5", "-.5", " 45", "45 ", "4_5", "45,5", "--45", "abc",
+	}
+	for _, s := range inputs {
+		assert.Equal(t, govalidator.IsLatitude(s), Latitude.Validate(s) == nil, "Latitude %q", s)
+		assert.Equal(t, govalidator.IsLongitude(s), Longitude.Validate(s) == nil, "Longitude %q", s)
+		assert.Equal(t, govalidator.IsLatitude(s), Latitude.Validate([]byte(s)) == nil, "Latitude []byte %q", s)
+	}
+}
+
+func TestLatitudeLongitude_NonFinite(t *testing.T) {
+	for _, v := range []interface{}{math.NaN(), math.Inf(1), math.Inf(-1), float32(math.NaN()), float32(math.Inf(1))} {
+		assert.EqualError(t, Latitude.Validate(v), "must be a valid latitude", "Latitude %v", v)
+		assert.EqualError(t, Longitude.Validate(v), "must be a valid longitude", "Longitude %v", v)
+	}
+}
+
+func TestLatitudeLongitude_CustomErrorKeepsNumbers(t *testing.T) {
+	r := Latitude.Error("bad lat")
+	assert.NoError(t, r.Validate(45.5))
+	assert.EqualError(t, r.Validate(91.0), "bad lat")
+	assert.EqualError(t, r.Validate("NaN"), "bad lat")
+
+	type degrees float64
+	assert.NoError(t, Longitude.Validate(degrees(-122.4)), "named float type")
+	assert.EqualError(t, Longitude.Validate(degrees(181)), "must be a valid longitude", "named float type")
+}
