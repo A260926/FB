@@ -85,6 +85,9 @@ func (r *Router) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	if err := c.Next(); err != nil {
 		r.handleError(c, err)
 	}
+	// Commit any buffered response transaction only after the whole chain
+	// (including router-level error handling) has settled.
+	c.CommitBufferedResponse()
 	r.pool.Put(c)
 }
 
@@ -125,6 +128,13 @@ func (r *Router) Find(method, path string) (handlers []Handler, params map[strin
 
 // handleError is the error handler for handling any unhandled errors.
 func (r *Router) handleError(c *Context, err error) {
+	// When the negotiated-response feature has staged a transaction, render
+	// the error as a negotiated status/message document instead of the
+	// legacy plain-text response.
+	if c.BufferedResponseActive() {
+		c.ComposeError(err)
+		return
+	}
 	if httpError, ok := err.(HTTPError); ok {
 		http.Error(c.Response, httpError.Error(), httpError.StatusCode())
 	} else {

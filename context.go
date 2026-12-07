@@ -19,6 +19,7 @@ type Context struct {
 	index    int                    // the index of the currently executing handler in handlers
 	handlers []Handler              // the handlers associated with the current route
 	writer   DataWriter
+	tx       *responseTransaction // active buffered response transaction, if any
 }
 
 // NewContext creates a new Context object with the given response, request, and the handlers.
@@ -194,6 +195,7 @@ func (c *Context) init(response http.ResponseWriter, request *http.Request) {
 	c.data = nil
 	c.index = -1
 	c.writer = DefaultDataWriter
+	c.tx = nil
 }
 
 func getContentType(req *http.Request) string {

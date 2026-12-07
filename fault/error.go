@@ -56,6 +56,15 @@ func ErrorHandler(logf LogFunc, errorf ...ConvertErrorFunc) routing.Handler {
 // If the error implements HTTPError, it will set the HTTP status as the result of the StatusCode() call of the error.
 // Otherwise, the HTTP status will be set as http.StatusInternalServerError.
 func writeError(c *routing.Context, err error) {
+	// With the negotiated-response feature active, the response is buffered
+	// and must be recomposed as a negotiated status/message document,
+	// discarding any staged success fragments. This keeps ErrorHandler and
+	// Recovery output identical regardless of their position relative to
+	// the negotiated-response middleware.
+	if c.BufferedResponseActive() {
+		c.ComposeError(err)
+		return
+	}
 	if httpError, ok := err.(routing.HTTPError); ok {
 		c.Response.WriteHeader(httpError.StatusCode())
 	} else {
