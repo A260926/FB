@@ -1,0 +1,6 @@
+{
+  "repo": "go-resty/resty",
+  "commit": "884689b629453cb9d5d279663c70303ed98aa8cc",
+  "license": "MIT",
+  "acquisition": "public git clone; source files copied byte-for-byte; upstream tests not adopted as baseline"
+}
