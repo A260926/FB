@@ -193,6 +193,12 @@ interface SortableStopEventData extends SortableEventData {
   newIndex: number;
   oldContainer: HTMLElement;
   newContainer: HTMLElement;
+  /**
+   * True when the session ended via cancellation (Escape, `cancel()` or
+   * `destroy()`); the reported `newIndex`/`newContainer` then describe the
+   * restored position.
+   */
+  cancelled?: boolean;
 }
 
 /**
@@ -242,5 +248,16 @@ export class SortableStopEvent extends SortableEvent<SortableStopEventData> {
    */
   get newContainer() {
     return this.data.newContainer;
+  }
+
+  /**
+   * Whether the sortable session was cancelled (and the source restored to
+   * its start container/sibling position)
+   * @property cancelled
+   * @type {Boolean}
+   * @readonly
+   */
+  get cancelled() {
+    return Boolean(this.data.cancelled);
   }
 }

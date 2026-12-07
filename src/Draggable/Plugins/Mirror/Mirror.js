@@ -132,6 +132,13 @@ export default class Mirror extends AbstractPlugin {
       return;
     }
 
+    // Keyboard sessions drag the original node directly and must never create
+    // a mirror clone (which would duplicate the item subtree / its id and
+    // replace the focused handle).
+    if (dragEvent.sensorEvent && dragEvent.sensorEvent.keyboard) {
+      return;
+    }
+
     if ('ontouchstart' in window) {
       document.addEventListener('scroll', this[onScroll], true);
     }

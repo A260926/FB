@@ -8,6 +8,20 @@ interface SensorEventData {
   originalSource: HTMLElement;
   originalEvent?: Event;
   pressure?: number;
+  /**
+   * True when the event is driven by the KeyboardSensor. Keyboard sessions
+   * manipulate the original source node directly instead of a clone preview.
+   */
+  keyboard?: boolean;
+  /**
+   * True when a keyboard stop represents a cancellation (Escape or an explicit
+   * cancel/destroy during a keyboard session) rather than a commit.
+   */
+  cancelled?: boolean;
+  /**
+   * Explicit destination container for a keyboard cross-container move.
+   */
+  overContainer?: HTMLElement;
 }
 
 /**
@@ -86,6 +100,36 @@ export class SensorEvent extends AbstractEvent<SensorEventData> {
    */
   get pressure() {
     return this.data.pressure;
+  }
+
+  /**
+   * Whether this sensor event originates from a keyboard session
+   * @property keyboard
+   * @type {Boolean}
+   * @readonly
+   */
+  get keyboard() {
+    return Boolean(this.data.keyboard);
+  }
+
+  /**
+   * Whether this keyboard stop event is a cancellation
+   * @property cancelled
+   * @type {Boolean}
+   * @readonly
+   */
+  get cancelled() {
+    return Boolean(this.data.cancelled);
+  }
+
+  /**
+   * Explicit over container for keyboard cross-container moves
+   * @property overContainer
+   * @type {HTMLElement}
+   * @readonly
+   */
+  get overContainer() {
+    return this.data.overContainer;
   }
 }
 

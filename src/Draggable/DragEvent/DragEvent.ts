@@ -12,6 +12,11 @@ export interface DragEventData {
   mirror: HTMLElement;
   sourceContainer: HTMLElement;
   sensorEvent: SensorEvent;
+  /**
+   * Whether the drag stop represents a cancelled keyboard session
+   * @type {Boolean}
+   */
+  cancelled?: boolean;
 }
 
 /**
@@ -298,6 +303,17 @@ export class DragPressureEvent extends DragEvent<DragPressureEventData> {
 export class DragStopEvent extends DragEvent<DragEventData> {
   static type = 'drag:stop';
   static cancelable = true;
+
+  /**
+   * Whether the drag stop was triggered as a cancellation (keyboard Escape,
+   * `draggable.cancel()` or `destroy()` during a keyboard session)
+   * @property cancelled
+   * @type {Boolean}
+   * @readonly
+   */
+  get cancelled() {
+    return Boolean(this.data.cancelled);
+  }
 }
 
 /**

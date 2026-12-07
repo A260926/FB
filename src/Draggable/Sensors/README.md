@@ -7,5 +7,6 @@ events. Sensors abstract the browser API away for Draggable, so it's easier to f
 
 - [DragSensor](DragSensor)
 - [ForceTouchSensor](ForceTouchSensor)
+- [KeyboardSensor](KeyboardSensor) (opt-in via the `sensors` option)
 - [MouseSensor](MouseSensor)
 - [TouchSensor](TouchSensor)

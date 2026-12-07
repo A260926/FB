@@ -1,4 +1,40 @@
-<!doctype html><meta charset="utf-8"><title>Draggable browser checks</title>
-<style>body{font:16px system-ui;margin:2em}#fixture{display:flex;gap:30px}ul{min-width:160px;min-height:120px;border:1px solid #aaa;padding:15px}li{padding:8px;list-style:none;border:1px solid #ddd}pre{white-space:pre-wrap}button{padding:6px}</style>
-<h1>Draggable 列表</h1><p>运行结果和鼠标排序示例。实现 KeyboardSensor 后，可把它加入示例的 sensors。</p><main id="fixture"></main><pre id="results">RUNNING</pre><section id="demo"></section><pre id="actions"></pre>
-<script src="bundle.js"></script><script src="browser-case.js"></script><script src="demo.js"></script>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Draggable 键盘排序检查</title>
+<style>
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:2em;color:#1f2328}
+h1{font-size:1.5em;margin:0 0 .4em}
+h2{font-size:1.15em;margin:1.4em 0 .4em}
+p{margin:.4em 0}
+#fixture{display:flex;gap:30px;flex-wrap:wrap}
+#demo{margin-top:1.5em;border-top:1px solid #e5e7eb;padding-top:1em}
+ul{min-width:160px;min-height:120px;border:1px solid #aaa;padding:15px;margin:0}
+li{padding:8px;list-style:none;border:1px solid #ddd;margin-bottom:6px;background:#fff}
+pre{white-space:pre-wrap;background:#f6f8fa;border:1px solid #e5e7eb;border-radius:6px;padding:10px;font-size:12px}
+button{padding:6px 10px;font:inherit;cursor:grab}
+button:active{cursor:grabbing}
+kbd{display:inline-block;min-width:1.4em;padding:1px 6px;border:1px solid #bbb;border-bottom-width:2px;border-radius:4px;background:#f3f4f6;font:12px/1.4 ui-monospace,monospace;text-align:center}
+.hint{color:#57606a;font-size:.92em;max-width:900px}
+.demo-board{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;margin:10px 0}
+.demo-list{min-width:190px;border:1px solid #9aa4b2;border-radius:8px;background:#fbfcfd}
+.demo-list--empty{border-style:dashed;display:flex;align-items:center;justify-content:center;color:#8a94a6}
+.demo-empty-hint{border:none;background:transparent;color:#8a94a6;margin:0}
+.demo-item{border-radius:6px;transition:box-shadow .12s ease,border-color .12s ease}
+.demo-handle{border:1px solid #d0d7de;border-radius:6px;background:#fff;width:100%;text-align:left}
+.demo-handle:focus-visible,.kb-handle:focus-visible{outline:3px solid #2f6feb;outline-offset:2px}
+.demo-input{margin-left:8px;padding:3px 6px;font:inherit;font-size:.85em}
+.draggable-source--is-dragging{outline:3px solid #2f6feb;outline-offset:2px;box-shadow:0 6px 18px rgba(31,35,40,.18)}
+.draggable--over{border-color:#2f6feb!important;box-shadow:inset 0 0 0 2px rgba(47,111,235,.35)}
+.draggable-container--over{border-color:#2f6feb!important;background:#eef4ff}
+.draggable-mirror{opacity:.85}
+#actions{max-height:220px;overflow:auto}
+#results{margin-top:1.5em}
+</style>
+<h1>Shopify Draggable · KeyboardSensor 列表重排</h1>
+<p class="hint">上方 <code>#fixture</code> 由 <code>support/browser-case.js</code> 自动执行真实 DOM / 焦点 / KeyboardEvent 断言（鼠标回归 + 键盘同列表、空列表、拒绝、提交、撤回、回调重入与再次排序）。运行 <code>node support/dom-baseline.mjs</code> 检查离线 DOM 基线，运行 <code>node support/run.mjs</code> 在真实 Chrome 中执行全部断言，<code>node support/run.mjs --serve</code> 可在 127.0.0.1:4173 打开本页手动体验。</p>
+<main id="fixture"></main>
+<pre id="results">RUNNING</pre>
+<section id="demo"></section>
+<pre id="actions"></pre>
+<script src="bundle.js"></script>
+<script src="browser-case.js"></script>
+<script src="demo.js"></script>
+</html>

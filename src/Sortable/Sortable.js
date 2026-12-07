@@ -135,11 +135,16 @@ export default class Sortable extends Draggable {
       this.options.draggable,
     );
 
+    // In keyboard direct mode `source` is the original node itself, so it must
+    // stay in the indexed list. In clone-preview (mouse/touch) mode the hidden
+    // original is excluded while the clone `source` remains.
+    const directSource = this.source === this.originalSource;
+
     return [...allSortableElements].filter((childElement) => {
       return (
-        childElement !== this.originalSource &&
         childElement !== this.mirror &&
-        childElement.parentNode === container
+        childElement.parentNode === container &&
+        (directSource || childElement !== this.originalSource)
       );
     });
   }
@@ -188,7 +193,11 @@ export default class Sortable extends Draggable {
 
     this.trigger(sortableSortEvent);
 
-    if (sortableSortEvent.canceled()) {
+    // A `sortable:sort` listener may synchronously call `cancel()` or
+    // `destroy()`, which ends the drag (and emits `sortable:stop`) before
+    // this handler resumes. Never move or emit `sortable:sorted` after
+    // teardown; the stop must be the single terminal event.
+    if (sortableSortEvent.canceled() || !this.dragging) {
       return;
     }
 
@@ -235,7 +244,7 @@ export default class Sortable extends Draggable {
 
     this.trigger(sortableSortEvent);
 
-    if (sortableSortEvent.canceled()) {
+    if (sortableSortEvent.canceled() || !this.dragging) {
       return;
     }
 
@@ -272,6 +281,7 @@ export default class Sortable extends Draggable {
       newIndex: this.index(event.source),
       oldContainer: this.startContainer,
       newContainer: event.source.parentNode,
+      cancelled: Boolean(event.cancelled),
     });
 
     this.trigger(sortableStopEvent);
