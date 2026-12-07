@@ -69,14 +69,93 @@ func (g *Group) Handle(meth string, path string, handler HandlerFunc) {
 	node.setHandler(meth, &routeHandler{
 		fn:     g.wrap(handler),
 		params: params,
+		route:  path,
 	})
 
 	if node.handlerMap.notAllowed == nil {
 		node.handlerMap.notAllowed = &routeHandler{
 			fn:     g.wrap(g.router.methodNotAllowedHandler),
 			params: params,
+			route:  path,
 		}
 	}
+}
+
+// HandleMedia registers a media-variant handler for the given method and path
+// shape. Unlike Handle, the same method and path shape may be registered
+// multiple times as long as the normalized (consumes, produces) pair differs.
+//
+// At request time the routing tree first selects the path using the regular
+// path and method priority; the candidates of that path+method are then
+// filtered by the request Content-Type (consumes) and selected by the Accept
+// header (produces). Only the winning candidate's own group middleware and
+// handler are executed, and its own route pattern and parameter names are
+// exposed through Request.Route and Params.
+//
+// consumes supports exact media types, type/* and */*; produces must be an
+// exact media type. Neither declaration may carry media parameters. Invalid
+// declarations, duplicate normalized pairs, and mixing Handle/HandleMedia on
+// the same path shape and method panic at registration time.
+func (g *Group) HandleMedia(meth string, path string, consumes string, produces string, handler HandlerFunc) {
+	g.router.mu.Lock()
+	defer g.router.mu.Unlock()
+
+	checkPath(path)
+
+	consume, err := parseConsumes(consumes)
+	if err != nil {
+		panic(fmt.Errorf("bunrouter: invalid consumes media range %q: %w", consumes, err))
+	}
+	produce, err := parseProduces(produces)
+	if err != nil {
+		panic(fmt.Errorf("bunrouter: invalid produces media type %q: %w", produces, err))
+	}
+
+	fullPath := g.path + path
+	if fullPath == "" {
+		panic("path can't be empty")
+	}
+
+	node, params := g.router.tree.addRoute(fullPath)
+
+	var marker *routeHandler
+	if node.handlerMap != nil {
+		marker = node.handlerMap.Get(meth)
+	}
+
+	if marker != nil {
+		if len(marker.media) == 0 {
+			panic(fmt.Errorf("route %q already handles %s with Handle; mixing Handle and HandleMedia on the same path shape and method is not allowed", node.route, meth))
+		}
+		for _, candidate := range marker.media {
+			if candidate.consumes == consume && candidate.produces == produce {
+				panic(fmt.Errorf("route %q for %s already registers media pair consumes=%s produces=%s", fullPath, meth, consume.canonical(), produce.canonical()))
+			}
+		}
+	} else {
+		marker = &routeHandler{}
+		node.setHandler(meth, marker)
+
+		if node.handlerMap.notAllowed == nil {
+			node.handlerMap.notAllowed = &routeHandler{
+				fn:     g.wrap(g.router.methodNotAllowedHandler),
+				params: params,
+				route:  fullPath,
+			}
+		}
+	}
+
+	candidate := &mediaCandidate{
+		rh: &routeHandler{
+			fn:     g.wrap(handler),
+			params: params,
+			route:  fullPath,
+		},
+		consumes: consume,
+		produces: produce,
+		order:    len(marker.media),
+	}
+	marker.media = append(marker.media, candidate)
 }
 
 // Syntactic sugar for Handle("GET", path, handler)

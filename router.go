@@ -80,6 +80,14 @@ func (r *Router) lookup(w http.ResponseWriter, req *http.Request) (HandlerFunc, 
 		handler = node.handlerMap.notAllowed
 	}
 
+	// A media slot marker carries the candidates for this path+method. The
+	// tree has already selected the path with its usual priority; media
+	// negotiation only chooses inside this slot and never falls back to
+	// lower-priority path nodes.
+	if len(handler.media) > 0 {
+		return dispatchMedia(w, req, node, handler, path, wildcardLen)
+	}
+
 	return handler.fn, Params{
 		node:        node,
 		handler:     handler,

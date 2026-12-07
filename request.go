@@ -173,8 +173,14 @@ func (ps Params) IsZero() bool {
 	return ps.node == nil
 }
 
-// Route returns the route pattern that matched the request.
+// Route returns the route pattern that matched the request. For media routes
+// it is the selected candidate's own pattern, so candidates sharing one tree
+// node (such as /items/:id and /items/:slug) do not borrow each other's
+// template.
 func (ps Params) Route() string {
+	if ps.handler != nil && ps.handler.route != "" {
+		return ps.handler.route
+	}
 	if ps.node != nil {
 		return ps.node.route
 	}

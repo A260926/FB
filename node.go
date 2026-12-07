@@ -347,6 +347,17 @@ type handlerMap struct {
 type routeHandler struct {
 	fn     HandlerFunc
 	params map[string]int // param name => param position
+
+	// route is the registered pattern for this handler, including the group
+	// prefix. Media candidates carry their own pattern so that two candidates
+	// sharing one tree node (for example /items/:id and /items/:slug) report
+	// their own Route() and parameter names.
+	route string
+
+	// media is non-empty for the per-method slot marker created by
+	// Group.HandleMedia. The marker itself is never executed; Router.lookup
+	// negotiates among these candidates instead of calling fn.
+	media []*mediaCandidate
 }
 
 func newHandlerMap() *handlerMap {
