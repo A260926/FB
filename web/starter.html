@@ -1,0 +1,1 @@
+<!doctype html><meta charset="utf-8"><title>只读输入材料</title><h1>原始场景输入</h1><pre id="input"></pre><script>fetch("/input").then(r=>r.json()).then(x=>document.querySelector("#input").textContent=JSON.stringify(x,null,2))</script>

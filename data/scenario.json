@@ -1,0 +1,66 @@
+{
+  "provenance": "人工构造的公开合成输入",
+  "keys": "ab",
+  "k": 3,
+  "dictionary": [
+    {
+      "id": "a-shan",
+      "code": "a",
+      "text": "山",
+      "cost": 1
+    },
+    {
+      "id": "a-jiang",
+      "code": "a",
+      "text": "江",
+      "cost": 1
+    },
+    {
+      "id": "b-he",
+      "code": "b",
+      "text": "河",
+      "cost": 1
+    },
+    {
+      "id": "ab-shanhe",
+      "code": "ab",
+      "text": "山河",
+      "cost": 3
+    },
+    {
+      "id": "ab-jihe",
+      "code": "ab",
+      "text": "江河",
+      "cost": 5
+    },
+    {
+      "id": "ab-hai",
+      "code": "ab",
+      "text": "海",
+      "cost": 4
+    }
+  ],
+  "bigrams": [
+    {
+      "previous": "<s>",
+      "next": "山",
+      "cost": 0
+    },
+    {
+      "previous": "<s>",
+      "next": "江",
+      "cost": 0
+    },
+    {
+      "previous": "山",
+      "next": "河",
+      "cost": 0
+    },
+    {
+      "previous": "江",
+      "next": "河",
+      "cost": 2
+    }
+  ],
+  "defaultBigram": 0
+}
