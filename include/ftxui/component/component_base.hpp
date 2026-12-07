@@ -109,6 +109,10 @@ class FTXUI_EXPORT(COMPONENT) ComponentBase {
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
+
+  // Revoke App mouse captures owned by components in the subtree rooted at
+  // |detached|. Defined in component.cpp together with the capture hub.
+  static void RevokeMouseCapturesInSubtree(ComponentBase* detached);
 };
 
 }  // namespace ftxui

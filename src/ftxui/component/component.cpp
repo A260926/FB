@@ -14,6 +14,7 @@
 #include "ftxui/component/component.hpp"
 #include "ftxui/component/component_base.hpp"  // for ComponentBase, Components
 #include "ftxui/component/event.hpp"           // for Event
+#include "ftxui/component/mouse_capture.hpp"  // for MouseCaptureHub, MouseCaptureToken, ...
 #include "ftxui/dom/elements.hpp"              // for text, Element
 #include "ftxui/dom/node.hpp"                  // for Node, Elements
 #include "ftxui/screen/box.hpp"                // for Box
@@ -32,6 +33,11 @@ struct ComponentBase::Impl {
   Components children;
   ComponentBase* parent = nullptr;
   bool in_render = false;
+
+  // The App capture hub this component last acquired a component-bound token
+  // from. It is only used to notify the hub when the component's subtree is
+  // detached; the hub never holds a strong reference back to the component.
+  std::shared_ptr<MouseCaptureHub> mouse_hub;
 };
 
 ComponentBase::ComponentBase() : impl_(std::make_unique<Impl>()) {}
@@ -94,6 +100,34 @@ void ComponentBase::Add(Component child) {
   impl_->children.push_back(std::move(child));
 }
 
+/// @brief Revoke every component-bound mouse capture whose owner lives in the
+/// subtree rooted at |detached|. Called before the parent/child links are
+/// modified, so the parent chains used to locate the owner are still intact.
+///
+/// This keeps capture ownership tied to the component tree: Detach(),
+/// DetachAllChildren() (which detaches each child) and Add() (which detaches
+/// the re-hung child first) all route through ComponentBase::Detach.
+void ComponentBase::RevokeMouseCapturesInSubtree(ComponentBase* detached) {
+  std::vector<std::shared_ptr<MouseCaptureHub>> hubs;
+  auto collect_hubs = [&](auto&& self, ComponentBase* node) -> void {
+    if (node->impl_->mouse_hub) {
+      hubs.push_back(node->impl_->mouse_hub);
+    }
+    for (const Component& child : node->impl_->children) {
+      self(self, child.get());
+    }
+  };
+  collect_hubs(collect_hubs, detached);
+
+  for (const std::shared_ptr<MouseCaptureHub>& hub : hubs) {
+    if (hub->owner != nullptr && IsComponentInTree(hub->owner, detached)) {
+      // Bumping the generation invalidates every token still outstanding, so
+      // an old token destroyed later can never release a newer capture.
+      hub->Revoke();
+    }
+  }
+}
+
 /// @brief Detach this child from its parent.
 /// @see Detach
 /// @see Parent
@@ -101,6 +135,7 @@ void ComponentBase::Detach() {
   if (impl_->parent == nullptr) {
     return;
   }
+  RevokeMouseCapturesInSubtree(this);
   auto it = std::find_if(std::begin(impl_->parent->impl_->children),  // NOLINT
                          std::end(impl_->parent->impl_->children),    //
                          [this](const Component& that) {              //
@@ -250,11 +285,39 @@ void ComponentBase::TakeFocus() {
 
 /// @brief Take the CapturedMouse if available. There is only one component of
 /// them. It represents a component taking priority over others.
+///
+/// When |event| is delivered through an App dispatch (the App sets a dispatch
+/// session on it), the token is bound to this component: while it is alive,
+/// the App routes every subsequent mouse event directly to this component's
+/// OnEvent, bypassing the root, ancestors and siblings. The grant only succeeds
+/// for a mouse event of the current dispatch whose receiver still belongs to
+/// the dispatch root. The token shares the App's exclusive lock with
+/// App::CaptureMouse()'s anonymous tokens.
+///
+/// Events dispatched directly on a component tree without an App keep the
+/// historical component-local token behavior.
 /// @param event The event
 CapturedMouse ComponentBase::CaptureMouse(const Event& event) {  // NOLINT
+  if (event.dispatch_) {
+    const MouseDispatchSession& session = *event.dispatch_;
+    if (event.is_mouse() && session.hub &&
+        IsComponentInTree(this, session.root)) {
+      const std::uint64_t generation = session.hub->Grant(this, session.root);
+      if (generation != 0) {
+        impl_->mouse_hub = session.hub;
+        return std::make_unique<MouseCaptureToken>(session.hub, generation);
+      }
+    }
+    // The exclusive lock is held (possibly by the same component), the event is
+    // not a mouse event of this dispatch, or the component is no longer part
+    // of the dispatch root: no token.
+    return nullptr;
+  }
+
   if (event.screen_) {
     return event.screen_->CaptureMouse();
   }
+
   return std::make_unique<CaptureMouseImpl>();
 }
 

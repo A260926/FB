@@ -31,6 +31,7 @@
 #include "ftxui/component/component_base.hpp"  // for ComponentBase
 #include "ftxui/component/event.hpp"           // for Event
 #include "ftxui/component/loop.hpp"            // for Loop
+#include "ftxui/component/mouse_capture.hpp"  // for MouseCaptureHub, MouseCaptureToken, MouseDispatchSession, ...
 #include "ftxui/component/multi_receiver_buffer.hpp"
 #include "ftxui/component/task_runner.hpp"
 #include "ftxui/component/terminal_input_parser.hpp"  // for TerminalInputParser
@@ -131,7 +132,14 @@ struct App::Internal {
   int cursor_y_ = 1;
 
   std::uint64_t frame_count_ = 0;
-  bool mouse_captured = false;
+
+  // Shared exclusive mouse-capture state. Component-bound tokens (obtained via
+  // ComponentBase::CaptureMouse during an App dispatch) and anonymous tokens
+  // from App::CaptureMouse() share this one lock. The hub is shared with every
+  // outstanding token, so tokens outliving the App are safe to destroy.
+  std::shared_ptr<MouseCaptureHub> mouse_capture_hub =
+      std::make_shared<MouseCaptureHub>();
+
   bool previous_frame_resized_ = false;
 
   bool frame_valid_ = false;
@@ -382,20 +390,6 @@ std::string Reset(const std::vector<DECMode>& parameters) {
 std::string DeviceStatusReport(DSRMode ps) {
   return CSI + std::to_string(int(ps)) + "n";
 }
-
-class CapturedMouseImpl : public CapturedMouseInterface {
- public:
-  explicit CapturedMouseImpl(std::function<void(void)> callback)
-      : callback_(std::move(callback)) {}
-  ~CapturedMouseImpl() override { callback_(); }
-  CapturedMouseImpl(const CapturedMouseImpl&) = delete;
-  CapturedMouseImpl(CapturedMouseImpl&&) = delete;
-  CapturedMouseImpl& operator=(const CapturedMouseImpl&) = delete;
-  CapturedMouseImpl& operator=(CapturedMouseImpl&&) = delete;
-
- private:
-  std::function<void(void)> callback_;
-};
 
 #if !defined(_WIN32)
 std::atomic<int> g_signal_exit_count = 0;    // NOLINT
@@ -951,13 +945,17 @@ void App::Internal::HandleTask(Component component, Task& task) {
       }
 
       if (arg.is_mouse()) {
+        // Terminal-reported coordinates are relative to the cursor position
+        // reported by the terminal. Convert once, here, before the shared
+        // holder routing dispatches the event. App::DispatchEvent already
+        // receives App cell coordinates and must not apply this conversion.
         arg.mouse().x -= cursor_x_;
         arg.mouse().y -= cursor_y_;
       }
 
-      arg.screen_ = public_;
-
-      bool handled = component->OnEvent(arg);
+      // Shared holder-aware routing: a captured component receives the mouse
+      // event directly; otherwise the ordinary root dispatch runs.
+      bool handled = public_->RouteEvent(component, arg);
       handled = HandleSelection(handled, arg);
 
       if (arg == Event::CtrlC && (!handled || force_handle_ctrl_c_)) {
@@ -1668,12 +1666,65 @@ void App::RequestAnimationFrame() {
 }
 
 CapturedMouse App::CaptureMouse() {
-  if (internal_->mouse_captured) {
+  // Anonymous mutex token: it shares the exclusive lock with component-bound
+  // capture tokens but does not designate a routing receiver.
+  const std::uint64_t generation =
+      internal_->mouse_capture_hub->Grant(nullptr, nullptr);
+  if (generation == 0) {
     return nullptr;
   }
-  internal_->mouse_captured = true;
-  return std::make_unique<CapturedMouseImpl>(
-      [this] { internal_->mouse_captured = false; });
+  return std::make_unique<MouseCaptureToken>(internal_->mouse_capture_hub,
+                                            generation);
+}
+
+bool App::RouteEvent(const Component& root, Event& event) {
+  event.screen_ = this;
+
+  // Tag the event copies with this dispatch session so a component's
+  // CaptureMouse(event) can only acquire a capture tied to this exact dispatch
+  // and root.
+  auto session = std::make_shared<MouseDispatchSession>();
+  session->hub = internal_->mouse_capture_hub;
+  session->root = root.get();
+  event.dispatch_ = session;
+
+  MouseCaptureHub& hub = *internal_->mouse_capture_hub;
+
+  // A delivery against a different root invalidates a capture that belonged to
+  // a previous component tree.
+  if (hub.owner != nullptr && hub.capture_root != root.get()) {
+    hub.Revoke();
+  }
+
+  // Component-held capture: route mouse events to the owner's own OnEvent only.
+  // The decision is made once per event; if the owner returns false or releases
+  // its token inside the callback, the same event is never re-dispatched to the
+  // root, ancestors or siblings.
+  if (event.is_mouse() && hub.owner != nullptr) {
+    ComponentBase* owner = hub.owner;
+    if (IsComponentInTree(owner, root.get())) {
+      // Keep the receiver alive for the whole OnEvent call. A callback may
+      // detach and destroy its own branch; the raw hub pointer must not be
+      // dereferenced after the call anyway.
+      Component keep_alive = FindComponentKeepAlive(root, owner);
+      return owner->OnEvent(event);
+    }
+    // Stale owner (topology change not delivered through a Detach hook): revoke
+    // and fall through to the ordinary root dispatch for this event.
+    hub.Revoke();
+  }
+
+  return root->OnEvent(event);
+}
+
+void App::DispatchEvent(Component root, Event event) {
+  if (!root) {
+    return;
+  }
+  // Synchronous embedded entry. Coordinates are already App terminal-cell
+  // coordinates, so no cursor-offset conversion happens here; the PostEvent /
+  // Loop path performs its conversion before calling RouteEvent.
+  RouteEvent(root, event);
 }
 
 Closure App::WithRestoredIO(Closure fn) {

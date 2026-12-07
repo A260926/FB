@@ -134,6 +134,27 @@ class FTXUI_EXPORT(COMPONENT) App : public Screen {
   /// It will be executed later, after every other scheduled events.
   void PostEvent(Event event);
 
+  /// @brief Synchronously deliver one event to a component tree.
+  ///
+  /// This is the entry point for embedded clients that drive FTXUI from their
+  /// own event loop. Unlike @ref PostEvent, the event is dispatched immediately
+  /// on the calling thread: no terminal hooks are installed and no input is
+  /// waited for. Mouse coordinates must already be expressed in the App's
+  /// terminal-cell coordinate space (the same coordinates the App's Screen is
+  /// drawn in); no cursor-offset conversion is applied.
+  ///
+  /// Mouse events go through the same holder routing as @ref PostEvent and
+  /// @ref Loop processing: once a component obtains a capture token from a
+  /// mouse event delivered by this App, all later mouse events are delivered
+  /// only to that component's own `OnEvent`, without traversing the root,
+  /// ancestors or siblings and regardless of the cursor position. Keyboard and
+  /// other non-mouse events keep the ordinary root dispatch.
+  ///
+  /// Reentrant calls (from inside a component's `OnEvent`) are allowed and are
+  /// dispatched immediately; the component tree is only accessed on the calling
+  /// thread.
+  void DispatchEvent(Component root, Event event);
+
   /// @brief Add a task to the main loop.
   /// It will be executed later, after every other scheduled tasks.
   static void PostEventOrExecute(Closure closure);
@@ -153,7 +174,16 @@ class FTXUI_EXPORT(COMPONENT) App : public Screen {
 
   /// @brief Try to get the unique lock about being able to capture the mouse.
   /// @return A unique lock if the mouse is not already captured, otherwise a
-  /// null.
+  /// null token.
+  ///
+  /// This is the anonymous mutex token: it shares the single exclusive capture
+  /// lock with the component-bound tokens returned by
+  /// `ComponentBase::CaptureMouse` during an @ref DispatchEvent or Loop
+  /// delivery, but it does not designate a routing receiver. While this token
+  /// (or a component token) is alive, every other capture attempt fails. The
+  /// token releases the lock when it is destroyed; a token invalidated by a
+  /// topology change or superseded by a newer owner releases nothing when it
+  /// is destroyed late.
   CapturedMouse CaptureMouse();
 
   /// @brief Returns the content of the current selection.
@@ -194,6 +224,11 @@ class FTXUI_EXPORT(COMPONENT) App : public Screen {
   bool HasQuitted();
   void RunOnce(const Component& component);
   void RunOnceBlocking(Component component);
+
+  /// @brief Dispatch one event through the shared holder-aware routing used by
+  /// both @ref DispatchEvent and the PostEvent/Loop task path. Mouse
+  /// coordinates must already be converted to App cell coordinates.
+  bool RouteEvent(const Component& root, Event& event);
 
   void HandleTask(Component component, Task& task);
   bool HandleSelection(bool handled, Event event);

@@ -17,6 +17,7 @@ namespace ftxui {
 
 class App;
 class ComponentBase;
+struct MouseDispatchSession;
 
 /// @brief Represent an event. It can be key press event, a terminal resize, or
 /// more ...
@@ -307,6 +308,13 @@ struct FTXUI_EXPORT(COMPONENT) Event {
   std::shared_ptr<std::string> terminal_name_;
   std::shared_ptr<std::string> terminal_emulator_version_;
   std::shared_ptr<std::vector<int>> terminal_capabilities_;
+
+  // Set by App while delivering an event through the holder-routed dispatch
+  // path. It ties a ComponentBase::CaptureMouse(event) call to that exact App
+  // dispatch and root. Empty for events dispatched directly on a component
+  // tree without an App. The concrete type is internal to the component
+  // implementation (see src/ftxui/component/mouse_capture.hpp).
+  std::shared_ptr<MouseDispatchSession> dispatch_;
 };
 
 }  // namespace ftxui

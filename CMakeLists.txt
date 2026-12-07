@@ -142,6 +142,7 @@ add_library(component
   include/ftxui/component/screen_interactive.hpp
   include/ftxui/component/task.hpp
   include/ftxui/util/export.hpp
+  src/ftxui/component/mouse_capture.hpp
   src/ftxui/component/animation.cpp
   src/ftxui/component/button.cpp
   src/ftxui/component/catch_event.cpp
