@@ -1,0 +1,3 @@
+package main
+import("fmt";"strings";e "github.com/yuin/goldmark/v2/extension")
+func main(){s:=e.NewFootnoteSession("consumer",[]byte("A[^x]\n\n[^x]: note\n"));old:=s.Snapshot();if len(old.References)!=1{panic("missing reference")};next,err:=s.Apply([]e.FootnoteEdit{{Start:0,End:0,Text:[]byte("B[^x] ")}});if err!=nil{panic(err)};if len(next.References)!=2||next.References[1].AnchorID!=old.References[0].AnchorID||next.References[0].AnchorID==old.References[0].AnchorID||!strings.Contains(next.HTML,"note"){panic("reference identity not preserved")};fmt.Println("FOOTNOTE_CONSUMER old-anchor-preserved new-reference-distinct")}
