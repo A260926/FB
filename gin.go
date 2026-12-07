@@ -185,6 +185,13 @@ type Engine struct {
 	// ContextWithFallback enable fallback Context.Deadline(), Context.Done(), Context.Err() and Context.Value() when Context.Request.Context() is not nil.
 	ContextWithFallback bool
 
+	// MaxDispatchDepth caps how many Context.Dispatch calls may be active at the
+	// same time in one dispatch chain, which includes the two nested levels
+	// Dispatch is designed for. A value <= 0 selects defaultMaxDispatchDepth.
+	// Exceeding the limit makes Dispatch return an error wrapping
+	// ErrDispatchDepthExceeded.
+	MaxDispatchDepth int
+
 	delims           render.Delims
 	secureJSONPrefix string
 	HTMLRender       render.HTMLRender
@@ -706,32 +713,27 @@ func (engine *Engine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // HandleContext re-enters a context that has been rewritten.
 // This can be done by setting c.Request.URL.Path to your new target.
 // Disclaimer: You can loop yourself to deal with this, use wisely.
+//
+// HandleContext rewrites the Context in place: the re-entered route replaces
+// c.Params, c.FullPath, c.handlers and c.Errors. Use Context.Dispatch instead
+// when the sub-route must not disturb the calling handler's state.
 func (engine *Engine) HandleContext(c *Context) {
 	oldIndexValue := c.index
 	oldHandlers := c.handlers
+	oldDispatchState := c.dispatchState
 	c.reset()
 	engine.handleHTTPRequest(c)
 
 	c.index = oldIndexValue
 	c.handlers = oldHandlers
+	// reset() clears the dispatch chain; keep the chain so a later Dispatch
+	// still detects loops that include routes re-entered through HandleContext.
+	c.dispatchState = oldDispatchState
 }
 
 func (engine *Engine) handleHTTPRequest(c *Context) {
 	httpMethod := c.Request.Method
-	rPath := c.Request.URL.Path
-	unescape := false
-
-	if engine.UseEscapedPath {
-		rPath = c.Request.URL.EscapedPath()
-		unescape = engine.UnescapePathValues
-	} else if engine.UseRawPath && len(c.Request.URL.RawPath) > 0 {
-		rPath = c.Request.URL.RawPath
-		unescape = engine.UnescapePathValues
-	}
-
-	if engine.RemoveExtraSlash {
-		rPath = cleanPath(rPath)
-	}
+	rPath, unescape := engine.requestPathAndUnescape(c.Request)
 
 	// Find root of the tree for the given HTTP method
 	t := engine.trees
@@ -749,7 +751,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 			c.handlers = value.handlers
 			c.fullPath = value.fullPath
 			c.Next()
-			c.writermem.WriteHeaderNow()
+			c.Writer.WriteHeaderNow()
 			return
 		}
 		if httpMethod != http.MethodConnect && rPath != "/" {
@@ -767,18 +769,9 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 	if engine.HandleMethodNotAllowed && len(t) > 0 {
 		// According to RFC 7231 section 6.5.5, MUST generate an Allow header field in response
 		// containing a list of the target resource's currently supported methods.
-		allowed := make([]string, 0, len(t)-1)
-		for _, tree := range engine.trees {
-			if tree.method == httpMethod {
-				continue
-			}
-			if value := tree.root.getValue(rPath, nil, c.skippedNodes, unescape); value.handlers != nil {
-				allowed = append(allowed, tree.method)
-			}
-		}
-		if len(allowed) > 0 {
+		if allowed := engine.allowedMethods(httpMethod, rPath, unescape, c.skippedNodes); len(allowed) > 0 {
 			c.handlers = engine.allNoMethod
-			c.writermem.Header().Set("Allow", strings.Join(allowed, ", "))
+			c.Writer.Header().Set("Allow", strings.Join(allowed, ", "))
 			serveError(c, http.StatusMethodNotAllowed, default405Body)
 			return
 		}
@@ -788,23 +781,70 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 	serveError(c, http.StatusNotFound, default404Body)
 }
 
+// requestPathAndUnescape resolves the path used for route lookup according to
+// the engine's path options, along with whether wildcard values need unescaping.
+func (engine *Engine) requestPathAndUnescape(req *http.Request) (rPath string, unescape bool) {
+	rPath = req.URL.Path
+
+	if engine.UseEscapedPath {
+		rPath = req.URL.EscapedPath()
+		unescape = engine.UnescapePathValues
+	} else if engine.UseRawPath && len(req.URL.RawPath) > 0 {
+		rPath = req.URL.RawPath
+		unescape = engine.UnescapePathValues
+	}
+
+	if engine.RemoveExtraSlash {
+		rPath = cleanPath(rPath)
+	}
+	return rPath, unescape
+}
+
+// allowedMethods returns the methods registered for the given path, excluding
+// the requested one. It is shared by normal routing and by Context.Dispatch so
+// a sub-request answers 405 exactly like a top-level request would.
+func (engine *Engine) allowedMethods(httpMethod, rPath string, unescape bool, skippedNodes *[]skippedNode) []string {
+	allowed := make([]string, 0, len(engine.trees)-1)
+	for _, tree := range engine.trees {
+		if tree.method == httpMethod {
+			continue
+		}
+		if value := tree.root.getValue(rPath, nil, skippedNodes, unescape); value.handlers != nil {
+			allowed = append(allowed, tree.method)
+		}
+	}
+	return allowed
+}
+
+// maxDispatchDepth returns the configured dispatch nesting limit.
+func (engine *Engine) maxDispatchDepth() int {
+	if engine.MaxDispatchDepth > 0 {
+		return engine.MaxDispatchDepth
+	}
+	return defaultMaxDispatchDepth
+}
+
 var mimePlain = []string{MIMEPlain}
 
+// serveError runs the current chain (NoRoute/NoMethod) and fills in the
+// default error body when the chain did not write one. It is shared by top-level
+// routing and by dispatched sub-requests, so it must go through the
+// ResponseWriter interface rather than the root context's embedded writer.
 func serveError(c *Context, code int, defaultMessage []byte) {
-	c.writermem.status = code
+	c.Writer.WriteHeader(code)
 	c.Next()
-	if c.writermem.Written() {
+	if c.Writer.Written() {
 		return
 	}
-	if c.writermem.Status() == code {
-		c.writermem.Header()["Content-Type"] = mimePlain
+	if c.Writer.Status() == code {
+		c.Writer.Header()["Content-Type"] = mimePlain
 		_, err := c.Writer.Write(defaultMessage)
 		if err != nil {
 			debugPrint("cannot write message to writer during serve error: %v", err)
 		}
 		return
 	}
-	c.writermem.WriteHeaderNow()
+	c.Writer.WriteHeaderNow()
 }
 
 func redirectTrailingSlash(c *Context) {
@@ -857,5 +897,5 @@ func redirectRequest(c *Context) {
 	}
 	debugPrint("redirecting request %d: %s --> %s", code, rPath, rURL)
 	http.Redirect(c.Writer, req, rURL, code)
-	c.writermem.WriteHeaderNow()
+	c.Writer.WriteHeaderNow()
 }

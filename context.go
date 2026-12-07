@@ -72,6 +72,12 @@ type Context struct {
 	params       *Params
 	skippedNodes *[]skippedNode
 
+	// dispatchState is shared by all contexts of one internal sub-request
+	// chain (see Context.Dispatch). It is nil until the root context performs
+	// its first dispatch, and reset() clears it when a pooled context is reused
+	// for a brand new HTTP request.
+	dispatchState *dispatchState
+
 	// This mutex protects Keys map.
 	mu sync.RWMutex
 
@@ -113,6 +119,7 @@ func (c *Context) reset() {
 	c.queryCache = nil
 	c.formCache = nil
 	c.sameSite = 0
+	c.dispatchState = nil
 	*c.params = (*c.params)[:0]
 	*c.skippedNodes = (*c.skippedNodes)[:0]
 }

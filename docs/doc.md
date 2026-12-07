@@ -440,6 +440,45 @@ r.GET("/test2", func(c *gin.Context) {
 })
 ```
 
+`HandleContext` rewrites the calling context. To run another local route without
+disturbing the caller's Params, FullPath, handler index, Abort state or Errors,
+use `Dispatch`. It returns after the sub-route finishes so the parent handler
+can continue its own chain:
+
+```go
+r.GET("/parent/:id", func(c *gin.Context) {
+    // Runs /child/:id with its own Params and chain, then returns here.
+    res, err := c.Dispatch(http.MethodGet, "/child/"+c.Param("id"))
+    if err != nil {
+        c.AbortWithError(http.StatusInternalServerError, err)
+        return
+    }
+    if len(res.Errors) > 0 {
+        res.MergeErrors(c) // explicit: Dispatch never merges by itself
+    }
+    c.JSON(http.StatusOK, gin.H{"parent": c.Param("id")})
+})
+r.GET("/child/:id", func(c *gin.Context) {
+    c.Set("child", c.Param("id")) // never leaks into the parent's Keys
+    c.JSON(http.StatusOK, gin.H{"child": c.Param("id")})
+})
+```
+
+Notes on `Dispatch`:
+
+- The sub-route shares `c.Request` and its `Request.Context()` cancellation and
+  deadline, and shares the response writer. Once the child commits a response,
+  the parent sees `c.Writer.Written() == true` and cannot retract it.
+- `Keys` is a shallow snapshot: the child sees values set before the call, but
+  `Set`/`Delete` in the child do not affect the parent map. Values themselves
+  are not deep-copied.
+- `Dispatch` returns `*gin.DispatchResult` with the child's FullPath, Params,
+  Status, Written, Aborted and Errors. Child errors are returned only in that
+  struct; use `MergeErrors` to opt in to appending them to the parent.
+- Nesting is allowed up to `Engine.MaxDispatchDepth` (default 8). Re-dispatching
+  a URL that is already active on the chain returns `ErrDispatchLoop`, and
+  exceeding the depth returns `ErrDispatchDepthExceeded`.
+
 ## Middleware
 
 > Configure middleware for request processing, authentication, and error recovery.
