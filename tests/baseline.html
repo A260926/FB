@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><div id="editor"></div><pre id="result" data-status="pending"></pre><script type="module">
+import {mountRawEditor} from '/public/app.mjs';
+const result=document.querySelector('#result');
+try{const root=document.querySelector('#editor');const editor=await mountRawEditor(root);if(!editor.input.value.includes('merge -C '))throw new Error('todo not loaded');editor.input.value+='\n# browser change\n';root.querySelector('#save').click();for(let i=0;i<100&&!editor.status.textContent;i++)await new Promise(r=>setTimeout(r,10));const response=JSON.parse(editor.status.textContent);if(response.bytes!==new TextEncoder().encode(editor.input.value).length)throw new Error('save bytes');const state=await(await fetch('/api/session')).json();if(state.text!==editor.input.value)throw new Error('HTTP state');result.dataset.status='pass';result.textContent='loaded merge todo; real textarea edit; HTTP save byte assertion';}catch(e){result.dataset.status='fail';result.textContent=e.stack;}
+</script>

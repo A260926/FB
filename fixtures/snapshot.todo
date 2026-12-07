@@ -1,0 +1,10 @@
+label onto
+pick aaaaaaa First
+label before-fold
+fixup bbbbbbb Follow-up
+label after-fold
+reset before-fold
+pick ccccccc Side
+label side
+reset after-fold
+merge -C ddddddd side # Join side

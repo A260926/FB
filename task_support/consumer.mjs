@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';import {readFile,mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createServer} from 'node:http';
+import {openPlan} from '../src/plan.mjs';import {createHandler} from '../server.mjs';import {makeRepository,makeTodo,runTodo} from '../src/git-runner.mjs';
+const read=name=>readFile(new URL('../fixtures/'+name,import.meta.url),'utf8');
+const linear=await read('linear.todo');const s=openPlan(linear);let snap=s.snapshot();assert.deepEqual(snap.errors,[]);assert.equal(s.serialize(),linear);assert.deepEqual(snap.rows.map(r=>r.id),['L1','L2','L3','L4','L5']);
+assert.equal(snap.head,'N:L5');assert.deepEqual(snap.nodes.find(n=>n.id==='N:L3'),{id:'N:L3',parents:['onto'],sources:['L2','L3']});
+s.move(['L4'],'L2');assert.equal(s.snapshot().nodes.find(n=>n.id==='N:L2').parents[0],'N:L4');assert.equal(s.snapshot().rows[1].id,'L4');
+s.undo();assert.equal(s.serialize(),linear);s.redo();const before=s.serialize();assert.throws(()=>s.move(['L3'],null),e=>e.code==='FOLD_TARGET_CHANGED');assert.equal(s.serialize(),before);assert.equal(s.snapshot().canRedo,false);
+s.undo();assert.equal(s.snapshot().canRedo,true);assert.throws(()=>s.rename('L2','wrong'),e=>e.code==='INVALID_SELECTION');assert.equal(s.snapshot().canRedo,true);s.redo();
+const group=openPlan(linear);group.move(['L2','L3'],null);assert.deepEqual(group.snapshot().rows.map(r=>r.id),['L1','L4','L5','L2','L3']);assert.equal(group.snapshot().nodes.find(n=>n.id==='N:L3').parents[0],'N:L5');
+const branching=openPlan(await read('snapshot.todo'));snap=branching.snapshot();assert.deepEqual(snap.errors,[]);assert.equal(snap.labels['before-fold'],'N:L2');assert.equal(snap.labels['after-fold'],'N:L4');assert.deepEqual(snap.nodes.find(n=>n.id==='N:L2').sources,['L2']);assert.deepEqual(snap.nodes.find(n=>n.id==='N:L4').sources,['L2','L4']);assert.deepEqual(snap.nodes.find(n=>n.id==='N:L10').parents,['N:L4','N:L7']);
+branching.rename('L3','old-tip');assert.ok(branching.serialize().includes('reset old-tip'));assert.ok(branching.serialize().includes('# Join side'));branching.undo();assert.equal(branching.serialize(),await read('snapshot.todo'));
+const lossless='# topic untouched\r\n  p\taaaaaaa Topic # topic\r\nl topic\r\nt topic # topic note\r\nm -C bbbbbbb topic # topic merge';const loss=openPlan(lossless);assert.equal(loss.serialize(),lossless);loss.rename('L3','renamed');assert.equal(loss.serialize(),'# topic untouched\r\n  p\taaaaaaa Topic # topic\r\nl renamed\r\nt renamed # topic note\r\nm -C bbbbbbb renamed # topic merge');loss.undo();assert.equal(loss.serialize(),lossless);
+for(const [text,code] of [['reset missing\n','UNRESOLVED_LABEL'],['label x\nlabel x\n','DUP_LABEL'],['fixup aaaaaaa F\n','ORPHAN_FOLD'],['exec echo hi\n','UNSUPPORTED']]){const bad=openPlan(text);assert.equal(bad.snapshot().errors[0].code,code);assert.equal(bad.snapshot().text,text);assert.throws(()=>bad.serialize(),e=>e.code==='READ_ONLY');}
+const dir=await mkdtemp(join(tmpdir(),'target-git-'));
+try{
+ const o=makeRepository(join(dir,'objects'));const original=makeTodo(o);const session=openPlan(original);session.rename('L5','topic-tip');assert.ok(session.serialize().includes('reset topic-tip # return to topic'));
+ const result=runTodo(session.serialize());assert.equal(result.graph.length,4);assert.equal(result.files['alpha.txt'],'alpha\nfixed\n');assert.equal(result.graph[0].parents.length,2);const byId=new Map(result.graph.map(n=>[n.id,n]));assert.equal(byId.get(result.graph[0].parents[0]).subject,'Add tail');assert.equal(byId.get(result.graph[0].parents[1]).subject,'Add side');
+ const server=createServer(createHandler({session:openPlan(original),stateDir:join(dir,'saved')}));await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{const url='http://127.0.0.1:'+server.address().port;let response=await fetch(url+'/api/edit',{method:'POST',body:JSON.stringify({type:'rename',id:'L5',name:'web-topic'})});assert.equal(response.status,200);const edited=await response.json();assert.equal(edited.labels['web-topic'],'N:L4');response=await fetch(url+'/api/save',{method:'POST'});assert.equal(response.status,200);assert.equal(await readFile(join(dir,'saved','plan.todo'),'utf8'),edited.text);}
+ finally{await new Promise(r=>server.close(r));}
+ console.log('CONSUMER PASS ordered merge parents, immutable labels, folds, lossless edits, HTTP and actual Git');
+}finally{await rm(dir,{recursive:true,force:true});}

@@ -1,0 +1,5 @@
+# Linear cleanup
+pick aaaaaaa First
+fixup bbbbbbb Follow-up
+pick ccccccc Third
+pick ddddddd Fourth

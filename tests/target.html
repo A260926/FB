@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><div id="editor"></div><pre id="result" data-status="pending"></pre><script type="module">
+import {mountPlanEditor} from '/public/app.mjs';
+const result=document.querySelector('#result');
+function check(ok,m){if(!ok)throw new Error(m);}
+try{
+ const text=await(await fetch('/fixtures/linear.todo')).text();const root=document.querySelector('#editor');let saved=null;
+ await mountPlanEditor(root,{text,save:async value=>{saved=value;}});
+ const raw=()=>root.querySelector('[data-raw]').value;
+ const select=id=>{const c=root.querySelector('[data-select][value="'+id+'"]');check(c,'row checkbox '+id);c.click();};
+ const click=name=>{const b=root.querySelector('[data-action="'+name+'"]');check(b,'button '+name);b.click();};
+ select('L4');root.querySelector('[data-before]').value='L2';click('move');
+ check(raw().indexOf('pick ccccccc')<raw().indexOf('pick aaaaaaa'),'move from UI');
+ const graph=JSON.parse(root.querySelector('[data-graph]').textContent);check(graph.nodes.some(n=>n.id==='N:L2'&&n.parents[0]==='N:L4'),'graph reflects move');
+ click('undo');check(raw()===text,'undo exact text');click('redo');check(raw().indexOf('pick ccccccc')<raw().indexOf('pick aaaaaaa'),'redo');
+ root.querySelectorAll('[data-select]:checked').forEach(c=>c.click());select('L3');root.querySelector('[data-before]').value='end';const before=raw();click('move');check(raw()===before,'reject fold retarget');check(root.querySelector('[data-errors]').textContent.includes('FOLD_TARGET_CHANGED'),'show reject reason');
+ click('save');await new Promise(r=>setTimeout(r,0));check(saved===raw(),'save consumes edited plan');
+ result.dataset.status='pass';result.textContent='move, graph, undo, redo, rejection and save assertions';
+}catch(e){result.dataset.status='fail';result.textContent=e.stack;}
+</script>
