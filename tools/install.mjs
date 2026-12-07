@@ -1,0 +1,12 @@
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+import {readFileSync, rmSync} from 'node:fs';
+const root = fileURLToPath(new URL('../', import.meta.url));
+process.chdir(root);
+const manifest = JSON.parse(readFileSync('vendor/manifest.json'));
+const hash = createHash('sha256').update(readFileSync('vendor/dependencies.tar.gz')).digest('hex');
+if (hash !== manifest.sha256) throw new Error('Dependency archive SHA256 mismatch');
+rmSync('node_modules', {recursive:true, force:true});
+execFileSync('tar', ['-xzf', 'vendor/dependencies.tar.gz'], {stdio:'inherit'});
+console.log('OFFLINE_DEPENDENCIES_OK', manifest.packages.length);
