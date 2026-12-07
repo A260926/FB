@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>外部指针关闭演示</title>
+<link rel="stylesheet" href="../app/style.css">
+<h1>外部指针关闭演示</h1>
+<main id="demo-root"></main>
+<script type="module">
+  import {mount} from './boundaries.mjs';
+  window.demo = await mount(document.querySelector('#demo-root'));
+</script>
+</html>
