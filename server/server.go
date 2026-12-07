@@ -13,7 +13,6 @@ import (
 
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/backend"
-	"github.com/emersion/go-imap/responses"
 	"github.com/emersion/go-sasl"
 )
 
@@ -93,6 +92,9 @@ type Server struct {
 	auths      map[string]SASLServerFactory
 	extensions []Extension
 
+	// notifyLog retains recent NOTIFY changes for SET-time catch-up replay.
+	notifyLog *notifyLog
+
 	// TCP address to listen on.
 	Addr string
 	// This server's TLS configuration.
@@ -107,6 +109,12 @@ type Server struct {
 	AutoLogout time.Duration
 	// Allow authentication over unencrypted connections.
 	AllowInsecureAuth bool
+	// EnableNotify enables the restricted RFC 5465 NOTIFY extension. It is
+	// off by default. The NOTIFY capability is only advertised (and the
+	// NOTIFY command accepted) when the backend implements BackendUpdater,
+	// i.e. it is able to push updates. Connections that never issue NOTIFY
+	// keep the classic unilateral update behavior.
+	EnableNotify bool
 	// An io.Writer to which all network activity will be mirrored.
 	Debug io.Writer
 	// ErrorLog specifies an optional logger for errors accepting
@@ -126,6 +134,7 @@ func New(bkd backend.Backend) *Server {
 		conns:     make(map[Conn]struct{}),
 		Backend:   bkd,
 		ErrorLog:  log.New(os.Stderr, "imap/server: ", log.LstdFlags),
+		notifyLog: newNotifyLog(),
 	}
 
 	s.auths = map[string]SASLServerFactory{
@@ -142,7 +151,7 @@ func New(bkd backend.Backend) *Server {
 
 				ctx := conn.Context()
 				ctx.State = imap.AuthenticatedState
-				ctx.User = user
+				ctx.setUser(user)
 				return nil
 			})
 		},
@@ -188,6 +197,10 @@ func New(bkd backend.Backend) *Server {
 		"COPY":    func() Handler { return &Copy{} },
 		"MOVE":    func() Handler { return &Move{} },
 		"UID":     func() Handler { return &Uid{} },
+
+		// NOTIFY is gated by Server.EnableNotify together with a backend
+		// implementing BackendUpdater (see Server.Command).
+		"NOTIFY": func() Handler { return &Notify{} },
 	}
 
 	return s
@@ -289,89 +302,31 @@ func (s *Server) Command(name string) HandlerFactory {
 		}
 	}
 
+	// NOTIFY is only available when explicitly enabled and the backend is able
+	// to push updates. Otherwise it behaves as an unknown command (BAD), which
+	// also keeps the default-off behavior and the baseline expectations.
+	if name == "NOTIFY" && !s.notifyAvailable() {
+		return nil
+	}
+
 	return s.commands[name]
+}
+
+// notifyAvailable reports whether the restricted NOTIFY extension should be
+// advertised and accepted: the server must have EnableNotify set and the
+// backend must implement backend.BackendUpdater.
+func (s *Server) notifyAvailable() bool {
+	if !s.EnableNotify || s.Backend == nil {
+		return false
+	}
+	_, ok := s.Backend.(backend.BackendUpdater)
+	return ok
 }
 
 func (s *Server) listenUpdates() {
 	for {
 		update := <-s.Updates
-
-		var res imap.WriterTo
-		switch update := update.(type) {
-		case *backend.StatusUpdate:
-			res = update.StatusResp
-		case *backend.MailboxUpdate:
-			res = &responses.Select{Mailbox: update.MailboxStatus}
-		case *backend.MailboxInfoUpdate:
-			ch := make(chan *imap.MailboxInfo, 1)
-			ch <- update.MailboxInfo
-			close(ch)
-
-			res = &responses.List{Mailboxes: ch}
-		case *backend.MessageUpdate:
-			ch := make(chan *imap.Message, 1)
-			ch <- update.Message
-			close(ch)
-
-			res = &responses.Fetch{Messages: ch}
-		case *backend.ExpungeUpdate:
-			ch := make(chan uint32, 1)
-			ch <- update.SeqNum
-			close(ch)
-
-			res = &responses.Expunge{SeqNums: ch}
-		default:
-			s.ErrorLog.Printf("unhandled update: %T\n", update)
-		}
-		if res == nil {
-			continue
-		}
-
-		sends := make(chan struct{})
-		wait := 0
-		s.locker.Lock()
-		for conn := range s.conns {
-			ctx := conn.Context()
-
-			if update.Username() != "" && (ctx.User == nil || ctx.User.Username() != update.Username()) {
-				continue
-			}
-			if update.Mailbox() != "" && (ctx.Mailbox == nil || ctx.Mailbox.Name() != update.Mailbox()) {
-				continue
-			}
-			if *conn.silent() {
-				// If silent is set, do not send message updates
-				if _, ok := res.(*responses.Fetch); ok {
-					continue
-				}
-			}
-
-			conn := conn // Copy conn to a local variable
-			go func() {
-				done := make(chan struct{})
-				conn.Context().Responses <- &response{
-					response: res,
-					done:     done,
-				}
-				<-done
-				sends <- struct{}{}
-			}()
-
-			wait++
-		}
-		s.locker.Unlock()
-
-		if wait > 0 {
-			go func() {
-				for done := 0; done < wait; done++ {
-					<-sends
-				}
-
-				close(update.Done())
-			}()
-		} else {
-			close(update.Done())
-		}
+		s.dispatchUpdate(update)
 	}
 }
 

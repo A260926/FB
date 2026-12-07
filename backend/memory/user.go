@@ -10,6 +10,8 @@ type User struct {
 	username  string
 	password  string
 	mailboxes map[string]*Mailbox
+
+	be *Backend
 }
 
 func (u *User) Username() string {
@@ -17,6 +19,9 @@ func (u *User) Username() string {
 }
 
 func (u *User) ListMailboxes(subscribed bool) (mailboxes []backend.Mailbox, err error) {
+	u.be.mu.RLock()
+	defer u.be.mu.RUnlock()
+
 	for _, mailbox := range u.mailboxes {
 		if subscribed && !mailbox.Subscribed {
 			continue
@@ -28,6 +33,9 @@ func (u *User) ListMailboxes(subscribed bool) (mailboxes []backend.Mailbox, err 
 }
 
 func (u *User) GetMailbox(name string) (mailbox backend.Mailbox, err error) {
+	u.be.mu.RLock()
+	defer u.be.mu.RUnlock()
+
 	mailbox, ok := u.mailboxes[name]
 	if !ok {
 		err = errors.New("No such mailbox")
@@ -36,6 +44,9 @@ func (u *User) GetMailbox(name string) (mailbox backend.Mailbox, err error) {
 }
 
 func (u *User) CreateMailbox(name string) error {
+	u.be.mu.Lock()
+	defer u.be.mu.Unlock()
+
 	if _, ok := u.mailboxes[name]; ok {
 		return errors.New("Mailbox already exists")
 	}
@@ -48,6 +59,10 @@ func (u *User) DeleteMailbox(name string) error {
 	if name == "INBOX" {
 		return errors.New("Cannot delete INBOX")
 	}
+
+	u.be.mu.Lock()
+	defer u.be.mu.Unlock()
+
 	if _, ok := u.mailboxes[name]; !ok {
 		return errors.New("No such mailbox")
 	}
@@ -57,6 +72,9 @@ func (u *User) DeleteMailbox(name string) error {
 }
 
 func (u *User) RenameMailbox(existingName, newName string) error {
+	u.be.mu.Lock()
+	defer u.be.mu.Unlock()
+
 	mbox, ok := u.mailboxes[existingName]
 	if !ok {
 		return errors.New("No such mailbox")

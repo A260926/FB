@@ -15,8 +15,9 @@ type Mailbox struct {
 	Subscribed bool
 	Messages   []*Message
 
-	name string
-	user *User
+	name    string
+	user    *User
+	nextUID uint32
 }
 
 func (mbox *Mailbox) Name() string {
@@ -31,18 +32,39 @@ func (mbox *Mailbox) Info() (*imap.MailboxInfo, error) {
 	return info, nil
 }
 
-func (mbox *Mailbox) uidNext() uint32 {
+// uidNextLocked returns the UID that will be assigned to the next appended
+// message. It is monotonic: once allocated, deletions do not move it
+// backwards. Caller holds Backend.mu.
+func (mbox *Mailbox) uidNextLocked() uint32 {
+	if mbox.nextUID > 0 {
+		return mbox.nextUID
+	}
 	var uid uint32
 	for _, msg := range mbox.Messages {
 		if msg.Uid > uid {
 			uid = msg.Uid
 		}
 	}
-	uid++
+	return uid + 1
+}
+
+// allocUIDLocked assigns and advances the next UID. Caller holds Backend.mu.
+func (mbox *Mailbox) allocUIDLocked() uint32 {
+	uid := mbox.uidNextLocked()
+	mbox.nextUID = uid + 1
 	return uid
 }
 
-func (mbox *Mailbox) flags() []string {
+func hasFlag(flags []string, wanted string) bool {
+	for _, flag := range flags {
+		if flag == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func (mbox *Mailbox) flagsLocked() []string {
 	flagsMap := make(map[string]bool)
 	for _, msg := range mbox.Messages {
 		for _, f := range msg.Flags {
@@ -59,43 +81,70 @@ func (mbox *Mailbox) flags() []string {
 	return flags
 }
 
-func (mbox *Mailbox) unseenSeqNum() uint32 {
+func (mbox *Mailbox) unseenSeqNumLocked() uint32 {
 	for i, msg := range mbox.Messages {
-		seqNum := uint32(i + 1)
-
-		seen := false
-		for _, flag := range msg.Flags {
-			if flag == imap.SeenFlag {
-				seen = true
-				break
-			}
-		}
-
-		if !seen {
-			return seqNum
+		if !hasFlag(msg.Flags, imap.SeenFlag) {
+			return uint32(i + 1)
 		}
 	}
 	return 0
 }
 
+func (mbox *Mailbox) unseenCountLocked() uint32 {
+	var unseen uint32
+	for _, msg := range mbox.Messages {
+		if !hasFlag(msg.Flags, imap.SeenFlag) {
+			unseen++
+		}
+	}
+	return unseen
+}
+
+// notifyUpdateLocked builds a snapshot update for the current mailbox state.
+// Caller holds Backend.mu.
+func (mbox *Mailbox) notifyUpdateLocked(kind backend.NotifyUpdateKind, seqNum uint32, msg *Message, uidRequested bool) *backend.NotifyUpdate {
+	var uid uint32
+	var flags []string
+	if msg != nil {
+		uid = msg.Uid
+		flags = append([]string(nil), msg.Flags...)
+	}
+
+	return &backend.NotifyUpdate{
+		Update:       backend.NewUpdate(mbox.user.username, mbox.name),
+		Kind:         kind,
+		SeqNum:       seqNum,
+		UID:          uid,
+		Flags:        flags,
+		Messages:     uint32(len(mbox.Messages)),
+		UIDNext:      mbox.uidNextLocked(),
+		UIDValidity:  1,
+		Unseen:       mbox.unseenCountLocked(),
+		UIDRequested: uidRequested,
+	}
+}
+
 func (mbox *Mailbox) Status(items []imap.StatusItem) (*imap.MailboxStatus, error) {
+	mbox.user.be.mu.RLock()
+	defer mbox.user.be.mu.RUnlock()
+
 	status := imap.NewMailboxStatus(mbox.name, items)
-	status.Flags = mbox.flags()
+	status.Flags = mbox.flagsLocked()
 	status.PermanentFlags = []string{"\\*"}
-	status.UnseenSeqNum = mbox.unseenSeqNum()
+	status.UnseenSeqNum = mbox.unseenSeqNumLocked()
 
 	for _, name := range items {
 		switch name {
 		case imap.StatusMessages:
 			status.Messages = uint32(len(mbox.Messages))
 		case imap.StatusUidNext:
-			status.UidNext = mbox.uidNext()
+			status.UidNext = mbox.uidNextLocked()
 		case imap.StatusUidValidity:
 			status.UidValidity = 1
 		case imap.StatusRecent:
 			status.Recent = 0 // TODO
 		case imap.StatusUnseen:
-			status.Unseen = 0 // TODO
+			status.Unseen = mbox.unseenCountLocked()
 		}
 	}
 
@@ -103,6 +152,8 @@ func (mbox *Mailbox) Status(items []imap.StatusItem) (*imap.MailboxStatus, error
 }
 
 func (mbox *Mailbox) SetSubscribed(subscribed bool) error {
+	mbox.user.be.mu.Lock()
+	defer mbox.user.be.mu.Unlock()
 	mbox.Subscribed = subscribed
 	return nil
 }
@@ -113,6 +164,9 @@ func (mbox *Mailbox) Check() error {
 
 func (mbox *Mailbox) ListMessages(uid bool, seqSet *imap.SeqSet, items []imap.FetchItem, ch chan<- *imap.Message) error {
 	defer close(ch)
+
+	mbox.user.be.mu.RLock()
+	defer mbox.user.be.mu.RUnlock()
 
 	for i, msg := range mbox.Messages {
 		seqNum := uint32(i + 1)
@@ -139,6 +193,9 @@ func (mbox *Mailbox) ListMessages(uid bool, seqSet *imap.SeqSet, items []imap.Fe
 }
 
 func (mbox *Mailbox) SearchMessages(uid bool, criteria *imap.SearchCriteria) ([]uint32, error) {
+	mbox.user.be.mu.RLock()
+	defer mbox.user.be.mu.RUnlock()
+
 	var ids []uint32
 	for i, msg := range mbox.Messages {
 		seqNum := uint32(i + 1)
@@ -160,26 +217,34 @@ func (mbox *Mailbox) SearchMessages(uid bool, criteria *imap.SearchCriteria) ([]
 }
 
 func (mbox *Mailbox) CreateMessage(flags []string, date time.Time, body imap.Literal) error {
-	if date.IsZero() {
-		date = time.Now()
-	}
-
 	b, err := ioutil.ReadAll(body)
 	if err != nil {
 		return err
 	}
+	if date.IsZero() {
+		date = time.Now()
+	}
 
-	mbox.Messages = append(mbox.Messages, &Message{
-		Uid:   mbox.uidNext(),
+	mbox.user.be.mu.Lock()
+	msg := &Message{
+		Uid:   mbox.allocUIDLocked(),
 		Date:  date,
 		Size:  uint32(len(b)),
-		Flags: flags,
+		Flags: append([]string(nil), flags...),
 		Body:  b,
-	})
+	}
+	mbox.Messages = append(mbox.Messages, msg)
+	update := mbox.notifyUpdateLocked(backend.NotifyMessageNew, uint32(len(mbox.Messages)), msg, false)
+	mbox.user.be.mu.Unlock()
+
+	// Emit outside the state lock: delivery waits for network writes to finish.
+	mbox.user.be.emit(update)
 	return nil
 }
 
 func (mbox *Mailbox) UpdateMessagesFlags(uid bool, seqset *imap.SeqSet, op imap.FlagsOp, flags []string) error {
+	mbox.user.be.mu.Lock()
+	var updates []*backend.NotifyUpdate
 	for i, msg := range mbox.Messages {
 		var id uint32
 		if uid {
@@ -192,17 +257,25 @@ func (mbox *Mailbox) UpdateMessagesFlags(uid bool, seqset *imap.SeqSet, op imap.
 		}
 
 		msg.Flags = backendutil.UpdateFlags(msg.Flags, op, flags)
+		updates = append(updates, mbox.notifyUpdateLocked(backend.NotifyFlagsChanged, uint32(i+1), msg, uid))
 	}
+	mbox.user.be.mu.Unlock()
 
+	for _, update := range updates {
+		mbox.user.be.emit(update)
+	}
 	return nil
 }
 
 func (mbox *Mailbox) CopyMessages(uid bool, seqset *imap.SeqSet, destName string) error {
+	mbox.user.be.mu.Lock()
 	dest, ok := mbox.user.mailboxes[destName]
 	if !ok {
+		mbox.user.be.mu.Unlock()
 		return backend.ErrNoSuchMailbox
 	}
 
+	var updates []*backend.NotifyUpdate
 	for i, msg := range mbox.Messages {
 		var id uint32
 		if uid {
@@ -215,29 +288,44 @@ func (mbox *Mailbox) CopyMessages(uid bool, seqset *imap.SeqSet, destName string
 		}
 
 		msgCopy := *msg
-		msgCopy.Uid = dest.uidNext()
+		msgCopy.Flags = append([]string(nil), msg.Flags...)
+		msgCopy.Uid = dest.allocUIDLocked()
 		dest.Messages = append(dest.Messages, &msgCopy)
-	}
 
+		// The change happens in the destination mailbox.
+		updates = append(updates, dest.notifyUpdateLocked(backend.NotifyMessageNew, uint32(len(dest.Messages)), &msgCopy, false))
+	}
+	mbox.user.be.mu.Unlock()
+
+	for _, update := range updates {
+		mbox.user.be.emit(update)
+	}
 	return nil
 }
 
 func (mbox *Mailbox) Expunge() error {
+	mbox.user.be.mu.Lock()
+	var updates []*backend.NotifyUpdate
+
+	// Iterate backwards so removing higher indices keeps lower sequence
+	// numbers stable; each event carries the sequence number the message had
+	// at the moment it was removed.
 	for i := len(mbox.Messages) - 1; i >= 0; i-- {
 		msg := mbox.Messages[i]
-
-		deleted := false
-		for _, flag := range msg.Flags {
-			if flag == imap.DeletedFlag {
-				deleted = true
-				break
-			}
+		if !hasFlag(msg.Flags, imap.DeletedFlag) {
+			continue
 		}
 
-		if deleted {
-			mbox.Messages = append(mbox.Messages[:i], mbox.Messages[i+1:]...)
-		}
+		seqNum := uint32(i + 1)
+		mbox.Messages = append(mbox.Messages[:i], mbox.Messages[i+1:]...)
+
+		update := mbox.notifyUpdateLocked(backend.NotifyMessageExpunged, seqNum, msg, false)
+		updates = append(updates, update)
 	}
+	mbox.user.be.mu.Unlock()
 
+	for _, update := range updates {
+		mbox.user.be.emit(update)
+	}
 	return nil
 }

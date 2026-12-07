@@ -45,13 +45,12 @@ type Close struct {
 
 func (cmd *Close) Handle(conn Conn) error {
 	ctx := conn.Context()
-	if ctx.Mailbox == nil {
+	if ctx.selectedMailbox() == nil {
 		return ErrNoMailboxSelected
 	}
 
-	mailbox := ctx.Mailbox
-	ctx.Mailbox = nil
-	ctx.MailboxReadOnly = false
+	mailbox := ctx.selectedMailbox()
+	ctx.clearSelectedMailbox()
 
 	// No need to send expunge updates here, since the mailbox is already unselected
 	return mailbox.Expunge()

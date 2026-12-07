@@ -30,13 +30,12 @@ func (cmd *Select) Handle(conn Conn) error {
 	// 		fails is attempted, no mailbox is selected.
 	// For example, some clients (e.g. Apple Mail) perform SELECT "" when the
 	// server doesn't announce the UNSELECT capability.
-	ctx.Mailbox = nil
-	ctx.MailboxReadOnly = false
+	ctx.clearSelectedMailbox()
 
-	if ctx.User == nil {
+	if ctx.userSnapshot() == nil {
 		return ErrNotAuthenticated
 	}
-	mbox, err := ctx.User.GetMailbox(cmd.Mailbox)
+	mbox, err := ctx.userSnapshot().GetMailbox(cmd.Mailbox)
 	if err != nil {
 		return err
 	}
@@ -51,8 +50,11 @@ func (cmd *Select) Handle(conn Conn) error {
 		return err
 	}
 
-	ctx.Mailbox = mbox
-	ctx.MailboxReadOnly = cmd.ReadOnly || status.ReadOnly
+	readOnly := cmd.ReadOnly || status.ReadOnly
+	ctx.setSelectedMailbox(mbox, readOnly)
+	// Remember the event log position at selection time so a later NOTIFY SET
+	// replays only changes accumulated since this SELECT.
+	ctx.notifyCursor = conn.Server().notifyLog.latestSeq()
 
 	res := &responses.Select{Mailbox: status}
 	if err := conn.WriteResp(res); err != nil {
@@ -60,7 +62,7 @@ func (cmd *Select) Handle(conn Conn) error {
 	}
 
 	var code imap.StatusRespCode = imap.CodeReadWrite
-	if ctx.MailboxReadOnly {
+	if readOnly {
 		code = imap.CodeReadOnly
 	}
 	return ErrStatusResp(&imap.StatusResp{
@@ -291,12 +293,11 @@ type Unselect struct {
 
 func (cmd *Unselect) Handle(conn Conn) error {
 	ctx := conn.Context()
-	if ctx.Mailbox == nil {
+	if ctx.selectedMailbox() == nil {
 		return ErrNoMailboxSelected
 	}
 
-	ctx.Mailbox = nil
-	ctx.MailboxReadOnly = false
+	ctx.clearSelectedMailbox()
 	return nil
 }
 

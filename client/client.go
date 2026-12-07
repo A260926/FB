@@ -60,6 +60,17 @@ type MessageUpdate struct {
 
 func (u *MessageUpdate) update() {}
 
+// NotifyStatusUpdate is delivered for an unsolicited STATUS response caused by
+// a NOTIFY MAILBOXES subscription (RFC 5465, supported subset). It only covers
+// mailboxes that are not the connection's currently selected mailbox; changes
+// to the selected mailbox are delivered as MailboxUpdate, MessageUpdate and
+// ExpungeUpdate.
+type NotifyStatusUpdate struct {
+	Status *imap.MailboxStatus
+}
+
+func (u *NotifyStatusUpdate) update() {}
+
 // Client is an IMAP client.
 type Client struct {
 	conn       *imap.Conn
@@ -447,6 +458,16 @@ func (c *Client) handleUnilateral() {
 
 				if c.Updates != nil {
 					c.Updates <- &MessageUpdate{msg}
+				}
+			case "STATUS":
+				// Unsolicited STATUS responses are used by the NOTIFY
+				// MAILBOXES subset for non-selected mailboxes.
+				status := new(imap.MailboxStatus)
+				if err := (&responses.Status{Mailbox: status}).Handle(resp); err != nil {
+					break
+				}
+				if c.Updates != nil {
+					c.Updates <- &NotifyStatusUpdate{Status: status}
 				}
 			default:
 				return responses.ErrUnhandled

@@ -23,6 +23,7 @@ func NewUpdate(username, mailbox string) Update {
 	return &update{
 		username: username,
 		mailbox:  mailbox,
+		done:     make(chan struct{}),
 	}
 }
 
@@ -41,9 +42,6 @@ func (u *update) Mailbox() string {
 }
 
 func (u *update) Done() chan struct{} {
-	if u.done == nil {
-		u.done = make(chan struct{})
-	}
 	return u.done
 }
 

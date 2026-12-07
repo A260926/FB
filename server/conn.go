@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/emersion/go-imap"
@@ -58,6 +59,76 @@ type Context struct {
 	Responses chan<- imap.WriterTo
 	// Closed when the client is logged out.
 	LoggedOut <-chan struct{}
+
+	// userMu protects User against the update dispatcher reading it from
+	// another goroutine.
+	userMu sync.RWMutex
+	// mailboxMu protects Mailbox and MailboxReadOnly against the update
+	// dispatcher reading the selected mailbox name from another goroutine.
+	mailboxMu sync.RWMutex
+
+	// notifyMu protects notifyPrefs.
+	notifyMu sync.RWMutex
+	// notifyPrefs is the active NOTIFY subscription for this connection.
+	// A nil pointer means NOTIFY has never been used; a non-nil subscription
+	// with no groups means NOTIFY NONE (all pushes suppressed).
+	notifyPrefs *notifyPrefs
+	// notifyCursor is the notify event log sequence captured when the current
+	// mailbox was selected, used to replay accumulated selected changes at
+	// NOTIFY SET time. It is only accessed by the connection's serve goroutine.
+	notifyCursor uint64
+}
+
+// setUser records the authenticated user.
+func (ctx *Context) setUser(user backend.User) {
+	ctx.userMu.Lock()
+	ctx.User = user
+	ctx.userMu.Unlock()
+}
+
+// userSnapshot returns the current authenticated user.
+func (ctx *Context) userSnapshot() backend.User {
+	ctx.userMu.RLock()
+	defer ctx.userMu.RUnlock()
+	return ctx.User
+}
+
+// setSelectedMailbox records the currently selected mailbox.
+func (ctx *Context) setSelectedMailbox(mbox backend.Mailbox, readOnly bool) {
+	ctx.mailboxMu.Lock()
+	ctx.Mailbox = mbox
+	ctx.MailboxReadOnly = readOnly
+	ctx.mailboxMu.Unlock()
+}
+
+// clearSelectedMailbox clears the selected mailbox.
+func (ctx *Context) clearSelectedMailbox() {
+	ctx.mailboxMu.Lock()
+	ctx.Mailbox = nil
+	ctx.MailboxReadOnly = false
+	ctx.mailboxMu.Unlock()
+}
+
+// selectedMailbox returns the currently selected mailbox, or nil.
+func (ctx *Context) selectedMailbox() backend.Mailbox {
+	ctx.mailboxMu.RLock()
+	defer ctx.mailboxMu.RUnlock()
+	return ctx.Mailbox
+}
+
+// setNotifyPrefs atomically replaces the connection's NOTIFY preferences.
+func (ctx *Context) setNotifyPrefs(prefs *notifyPrefs) {
+	ctx.notifyMu.Lock()
+	ctx.notifyPrefs = prefs
+	ctx.notifyMu.Unlock()
+}
+
+// getNotifyPrefs returns the connection's NOTIFY preferences, or nil if
+// NOTIFY has never been used.
+func (ctx *Context) getNotifyPrefs() *notifyPrefs {
+	ctx.notifyMu.RLock()
+	defer ctx.notifyMu.RUnlock()
+	return ctx.notifyPrefs
 }
 
 type conn struct {
@@ -181,6 +252,12 @@ func (c *conn) Capabilities() []string {
 	}
 	if !appendLimitSet {
 		caps = append(caps, "APPENDLIMIT")
+	}
+
+	// NOTIFY is advertised only when explicitly enabled and the backend is
+	// able to push updates (backend.BackendUpdater).
+	if c.s.notifyAvailable() {
+		caps = append(caps, "NOTIFY")
 	}
 
 	if c.ctx.State == imap.NotAuthenticatedState {
