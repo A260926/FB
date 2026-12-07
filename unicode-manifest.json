@@ -1,0 +1,51 @@
+{
+  "unicode_version": "17.0.0",
+  "uax14_revision": 55,
+  "license": "Unicode License V3 (notice included)",
+  "linebreak_test_cases": 19338,
+  "runtime_dependencies": "C++17 standard library; CMake build; no external runtime library",
+  "files": [
+    {
+      "path": "unicode/17.0.0/LineBreak.txt",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/LineBreak.txt",
+      "sha256": "e6a18fa91f8f6a6f8e534b1d3f128c21ada45bfe152eb6b1bcc5e15fd8ac92e6",
+      "size": 263180
+    },
+    {
+      "path": "unicode/17.0.0/LineBreakTest.txt",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/LineBreakTest.txt",
+      "sha256": "e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752",
+      "size": 3166819
+    },
+    {
+      "path": "unicode/17.0.0/UnicodeData.txt",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt",
+      "sha256": "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c",
+      "size": 2198209
+    },
+    {
+      "path": "unicode/17.0.0/EastAsianWidth.txt",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/EastAsianWidth.txt",
+      "sha256": "ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33",
+      "size": 201595
+    },
+    {
+      "path": "unicode/17.0.0/emoji-data.txt",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/emoji/emoji-data.txt",
+      "sha256": "2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b",
+      "size": 107324
+    },
+    {
+      "path": "unicode/17.0.0/UAX14-rev55.html",
+      "url": "https://www.unicode.org/reports/tr14/tr14-55.html",
+      "sha256": "dfa75adac235aaaf49320c955fbf48ef96acb16823ed4fb7ee8079b15b058582",
+      "size": 226953
+    },
+    {
+      "path": "unicode/LICENSE.txt",
+      "url": "https://www.unicode.org/license.txt",
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+      "size": 1995
+    }
+  ]
+}
