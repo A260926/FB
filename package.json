@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"baseline":"node task_support/baseline.cjs","test":"node task_support/run.mjs"}}

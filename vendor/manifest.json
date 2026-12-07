@@ -1,0 +1,258 @@
+{
+  "dependencies": [
+    {
+      "package": "typescript",
+      "version": "5.9.3",
+      "license": "Apache-2.0",
+      "runtime": "typescript.js plus license notices"
+    },
+    {
+      "package": "domino",
+      "version": "2.1.6",
+      "license": "BSD-2-Clause",
+      "runtime": "package.json and complete lib/"
+    }
+  ],
+  "files": [
+    {
+      "path": "vendor/domino/LICENSE",
+      "sha256": "e61f6e3ed23f00f45440f1dff6e665244046e869649d57fa45a3169dc3b2988e"
+    },
+    {
+      "path": "vendor/domino/lib/CSSStyleDeclaration.js",
+      "sha256": "7ec2fef81afe2cd78b2c8e3235f2ae871e6aae6680dbb4b7b5a2b2daee1a5c7f"
+    },
+    {
+      "path": "vendor/domino/lib/CharacterData.js",
+      "sha256": "6743e5030a724e9455e1c882814a6e7a260ef3e08bd1db7b0fc6f65ccc099ed7"
+    },
+    {
+      "path": "vendor/domino/lib/ChildNode.js",
+      "sha256": "5a0c98917fc5f8c546cd8ca384441836c305173e3a082f7df0c7f3cb4f714198"
+    },
+    {
+      "path": "vendor/domino/lib/Comment.js",
+      "sha256": "c8e908c57241a0181a926dc351422daa6f0653da25c4dc05d35e3613c7a8e796"
+    },
+    {
+      "path": "vendor/domino/lib/ContainerNode.js",
+      "sha256": "040da6aaf457c42d414c9c1f736f1a4b60256317e3f7d3e89e239194c0eb6340"
+    },
+    {
+      "path": "vendor/domino/lib/CustomEvent.js",
+      "sha256": "0ce613d34057ab43822d63f859b1077231b77717132c8f0e65d5c81396e21898"
+    },
+    {
+      "path": "vendor/domino/lib/DOMException.js",
+      "sha256": "6f65e793b26f14efd15abfe88402be8c5c7473482fe500a44b26031981d6dd4b"
+    },
+    {
+      "path": "vendor/domino/lib/DOMImplementation.js",
+      "sha256": "817116daa418ec2224d338b602f3ad1c91a81a7a3867026f58b661389b05e867"
+    },
+    {
+      "path": "vendor/domino/lib/DOMTokenList.js",
+      "sha256": "2fd8478ed924585319400145ebd2fc152f1c0473b7545627745a42af93b3c2af"
+    },
+    {
+      "path": "vendor/domino/lib/Document.js",
+      "sha256": "ee653407acdb83b7ded205342f087a366b9a353b0e9f78af7298040cf601986a"
+    },
+    {
+      "path": "vendor/domino/lib/DocumentFragment.js",
+      "sha256": "b540f6afd6ee36c46073da207b8274ed878dc53b435b902ea0b52173a0790486"
+    },
+    {
+      "path": "vendor/domino/lib/DocumentType.js",
+      "sha256": "646f1e05e14aec3d1ae0658313daa168c3586d87a50aaa0e8c1aa84e0d0609d9"
+    },
+    {
+      "path": "vendor/domino/lib/Element.js",
+      "sha256": "20083380624496d548326fd42c9db94dc99392f6de69825987be0790a558435a"
+    },
+    {
+      "path": "vendor/domino/lib/Event.js",
+      "sha256": "96ecd69d22554374c6097dff4154077c2994ae3dd19db2e65d6c7dab68e74b40"
+    },
+    {
+      "path": "vendor/domino/lib/EventTarget.js",
+      "sha256": "3c53fa256acbd69807f7f8328a527d9e42286b7650c1c9805762a01c1e313514"
+    },
+    {
+      "path": "vendor/domino/lib/FilteredElementList.js",
+      "sha256": "daa0fac5d867b0e2a4603bfc96ecf33b166d8cffeaa164e593bbb4936a0fa775"
+    },
+    {
+      "path": "vendor/domino/lib/HTMLParser.js",
+      "sha256": "2b99025000b0a11316de46f619a75d9ed316e27213e0bd84446f10430b126376"
+    },
+    {
+      "path": "vendor/domino/lib/Leaf.js",
+      "sha256": "a0fbc15efb6c5b3c7651cdd3b971612a84a2ca11784e53b8a3baddde0cfc42c3"
+    },
+    {
+      "path": "vendor/domino/lib/LinkedList.js",
+      "sha256": "fa675b5c96870b695ed8cffb9ae58f1d61700e10919014082fe11c9b25b5eed3"
+    },
+    {
+      "path": "vendor/domino/lib/Location.js",
+      "sha256": "7d6df7ec315f6961851147f67136fb9aa6275a217dd503c9a29e312dcb321f77"
+    },
+    {
+      "path": "vendor/domino/lib/MouseEvent.js",
+      "sha256": "df1b9590f40c31f56ffc825a7fbcd537ccb2815cc0dd537f828360bfb90691cf"
+    },
+    {
+      "path": "vendor/domino/lib/MutationConstants.js",
+      "sha256": "ebf13f7f61e7969007c01be30af5edde21d8d87aa40af4f2cb793a99622eddd6"
+    },
+    {
+      "path": "vendor/domino/lib/NamedNodeMap.js",
+      "sha256": "3d96bf7cd1389ad563f927878e8d1c0efe674f347bc285835ab4297c2859c4c3"
+    },
+    {
+      "path": "vendor/domino/lib/NavigatorID.js",
+      "sha256": "179f898e75ef2b7026151ff4ddd324cdcd9ad85e5877fddba5dafe67bf7f98aa"
+    },
+    {
+      "path": "vendor/domino/lib/Node.js",
+      "sha256": "17da28196d42635d847b17d1afe52db228cbe0391a59ee5a65422bcb0306175d"
+    },
+    {
+      "path": "vendor/domino/lib/NodeFilter.js",
+      "sha256": "dcb11bc9d8210fe1627c8138414e32ebe41354125a061bbc6b77b1f80f37f157"
+    },
+    {
+      "path": "vendor/domino/lib/NodeIterator.js",
+      "sha256": "adbac3738fb4b7ab96061f22d95c7182fae76af021ee7920d78cee02577f98e4"
+    },
+    {
+      "path": "vendor/domino/lib/NodeList.es5.js",
+      "sha256": "b5eb1acdfeab7d078ef58786e1da6149285b687fd15336827a425553ef701e0b"
+    },
+    {
+      "path": "vendor/domino/lib/NodeList.es6.js",
+      "sha256": "e17d321e10c7f654931586d17519c17c8efa5e0fa5a9c01970280ce8b98ac684"
+    },
+    {
+      "path": "vendor/domino/lib/NodeList.js",
+      "sha256": "28f2a9af96394d738ab2490457bab0d5295bfe6ee58f324231da3a233564d946"
+    },
+    {
+      "path": "vendor/domino/lib/NodeTraversal.js",
+      "sha256": "bb0952264b3c49fa358b24135eb2360cddf3be773492ff3778c474f2aece0f21"
+    },
+    {
+      "path": "vendor/domino/lib/NodeUtils.js",
+      "sha256": "7bd1c776fdf622144e76516ff5577de50e337197eb6b5be437c59623962ea6fc"
+    },
+    {
+      "path": "vendor/domino/lib/NonDocumentTypeChildNode.js",
+      "sha256": "23070273942fbdd4147484a56ea7fa62dd2bdac0748a22651fe9d35d664bbe15"
+    },
+    {
+      "path": "vendor/domino/lib/ProcessingInstruction.js",
+      "sha256": "c1fa8f8ca69214617c6cd0965e41f35c13986b0756eb15a17ea35e0d38a4c351"
+    },
+    {
+      "path": "vendor/domino/lib/Text.js",
+      "sha256": "10d75d481baec1612cad2315968c3ae9e6a99d1ceb8bb5c6091b45ec97dc6b8b"
+    },
+    {
+      "path": "vendor/domino/lib/TreeWalker.js",
+      "sha256": "1988ff606fc62d0cfb32eacb1fdd194ea67252e5b138064e904199023fd6cf2f"
+    },
+    {
+      "path": "vendor/domino/lib/UIEvent.js",
+      "sha256": "36e7391f7b012a84386898e0f0a90ef529c290f1a7a025b5ec3fe15434ff6c63"
+    },
+    {
+      "path": "vendor/domino/lib/URL.js",
+      "sha256": "c8aab95dbcee47a8f6a27996c48b0597f6ee922e9f6a122c5f1da05ba71ac085"
+    },
+    {
+      "path": "vendor/domino/lib/URLUtils.js",
+      "sha256": "7e48802607d6973eee0de48bb934db67b3fda7764025b202b1559984fca3042d"
+    },
+    {
+      "path": "vendor/domino/lib/Window.js",
+      "sha256": "1b56792128875dec69858b7b8cbe0be79ff656b846db0017e4f40288eccb079d"
+    },
+    {
+      "path": "vendor/domino/lib/WindowTimers.js",
+      "sha256": "9a0c7f2ad40b07c160404d5e6f30c626423577c5608f0e4d96e721cedc8faf3c"
+    },
+    {
+      "path": "vendor/domino/lib/attributes.js",
+      "sha256": "f44dc5df07feea8e820b9fb925dae6bafdf684d95b745351113423d05490022d"
+    },
+    {
+      "path": "vendor/domino/lib/config.js",
+      "sha256": "fa3a59dc19bc1536cfa1f83fec94894f1175afa31cb1d4ad1bf3983bb7c8fb40"
+    },
+    {
+      "path": "vendor/domino/lib/cssparser.js",
+      "sha256": "a5995dba1de8f802a1121f70d2fd701bdac5fdd4066d2307db004e49f1392359"
+    },
+    {
+      "path": "vendor/domino/lib/defineElement.js",
+      "sha256": "d822795679aa87f5f326ee550d1375d4486a7d2b8980caa2e269b4fe92b0a6bc"
+    },
+    {
+      "path": "vendor/domino/lib/events.js",
+      "sha256": "26e5ee69f54d99303fdbffefa22d01798eb67cfbd4ddee1f38ba792d7618ac7f"
+    },
+    {
+      "path": "vendor/domino/lib/htmlelts.js",
+      "sha256": "9b9745074d1345d21b089d457d74f147ac412ad68386347c46abaae541302d9d"
+    },
+    {
+      "path": "vendor/domino/lib/impl.js",
+      "sha256": "71caf9b046e450fde2da1591782255e88f7020d1ab993dec40bd92d6779efa60"
+    },
+    {
+      "path": "vendor/domino/lib/index.d.ts",
+      "sha256": "ad1206fba15db8f307178688107f265700a5924e64d8bf38a4475fb57fd3d922"
+    },
+    {
+      "path": "vendor/domino/lib/index.js",
+      "sha256": "f1ecfc42fe44bc5de853abe76faf41296f3235a9d40a33b687f3a60802e10aff"
+    },
+    {
+      "path": "vendor/domino/lib/select.js",
+      "sha256": "be0177784e90bcb4e1d7146817204b3da7eb3431be71ed32311f3ca03148b007"
+    },
+    {
+      "path": "vendor/domino/lib/sloppy.js",
+      "sha256": "2e21703671dd7ca11e8be8c62aeda0dc71c23f6373da44b1ae4e280273dd8fc1"
+    },
+    {
+      "path": "vendor/domino/lib/svg.js",
+      "sha256": "89dec582b401f193b0cfa83930052337d5539c122922aa44929246d546c5d441"
+    },
+    {
+      "path": "vendor/domino/lib/utils.js",
+      "sha256": "b989ae9589ce8b48f10ffa6c0ce97c6da8c8d2f728018e64d762dc22585c47bf"
+    },
+    {
+      "path": "vendor/domino/lib/xmlnames.js",
+      "sha256": "7052cb09d2385e8dc687c40295da497c7d6a4d6bbb7a171444805e74c04d98d3"
+    },
+    {
+      "path": "vendor/domino/package.json",
+      "sha256": "bb5b20bccfede891f0427c94178627454e2f3899eb184e215b46baa7033fdaa4"
+    },
+    {
+      "path": "vendor/typescript/LICENSE.txt",
+      "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47"
+    },
+    {
+      "path": "vendor/typescript/ThirdPartyNoticeText.txt",
+      "sha256": "1af3c68039c57e539422da82a4faada506ce6d0ea6f90e0b699d02dbcdb7a90c"
+    },
+    {
+      "path": "vendor/typescript/typescript.js",
+      "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+    }
+  ]
+}
