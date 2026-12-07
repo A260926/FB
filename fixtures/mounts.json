@@ -1,0 +1,7 @@
+{
+  "path": "/tenant/console/start",
+  "legacy_location": "/login?return=%2Fdocs#top",
+  "scoped_location": "/tenant/console/login?return=%2Fdocs#top",
+  "encoded_path": "/tenant/console/encoded",
+  "encoded_location": "/tenant/console/files/a%2Fb?q=%2B#frag"
+}

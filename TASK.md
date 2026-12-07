@@ -1,0 +1,5 @@
+portal.Child是已有登录子应用；portal.Host通过传入的Mount函数将同一child挂载两次，旧路径使用portal.Legacy→Mux.SubRoute。新方法为func (m *Mux) SubRouteWithRedirects(path string, router Router) *Route；仅支持无参数的静态挂载前缀，须以/起始且非根路径不得以/结尾；非法前缀返回nil且不注册。/表示不剥离和不追加前缀。子应用root相对Location按真实逐层挂载映射；不做反向路由命名或编码路径匹配新模式。原SubRoute继续保留行为，不改GetRequestRoute旧契约。
+
+新增mount_redirect_test.go，package bone_test，TestMountLocation、TestMountCommit、TestMountIsolation用task_support/taskcheck.Run/Check记录真实断言。bash task_support/run.sh target先检查测试组真实运行，再运行直接调用SubRouteWithRedirects的cmd/mount-demo并重新生成out/mounts.json。baseline保留旧行为断言，未来新策略不能把旧SubRoute也悄悄切换。
+
+新挂载是方法中立的子应用边界，不只登记旧七种方法。父级已有路由优先，其后最长完整段前缀的新挂载优先；子应用404/405是终态。Route.Match只判断委派边界，不能运行handler。新API支持的规范静态前缀与请求/Location行为详见需求；不把新的匹配规则反向施加给旧SubRoute。

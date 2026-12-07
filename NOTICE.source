@@ -1,0 +1,1 @@
+portal/, cmd/, fixtures/, TASK.md及task_support/为任务新增生产上下文与检查支架，按MIT提供；框架源码保留原MIT许可。未实现SubRouteWithRedirects。
