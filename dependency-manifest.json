@@ -1,0 +1,23 @@
+{
+  "linkedom": {
+    "version": "0.18.12",
+    "license": "ISC",
+    "gitHead": "dfc2fa88969b2d63014e3f6afd49a4e4449996e5",
+    "source": "https://registry.npmjs.org/linkedom/-/linkedom-0.18.12.tgz",
+    "dist": {
+      "shasum": "a8b1a1942b567dcb1888093df311055da1349a14",
+      "tarball": "https://registry.npmjs.org/linkedom/-/linkedom-0.18.12.tgz",
+      "fileCount": 504,
+      "integrity": "sha512-jalJsOwIKuQJSeTvsgzPe9iJzyfVaEJiEXl+25EkKevsULHvMJzpNqwvj1jOESWdmgKDiXObyjOYwlUqG7wo1Q==",
+      "signatures": [
+        {
+          "sig": "MEUCIEzF+SLXF04SUxW4QKYaSX6JhvmAfu3SNeR3xT2tlMLtAiEAqHgX46W//Y3LuCL+rYOsnV3xHTpkMYz0fZWUnllZLNw=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "unpackedSize": 919721
+    },
+    "artifact_sha256": "196efeb17c260e001979dbc54a3c30e701a881c6e8a3eedaddc5ad83c99ee5ff",
+    "note": "Unchanged upstream standalone worker distribution; suffix changed to .mjs for Node ESM. No runtime package install."
+  }
+}
