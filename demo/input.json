@@ -1,0 +1,66 @@
+{
+  "options": {
+    "column": 4,
+    "cellHeight": 40,
+    "margin": 0,
+    "animate": false,
+    "mode": "top",
+    "alwaysShowResizeHandle": true,
+    "resizable": {
+      "handles": "s,se"
+    }
+  },
+  "children": [
+    {
+      "id": "panel",
+      "x": 0,
+      "y": 0,
+      "w": 2,
+      "h": 1,
+      "sizeToContent": true,
+      "subGridOpts": {
+        "column": 2,
+        "cellHeight": 40,
+        "margin": 0,
+        "animate": false,
+        "mode": "top",
+        "alwaysShowResizeHandle": true,
+        "children": [
+          {
+            "id": "leaf",
+            "x": 0,
+            "y": 0,
+            "w": 2,
+            "h": 1,
+            "sizeToContent": true,
+            "content": "leaf"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tail",
+      "x": 0,
+      "y": 1,
+      "w": 2,
+      "h": 1,
+      "sizeToContent": false,
+      "content": "tail"
+    },
+    {
+      "id": "cap",
+      "x": 2,
+      "y": 0,
+      "w": 2,
+      "h": 1,
+      "sizeToContent": 2,
+      "content": "cap"
+    }
+  ],
+  "heights": {
+    "leaf": 40,
+    "cap": 40,
+    "tail": 40,
+    "panel": 40
+  }
+}

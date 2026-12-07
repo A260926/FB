@@ -1,0 +1,17 @@
+/* Demo layout rules derived from src/gridstack.scss (MIT); no Sass toolchain needed. */
+.grid-stack{position:relative;min-height:1px}
+.grid-stack>.grid-stack-item{position:absolute;padding:0;top:0;width:var(--gs-column-width);height:var(--gs-cell-height)}
+.grid-stack:not(.grid-stack-rtl)>.grid-stack-item{left:0}
+.grid-stack.grid-stack-rtl>.grid-stack-item{right:0}
+.grid-stack>.grid-stack-item>.grid-stack-item-content,.grid-stack>.grid-stack-placeholder>.placeholder-content{position:absolute;width:auto;top:var(--gs-item-margin-top);right:var(--gs-item-margin-right);bottom:var(--gs-item-margin-bottom);left:var(--gs-item-margin-left);margin:0;overflow-x:hidden;overflow-y:auto}
+.grid-stack-item.size-to-content:not(.size-to-content-max)>.grid-stack-item-content{overflow-y:hidden}
+.grid-stack-placeholder>.placeholder-content{background:#ddd}
+.grid-stack-item>.ui-resizable-handle{position:absolute;display:block;user-select:none;z-index:100;touch-action:none}
+.grid-stack-item>.ui-resizable-s{height:10px;left:25px;right:25px;bottom:0;cursor:s-resize;background:#8888}
+.grid-stack-item>.ui-resizable-se{width:15px;height:15px;right:0;bottom:0;cursor:se-resize}
+.grid-stack-item.ui-resizable-disabled>.ui-resizable-handle,.grid-stack-item.ui-resizable-autohide>.ui-resizable-handle{display:none}
+.ui-draggable-dragging,.ui-resizable-resizing{z-index:10000}
+.grid-stack-item>.grid-stack-item-content{background:#dcebf8;outline:1px solid #5678}
+.grid-stack-sub-grid>.grid-stack-item-content{background:#f8deb0}
+.body{box-sizing:border-box;background:#bde6c8;overflow:hidden;line-height:20px}
+body{font:14px sans-serif;margin:18px}button{margin:4px}.root{width:640px;background:#eee}pre{white-space:pre-wrap}

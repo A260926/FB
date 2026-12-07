@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>GridStack 内容高度联动</title><link rel="stylesheet" href="grid.css">
+<h1>嵌套内容高度联动</h1>
+<p>左侧为子网格和它下面的 tail，右侧面板的 sizeToContent 软上限是 2 行。每行 40px；拖右侧底边可改变上限。</p>
+<button id="grow">叶子增至 160px</button><button id="shrink">叶子缩至 40px</button><button id="cap">右侧内容增至 200px</button><button id="manual">手动测量</button><button id="hide">隐藏/显示左侧</button>
+<pre id="state"></pre>
+<script type="module">
+import {fixture,snapshot,frames} from './fixture.mjs';
+const f=await fixture({observeContent:true});
+grow.onclick=()=>f.box(f.leaf).style.height='160px';shrink.onclick=()=>f.box(f.leaf).style.height='40px';cap.onclick=()=>f.box(f.cap).style.height='200px';
+manual.onclick=()=>{f.sub.resizeToContent(f.leaf.el);f.grid.resizeToContent(f.cap.el);};
+hide.onclick=()=>f.panel.el.style.display=f.panel.el.style.display?'':'none';
+function show(){state.textContent=JSON.stringify(snapshot(f),null,2);}
+f.grid.on('change',show);window.addEventListener('mouseup',()=>requestAnimationFrame(show));await frames(4);show();
+window.demo=f;
+</script></html>

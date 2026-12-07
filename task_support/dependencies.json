@@ -1,0 +1,13 @@
+{
+  "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+  "version": "5.9.3",
+  "license": "Apache-2.0",
+  "archive_sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+  "retained": [
+    "lib/typescript.js",
+    "LICENSE.txt",
+    "ThirdPartyNoticeText.txt",
+    "package.json"
+  ],
+  "reason": "transpileModule to native browser ES modules; no compiler lib declarations or package dependency installation needed"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "gridstack-content-observation-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "baseline": "node task_support/run.mjs baseline",
+    "test:content": "node task_support/run.mjs target",
+    "demo": "node task_support/serve.mjs"
+  }
+}
