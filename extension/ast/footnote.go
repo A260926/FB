@@ -21,6 +21,12 @@ type FootnoteReference struct {
 	// RefIndex is the position of this reference among all references
 	// to the same FootnoteDefinition (0-based).
 	RefIndex int
+
+	// AnchorID, when non-empty, is the stable DOM anchor id of this
+	// reference. It is used as the id of the reference element and as the
+	// target of the matching backlink. Footnote sessions set this value to
+	// keep the identity of existing references stable across edits.
+	AnchorID string
 }
 
 // Dump implements Node.Dump.

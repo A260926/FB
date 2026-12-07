@@ -155,6 +155,19 @@ var (
 type defInfo struct {
 	index      int
 	references []int
+	// anchors maps a reference index (RefIndex) to its stable DOM anchor id.
+	// Entries are absent when the references use the legacy
+	// position-based ids.
+	anchors map[int]string
+}
+
+// anchorFor returns the stable anchor id for the given reference index, or
+// an empty string if the reference uses the legacy position-based id.
+func (i *defInfo) anchorFor(refIndex int) string {
+	if i == nil || i.anchors == nil {
+		return ""
+	}
+	return i.anchors[refIndex]
 }
 
 // }}}
@@ -479,13 +492,17 @@ func (r *footnoteHTMLRendererExtension) renderFootnoteReference(
 	}
 
 	_, _ = w.WriteString(`<sup id="`)
-	_, _ = w.Write(r.idPrefix(node))
-	_, _ = w.WriteString(`fnref`)
-	if n.RefIndex > 0 {
-		_, _ = fmt.Fprintf(w, "%d", n.RefIndex)
+	if n.AnchorID != "" {
+		_, _ = w.WriteString(n.AnchorID)
+	} else {
+		_, _ = w.Write(r.idPrefix(node))
+		_, _ = w.WriteString(`fnref`)
+		if n.RefIndex > 0 {
+			_, _ = fmt.Fprintf(w, "%d", n.RefIndex)
+		}
+		_ = w.WriteByte(':')
+		_, _ = w.WriteString(is)
 	}
-	_ = w.WriteByte(':')
-	_, _ = w.WriteString(is)
 	_, _ = w.WriteString(`"><a href="#`)
 	_, _ = w.Write(r.idPrefix(node))
 	_, _ = w.WriteString(`fn:`)
@@ -576,6 +593,12 @@ func collectFootnotes(
 				info.index = ref.Index
 			}
 			info.references = append(info.references, ref.RefIndex)
+			if ref.AnchorID != "" {
+				if info.anchors == nil {
+					info.anchors = map[int]string{}
+				}
+				info.anchors[ref.RefIndex] = ref.AnchorID
+			}
 		}
 		return gast.WalkContinue, nil
 	})
@@ -706,13 +729,17 @@ func (d *footnoteDecorator) renderBacklinks(w util.BufWriter, node gast.Node, in
 	refCount := len(info.references)
 	for _, refIdx := range info.references {
 		_, _ = w.WriteString(`&#160;<a href="#`)
-		_, _ = w.Write(d.idPrefix(node))
-		_, _ = w.WriteString(`fnref`)
-		if refIdx > 0 {
-			_, _ = fmt.Fprintf(w, "%d", refIdx)
+		if anchor := info.anchorFor(refIdx); anchor != "" {
+			_, _ = w.WriteString(anchor)
+		} else {
+			_, _ = w.Write(d.idPrefix(node))
+			_, _ = w.WriteString(`fnref`)
+			if refIdx > 0 {
+				_, _ = fmt.Fprintf(w, "%d", refIdx)
+			}
+			_ = w.WriteByte(':')
+			_, _ = w.WriteString(is)
 		}
-		_ = w.WriteByte(':')
-		_, _ = w.WriteString(is)
 		_, _ = w.WriteString(`" class="`)
 		_, _ = w.Write(applyFootnoteTemplate(d.config.BacklinkClass, info.index, refCount))
 		if len(d.config.BacklinkTitle) > 0 {
