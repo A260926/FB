@@ -1,0 +1,1 @@
+.modal{display:none;padding:20px;border:2px solid #234;background:white}.modal.is-open{display:block}button,input{margin:8px;padding:8px}#portal-host{border:1px dashed #489;margin:10px;padding:8px}#tag-portal,#detail-portal{display:inline-block;border:1px solid #abc}body{font:16px system-ui}output{display:block}
