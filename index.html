@@ -1,1 +1,35 @@
-<!doctype html><meta charset="utf-8"><title>CPU inspection desk</title><style>body{font:16px system-ui;margin:2rem}pre{white-space:pre-wrap}label{margin-right:1rem}</style><h1>CPU inspection desk</h1><button id="capture">Capture local workload</button><select id="profile"></select><p><label>From μs <input id="from" type="number" value="25"></label><label>To μs <input id="to" type="number" value="110"></label><label>Focus node path <input id="focus" value="[]"></label><button id="analyze">Analyze</button><button id="export">Download selection</button></p><p id="status"></p><div id="trees"></div><pre id="raw"></pre><script type="module" src="app.mjs"></script>
+<!doctype html>
+<meta charset="utf-8">
+<title>CPU inspection desk</title>
+<style>
+  body{font:16px system-ui;margin:2rem;max-width:64rem}
+  label{margin-right:1rem}
+  .view-tab{padding:.25rem .75rem;margin-right:.5rem;cursor:pointer}
+  .view-tab.active{font-weight:700;background:#e8eefc}
+  #trees{margin-top:1rem;border-top:1px solid #ddd;padding-top:.5rem}
+  details{margin-left:1.25rem}
+  summary{cursor:pointer;list-style-position:outside}
+  .node-times{color:#555;font-variant-numeric:tabular-nums}
+  .focus-button{margin:.25rem 0 .25rem 1.15rem;font-size:.85rem}
+  .attribution-summary{font-weight:600;margin-bottom:.5rem}
+  .empty{color:#666}
+  #focus{color:#555;font-style:italic}
+</style>
+<h1>CPU inspection desk</h1>
+<button id="capture">Capture local workload</button>
+<select id="profile"></select>
+<p>
+  <label>From μs <input id="from" type="number" value="25"></label>
+  <label>To μs <input id="to" type="number" value="110"></label>
+  Focus: <span id="focus"></span>
+  <button id="clear-focus">Clear focus</button>
+</p>
+<p>
+  View:
+  <button class="view-tab active" data-view="topDown">Top-down</button>
+  <button class="view-tab" data-view="bottomUp">Inverted (bottom-up)</button>
+  <button id="export">Download selection</button>
+</p>
+<p id="status"></p>
+<div id="trees"></div>
+<script type="module" src="app.mjs"></script>
