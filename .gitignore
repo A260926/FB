@@ -1,0 +1,5 @@
+# Fixed DOM test runtime is included in the initial input.
+!tests/
+!tests/runtime/
+!tests/runtime/node_modules/
+!tests/runtime/node_modules/**
