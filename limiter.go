@@ -68,6 +68,11 @@ type RateLimiter struct {
 	onError       func(http.ResponseWriter, *http.Request, error)
 	headers       ResponseHeaders
 	mu            sync.Mutex
+
+	// concurrency is nil unless WithConcurrency configured the optional
+	// per-key active/waiting admission gate used by Handler. Direct calls to
+	// OnLimit/RespondOnLimit/Status do not touch it.
+	concurrency *concurrencyGate
 }
 
 // OnLimit checks the rate limit for the given key and updates the response headers accordingly.
@@ -141,11 +146,39 @@ func (l *RateLimiter) Status(key string) (bool, float64, error) {
 
 func (l *RateLimiter) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The KeyFunc runs exactly once per request, before any admission
+		// state is touched; its execution never holds the gate lock.
 		key, err := l.keyFn(r)
 		if err != nil {
 			l.onError(w, r, err)
 			return
 		}
+
+		if l.concurrency == nil {
+			if l.RespondOnLimit(w, r, key) {
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		slot, outcome := l.concurrency.acquire(key, r.Context())
+		switch outcome {
+		case concurrencyCanceled:
+			// Queued request's context ended (or the grant/cancel race was
+			// resolved against it and the gate reclaimed the slot). End
+			// silently: no response write, no callback, no counter use.
+			return
+		case concurrencyFull:
+			writeConcurrencyQueueFull(w)
+			return
+		}
+
+		// The slot stays held through rate counting, header writes, the 429 /
+		// error callbacks and the business handler. The deferred release runs
+		// on normal return and during panic unwinding; the panic itself keeps
+		// propagating to the caller.
+		defer slot.release()
 
 		if l.RespondOnLimit(w, r, key) {
 			return

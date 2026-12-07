@@ -196,6 +196,92 @@ r.Post("/login", func(w http.ResponseWriter, r *http.Request) {
 })
 ```
 
+### Limit concurrent page renders per key (`WithConcurrency`)
+
+Some page handlers spend a long time on CPU or downstream calls (report
+rendering, export generation, heavy templates). Rate limiting alone counts
+requests but does not bound how many of those expensive handlers run at the
+same time for one tenant. `WithConcurrency(maxActive, maxWaiting)` adds an
+optional per-key admission mode to the limiter's `Handler`:
+
+- at most `maxActive` requests with the same key run the rate-limit chain and
+  the business handler concurrently;
+- up to `maxWaiting` more requests wait in a strict FIFO queue;
+- when both active slots and the queue are full, the new request gets
+  `503 Service Unavailable` immediately — the 429 limit callback and the
+  counter are not touched;
+- `maxWaiting: 0` rejects every request that cannot start at once with 503;
+- a queued request whose context is canceled is removed from the queue and
+  ends without writing a response or consuming quota;
+- the slot is held until the handler returns — including on panic — so a
+  disconnected client whose handler is still running keeps the slot;
+- every `Handler` created from the same `RateLimiter` shares the limit, and
+  different keys are independent; idle per-key queues are reclaimed and no
+  per-key or per-waiter goroutines are started.
+
+`maxActive` must be positive and `maxWaiting` non-negative; invalid values
+panic while constructing the limiter. Without the option, `Handler` behaves
+exactly as before and direct calls to `OnLimit` / `RespondOnLimit` / `Status`
+stay count-only and never use slots.
+
+A self-contained `net/http` example for a slow account-scoped page:
+
+```go
+package main
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/go-chi/httprate"
+)
+
+// accountKey identifies the tenant/session that owns the expensive page. In a
+// real deployment derive this from a validated session cookie, an
+// authenticated context value, or a trusted client IP — never from a
+// client-controlled header without verification.
+func accountKey(r *http.Request) (string, error) {
+	if c, err := r.Cookie("account_id"); err == nil && c.Value != "" {
+		return "account:" + c.Value, nil
+	}
+	return "anonymous:" + r.RemoteAddr, nil
+}
+
+func renderReportPage(w http.ResponseWriter, r *http.Request) {
+	// Expensive, long-running page work. The concurrency slot stays occupied
+	// for the whole duration of this function.
+	time.Sleep(2 * time.Second)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte("<html><body>report</body></html>"))
+}
+
+func main() {
+	// 120 requests/minute per account for the ordinary rate limit, plus at most
+	// 2 concurrent report renders per account and 10 queued waiters.
+	pageLimiter := httprate.NewRateLimiter(
+		120,
+		time.Minute,
+		httprate.WithKeyFuncs(accountKey),
+		httprate.WithConcurrency(2, 10),
+	)
+
+	mux := http.NewServeMux()
+
+	// The same pageLimiter may wrap several page routes; all of them share the
+	// per-key active/waiting budget.
+	mux.Handle("/reports/", pageLimiter.Handler(http.HandlerFunc(renderReportPage)))
+	mux.Handle("/dashboard", pageLimiter.Handler(http.HandlerFunc(renderReportPage)))
+
+	_ = http.ListenAndServe(":8080", mux)
+}
+```
+
+A 503 from this middleware means "this account already has 2 renders running
+and its 10-deep queue is full"; surface it as a retryable page or have the
+client poll. The usual 429 path (custom `WithLimitHandler`, response headers,
+custom `LimitCounter`, error handler) runs only after a request has been
+admitted and keeps working exactly as in the sections above.
+
 ### Send specific response for rate-limited requests
 
 The default response is `HTTP 429` with `Too Many Requests` body. You can override it with:
