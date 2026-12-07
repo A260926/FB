@@ -1,0 +1,67 @@
+{
+  "id": "contract-demo",
+  "format": 1,
+  "atoms": [
+    {
+      "id": "a",
+      "text": "Payment is "
+    },
+    {
+      "id": "b",
+      "text": "due "
+    },
+    {
+      "id": "c",
+      "text": "30 "
+    },
+    {
+      "id": "d",
+      "text": "days."
+    }
+  ],
+  "proposals": [
+    {
+      "id": "r1",
+      "author": "Lin",
+      "delete": [
+        "c"
+      ],
+      "insert": [
+        {
+          "id": "e",
+          "text": "45 "
+        }
+      ],
+      "after": "b"
+    },
+    {
+      "id": "r2",
+      "author": "Kai",
+      "delete": [
+        "b",
+        "c"
+      ],
+      "insert": [
+        {
+          "id": "f",
+          "text": "payable in 60 "
+        }
+      ],
+      "after": "a"
+    }
+  ],
+  "comments": [
+    {
+      "id": "n1",
+      "start": {
+        "atom": "c",
+        "side": "before"
+      },
+      "end": {
+        "atom": "d",
+        "side": "after"
+      },
+      "text": "核对期限与尾句"
+    }
+  ]
+}
