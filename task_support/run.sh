@@ -9,7 +9,7 @@ cc -std=c99 -Ilib -I.task-build/expat task_support/baseline.c .task-build/expat/
 if [[ $mode == target ]]; then
   cc -std=c99 -I. -Ilib -I.task-build/expat task_support/driver.c tests/entity_boundary_contract.c .task-build/expat/libexpat.a -o .task-build/target
 cc -std=c99 -Ilib -I.task-build/expat examples/entity_audit.c .task-build/expat/libexpat.a -o .task-build/entity_audit
-  output_log=$(mktemp)
+  output_log=$(mktemp .task-build/output.XXXXXX)
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

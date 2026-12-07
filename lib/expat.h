@@ -471,6 +471,54 @@ typedef void(XMLCALL *XML_SkippedEntityHandler)(void *userData,
                                                 const XML_Char *entityName,
                                                 int is_parameter_entity);
 
+/* This is called whenever a named general entity is actually expanded
+   in element content, once when the expansion starts and once when it
+   completes.  Only general entity references that produce content are
+   reported; predefined entities, character references, entities used in
+   attribute normalization and parameter entities are not reported, and
+   neither are entity declarations that are never expanded nor entities
+   whose references are passed to a default handler instead of being
+   expanded.
+
+   The name argument is the entity name.  For an internal entity the
+   systemId argument is NULL; for an external entity it is the system
+   identifier from the entity declaration.
+
+   The depth argument is the nesting depth of the actual expansion.
+   Content of the root document is depth 0, so the first expanded
+   entity is reported at depth 1.  Depth keeps accumulating when an
+   internal entity references an external entity and when the external
+   entity's subparser expands further (internal or external) entities.
+   The depth is shared across the parsers of one document.
+
+   The entering argument is XML_TRUE when the expansion starts, before
+   any content callback of that entity, and XML_FALSE when it completes,
+   after all nested entity notifications and content callbacks.  For an
+   external entity the entering notification also precedes the external
+   entity ref handler call.
+
+   The name and systemId pointers remain valid for the duration of the
+   corresponding notification call.  The userData argument is the same
+   user data that the parser passes to its other handlers.  External
+   entity subparsers inherit the handler registered at the time the
+   subparser is created; it may then be changed independently on the
+   subparser.
+
+   After a parse error, a failed external entity load or a
+   non-resumable XML_StopParser call, no completing notifications are
+   fabricated for entities that stay open, and freeing or resetting the
+   parser does not emit them either.  XML_ParserReset clears the handler
+   along with the expansion state.
+
+   Note: Suspending the parser resumably from inside this handler is
+   not supported.
+*/
+typedef void(XMLCALL *XML_EntityBoundaryHandler)(void *userData,
+                                                 const XML_Char *name,
+                                                 const XML_Char *systemId,
+                                                 unsigned int depth,
+                                                 XML_Bool entering);
+
 /* This structure is filled in by the XML_UnknownEncodingHandler to
    provide information to the parser about encodings that are unknown
    to the parser.
@@ -645,6 +693,17 @@ XML_SetExternalEntityRefHandlerArg(XML_Parser parser, void *arg);
 XMLPARSEAPI(void)
 XML_SetSkippedEntityHandler(XML_Parser parser,
                             XML_SkippedEntityHandler handler);
+
+/* Set an entity boundary handler, which is notified when a named
+   general entity is actually expanded in element content.  Pass NULL
+   to turn the notifications off again.  See the description of
+   XML_EntityBoundaryHandler for the notification semantics.  If parser
+   is NULL, the call has no effect.  XML_ParserReset removes the
+   handler.
+*/
+XMLPARSEAPI(void)
+XML_SetEntityBoundaryHandler(XML_Parser parser,
+                             XML_EntityBoundaryHandler handler);
 
 XMLPARSEAPI(void)
 XML_SetUnknownEncodingHandler(XML_Parser parser,

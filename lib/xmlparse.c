@@ -433,6 +433,9 @@ typedef struct open_internal_entity {
   int startTagLevel;
   XML_Bool betweenDecl; /* WFC: PE Between Declarations */
   enum EntityType type;
+  /* XML_TRUE when an entering boundary notification was emitted and
+     the matching exiting notification (or cleanup) is still pending. */
+  XML_Bool boundaryReported;
 } OPEN_INTERNAL_ENTITY;
 
 enum XML_Account {
@@ -632,6 +635,22 @@ static XML_Parser getRootParserOf(XML_Parser parser,
                                   unsigned int *outLevelDiff);
 #endif /* XML_GE == 1 */
 
+/* One entry per general entity currently being expanded in element
+   content, including external entities expanded in subparsers.  The
+   stack always lives on the root parser so that depth keeps accumulating
+   across the subparsers of one document. */
+typedef struct entity_boundary {
+  const XML_Char *name;
+  const XML_Char *systemId;
+  struct entity_boundary *next;
+} ENTITY_BOUNDARY;
+
+static enum XML_Error boundaryEnter(XML_Parser parser, const XML_Char *name,
+                                    const XML_Char *systemId);
+static void boundaryExit(XML_Parser parser);
+static void boundaryDiscardTop(XML_Parser parser);
+static void boundaryClear(XML_Parser parser);
+
 static unsigned long getDebugLevel(const char *variableName,
                                    unsigned long defaultDebugLevel);
 
@@ -776,6 +795,11 @@ struct XML_ParserStruct {
   ENTITY_STATS m_entity_stats;
 #endif
   XML_Bool m_reenter;
+  XML_EntityBoundaryHandler m_entityBoundaryHandler;
+  /* The expansion stack is kept on the root parser so that depth keeps
+     accumulating across external entity subparsers. */
+  ENTITY_BOUNDARY *m_entityBoundaryStack;
+  unsigned int m_entityBoundaryDepth;
 };
 
 #define MALLOC(parser, s) (parser->m_mem.malloc_fcn((s)))
@@ -1257,6 +1281,9 @@ parserInit(XML_Parser parser, const XML_Char *encodingName) {
   parser->m_externalEntityRefHandler = NULL;
   parser->m_externalEntityRefHandlerArg = parser;
   parser->m_skippedEntityHandler = NULL;
+  parser->m_entityBoundaryHandler = NULL;
+  parser->m_entityBoundaryStack = NULL;
+  parser->m_entityBoundaryDepth = 0;
   parser->m_elementDeclHandler = NULL;
   parser->m_attlistDeclHandler = NULL;
   parser->m_entityDeclHandler = NULL;
@@ -1377,6 +1404,9 @@ XML_ParserReset(XML_Parser parser, const XML_Char *encodingName) {
     parser->m_freeValueEntities = openEntity;
   }
   moveToFreeBindingList(parser, parser->m_inheritedBindings);
+  /* No exiting notifications are fabricated for entities left open by
+     an error or a non-resumable stop; just release the bookkeeping. */
+  boundaryClear(parser);
   FREE(parser, parser->m_unknownEncodingMem);
   if (parser->m_unknownEncodingRelease)
     parser->m_unknownEncodingRelease(parser->m_unknownEncodingData);
@@ -1449,6 +1479,7 @@ XML_ExternalEntityParserCreate(XML_Parser oldParser, const XML_Char *context,
   XML_NotStandaloneHandler oldNotStandaloneHandler;
   XML_ExternalEntityRefHandler oldExternalEntityRefHandler;
   XML_SkippedEntityHandler oldSkippedEntityHandler;
+  XML_EntityBoundaryHandler oldEntityBoundaryHandler;
   XML_UnknownEncodingHandler oldUnknownEncodingHandler;
   XML_ElementDeclHandler oldElementDeclHandler;
   XML_AttlistDeclHandler oldAttlistDeclHandler;
@@ -1494,6 +1525,7 @@ XML_ExternalEntityParserCreate(XML_Parser oldParser, const XML_Char *context,
   oldNotStandaloneHandler = parser->m_notStandaloneHandler;
   oldExternalEntityRefHandler = parser->m_externalEntityRefHandler;
   oldSkippedEntityHandler = parser->m_skippedEntityHandler;
+  oldEntityBoundaryHandler = parser->m_entityBoundaryHandler;
   oldUnknownEncodingHandler = parser->m_unknownEncodingHandler;
   oldElementDeclHandler = parser->m_elementDeclHandler;
   oldAttlistDeclHandler = parser->m_attlistDeclHandler;
@@ -1553,6 +1585,10 @@ XML_ExternalEntityParserCreate(XML_Parser oldParser, const XML_Char *context,
   parser->m_notStandaloneHandler = oldNotStandaloneHandler;
   parser->m_externalEntityRefHandler = oldExternalEntityRefHandler;
   parser->m_skippedEntityHandler = oldSkippedEntityHandler;
+  /* The subparser inherits the boundary handler at creation time but
+     can afterwards be changed independently.  Its depth comes from the
+     root parser's shared expansion stack. */
+  parser->m_entityBoundaryHandler = oldEntityBoundaryHandler;
   parser->m_unknownEncodingHandler = oldUnknownEncodingHandler;
   parser->m_elementDeclHandler = oldElementDeclHandler;
   parser->m_attlistDeclHandler = oldAttlistDeclHandler;
@@ -1617,6 +1653,11 @@ XML_ParserFree(XML_Parser parser) {
   OPEN_INTERNAL_ENTITY *entityList;
   if (parser == NULL)
     return;
+  /* The expansion stack is owned by the root parser and shared across
+     external entity subparsers; freeing a subparser must not release
+     it.  No exiting notifications are emitted on free. */
+  if (! parser->m_parentParser)
+    boundaryClear(parser);
   /* free m_tagStack and m_freeTagList */
   tagList = parser->m_tagStack;
   for (;;) {
@@ -1959,6 +2000,13 @@ XML_SetSkippedEntityHandler(XML_Parser parser,
                             XML_SkippedEntityHandler handler) {
   if (parser != NULL)
     parser->m_skippedEntityHandler = handler;
+}
+
+void XMLCALL
+XML_SetEntityBoundaryHandler(XML_Parser parser,
+                             XML_EntityBoundaryHandler handler) {
+  if (parser != NULL)
+    parser->m_entityBoundaryHandler = handler;
 }
 
 void XMLCALL
@@ -3083,15 +3131,36 @@ doContent(XML_Parser parser, int startTagLevel, const ENCODING *enc,
           return result;
       } else if (parser->m_externalEntityRefHandler) {
         const XML_Char *context;
+        enum XML_Error boundaryResult;
+        XML_Bool boundaryReported = (parser->m_entityBoundaryHandler != NULL);
         entity->open = XML_TRUE;
         context = getContext(parser);
         entity->open = XML_FALSE;
         if (! context)
           return XML_ERROR_NO_MEMORY;
+        /* The entering notification precedes the external entity ref
+           handler, and therefore any content of the external entity. */
+        boundaryResult
+            = boundaryEnter(parser, entity->name, entity->systemId);
+        if (boundaryResult != XML_ERROR_NONE)
+          return boundaryResult;
+        /* A stop (or suspension) requested from inside the entering
+           notification means the load must not take place.  Leave the
+           entry on the stack; no exiting notification is fabricated. */
+        if (parser->m_parsingStatus.parsing != XML_PARSING)
+          break;
         if (! parser->m_externalEntityRefHandler(
                 parser->m_externalEntityRefHandlerArg, context, entity->base,
-                entity->systemId, entity->publicId))
+                entity->systemId, entity->publicId)) {
+          /* Loading failed: drop the entry without a success exit. */
+          if (boundaryReported)
+            boundaryDiscardTop(parser);
           return XML_ERROR_EXTERNAL_ENTITY_HANDLING;
+        }
+        /* The subparser has run synchronously and already reported its
+           own nested events, so the exiting notification follows it. */
+        if (boundaryReported)
+          boundaryExit(parser);
         poolDiscard(&parser->m_tempPool);
       } else if (parser->m_defaultHandler)
         reportDefault(parser, enc, s, next);
@@ -5974,6 +6043,91 @@ epilogProcessor(XML_Parser parser, const char *s, const char *end,
   }
 }
 
+/* Entity boundary notification.  The expansion stack always lives on
+   the root parser so that depth keeps accumulating across external
+   entity subparsers, while each parser notifies through its own
+   handler (subparsers inherit it at creation and may replace it
+   afterwards). */
+static XML_Parser
+boundaryRootParser(XML_Parser parser) {
+  while (parser->m_parentParser)
+    parser = parser->m_parentParser;
+  return parser;
+}
+
+/* Records an entering notification for one general entity expansion.
+   Returns XML_ERROR_NO_MEMORY if the bookkeeping entry cannot be
+   allocated; in that case no notification is emitted and the parse
+   must fail rather than continue with unbalanced bookkeeping. */
+static enum XML_Error
+boundaryEnter(XML_Parser parser, const XML_Char *name,
+              const XML_Char *systemId) {
+  XML_Parser rootParser;
+  ENTITY_BOUNDARY *entry;
+  if (! parser->m_entityBoundaryHandler)
+    return XML_ERROR_NONE;
+  rootParser = boundaryRootParser(parser);
+  entry = (ENTITY_BOUNDARY *)MALLOC(parser, sizeof(ENTITY_BOUNDARY));
+  if (! entry)
+    return XML_ERROR_NO_MEMORY;
+  entry->name = name;
+  entry->systemId = systemId;
+  entry->next = rootParser->m_entityBoundaryStack;
+  rootParser->m_entityBoundaryStack = entry;
+  rootParser->m_entityBoundaryDepth++;
+  parser->m_entityBoundaryHandler(parser->m_handlerArg, name, systemId,
+                                  rootParser->m_entityBoundaryDepth, XML_TRUE);
+  return XML_ERROR_NONE;
+}
+
+/* Emits the paired exiting notification and drops the top entry.
+   The entry is always popped so the stack stays balanced even if a
+   subparser had its handler replaced after the entering notification. */
+static void
+boundaryExit(XML_Parser parser) {
+  XML_Parser rootParser = boundaryRootParser(parser);
+  ENTITY_BOUNDARY *entry = rootParser->m_entityBoundaryStack;
+  if (! entry)
+    return;
+  rootParser->m_entityBoundaryStack = entry->next;
+  if (parser->m_entityBoundaryHandler) {
+    parser->m_entityBoundaryHandler(parser->m_handlerArg, entry->name,
+                                    entry->systemId,
+                                    rootParser->m_entityBoundaryDepth,
+                                    XML_FALSE);
+  }
+  rootParser->m_entityBoundaryDepth--;
+  FREE(rootParser, entry);
+}
+
+/* Drops the top entry without an exiting notification.  Used when an
+   external entity cannot be loaded, so that no success exit is faked
+   and the remaining stack stays balanced. */
+static void
+boundaryDiscardTop(XML_Parser parser) {
+  XML_Parser rootParser = boundaryRootParser(parser);
+  ENTITY_BOUNDARY *entry = rootParser->m_entityBoundaryStack;
+  if (! entry)
+    return;
+  rootParser->m_entityBoundaryStack = entry->next;
+  rootParser->m_entityBoundaryDepth--;
+  FREE(rootParser, entry);
+}
+
+/* Releases every leftover entry without notifications, for parser
+   reset and free after errors or non-resumable stops. */
+static void
+boundaryClear(XML_Parser rootParser) {
+  ENTITY_BOUNDARY *entry = rootParser->m_entityBoundaryStack;
+  while (entry) {
+    ENTITY_BOUNDARY *next = entry->next;
+    FREE(rootParser, entry);
+    entry = next;
+  }
+  rootParser->m_entityBoundaryStack = NULL;
+  rootParser->m_entityBoundaryDepth = 0;
+}
+
 static enum XML_Error
 processEntity(XML_Parser parser, ENTITY *entity, XML_Bool betweenDecl,
               enum EntityType type) {
@@ -6027,11 +6181,38 @@ processEntity(XML_Parser parser, ENTITY *entity, XML_Bool betweenDecl,
   openEntity->betweenDecl = betweenDecl;
   openEntity->internalEventPtr = NULL;
   openEntity->internalEventEndPtr = NULL;
+  openEntity->boundaryReported = XML_FALSE;
 
   // Only internal entities make use of the reenter flag
   // therefore no need to set it for other entity types
   if (type == ENTITY_INTERNAL) {
     triggerReenter(parser);
+  }
+
+  /* Only general entities expanded in element content are reported.
+     Entities used while parsing attribute values or entity values and
+     parameter entities are outside the scope of the boundary handler. */
+  if (type == ENTITY_INTERNAL && ! entity->is_param) {
+    enum XML_Error boundaryResult
+        = boundaryEnter(parser, entity->name, NULL);
+    if (boundaryResult != XML_ERROR_NONE) {
+      /* Roll the open entity back so the failed expansion leaves no
+         parser state behind. */
+      *openEntityList = openEntity->next;
+      openEntity->next = *freeEntityList;
+      *freeEntityList = openEntity;
+#if XML_GE == 1
+      entityTrackingOnClose(parser, entity, __LINE__);
+#endif
+      entity->open = XML_FALSE;
+      entity->hasMore = XML_FALSE;
+      return boundaryResult;
+    }
+    /* Remember whether an entry was pushed, so the matching close only
+       pops what this expansion pushed even if the handler is changed
+       on a subparser in the meantime. */
+    openEntity->boundaryReported
+        = (parser->m_entityBoundaryHandler != NULL);
   }
   return XML_ERROR_NONE;
 }
@@ -6102,6 +6283,11 @@ internalEntityProcessor(XML_Parser parser, const char *s, const char *end,
   assert(parser->m_openInternalEntities == openEntity);
   entity->open = XML_FALSE;
   parser->m_openInternalEntities = parser->m_openInternalEntities->next;
+
+  /* The exiting notification follows every nested notification and
+     every content callback of the now complete entity. */
+  if (openEntity->boundaryReported)
+    boundaryExit(parser);
 
   /* put openEntity back in list of free instances */
   openEntity->next = parser->m_freeInternalEntities;

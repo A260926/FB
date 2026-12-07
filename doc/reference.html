@@ -125,6 +125,7 @@ interface.</p>
       <li><a href="#XML_SetExternalEntityRefHandler">XML_SetExternalEntityRefHandler</a></li>
       <li><a href="#XML_SetExternalEntityRefHandlerArg">XML_SetExternalEntityRefHandlerArg</a></li>
       <li><a href="#XML_SetSkippedEntityHandler">XML_SetSkippedEntityHandler</a></li>
+      <li><a href="#XML_SetEntityBoundaryHandler">XML_SetEntityBoundaryHandler</a></li>
       <li><a href="#XML_SetUnknownEncodingHandler">XML_SetUnknownEncodingHandler</a></li>
       <li><a href="#XML_SetStartNamespaceDeclHandler">XML_SetStartNamespaceDeclHandler</a></li>
       <li><a href="#XML_SetEndNamespaceDeclHandler">XML_SetEndNamespaceDeclHandler</a></li>
@@ -1691,6 +1692,58 @@ a parameter entity and zero for a general entity.</p> <p>Note: Skipped
 parameter entities in declarations and skipped general entities in
 attribute values cannot be reported, because the event would be out of
 sync with the reporting of the declarations or attribute values</p>
+</div>
+
+<div class="handler">
+<h4 id="XML_SetEntityBoundaryHandler">XML_SetEntityBoundaryHandler</h4>
+<pre class="setter">
+void XMLCALL
+XML_SetEntityBoundaryHandler(XML_Parser parser,
+                             XML_EntityBoundaryHandler handler)
+</pre>
+<pre class="signature">
+typedef void
+(XMLCALL *XML_EntityBoundaryHandler)(void *userData,
+                                     const XML_Char *name,
+                                     const XML_Char *systemId,
+                                     unsigned int depth,
+                                     XML_Bool entering);
+</pre>
+<p>Set an entity boundary handler, or pass NULL to remove a previously
+registered one.  The handler is called for named general entities that
+are actually expanded in element content.  It is not called for
+predefined entities, character references, entities expanded during
+attribute normalization, parameter entities, entity declarations that
+are never expanded, or entity references that are passed to a default
+handler instead of being expanded.</p>
+<p>For each expansion the handler is called twice: with
+<code>entering</code> set to XML_TRUE before any content callback of
+that entity, and with <code>entering</code> set to XML_FALSE after all
+nested entity notifications and content callbacks.  For an external
+entity the entering call also precedes the
+<a href="#XML_SetExternalEntityRefHandler">external entity ref
+handler</a>.</p>
+<p><code>name</code> is the entity name.  <code>systemId</code> is NULL
+for an internal entity and the system identifier from the declaration
+for an external entity.  Both pointers remain valid for the duration of
+the corresponding call.  <code>userData</code> is the same user data
+the parser passes to its other handlers.</p>
+<p><code>depth</code> is the nesting depth of the actual expansion.
+Content of the root document is depth 0, so the first expanded entity
+is reported at depth 1.  Depth keeps accumulating when an internal
+entity references an external entity and when the external entity's
+subparser expands further entities.  The depth is shared across all the
+parsers of one document.  External entity subparsers inherit the handler
+registered at the time the subparser is created; it may then be replaced
+independently on the subparser.</p>
+<p>After a parse error, a failed external entity load or a
+non-resumable <code>XML_StopParser</code> call, no completing
+notifications are fabricated for entities that remain open, and freeing
+or resetting the parser does not emit them either.
+<code>XML_ParserReset</code> removes the handler together with the
+expansion state.  Calling the setter with a NULL parser has no effect.
+Suspending the parser resumably from inside this handler is not
+supported.</p>
 </div>
 
 <div class="handler">
