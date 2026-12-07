@@ -577,7 +577,15 @@ func (s *SessionManager) RememberMe(ctx context.Context, val bool) {
 // Iterate retrieves all active (i.e. not expired) sessions from the store and
 // executes the provided function fn for each session. If the session store
 // being used does not support iteration then Iterate will panic.
+//
+// Iteration is not available on a context carrying a SessionScope: in that
+// case ErrScopedIterationUnsupported is returned and the store is never
+// queried.
 func (s *SessionManager) Iterate(ctx context.Context, fn func(context.Context) error) error {
+	if _, ok := s.scopeFromContext(ctx); ok {
+		return ErrScopedIterationUnsupported
+	}
+
 	allSessions, err := s.doStoreAll(ctx)
 	if err != nil {
 		return err
@@ -713,9 +721,7 @@ func generateContextKey() contextKey {
 }
 
 func (s *SessionManager) doStoreDelete(ctx context.Context, token string) (err error) {
-	if s.HashTokenInStore {
-		token = hashToken(token)
-	}
+	token = s.scopeStoreKey(ctx, token)
 	c, ok := s.Store.(interface {
 		DeleteCtx(context.Context, string) error
 	})
@@ -726,9 +732,7 @@ func (s *SessionManager) doStoreDelete(ctx context.Context, token string) (err e
 }
 
 func (s *SessionManager) doStoreFind(ctx context.Context, token string) (b []byte, found bool, err error) {
-	if s.HashTokenInStore {
-		token = hashToken(token)
-	}
+	token = s.scopeStoreKey(ctx, token)
 	c, ok := s.Store.(interface {
 		FindCtx(context.Context, string) ([]byte, bool, error)
 	})
@@ -739,9 +743,7 @@ func (s *SessionManager) doStoreFind(ctx context.Context, token string) (b []byt
 }
 
 func (s *SessionManager) doStoreCommit(ctx context.Context, token string, b []byte, expiry time.Time) (err error) {
-	if s.HashTokenInStore {
-		token = hashToken(token)
-	}
+	token = s.scopeStoreKey(ctx, token)
 	c, ok := s.Store.(interface {
 		CommitCtx(context.Context, string, []byte, time.Time) error
 	})

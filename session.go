@@ -51,6 +51,16 @@ type SessionManager struct {
 	// HashTokenInStore controls whether or not to store the session token or a hashed version in the store.
 	HashTokenInStore bool
 
+	// ResolveScope optionally maps an incoming request to the SessionScope
+	// (namespace and cookie configuration) that should govern it. It is called
+	// at most once per request by LoadAndSave, before any cookie is read and
+	// before the store is accessed. When it is nil, all behavior is unchanged
+	// and the manager-wide Cookie configuration is used. When it is set, an
+	// empty namespace, invalid cookie configuration or a returned error ends
+	// the request through ErrorFunc without the handler, store or Set-Cookie
+	// being touched.
+	ResolveScope func(*http.Request) (SessionScope, error)
+
 	// ContextKey is the key used to set and retrieve the session data from a
 	// context.Context. If you are setting this manually, please make sure it is
 	// a unique value for each SessionManager instance
@@ -142,13 +152,39 @@ func (s *SessionManager) LoadAndSave(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Cookie")
 
+		ctx := r.Context()
+		var cookieConfig SessionCookie
+
+		if binding, ok := s.scopeFromContext(ctx); ok {
+			// A scope was already bound for this manager, either by an
+			// enclosing LoadAndSave or WithSessionScope: reuse the immutable
+			// snapshot and never invoke the resolver again.
+			cookieConfig = binding.scope.Cookie
+		} else if s.ResolveScope != nil {
+			scope, err := s.ResolveScope(r)
+			if err != nil {
+				s.ErrorFunc(w, r, err)
+				return
+			}
+
+			scopedCtx, err := s.WithSessionScope(ctx, scope)
+			if err != nil {
+				s.ErrorFunc(w, r, err)
+				return
+			}
+			ctx = scopedCtx
+			cookieConfig = scope.Cookie
+		} else {
+			cookieConfig = s.Cookie
+		}
+
 		var token string
-		cookie, err := r.Cookie(s.Cookie.Name)
+		cookie, err := r.Cookie(cookieConfig.Name)
 		if err == nil {
 			token = cookie.Value
 		}
 
-		ctx, err := s.Load(r.Context(), token)
+		ctx, err = s.Load(ctx, token)
 		if err != nil {
 			s.ErrorFunc(w, r, err)
 			return
@@ -210,24 +246,34 @@ func (s *SessionManager) WriteSessionCookie(ctx context.Context, w http.Response
 // marked with a historical expiry time and negative max-age (so the browser
 // deletes it).
 //
+// When ctx carries a SessionScope the cookie is written using that scope's
+// immutable cookie snapshot (including when the session is being destroyed).
+//
 // Most applications will use the LoadAndSave() middleware and will not need to
 // use this method.
 func (s *SessionManager) AddSessionCookie(ctx context.Context, w http.ResponseWriter, token string, expiry time.Time) {
+	var cookieConfig SessionCookie
+	if binding, ok := s.scopeFromContext(ctx); ok {
+		cookieConfig = binding.scope.Cookie
+	} else {
+		cookieConfig = s.Cookie
+	}
+
 	cookie := &http.Cookie{
 		Value:       token,
-		Name:        s.Cookie.Name,
-		Domain:      s.Cookie.Domain,
-		HttpOnly:    s.Cookie.HttpOnly,
-		Path:        s.Cookie.Path,
-		SameSite:    s.Cookie.SameSite,
-		Secure:      s.Cookie.Secure,
-		Partitioned: s.Cookie.Partitioned,
+		Name:        cookieConfig.Name,
+		Domain:      cookieConfig.Domain,
+		HttpOnly:    cookieConfig.HttpOnly,
+		Path:        cookieConfig.Path,
+		SameSite:    cookieConfig.SameSite,
+		Secure:      cookieConfig.Secure,
+		Partitioned: cookieConfig.Partitioned,
 	}
 
 	if expiry.IsZero() {
 		cookie.Expires = time.Unix(1, 0)
 		cookie.MaxAge = -1
-	} else if s.Cookie.Persist || s.GetBool(ctx, "__rememberMe") {
+	} else if cookieConfig.Persist || s.GetBool(ctx, "__rememberMe") {
 		cookie.Expires = time.Unix(expiry.Unix()+1, 0)        // Round up to the nearest second.
 		cookie.MaxAge = int(time.Until(expiry).Seconds() + 1) // Round up to the nearest second.
 	}
