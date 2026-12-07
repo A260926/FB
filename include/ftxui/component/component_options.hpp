@@ -192,6 +192,15 @@ struct FTXUI_EXPORT(COMPONENT) InputOption {
 
   // The char position of the cursor:
   Ref<int> cursor_position = 0;
+
+  /// Maximum number of undo/redo steps maintained by this input.
+  ///
+  /// When 0 (the default), no undo/redo history is kept and Ctrl+Z / Ctrl+Y
+  /// keep their legacy behavior (the events are not handled by the input).
+  /// When positive, each Character event, Backspace/Delete and Paste is one
+  /// bounded history entry; Ctrl+Z undoes and Ctrl+Y redoes, restoring the
+  /// text, the byte cursor position and the insert/overtype mode.
+  int history_limit = 0;
 };
 
 /// @brief Option for the Radiobox component.

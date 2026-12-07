@@ -8,12 +8,25 @@
 #include <functional>                 // for std::function
 #include <map>
 #include <memory>   // for unique_ptr, allocator
+#include <string_view>
 #include <utility>  // for move
 #include <vector>
 #include "ftxui/component/event.hpp"  // for Event
 #include "ftxui/component/task.hpp"   // for Task
 
 namespace ftxui {
+
+namespace {
+
+// Bracketed paste markers (xterm): ESC [ 2 0 0 ~ / ESC [ 2 0 1 ~.
+constexpr std::string_view kPasteStartMarker = "\x1b[200~";
+constexpr std::string_view kPasteEndMarker = "\x1b[201~";
+
+// A paste payload larger than this is discarded entirely; the parser keeps
+// skipping bytes until the end marker and then resumes normal parsing.
+constexpr size_t kPasteMaxPayloadBytes = 65536;
+
+}  // namespace
 
 // NOLINTNEXTLINE
 const std::map<std::string, std::string> g_uniformize = {
@@ -105,16 +118,76 @@ void TerminalInputParser::Timeout(int time) {
     return;
   }
   timeout_ = 0;
+  // A paste frame (including an oversized one being skipped) is a single
+  // logical unit: its unfinished payload must never be flushed as keys.
+  if (paste_state_ != PasteState::kNormal) {
+    return;
+  }
   if (!pending_.empty()) {
     Send(SPECIAL);
   }
 }
 
 void TerminalInputParser::Add(char c) {
-  pending_ += c;
   timeout_ = 0;
+
+  // Inside a bracketed paste frame every byte belongs to the payload (or to
+  // the end-marker scan); the regular key/CSI/mouse parser is bypassed.
+  if (paste_state_ != PasteState::kNormal) {
+    AddPasteByte(c);
+    return;
+  }
+
+  pending_ += c;
   position_ = -1;
   Send(Parse());
+}
+
+void TerminalInputParser::AddPasteByte(char c) {
+  const unsigned char byte = static_cast<unsigned char>(c);
+  const auto marker_size = static_cast<int>(kPasteEndMarker.size());
+
+  if (paste_state_ == PasteState::kCollect) {
+    paste_payload_.push_back(c);
+  }
+
+  // Stream-match the end marker so it can be split across any number of
+  // Add() calls (and its bytes may be interleaved with split UTF-8 bytes).
+  if (paste_end_match_ < marker_size &&
+      byte == static_cast<unsigned char>(kPasteEndMarker[paste_end_match_])) {
+    ++paste_end_match_;
+    if (paste_end_match_ == marker_size) {
+      // The full end marker has been received.
+      if (paste_state_ == PasteState::kCollect) {
+        const size_t payload_size =
+            paste_payload_.size() - kPasteEndMarker.size();
+        if (payload_size <= kPasteMaxPayloadBytes) {
+          paste_payload_.resize(payload_size);
+          out_(Event::Paste(std::move(paste_payload_)));
+        }
+        // Oversized payloads are discarded without emitting any fragment.
+      }
+      paste_state_ = PasteState::kNormal;
+      paste_payload_.clear();
+      paste_end_match_ = 0;
+      return;
+    }
+  } else {
+    // No proper suffix of the fixed marker is a prefix of it, so a mismatch
+    // only restarts the match on a leading ESC.
+    paste_end_match_ =
+        (byte == static_cast<unsigned char>(kPasteEndMarker[0])) ? 1 : 0;
+  }
+
+  // DoS guard: count only bytes that are not part of the tentative end-marker
+  // prefix currently sitting at the tail. Once the payload between the
+  // markers grows past the limit, drop the whole paste and skip to the end.
+  if (paste_state_ == PasteState::kCollect &&
+      paste_payload_.size() - static_cast<size_t>(paste_end_match_) >
+          kPasteMaxPayloadBytes) {
+    paste_state_ = PasteState::kSkip;
+    paste_payload_.clear();
+  }
 }
 
 unsigned char TerminalInputParser::Current() {
@@ -132,6 +205,15 @@ void TerminalInputParser::Send(TerminalInputParser::Output output) {
       return;
 
     case DROP:
+      pending_.clear();
+      return;
+
+    case PASTE_BEGIN:
+      // The ESC[200~ marker is consumed; subsequent bytes are handled by
+      // AddPasteByte() until ESC[201~ arrives.
+      paste_state_ = PasteState::kCollect;
+      paste_payload_.clear();
+      paste_end_match_ = 0;
       pending_.clear();
       return;
 
@@ -448,6 +530,12 @@ TerminalInputParser::Output TerminalInputParser::ParseCSI() {
         Current() != '[') {
       arguments.push_back(argument);
       argument = 0;  // NOLINT
+
+      // Bracketed paste start marker: ESC [ 200 ~. It must not be reported
+      // as a regular CSI/Special event; the following bytes become a paste.
+      if (Current() == '~' && pending_ == kPasteStartMarker) {
+        return Output(PASTE_BEGIN);
+      }
 
       switch (Current()) {
         case 'M':

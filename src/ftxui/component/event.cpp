@@ -27,6 +27,16 @@
 
 namespace ftxui {
 
+/// @brief An event corresponding to a bracketed paste payload.
+/// @param payload The raw bytes between the paste start and end markers.
+// static
+Event Event::Paste(std::string_view payload) {
+  Event event;
+  event.input_ = std::string(payload);
+  event.type_ = Type::Paste;
+  return event;
+}
+
 /// @brief An event corresponding to a given typed character.
 /// @param input The character typed by the user.
 // static
@@ -421,6 +431,9 @@ std::string Event::DebugString() const {
   switch (type_) {
     case Type::Character: {
       return "Event::Character(\"" + input_ + "\")";
+    }
+    case Type::Paste: {
+      return "Event::Paste(\"" + input_ + "\")";
     }
     case Type::Mouse: {
       std::string out = "Event::Mouse(\"...\", Mouse{";

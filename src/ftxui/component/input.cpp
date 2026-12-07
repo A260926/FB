@@ -4,6 +4,7 @@
 #include <algorithm>   // for max, min
 #include <cstddef>     // for size_t
 #include <cstdint>     // for uint32_t
+#include <deque>       // for deque
 #include <functional>  // for function
 #include <sstream>     // for basic_istream, stringstream
 #include <string>      // for string, basic_string, operator==, getline
@@ -88,13 +89,119 @@ bool IsWordCharacter(std::string_view input, size_t iter) {
   return IsWordCodePoint(ucs);
 }
 
+// Snapshot of every piece of editor state an undo/redo step must restore.
+// The cursor is a byte offset into the UTF-8 |content|.
+struct EditSnapshot {
+  std::string content;
+  int cursor_position = 0;
+  bool insert_mode = true;
+};
+
+// One atomic edit, with the state immediately before and after it. A single
+// Character event, a Backspace/Delete event and a Paste event each produce
+// exactly one |EditEntry|.
+struct EditEntry {
+  EditSnapshot before;
+  EditSnapshot after;
+};
+
+// Bounded undo/redo stacks. The undo stack keeps at most |limit| entries; a
+// new edit drops the redo branch entirely.
+struct InputHistory {
+  int limit = 0;
+  std::deque<EditEntry> undo_stack;
+  std::deque<EditEntry> redo_stack;
+
+  // State the history believes is currently displayed. Compared by content
+  // only: cursor/mode changes caused by navigation or Insert do not invalidate
+  // the history.
+  EditSnapshot synced;
+  bool synced_valid = false;
+
+  // Reconcile with the live editor state. When external code replaced the
+  // content directly, the old snapshots no longer match and must be dropped
+  // on the first event instead of being used to overwrite the external edit.
+  void Sync(const EditSnapshot& live) {
+    if (!synced_valid || live.content != synced.content) {
+      undo_stack.clear();
+      redo_stack.clear();
+      synced = live;
+      synced_valid = true;
+    }
+  }
+
+  void Commit(EditSnapshot before, EditSnapshot after) {
+    undo_stack.push_back(EditEntry{std::move(before), std::move(after)});
+    while (limit > 0 && static_cast<int>(undo_stack.size()) > limit) {
+      undo_stack.pop_front();
+    }
+    redo_stack.clear();
+    synced = undo_stack.back().after;
+    synced_valid = true;
+  }
+
+  // Returns the snapshot to restore, or nullptr when there is no undo step.
+  const EditSnapshot* Undo() {
+    if (undo_stack.empty()) {
+      return nullptr;
+    }
+    EditEntry entry = std::move(undo_stack.back());
+    undo_stack.pop_back();
+    redo_stack.push_back(std::move(entry));
+    synced = redo_stack.back().before;
+    return &redo_stack.back().before;
+  }
+
+  // Returns the snapshot to restore, or nullptr when there is no redo step.
+  const EditSnapshot* Redo() {
+    if (redo_stack.empty()) {
+      return nullptr;
+    }
+    EditEntry entry = std::move(redo_stack.back());
+    redo_stack.pop_back();
+    undo_stack.push_back(std::move(entry));
+    while (limit > 0 && static_cast<int>(undo_stack.size()) > limit) {
+      undo_stack.pop_front();
+    }
+    synced = undo_stack.back().after;
+    return &undo_stack.back().after;
+  }
+};
+
+// In single-line mode, normalize every line ending (CRLF, CR or LF) inside a
+// paste payload into a single space.
+std::string NormalizePasteNewlines(std::string_view input) {
+  std::string output;
+  output.reserve(input.size());
+  for (size_t i = 0; i < input.size();) {
+    if (input[i] == '\r') {
+      output.push_back(' ');
+      if (i + 1 < input.size() && input[i + 1] == '\n') {
+        ++i;  // Consume the LF of a CRLF pair.
+      }
+      ++i;
+    } else if (input[i] == '\n') {
+      output.push_back(' ');
+      ++i;
+    } else {
+      output.push_back(input[i]);
+      ++i;
+    }
+  }
+  return output;
+}
+
 // An input box. The user can type text into it.
 class InputBase : public ComponentBase, public InputOption {
  public:
   // NOLINTNEXTLINE
-  InputBase(InputOption option) : InputOption(std::move(option)) {}
+  InputBase(InputOption option) : InputOption(std::move(option)) {
+    history_.limit = history_limit;
+  }
 
  private:
+  InputHistory history_;
+
   // Component implementation:
   Element OnRender() override {
     const bool is_focused = Focused();
@@ -197,7 +304,9 @@ class InputBase : public ComponentBase, public InputOption {
     return text(out);
   }
 
-  bool HandleBackspace() {
+  // Delete the glyph before the cursor. Returns false when there is nothing
+  // to delete (a rejected edit, which must neither touch history nor notify).
+  bool ApplyBackspace() {
     if (cursor_position() == 0) {
       return false;
     }
@@ -205,11 +314,10 @@ class InputBase : public ComponentBase, public InputOption {
     const size_t end = cursor_position();
     content->erase(start, end - start);
     cursor_position() = static_cast<int>(start);
-    App::PostEventOrExecute(on_change);
     return true;
   }
 
-  bool HandleBackspaceWord() {
+  bool ApplyBackspaceWord() {
     if (cursor_position() == 0) {
       return false;
     }
@@ -241,11 +349,10 @@ class InputBase : public ComponentBase, public InputOption {
     const size_t end = cursor_position();
     content->erase(start, end - start);
     cursor_position() = static_cast<int>(start);
-    App::PostEventOrExecute(on_change);
     return true;
   }
 
-  bool HandleDeleteWord() {
+  bool ApplyDeleteWord() {
     if (cursor_position() == (int)content->size()) {
       return false;
     }
@@ -269,12 +376,11 @@ class InputBase : public ComponentBase, public InputOption {
 
     const size_t start = cursor_position();
     content->erase(start, end - start);
-    App::PostEventOrExecute(on_change);
     return true;
   }
 
   // Delete from the beginning of the line to the cursor.
-  bool HandleBackspaceLine() {
+  bool ApplyBackspaceLine() {
     if (cursor_position() == 0) {
       return false;
     }
@@ -296,7 +402,6 @@ class InputBase : public ComponentBase, public InputOption {
     const size_t end = cursor_position();
     content->erase(start, end - start);
     cursor_position() = static_cast<int>(start);
-    App::PostEventOrExecute(on_change);
     return true;
   }
 
@@ -308,14 +413,6 @@ class InputBase : public ComponentBase, public InputOption {
     const size_t end = GlyphNext(content(), cursor_position());
     content->erase(start, end - start);
     return true;
-  }
-
-  bool HandleDelete() {
-    if (DeleteImpl()) {
-      App::PostEventOrExecute(on_change);
-      return true;
-    }
-    return false;
   }
 
   bool HandleArrowLeft() {
@@ -468,19 +565,92 @@ class InputBase : public ComponentBase, public InputOption {
 
   bool HandleReturn() {
     if (multiline()) {
-      HandleCharacter("\n");
+      Edit([&] {
+        InsertText("\n");
+        return true;
+      });
     }
     App::PostEventOrExecute(on_enter);
     return true;
   }
 
-  bool HandleCharacter(const std::string& character) {
+  // Insert |character| at the cursor, honoring insert/overtype mode. This is
+  // the raw mutation: notification and history are handled by Edit().
+  void InsertText(const std::string& character) {
     if (!insert() && cursor_position() < (int)content->size() &&
         content()[cursor_position()] != '\n') {
       DeleteImpl();
     }
     content->insert(cursor_position(), character);
     cursor_position() += static_cast<int>(character.size());
+  }
+
+  EditSnapshot CaptureSnapshot() {
+    return EditSnapshot{content(), cursor_position(), insert()};
+  }
+
+  void RestoreSnapshot(const EditSnapshot& snapshot) {
+    content() = snapshot.content;
+    cursor_position() = snapshot.cursor_position;
+    insert() = snapshot.insert_mode;
+  }
+
+  // Reconcile the history with the live document before dispatching an event.
+  void SyncHistory() {
+    history_.Sync(CaptureSnapshot());
+  }
+
+  // Run a content mutation as a single editor edit. With history_limit == 0
+  // this preserves the legacy behavior (one on_change per successful edit).
+  // With history_limit > 0 the pre/post state forms one bounded undo entry.
+  bool Edit(std::function<bool()> mutate) {
+    if (history_limit <= 0) {
+      if (!mutate()) {
+        return false;
+      }
+      App::PostEventOrExecute(on_change);
+      return true;
+    }
+
+    EditSnapshot before = CaptureSnapshot();
+    if (!mutate()) {
+      return false;  // Rejected edit: no history entry, no on_change.
+    }
+    EditSnapshot after = CaptureSnapshot();
+    history_.Commit(std::move(before), std::move(after));
+    App::PostEventOrExecute(on_change);
+    return true;
+  }
+
+  bool HandlePasteEvent(const std::string& payload) {
+    // A paste is one atomic edit. In single-line mode every line ending is
+    // folded into a single space before insertion.
+    const std::string text =
+        multiline() ? payload : NormalizePasteNewlines(payload);
+    return Edit([&] {
+      InsertText(text);
+      return true;
+    });
+  }
+
+  bool HandleUndo() {
+    const EditSnapshot* snapshot = history_.Undo();
+    if (snapshot == nullptr) {
+      // The Ctrl+Z binding is still consumed when history is enabled, so the
+      // App does not turn it into a suspend signal. Nothing changed.
+      return true;
+    }
+    RestoreSnapshot(*snapshot);
+    App::PostEventOrExecute(on_change);
+    return true;
+  }
+
+  bool HandleRedo() {
+    const EditSnapshot* snapshot = history_.Redo();
+    if (snapshot == nullptr) {
+      return true;
+    }
+    RestoreSnapshot(*snapshot);
     App::PostEventOrExecute(on_change);
     return true;
   }
@@ -488,31 +658,53 @@ class InputBase : public ComponentBase, public InputOption {
   bool OnEvent(Event event) override {
     cursor_position() = util::clamp(cursor_position(), 0, (int)content->size());
 
+    const bool is_paste = event.is_paste();
+    if (history_limit > 0) {
+      // First event after external content mutation drops stale history.
+      SyncHistory();
+      // A Paste whose payload happens to be a control byte must still be
+      // routed to HandlePasteEvent below; Event::operator== compares only
+      // the raw input string and ignores the event type.
+      if (!is_paste && event == Event::CtrlZ) {
+        return HandleUndo();
+      }
+      if (!is_paste && event == Event::CtrlY) {
+        return HandleRedo();
+      }
+    }
+
     if (event == Event::Return) {
       return HandleReturn();
     }
+    if (is_paste) {
+      return HandlePasteEvent(event.paste());
+    }
     if (event.is_character()) {
-      return HandleCharacter(event.character());
+      const std::string character = event.character();
+      return Edit([&] {
+        InsertText(character);
+        return true;
+      });
     }
     if (event.is_mouse()) {
       return HandleMouse(event);
     }
     if (event == Event::Backspace) {
-      return HandleBackspace();
+      return Edit([&] { return ApplyBackspace(); });
     }
     if (event == Event::BackspaceAlt || event == Event::AltBackspace ||
         event == Event::CtrlW) {
-      return HandleBackspaceWord();
+      return Edit([&] { return ApplyBackspaceWord(); });
     }
     if (event == Event::CtrlU) {
-      return HandleBackspaceLine();
+      return Edit([&] { return ApplyBackspaceLine(); });
     }
     if (event == Event::Delete) {
-      return HandleDelete();
+      return Edit([&] { return DeleteImpl(); });
     }
     if (event == Event::DeleteAlt || event == Event::DeleteCtrl ||
         event == Event::AltD) {
-      return HandleDeleteWord();
+      return Edit([&] { return ApplyDeleteWord(); });
     }
     if (event == Event::ArrowLeft) {
       return HandleArrowLeft();

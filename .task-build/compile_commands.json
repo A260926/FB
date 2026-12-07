@@ -1,0 +1,458 @@
+[
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/util/ref.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/util/ref.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/util/ref.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/util/ref.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/screen/box.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/box.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/box.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/screen/box.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/screen/color.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/color.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/color.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/screen/color.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/screen/color_info.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/color_info.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/color_info.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/screen/color_info.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/screen/surface.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/surface.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/surface.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/screen/surface.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/screen/screen.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/screen.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/screen.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/screen/screen.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/screen/string.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/string.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/string.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/screen/string.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_SCREEN_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/screen.dir/src/ftxui/screen/terminal.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/terminal.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/screen/terminal.cpp",
+  "output": "CMakeFiles/screen.dir/src/ftxui/screen/terminal.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/automerge.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/automerge.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/automerge.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/automerge.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/selection_style.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/selection_style.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/selection_style.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/selection_style.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/blink.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/blink.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/blink.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/blink.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/bold.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/bold.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/bold.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/bold.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/border.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/border.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/border.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/border.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/box_helper.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/box_helper.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/box_helper.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/box_helper.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/canvas.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/canvas.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/canvas.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/canvas.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/clear_under.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/clear_under.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/clear_under.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/clear_under.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/color_decorator.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/color_decorator.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/color_decorator.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/color_decorator.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/composite_decorator.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/composite_decorator.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/composite_decorator.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/composite_decorator.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/dbox.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/dbox.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/dbox.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/dbox.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/dim.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/dim.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/dim.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/dim.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/flex.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flex.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flex.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/flex.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/flexbox.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flexbox.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flexbox.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/flexbox.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/flexbox_config.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flexbox_config.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flexbox_config.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/flexbox_config.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/flexbox_helper.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flexbox_helper.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/flexbox_helper.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/flexbox_helper.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/focus.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/focus.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/focus.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/focus.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/frame.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/frame.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/frame.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/frame.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/gauge.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/gauge.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/gauge.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/gauge.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/graph.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/graph.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/graph.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/graph.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/gridbox.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/gridbox.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/gridbox.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/gridbox.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/hbox.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/hbox.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/hbox.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/hbox.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/hyperlink.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/hyperlink.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/hyperlink.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/hyperlink.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/inverted.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/inverted.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/inverted.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/inverted.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/italic.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/italic.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/italic.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/italic.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/linear_gradient.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/linear_gradient.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/linear_gradient.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/linear_gradient.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/node.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/node.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/node.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/node.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/node_decorator.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/node_decorator.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/node_decorator.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/node_decorator.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/paragraph.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/paragraph.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/paragraph.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/paragraph.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/reflect.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/reflect.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/reflect.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/reflect.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/scroll_indicator.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/scroll_indicator.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/scroll_indicator.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/scroll_indicator.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/selection.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/selection.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/selection.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/selection.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/separator.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/separator.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/separator.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/separator.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/size.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/size.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/size.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/size.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/spinner.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/spinner.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/spinner.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/spinner.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/strikethrough.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/strikethrough.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/strikethrough.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/strikethrough.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/table.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/table.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/table.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/table.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/text.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/text.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/text.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/text.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/underlined.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/underlined.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/underlined.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/underlined.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/underlined_double.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/underlined_double.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/underlined_double.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/underlined_double.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/util.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/util.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/util.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/util.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_DOM_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/dom.dir/src/ftxui/dom/vbox.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/vbox.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/dom/vbox.cpp",
+  "output": "CMakeFiles/dom.dir/src/ftxui/dom/vbox.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/animation.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/animation.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/animation.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/animation.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/button.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/button.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/button.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/button.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/catch_event.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/catch_event.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/catch_event.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/catch_event.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/checkbox.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/checkbox.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/checkbox.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/checkbox.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/collapsible.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/collapsible.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/collapsible.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/collapsible.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/component.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/component.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/component.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/component.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/component_options.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/component_options.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/component_options.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/component_options.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/component_util.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/component_util.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/component_util.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/component_util.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/container.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/container.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/container.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/container.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/dropdown.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/dropdown.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/dropdown.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/dropdown.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/event.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/event.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/event.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/event.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/hoverable.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/hoverable.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/hoverable.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/hoverable.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/input.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/input.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/input.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/input.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/maybe.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/maybe.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/maybe.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/maybe.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/menu.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/menu.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/menu.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/menu.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/modal.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/modal.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/modal.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/modal.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/radiobox.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/radiobox.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/radiobox.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/radiobox.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/renderer.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/renderer.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/renderer.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/renderer.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/resizable_split.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/resizable_split.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/resizable_split.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/resizable_split.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/app.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/app.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/app.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/app.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/slider.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/slider.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/slider.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/slider.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/task.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/task.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/task.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/task.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/task_queue.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/task_queue.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/task_queue.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/task_queue.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/task_runner.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/task_runner.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/task_runner.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/task_runner.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/terminal_input_parser.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/terminal_input_parser.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/terminal_input_parser.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/terminal_input_parser.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/.task-build",
+  "command": "/usr/bin/c++ -DIS_FTXUI_COMPONENT_IMPL=1 -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src -I/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/include -O3 -DNDEBUG -std=gnu++17 -fPIC -o CMakeFiles/component.dir/src/ftxui/component/window.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/window.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE63967884C3BU70329/attempts/20261207T173928195725Z/repo/src/ftxui/component/window.cpp",
+  "output": "CMakeFiles/component.dir/src/ftxui/component/window.cpp.o"
+}
+]

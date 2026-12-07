@@ -37,6 +37,7 @@ struct FTXUI_EXPORT(COMPONENT) Event {
   static Event Character(std::string_view);
   static Event Character(char);
   static Event Character(wchar_t);
+  static Event Paste(std::string_view payload);
   static Event Special(std::string_view);
   static Event Special(std::initializer_list<char>);
   static Event Mouse(std::string_view, Mouse mouse);
@@ -248,6 +249,11 @@ struct FTXUI_EXPORT(COMPONENT) Event {
   bool is_character() const { return type_ == Type::Character; }
   std::string character() const { return input_; }
 
+  /// @brief Whether the event is a bracketed paste completed by the parser.
+  bool is_paste() const { return type_ == Type::Paste; }
+  /// @brief The raw payload carried by a @ref Paste event.
+  const std::string& paste() const { return input_; }
+
   bool is_mouse() const { return type_ == Type::Mouse; }
   struct Mouse& mouse() { return data_.mouse; }
 
@@ -283,6 +289,7 @@ struct FTXUI_EXPORT(COMPONENT) Event {
   enum class Type : uint8_t {
     Unknown,
     Character,
+    Paste,
     Mouse,
     CursorPosition,
     CursorShape,

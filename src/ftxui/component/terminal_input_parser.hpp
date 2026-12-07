@@ -29,6 +29,7 @@ class TerminalInputParser {
     DROP,
     RESYNC,
     CHARACTER,
+    PASTE_BEGIN,
     MOUSE,
     CURSOR_POSITION,
     CURSOR_SHAPE,
@@ -86,10 +87,26 @@ class TerminalInputParser {
                                bool altered_question,
                                std::vector<int> arguments);
 
+  // Feed one byte while a bracketed paste frame is open (or being skipped
+  // after an oversized payload).
+  void AddPasteByte(char c);
+
   std::function<void(Event)> out_;
   int position_ = -1;
   int timeout_ = 0;
   std::string pending_;
+
+  // Bracketed paste (ESC[200~ ... ESC[201~) support.
+  enum class PasteState {
+    kNormal,   // No paste frame in progress.
+    kCollect,  // Collecting the paste payload.
+    kSkip,     // Payload exceeded the size limit; skipping to the end marker.
+  };
+  PasteState paste_state_ = PasteState::kNormal;
+  std::string paste_payload_;
+  // Number of leading bytes of the end marker currently matched at the tail
+  // of the paste stream.
+  int paste_end_match_ = 0;
 };
 
 }  // namespace ftxui
