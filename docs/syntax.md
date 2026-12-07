@@ -49,6 +49,10 @@
   - [Recursion](#recursion)
   - [extends](#extends)
   - [import](#import)
+- [Contextual autoescaping](#contextual-autoescaping)
+  - [Enabling it](#enabling-it)
+  - [What is escaped where](#what-is-escaped-where)
+  - [Rejected positions and errors](#rejected-positions-and-errors)
 
 ## Delimiters
 
@@ -695,3 +699,80 @@ Executing `index.jet` will produce:
 `import` makes all the blocks from the imported template available in the importing template. There is no way to only import (a) specific block(s).
 
 Since the imported template isn't actually executed, the blocks defined in it don't run until you `yield` them explicitely.
+
+## Contextual autoescaping
+
+By default Jet HTML-escapes every interpolated value the same way, no matter
+where in the markup it is printed. That means page authors have to pick a filter
+(`html`, `url`, ...) by hand for each variable depending on the position it is
+used in, and a value used in several positions needs several different filters.
+
+`WithContextualAutoescape()` enables an opt-in mode that tracks the HTML
+context while the template composition is analyzed and rendered, and escapes
+each value for the position it actually lands in. The default mode and
+`WithSafeWriter` are unchanged when the option is not used.
+
+### Enabling it
+
+    set := jet.NewSet(loader, jet.WithContextualAutoescape())
+
+The mode cannot be combined with `WithSafeWriter` (including
+`WithSafeWriter(nil)`): contextual escaping uses its own escaping rules, so a
+custom escaping writer is rejected instead of silently being treated as
+trusted structure.
+
+The analysis runs over the real template composition before any expression is
+evaluated: `extends`, `import`, `block`/`yield`, `content`, and static
+`include` are all followed. Dynamic `include` is checked when the concrete
+template is known, with the HTML context of the call site.
+
+### What is escaped where
+
+- **Text** and **quoted attribute values** (`title="..."`, `title='...'`) are
+  HTML-escaped, so interpolated values can never introduce tag structure.
+- **Complete URL values** (`href="{{ url }}"`, `src=...`, `action=...`) must be
+  an `http`, `https`, `mailto` or relative URL. Any other explicit scheme
+  renders as `#ZgotmplZ`. The scheme is checked first, then the value is
+  attribute-escaped.
+- **URL query parameter values** (`href="/search?q={{ term }}"`) are
+  percent-encoded UTF-8 byte by byte first (letters, digits and `-._~` are kept,
+  a space becomes `%20`), then attribute-escaped. A value like
+  `a&b=c+d` therefore cannot introduce or split query parameters.
+
+The same block or include can be used from several positions; each call site
+gets its own policy, e.g.:
+
+    <!-- file: "base.jet" -->
+    <p>{{ yield value() }}</p>
+    <title>{{ yield value() }}</title>
+    <a href="/search?q={{ yield value() }}">{{ yield value() }}</a>
+
+    <!-- file: "page.jet" -->
+    {{ extends "base.jet" }}
+    {{ block value() }}{{ include "term.jet" }}{{ end }}
+
+    <!-- file: "term.jet" -->
+    {{ .Term }}
+
+### Rejected positions and errors
+
+The mode deliberately supports only the positions above. Dynamic output in
+structural positions is rejected with an error naming the template and line and
+tracing the call position instead of being guessed at:
+
+- element and attribute names, unquoted attribute values;
+- HTML comments, `<script>` and `<style>` content;
+- event handler attributes (`onclick="..."`) and the `style` attribute;
+- URL scheme and query parameter name positions;
+- any use of `raw`, `unsafe`, `safeHtml`, `safeJs`, `writeJson` or another
+  `SafeWriter`, and values implementing `Renderer`;
+- `if` branches (including the implicit empty branch) and `try`/`catch` that
+  leave different HTML contexts;
+- `range` bodies that do not return to the HTML context they were entered in
+  (they could run zero or many times).
+
+Recursive composition that keeps changing the HTML context is reported as an
+error instead of being followed forever.
+
+JavaScript and CSS escaping is out of scope; put dynamic values there into
+quoted attributes or text positions instead.

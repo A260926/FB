@@ -19,6 +19,7 @@
 package jet
 
 import (
+	"errors"
 	"io"
 	"reflect"
 	"sort"
@@ -56,10 +57,22 @@ func (t *Template) Execute(w io.Writer, variables VarMap, data interface{}) (err
 	st := pool_State.Get().(*Runtime)
 	defer st.recover(&err)
 
+	if t.set.contextualAutoescape && t.set.safeWriterCustomized {
+		return errors.New("jet: WithContextualAutoescape cannot be combined with WithSafeWriter; contextual escaping requires its own escaping writer")
+	}
+
 	st.blocks = t.processedBlocks
 	st.variables = variables
 	st.set = t.set
 	st.Writer = w
+	st.contextual = t.set.contextualAutoescape
+	st.htmlCtx = newHTMLContext()
+
+	if st.contextual {
+		if err := st.set.checkContextual(t, newHTMLContext(), nil, st.blocks); err != nil {
+			return err
+		}
+	}
 
 	// resolve extended template
 	for t.extends != nil {

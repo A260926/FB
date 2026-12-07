@@ -23,8 +23,14 @@ type Set struct {
 	developmentMode bool
 	leftDelim       string
 	rightDelim      string
-	leftComment       string
-	rightComment     string
+	leftComment     string
+	rightComment    string
+
+	contextualAutoescape bool
+	safeWriterCustomized bool
+	contextAnalyzer      *contextAnalyzer
+	contextAnalyzerMu    sync.Mutex
+	contextAnalyzerDone  map[contextCheckKey]contextCheckResult
 }
 
 // Option is the type of option functions that can be used in NewSet().
@@ -74,7 +80,46 @@ func WithCache(c Cache) Option {
 func WithSafeWriter(w SafeWriter) Option {
 	return func(s *Set) {
 		s.escapee = w
+		s.safeWriterCustomized = true
 	}
+}
+
+// WithContextualAutoescape returns an option function that enables contextual
+// HTML autoescaping.
+//
+// Instead of blindly HTML-escaping every interpolated value, Jet tracks the
+// HTML context in which a value is printed and escapes it accordingly:
+//
+//   - in text and quoted attribute values, values are HTML-escaped as usual
+//     (and can never introduce tag structure);
+//   - a complete href, src or action value must be an http, https, mailto or
+//     relative URL; any other explicit scheme renders as "#ZgotmplZ";
+//   - an interpolation positioned in a URL query parameter value is
+//     percent-encoded byte-by-byte before being attribute-escaped, so values
+//     like "a&b=c+d" cannot introduce or split parameters.
+//
+// Contextual autoescaping is enforced across the whole composition chain
+// (extends, block/yield, import and include) and is checked before
+// expressions are evaluated. Dynamic output in structural positions (tag
+// names, attribute names, unquoted attribute values, comments, script/style
+// content, event handler and style attributes, URL schemes or query parameter
+// names) is rejected with an error pointing at the template and line. if and
+// range branches must leave the same HTML context they entered, which also
+// makes recursive composition either converge or fail with an error. Using
+// raw/unsafe/SafeWriter and custom Renderer bypasses is rejected as well.
+//
+// This mode is separate from the default mode, whose behavior is unchanged.
+// WithContextualAutoescape cannot be combined with a custom WithSafeWriter.
+func WithContextualAutoescape() Option {
+	return func(s *Set) {
+		s.contextualAutoescape = true
+	}
+}
+
+// ContextualAutoescapeEnabled reports whether WithContextualAutoescape was
+// applied to this Set.
+func (s *Set) ContextualAutoescapeEnabled() bool {
+	return s.contextualAutoescape
 }
 
 // WithDelims returns an option function that sets the delimiters to the specified strings.
@@ -126,9 +171,10 @@ func DevelopmentMode(mode bool) Option {
 //
 // For example, GetTemplate("catalog/products.list") with extensions set to []string{"", ".html.jet",".jet"}
 // will try to look for:
-//     1. catalog/products.list
-//     2. catalog/products.list.html.jet
-//     3. catalog/products.list.jet
+//  1. catalog/products.list
+//  2. catalog/products.list.html.jet
+//  3. catalog/products.list.jet
+//
 // in the set's templates cache, and if it can't find the template it will try to load the same paths via
 // the loader, and, if parsed successfully, cache the template (unless running in development mode).
 func (s *Set) GetTemplate(templatePath string) (t *Template, err error) {

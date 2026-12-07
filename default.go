@@ -95,9 +95,14 @@ func init() {
 			defer a.runtime.releaseScope()
 
 			a.runtime.blocks = t.processedBlocks
+			for t.extends != nil {
+				t = t.extends
+			}
 			root := t.Root
-			if t.extends != nil {
-				root = t.extends.Root
+			if a.runtime.contextual {
+				if err := a.runtime.set.checkContextual(t, a.runtime.htmlCtx, a.runtime.ambient, a.runtime.blocks); err != nil {
+					panic(err)
+				}
 			}
 
 			if a.NumOfArguments() > 1 {
@@ -123,11 +128,20 @@ func init() {
 			w := a.runtime.Writer
 			defer func() { a.runtime.Writer = w }()
 			a.runtime.Writer = ioutil.Discard
+			// exec's output is discarded, so its HTML context changes must
+			// not leak into the surrounding template.
+			entryCtx := a.runtime.htmlCtx
+			defer func() { a.runtime.htmlCtx = entryCtx }()
 
 			a.runtime.blocks = t.processedBlocks
+			for t.extends != nil {
+				t = t.extends
+			}
 			root := t.Root
-			if t.extends != nil {
-				root = t.extends.Root
+			if a.runtime.contextual {
+				if err := a.runtime.set.checkContextual(t, a.runtime.htmlCtx, a.runtime.ambient, a.runtime.blocks); err != nil {
+					panic(err)
+				}
 			}
 
 			if a.NumOfArguments() > 1 {

@@ -27,6 +27,7 @@ type Node interface {
 	String() string
 	Position() Pos
 	line() int
+	templatePath() string
 	error(error)
 	errorf(string, ...interface{})
 }
@@ -55,6 +56,10 @@ type NodeBase struct {
 
 func (node *NodeBase) line() int {
 	return node.Line
+}
+
+func (node *NodeBase) templatePath() string {
+	return node.TemplatePath
 }
 
 func (node *NodeBase) error(err error) {

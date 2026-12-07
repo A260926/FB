@@ -78,6 +78,23 @@ type Runtime struct {
 	includeDepth int
 
 	context reflect.Value
+
+	// contextual autoescaping state: contextual is true when enabled, htmlCtx
+	// is the HTML state of the current output position, and ambient is the
+	// content list a {{yield content}} would currently execute.
+	contextual bool
+	htmlCtx    htmlContext
+	ambient    *contentRef
+}
+
+// PrepareContextualAction selects (and validates) the escaping policy for the
+// action node before its expression is evaluated.
+func (st *Runtime) prepareContextualAction(node *ActionNode) ActionKind {
+	kind, msg := st.htmlCtx.beginAction()
+	if msg != "" {
+		node.errorf("%s", msg)
+	}
+	return kind
 }
 
 // Context returns the current context value
@@ -91,6 +108,52 @@ func (st *Runtime) newScope() {
 
 func (st *Runtime) releaseScope() {
 	st.scope = st.scope.parent
+}
+
+type contextCheckKey struct {
+	root    uintptr
+	rootTpl uintptr
+	ctxSig  string
+	content uintptr
+	blocks  uintptr
+}
+
+// Set context analysis cache, keyed by the actual parsed root and block map
+// (pointers, so re-parsed templates never reuse a stale result) plus the entry
+// HTML context and ambient content position. Successful analyses are memoized;
+// failures are returned to the caller, which reports them at the right node.
+type contextCheckResult struct {
+	ok bool
+}
+
+func (s *Set) analyzeContext(t *Template, ctx htmlContext, amb *contentRef, blocks map[string]*BlockNode) error {
+	s.contextAnalyzerMu.Lock()
+	defer s.contextAnalyzerMu.Unlock()
+	if s.contextAnalyzer == nil {
+		s.contextAnalyzer = newContextAnalyzer(s)
+		s.contextAnalyzerDone = make(map[contextCheckKey]contextCheckResult)
+	}
+	key := contextCheckKey{
+		root:    nodePtr(t.Root),
+		rootTpl: nodePtr(t),
+		ctxSig:  contextSignature(ctx),
+		content: s.contextAnalyzer.contentID(amb),
+		blocks:  nodePtr(blocks),
+	}
+	if _, ok := s.contextAnalyzerDone[key]; ok {
+		return nil
+	}
+	if err := s.contextAnalyzer.checkTemplate(t, ctx, amb, blocks); err != nil {
+		return err
+	}
+	s.contextAnalyzerDone[key] = contextCheckResult{ok: true}
+	return nil
+}
+
+// checkContextual validates a template entry point with the given HTML
+// context, returning an error that points at the offending template and line.
+func (s *Set) checkContextual(t *Template, ctx htmlContext, amb *contentRef, blocks map[string]*BlockNode) error {
+	return s.analyzeContext(t, ctx, amb, blocks)
 }
 
 type scope struct {
@@ -363,14 +426,17 @@ func (st *Runtime) executeYieldBlock(block *BlockNode, blockParam, yieldParam *B
 	}
 
 	mycontent := st.content
+	myambient := st.ambient
 	if content != nil {
 		myscope := st.scope
 		st.content = func(st *Runtime, expression Expression) {
 			outscope := st.scope
 			outcontent := st.content
+			outambient := st.ambient
 
 			st.scope = myscope
 			st.content = mycontent
+			st.ambient = myambient
 
 			if expression != nil {
 				context := st.context
@@ -383,7 +449,9 @@ func (st *Runtime) executeYieldBlock(block *BlockNode, blockParam, yieldParam *B
 
 			st.scope = outscope
 			st.content = outcontent
+			st.ambient = outambient
 		}
+		st.ambient = &contentRef{list: content, outer: myambient}
 	}
 
 	if expression != nil {
@@ -396,6 +464,7 @@ func (st *Runtime) executeYieldBlock(block *BlockNode, blockParam, yieldParam *B
 	}
 
 	st.content = mycontent
+	st.ambient = myambient
 	if needNewScope {
 		st.releaseScope()
 	}
@@ -410,6 +479,11 @@ func (st *Runtime) executeList(list *ListNode) (returnValue reflect.Value) {
 
 		case NodeText:
 			node := node.(*TextNode)
+			if st.contextual {
+				if msg := st.htmlCtx.consumeStaticText(node.Text); msg != "" {
+					node.errorf("%s", msg)
+				}
+			}
 			_, err := st.Writer.Write(node.Text)
 			if err != nil {
 				node.error(err)
@@ -432,7 +506,24 @@ func (st *Runtime) executeList(list *ListNode) (returnValue reflect.Value) {
 				v, safeWriter := st.evalPipelineExpression(node.Pipe)
 				if !safeWriter && v.IsValid() {
 					if v.Type().Implements(rendererType) {
+						if st.contextual {
+							node.errorf("Renderer values are not allowed when contextual autoescaping is enabled because they bypass contextual HTML escaping")
+						}
 						v.Interface().(Renderer).Render(st)
+					} else if st.contextual {
+						kind := st.prepareContextualAction(node)
+						var buf bytes.Buffer
+						_, err := fastprinter.PrintValue(&buf, v)
+						if err != nil {
+							node.error(err)
+						}
+						// The value has already been escaped (or sanitized)
+						// for its HTML context; write it directly so it is not
+						// escaped a second time.
+						if _, err := st.Writer.Write(escapeContextualAction(buf.Bytes(), kind)); err != nil {
+							node.error(err)
+						}
+						st.htmlCtx.consumeDynamicAction(kind)
 					} else {
 						_, err := fastprinter.PrintValue(st.escapeeWriter, v)
 						if err != nil {
@@ -571,6 +662,7 @@ func (st *Runtime) executeList(list *ListNode) (returnValue reflect.Value) {
 func (st *Runtime) executeTry(try *TryNode) (returnValue reflect.Value) {
 	writer := st.Writer
 	buf := new(bytes.Buffer)
+	entryCtx := st.htmlCtx
 
 	defer func() {
 		r := recover()
@@ -579,6 +671,9 @@ func (st *Runtime) executeTry(try *TryNode) (returnValue reflect.Value) {
 		if r == nil {
 			io.Copy(writer, buf)
 		} else {
+			// Nothing from the try body was written; the catch branch runs
+			// starting from the context the try block was entered in.
+			st.htmlCtx = entryCtx
 			// st.Writer is already set to its original value since the later defer ran first
 			if try.Catch != nil {
 				if try.Catch.Err != nil {
@@ -625,6 +720,13 @@ func (st *Runtime) executeInclude(node *IncludeNode) (returnValue reflect.Value)
 	if err != nil {
 		node.error(err)
 		return reflect.Value{}
+	}
+
+	if st.contextual {
+		if err := st.set.checkContextual(t, st.htmlCtx, st.ambient, t.processedBlocks); err != nil {
+			node.error(err)
+			return reflect.Value{}
+		}
 	}
 
 	st.newScope()
@@ -1281,6 +1383,13 @@ func (w *escapeWriter) Write(b []byte) (int, error) {
 }
 
 func (st *Runtime) evalSafeWriter(term reflect.Value, node *CommandNode, v ...reflect.Value) {
+	if st.contextual {
+		if name := safeWriterName(term); name != "" {
+			node.errorf("%q is a SafeWriter and bypasses contextual HTML escaping, which is not allowed when contextual autoescaping is enabled", name)
+		} else {
+			node.errorf("a SafeWriter function bypasses contextual HTML escaping, which is not allowed when contextual autoescaping is enabled")
+		}
+	}
 	sw := &escapeWriter{rawWriter: st.Writer, safeWriter: term.Interface().(SafeWriter)}
 	for i := 0; i < len(v); i++ {
 		fastprinter.PrintValue(sw, v[i])
