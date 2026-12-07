@@ -1,0 +1,15 @@
+/build/
+/node_modules/
+/bower_components/
+/vendor/
+/examples/build.js
+.tern-port
+.npm-debug.log
+.DS_Store
+dist
+
+# Pinned runtime required by this self-contained source package
+!vendor/
+!vendor/**
+!support/runtime/node_modules/
+!support/runtime/node_modules/**
