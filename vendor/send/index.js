@@ -13,6 +13,7 @@
  */
 
 var createError = require('http-errors')
+var crypto = require('crypto')
 var debug = require('debug')('send')
 var encodeUrl = require('encodeurl')
 var escapeHtml = require('escape-html')
@@ -52,6 +53,14 @@ var BYTES_RANGE_REGEXP = /^ *bytes=/
  */
 
 var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1000 // 1 year
+
+/**
+ * Maximum number of merged ranges answered
+ * with a multipart/byteranges response.
+ * @private
+ */
+
+var MAX_MULTIPART_RANGES = 8
 
 /**
  * Regular expression to match a path with a directory up component.
@@ -142,6 +151,10 @@ function SendStream (req, path, options) {
   this._maxage = !isNaN(this._maxage)
     ? Math.min(Math.max(0, this._maxage), MAX_MAXAGE)
     : 0
+
+  this._multiRanges = opts.multiRanges !== undefined
+    ? Boolean(opts.multiRanges)
+    : false
 
   this._root = opts.root
     ? resolve(opts.root)
@@ -487,11 +500,16 @@ SendStream.prototype.pipe = function pipe (res) {
 /**
  * Transfer `path`.
  *
+ * When `fd` is given it is an already open file descriptor for
+ * `path`; this method takes over exactly one close of it.
+ *
  * @param {String} path
+ * @param {Object} stat
+ * @param {Number} [fd]
  * @api public
  */
 
-SendStream.prototype.send = function send (path, stat) {
+SendStream.prototype.send = function send (path, stat, fd) {
   var len = stat.size
   var options = this.options
   var opts = {}
@@ -502,6 +520,7 @@ SendStream.prototype.send = function send (path, stat) {
 
   if (res.headersSent) {
     // impossible to send now
+    closeFile(fd)
     this.headersAlreadySent()
     return
   }
@@ -517,11 +536,13 @@ SendStream.prototype.send = function send (path, stat) {
   // conditional GET support
   if (this.isConditionalGET()) {
     if (this.isPreconditionFailure()) {
+      closeFile(fd)
       this.error(412)
       return
     }
 
     if (this.isCachable() && this.isFresh()) {
+      closeFile(fd)
       this.notModified()
       return
     }
@@ -533,6 +554,9 @@ SendStream.prototype.send = function send (path, stat) {
     var bytes = options.end - offset + 1
     if (len > bytes) len = bytes
   }
+
+  // multipart/byteranges ranges
+  var parts = null
 
   // Range support
   if (this._acceptRanges && BYTES_RANGE_REGEXP.test(ranges)) {
@@ -550,6 +574,7 @@ SendStream.prototype.send = function send (path, stat) {
     // unsatisfiable
     if (ranges === -1) {
       debug('range unsatisfiable')
+      closeFile(fd)
 
       // Content-Range
       res.setHeader('Content-Range', contentRange('bytes', len))
@@ -571,7 +596,19 @@ SendStream.prototype.send = function send (path, stat) {
       // adjust for requested range
       offset += ranges[0].start
       len = ranges[0].end - ranges[0].start + 1
+    } else if (this._multiRanges && ranges !== -2 && ranges.length > 1 && ranges.length <= MAX_MULTIPART_RANGES) {
+      // order the merged ranges by start offset
+      ranges.sort(sortByRangeStart)
+
+      debug('multipart ranges %j', ranges)
+      parts = ranges
     }
+  }
+
+  // multipart/byteranges support
+  if (parts !== null) {
+    this.sendMultipart(path, len, offset, parts, fd)
+    return
   }
 
   // clone options
@@ -588,11 +625,16 @@ SendStream.prototype.send = function send (path, stat) {
 
   // HEAD support
   if (req.method === 'HEAD') {
+    closeFile(fd)
     res.end()
     return
   }
 
-  this.stream(path, opts)
+  if (fd !== undefined) {
+    this.streamFile(path, opts, fd)
+  } else {
+    this.stream(path, opts)
+  }
 }
 
 /**
@@ -606,17 +648,23 @@ SendStream.prototype.sendFile = function sendFile (path) {
   var self = this
 
   debug('stat "%s"', path)
-  fs.stat(path, function onstat (err, stat) {
+  this.statFile(path, function onstat (err, stat, fd) {
     var pathEndsWithSep = path[path.length - 1] === sep
     if (err && err.code === 'ENOENT' && !extname(path) && !pathEndsWithSep) {
       // not found, check extensions
       return next(err)
     }
     if (err) return self.onStatError(err)
-    if (stat.isDirectory()) return self.redirect(path)
-    if (pathEndsWithSep) return self.error(404)
+    if (stat.isDirectory()) {
+      closeFile(fd)
+      return self.redirect(path)
+    }
+    if (pathEndsWithSep) {
+      closeFile(fd)
+      return self.error(404)
+    }
     self.emit('file', path, stat)
-    self.send(path, stat)
+    self.send(path, stat, fd)
   })
 
   function next (err) {
@@ -629,11 +677,14 @@ SendStream.prototype.sendFile = function sendFile (path) {
     var p = path + '.' + self._extensions[i++]
 
     debug('stat "%s"', p)
-    fs.stat(p, function (err, stat) {
+    self.statFile(p, function (err, stat, fd) {
       if (err) return next(err)
-      if (stat.isDirectory()) return next()
+      if (stat.isDirectory()) {
+        closeFile(fd)
+        return next()
+      }
       self.emit('file', p, stat)
-      self.send(p, stat)
+      self.send(p, stat, fd)
     })
   }
 }
@@ -657,15 +708,322 @@ SendStream.prototype.sendIndex = function sendIndex (path) {
     var p = join(path, self._index[i])
 
     debug('stat "%s"', p)
-    fs.stat(p, function (err, stat) {
+    self.statFile(p, function (err, stat, fd) {
       if (err) return next(err)
-      if (stat.isDirectory()) return next()
+      if (stat.isDirectory()) {
+        closeFile(fd)
+        return next()
+      }
       self.emit('file', p, stat)
-      self.send(p, stat)
+      self.send(p, stat, fd)
     })
   }
 
   next()
+}
+
+/**
+ * Stat a file, passing an open file descriptor to the callback.
+ *
+ * With multiRanges enabled the file is opened first and fstat is
+ * used, so the response headers and body all come from the same
+ * opened file; the caller then owns exactly one close of the
+ * descriptor. Otherwise this is a plain fs.stat.
+ *
+ * @param {String} path
+ * @param {Function} callback
+ * @api private
+ */
+
+SendStream.prototype.statFile = function statFile (path, callback) {
+  if (!this._multiRanges) {
+    fs.stat(path, callback)
+    return
+  }
+
+  fs.open(path, 'r', function onopen (err, fd) {
+    if (err) return callback(err)
+
+    fs.fstat(fd, function onfstat (err, stat) {
+      if (err) {
+        closeFile(fd)
+        return callback(err)
+      }
+
+      callback(null, stat, fd)
+    })
+  })
+}
+
+/**
+ * Respond 206 multipart/byteranges for the merged `ranges`.
+ *
+ * @param {String} path
+ * @param {Number} len
+ * @param {Number} offset
+ * @param {Array} ranges
+ * @param {Number} [fd]
+ * @api private
+ */
+
+SendStream.prototype.sendMultipart = function sendMultipart (path, len, offset, ranges, fd) {
+  var res = this.res
+  var boundary = generateBoundary()
+  var type = res.getHeader('Content-Type') || 'application/octet-stream'
+
+  // build the MIME framing and total up the body bytes
+  var parts = new Array(ranges.length)
+  var length = 0
+
+  for (var i = 0; i < ranges.length; i++) {
+    var range = ranges[i]
+    var header = Buffer.from(
+      '--' + boundary + '\r\n' +
+      'Content-Type: ' + type + '\r\n' +
+      'Content-Range: bytes ' + range.start + '-' + range.end + '/' + len + '\r\n' +
+      '\r\n'
+    )
+
+    parts[i] = {
+      header: header,
+      offset: offset + range.start,
+      length: range.end - range.start + 1
+    }
+
+    length += header.length + parts[i].length + 2 // 2 == trailing CRLF
+  }
+
+  var tail = Buffer.from('--' + boundary + '--\r\n')
+  length += tail.length
+
+  debug('multipart/byteranges %d parts, %d bytes', parts.length, length)
+
+  // multipart headers (no top-level Content-Range)
+  res.statusCode = 206
+  res.setHeader('Content-Type', 'multipart/byteranges; boundary=' + boundary)
+  res.setHeader('Content-Length', length)
+
+  // HEAD support
+  if (this.req.method === 'HEAD') {
+    closeFile(fd)
+    res.end()
+    return
+  }
+
+  this.streamMultipart(path, fd, parts, tail)
+}
+
+/**
+ * Stream a multipart/byteranges body one part at a time, with at
+ * most one active file stream, waiting for the response to drain
+ * before advancing to the next part.
+ *
+ * @param {String} path
+ * @param {Number} [fd]
+ * @param {Array} parts
+ * @param {Buffer} tail
+ * @api private
+ */
+
+SendStream.prototype.streamMultipart = function streamMultipart (path, fd, parts, tail) {
+  var self = this
+  var res = this.res
+  var index = 0
+  var stream = null
+  var closed = false
+  var terminated = false
+  var crlf = Buffer.from('\r\n')
+
+  // close the shared file descriptor exactly once
+  function closeFd () {
+    if (!closed) {
+      closed = true
+      closeFile(fd)
+    }
+  }
+
+  // stop all streaming activity
+  function cleanup () {
+    if (stream !== null) {
+      var active = stream
+      stream = null
+      // destroying the stream releases the descriptor
+      closed = true
+      active.destroy()
+    }
+    closeFd()
+  }
+
+  // response finished or closed, cleanup
+  onFinished(res, cleanup)
+
+  // terminate the response after a read failure
+  function terminate (err) {
+    if (terminated) return
+    terminated = true
+    cleanup()
+
+    if (res.headersSent || res.writableEnded) {
+      // the response is committed; abort the connection
+      if (typeof res.destroy === 'function') res.destroy()
+    } else {
+      self.onStatError(err)
+    }
+  }
+
+  // write a chunk, then continue once it is safe to advance,
+  // waiting for "drain" while the response is backpressured
+  function write (chunk, cb) {
+    if (terminated || closed) return
+
+    var ok
+    try {
+      ok = res.write(chunk)
+    } catch (err) {
+      terminate(err)
+      return
+    }
+
+    if (ok !== false) {
+      cb()
+      return
+    }
+
+    var ondrain = function () { finish(true) }
+    var onabort = function () { finish(false) }
+
+    function finish (alive) {
+      res.removeListener('drain', ondrain)
+      res.removeListener('close', onabort)
+      res.removeListener('error', onabort)
+      if (alive && !terminated && !closed) cb()
+    }
+
+    res.once('drain', ondrain)
+    res.once('close', onabort)
+    res.once('error', onabort)
+  }
+
+  // stream the next part or finish the body
+  function next () {
+    if (terminated || closed) return
+
+    if (index >= parts.length) {
+      write(tail, function () {
+        res.end()
+        self.emit('end')
+      })
+      return
+    }
+
+    var part = parts[index++]
+    write(part.header, function () {
+      streamPart(part)
+    })
+  }
+
+  // stream a single part body from the shared descriptor
+  function streamPart (part) {
+    if (terminated || closed) return
+
+    var opts = {
+      start: part.offset,
+      end: part.offset + part.length - 1
+    }
+
+    if (fd !== undefined) {
+      opts.fd = fd
+      opts.autoClose = false
+    }
+
+    stream = fs.createReadStream(path, opts)
+    self.emit('stream', stream)
+
+    // error handling
+    stream.on('error', function onerror (err) {
+      terminate(err)
+    })
+
+    // part ended, advance
+    stream.on('end', function onend () {
+      stream = null
+      write(crlf, next)
+    })
+
+    stream.pipe(res, { end: false })
+  }
+
+  next()
+}
+
+/**
+ * Stream a single contiguous body from an already
+ * open file descriptor.
+ *
+ * @param {String} path
+ * @param {Object} options
+ * @param {Number} fd
+ * @api private
+ */
+
+SendStream.prototype.streamFile = function streamFile (path, options, fd) {
+  var self = this
+  var res = this.res
+  var stream = null
+  var closed = false
+
+  // close the shared file descriptor exactly once
+  function closeFd () {
+    if (!closed) {
+      closed = true
+      closeFile(fd)
+    }
+  }
+
+  // read from the already open descriptor
+  options.fd = fd
+  options.autoClose = false
+
+  // pipe
+  stream = fs.createReadStream(path, options)
+  this.emit('stream', stream)
+  stream.pipe(res)
+
+  // cleanup
+  function cleanup () {
+    if (stream !== null) {
+      var active = stream
+      stream = null
+      // destroying the stream releases the descriptor
+      closed = true
+      active.destroy()
+    }
+    closeFd()
+  }
+
+  // response finished, cleanup
+  onFinished(res, cleanup)
+
+  // error handling
+  stream.on('error', function onerror (err) {
+    // clean up stream early
+    cleanup()
+
+    // the response is committed; abort the connection
+    if (res.headersSent || res.writableEnded) {
+      if (typeof res.destroy === 'function') res.destroy()
+      return
+    }
+
+    // error
+    self.onStatError(err)
+  })
+
+  // end
+  stream.on('end', function onend () {
+    stream = null
+    self.emit('end')
+  })
 }
 
 /**
@@ -803,6 +1161,19 @@ function collapseLeadingSlashes (str) {
 }
 
 /**
+ * Close a file descriptor, ignoring errors.
+ *
+ * @param {number} [fd]
+ * @private
+ */
+
+function closeFile (fd) {
+  if (typeof fd === 'number') {
+    fs.close(fd, function onclose () {})
+  }
+}
+
+/**
  * Determine if path parts contain a dotfile.
  *
  * @api private
@@ -886,6 +1257,17 @@ function decode (path) {
   } catch (err) {
     return -1
   }
+}
+
+/**
+ * Generate a boundary token for multipart/byteranges.
+ *
+ * @return {string}
+ * @private
+ */
+
+function generateBoundary () {
+  return crypto.randomBytes(16).toString('hex')
 }
 
 /**
@@ -998,4 +1380,14 @@ function setHeaders (res, headers) {
     var key = keys[i]
     res.setHeader(key, headers[key])
   }
+}
+
+/**
+ * Sort function to sort ranges by start position.
+ *
+ * @private
+ */
+
+function sortByRangeStart (a, b) {
+  return a.start - b.start
 }
