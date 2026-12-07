@@ -29,6 +29,8 @@ freely, subject to the following restrictions:
 #include "soloud_internal.h"
 #include "soloud_thread.h"
 #include "soloud_fft.h"
+#include "soloud_bus.h"
+#include "soloud_outputtrack.h"
 
 
 #ifdef SOLOUD_SSE_INTRINSICS
@@ -170,6 +172,15 @@ namespace SoLoud
 		mResampleDataOwner = NULL;
 		for (i = 0; i < 3 * MAX_CHANNELS; i++)
 			m3dSpeakerPosition[i] = 0;
+
+		// Output delivery cursor tracking starts disabled.
+		for (i = 0; i < VOICE_COUNT; i++)
+			mOutputTrack[i] = NULL;
+		mTrackedVoiceCount = 0;
+		mTrackCtxDepth = 0;
+		mOutputTrackingEnabled = false;
+		mOutputTrackingLocked = false;
+		mOutputStreamTime = 0.0;
 	}
 
 	Soloud::~Soloud()
@@ -196,6 +207,8 @@ namespace SoLoud
 		unlockAudioMutex_internal();
 		SOLOUD_ASSERT(!mInsideAudioThreadMutex);
 		stopAll();
+		// Drop output tracking state; getOutputStreamTime() reads zero again.
+		outputTrackReset_internal();
 		if (mBackendCleanupFunc)
 			mBackendCleanupFunc(this);
 		mBackendCleanupFunc = 0;
@@ -1602,6 +1615,7 @@ namespace SoLoud
 	void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aBus, float aSamplerate, unsigned int aChannels, unsigned int aResampler)
 	{
 		unsigned int i, j;
+		outputTrackBusEnter_internal(aBus, aSamplesToRead, aSamplerate);
 		// Clear accumulation buffer
 		for (i = 0; i < aSamplesToRead; i++)
 		{
@@ -1656,6 +1670,7 @@ namespace SoLoud
 						float * t = voice->mResampleData[0];
 						voice->mResampleData[0] = voice->mResampleData[1];
 						voice->mResampleData[1] = t;
+						outputTrackSwap_internal(mActiveVoice[i]);
 
 						// Get a block of source data
 
@@ -1663,6 +1678,7 @@ namespace SoLoud
 						if (!voice->hasEnded() || voice->mFlags & AudioSourceInstance::LOOPING)
 						{
 							readcount = voice->getAudio(voice->mResampleData[0], SAMPLE_GRANULARITY, SAMPLE_GRANULARITY);
+							outputTrackReadAudio_internal(mActiveVoice[i], readcount);
 							if (readcount < SAMPLE_GRANULARITY)
 							{
 								if (voice->mFlags & AudioSourceInstance::LOOPING)
@@ -1697,7 +1713,7 @@ namespace SoLoud
 							voice->mSrcOffset -= SAMPLE_GRANULARITY * FIXPOINT_FRAC_MUL;
 						}
 
-					
+
 						// Run the per-stream filters to get our source data
 
 						for (j = 0; j < FILTERS_PER_STREAM; j++)
@@ -1781,6 +1797,10 @@ namespace SoLoud
 								break;
 							}
 						}
+						// Tracking is defined for the POINT path used by both
+						// the root and every bus in the supported routing.
+						if (aResampler == RESAMPLER_POINT)
+							outputTrackResample_internal(mActiveVoice[i], outofs, writesamples);
 					}
 
 					// Keep track of how many samples we've written so far
@@ -1789,7 +1809,7 @@ namespace SoLoud
 					// Move source pointer onwards (writesamples may be zero)
 					voice->mSrcOffset += writesamples * step_fixed;
 				}
-				
+
 				// Handle panning and channel expansion (and/or shrinking)
 				panAndExpand(voice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels);
 
@@ -1833,6 +1853,10 @@ namespace SoLoud
 						float * t = voice->mResampleData[0];
 						voice->mResampleData[0] = voice->mResampleData[1];
 						voice->mResampleData[1] = t;
+						// Inaudible must-tick still consumes source blocks, so
+						// mirror the swap/read to keep labels aligned; the
+						// skipped resampler means nothing is delivered.
+						outputTrackSwap_internal(mActiveVoice[i]);
 
 						// Get a block of source data
 
@@ -1840,6 +1864,7 @@ namespace SoLoud
 						if (!voice->hasEnded() || voice->mFlags & AudioSourceInstance::LOOPING)
 						{
 							readcount = voice->getAudio(voice->mResampleData[0], SAMPLE_GRANULARITY, SAMPLE_GRANULARITY);
+							outputTrackReadAudio_internal(mActiveVoice[i], readcount);
 							if (readcount < SAMPLE_GRANULARITY)
 							{
 								if (voice->mFlags & AudioSourceInstance::LOOPING)
@@ -1909,6 +1934,7 @@ namespace SoLoud
 				}
 			}
 		}
+		outputTrackBusExit_internal();
 	}
 
 	void Soloud::mapResampleBuffers_internal()
@@ -2114,6 +2140,14 @@ namespace SoLoud
 		float buffertime = aSamples / (float)mSamplerate;
 		float globalVolume[2];
 		mStreamTime += buffertime;
+		// Output time counts every delivered root frame at the rate in force
+		// for this mix, so it keeps accruing through silence and pauses and
+		// across rate switches. The first mix also freezes the tracked set.
+		if (mOutputTrackingEnabled)
+		{
+			mOutputTrackingLocked = true;
+			mOutputStreamTime += buffertime;
+		}
 		mLastClockedTime = 0;
 
 		globalVolume[0] = mGlobalVolume;

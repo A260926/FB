@@ -113,6 +113,24 @@ namespace SoLoud
 
 namespace SoLoud
 {
+	// Position of a plain (non-bus) voice in its original source, as actually
+	// delivered to the root output. Distinct from the decoder/resampler read
+	// position, which runs ahead of what has been heard.
+	struct OutputCursor
+	{
+		// True once at least one frame originating from this voice has reached
+		// the root output. Before that, the query still succeeds with false.
+		bool hasOutput;
+		// Zero-based frame index in the voice's original source of the most
+		// recently delivered frame. Zero while hasOutput is false.
+		unsigned long long sourceFrame;
+		// sourceFrame divided by the voice's original sample rate.
+		double sourceSeconds;
+	};
+};
+
+namespace SoLoud
+{
 	// Class that handles aligned allocations to support vectorized operations
 	class AlignedFloatBuffer
 	{
@@ -152,6 +170,9 @@ namespace SoLoud
 
 namespace SoLoud
 {
+	// Internal per-voice output delivery tracking state (defined in
+	// src/core/soloud_outputtrack.h).
+	class VoiceOutputTrack;
 
 	// Soloud core class.
 	class Soloud
@@ -292,6 +313,24 @@ namespace SoLoud
 		time getStreamTime(handle aVoiceHandle);
 		// Get current sample position, in seconds.
 		time getStreamPosition(handle aVoiceHandle);
+
+		// Prepare per-voice resources for output-delivery cursor tracking.
+		// Call after NULLDRIVER init, all play() calls and fixed bus routing
+		// are done, and before the first mix(). Repeating with the same
+		// configuration is a no-op; calling after mixing started fails.
+		result prepareOutputTracking();
+		// Query the frame, in the voice's original source, most recently
+		// delivered to the root output. Only plain (non-bus) voices are
+		// valid. Fails without modifying *aOut on any invalid argument.
+		result getOutputCursor(handle aVoiceHandle, OutputCursor *aOut) const;
+		// Switch the NULLDRIVER root output rate while tracking is enabled,
+		// preserving every source, bus rate, fractional position, cache and
+		// filter. Only allowed between mixes.
+		result setOutputSamplerate(unsigned int aRate);
+		// Seconds of root output actually delivered since the last successful
+		// init, accumulated per output-rate segment. Keeps running through
+		// silence and pauses; resets to zero after deinit.
+		double getOutputStreamTime() const;
 		// Get current pause state.
 		bool getPause(handle aVoiceHandle);
 		// Get current volume.
@@ -468,6 +507,19 @@ namespace SoLoud
 		void mapResampleBuffers_internal();
 		// Perform mixing for a specific bus
 		void mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aBus, float aSamplerate, unsigned int aChannels, unsigned int aResampler);
+
+		// ----- Output tracking mix-path hooks (no-ops unless tracking is on) -----
+		// Reset all tracking state; used by the ctor and deinit.
+		void outputTrackReset_internal();
+		// Mark entry/exit of a mixBus_internal call.
+		void outputTrackBusEnter_internal(unsigned int aBus, unsigned int aSamples, float aSamplerate);
+		void outputTrackBusExit_internal();
+		// A plain voice pulled a fresh source block.
+		void outputTrackReadAudio_internal(unsigned int aVoice, unsigned int aReadCount);
+		// Mirror a resample-buffer ping-pong swap.
+		void outputTrackSwap_internal(unsigned int aCarrierVoice);
+		// Mirror one POINT resample batch of a carrier (plain voice or bus).
+		void outputTrackResample_internal(unsigned int aCarrierVoice, unsigned int aOutOffset, unsigned int aWriteSamples);
 		// Find a free voice, stopping the oldest if no free voice is found.
 		int findFreeVoice_internal();
 		// Converts handle to voice, if the handle is valid. Returns -1 if not.
@@ -589,6 +641,27 @@ namespace SoLoud
 		unsigned int mActiveVoiceCount;
 		// Active voices list needs to be recalculated
 		bool mActiveVoiceDirty;
+
+		// ----- Output delivery cursor tracking (see prepareOutputTracking) -----
+		// True once tracking resources have been prepared.
+		bool mOutputTrackingEnabled;
+		// Set by the first mix_internal after tracking is enabled; locks the
+		// configuration so further prepareOutputTracking() calls fail.
+		bool mOutputTrackingLocked;
+		// Per-voice tracking slot (indexed by voice slot). NULL until prepared.
+		VoiceOutputTrack *mOutputTrack[VOICE_COUNT];
+		// Plain (non-bus) voices captured at prepareOutputTracking time, in
+		// handle order, together with their generation play indices.
+		handle mTrackedVoiceHandle[VOICE_COUNT];
+		unsigned int mTrackedVoiceCount;
+		// Stack of nested mixBus_internal calls (root bus at depth 0, at most
+		// two nested buses in the supported routing).
+		unsigned int mTrackCtxBus[4];
+		unsigned int mTrackCtxSamples[4];
+		float mTrackCtxRate[4];
+		unsigned int mTrackCtxDepth;
+		// Root output time accumulated since the last successful init, in seconds.
+		double mOutputStreamTime;
 	};
 };
 
