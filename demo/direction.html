@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Glide direction transport</title>
+<p>五张卡片 A–E，逻辑索引按这个顺序。拖动途中可用下面按钮切换方向。</p>
+<button id="flip">切换 LTR / RTL</button><button id="wrap">从末项跨循环</button><pre id="state"></pre>
+<script type="module">
+import {make} from '/support/fixture.js';
+const f=await make({keyboard:true,animationDuration:800});window.demo=f;
+document.querySelector('#flip').onclick=()=>f.glide.update({direction:f.glide.settings.direction==='ltr'?'rtl':'ltr'});
+document.querySelector('#wrap').onclick=()=>{f.glide.go('=4');setTimeout(()=>f.glide.go('>'),900)};
+setInterval(()=>document.querySelector('#state').textContent=JSON.stringify({index:f.glide.index,direction:f.glide.settings.direction,events:f.events.slice(-8)},null,2),100);
+</script>

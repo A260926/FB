@@ -1,0 +1,1 @@
+{"private": true, "type": "module", "scripts": {"baseline": "node support/run.mjs baseline", "test": "node support/run.mjs target"}}
