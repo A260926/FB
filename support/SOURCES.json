@@ -1,0 +1,25 @@
+{
+  "sources": [
+    {
+      "repo": "https://github.com/CloudyKit/jet",
+      "commit": "202464510d5b57f0afa9c5563f75babc1616682c",
+      "license": "Apache-2.0",
+      "path": ".",
+      "modified_production_files": []
+    },
+    {
+      "repo": "https://github.com/CloudyKit/fastprinter",
+      "commit": "33d98a066a532e5d333057e62ded1d30008b7828",
+      "license": "MIT",
+      "path": "vendor/github.com/CloudyKit/fastprinter",
+      "version": "v0.0.0-20200109182630-33d98a066a53"
+    }
+  ],
+  "support_additions": [
+    "existing_behavior_test.go",
+    "support/check.sh",
+    "support/SOURCES.json",
+    "vendor/modules.txt"
+  ],
+  "purpose": "Offline dependency closure and existing-behavior baseline only"
+}
