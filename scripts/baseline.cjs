@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm');
+const {bundle}=require('./build.cjs'),{Node,makeDocument}=require('../support/dom.cjs');
+const document=makeDocument();const context={document,navigator:{},addEventListener(){},setTimeout,clearTimeout,console};context.window=context;
+vm.runInNewContext(bundle(),context,{filename:'production-source.bundle.js'});
+const left=new Node(document,'left'),right=new Node(document,'right'),a=new Node(document,'a'),b=new Node(document,'b'),c=new Node(document,'c');
+document.body.appendChild(left);document.body.appendChild(right);left.appendChild(a);left.appendChild(b);right.appendChild(c);
+const drake=context.dragula([left,right]),events=[];for(const n of ['drag','drop','cancel','dragend'])drake.on(n,()=>events.push(n));
+assert.equal(drake.canMove(a),true);drake.start(a);assert.equal(drake.dragging,true);right.appendChild(a);drake.end();
+assert.deepEqual(left.children.map(n=>n.id),['b']);assert.deepEqual(right.children.map(n=>n.id),['c','a']);assert.equal(events.filter(n=>n==='drop').length,1);assert.equal(drake.dragging,false);
+console.log('BASELINE_TRANSFER_OK manual public API; actual production source; deterministic DOM host');
+events.length=0;drake.start(a);left.appendChild(a);drake.cancel(true);assert.equal(a.parentNode,right);assert.deepEqual(right.children.map(n=>n.id),['c','a']);assert.equal(events.filter(n=>n==='cancel').length,1);assert.equal(drake.dragging,false);console.log('BASELINE_CANCEL_RESTORE_OK');
+const second=makeDocument(),foreign=new Node(second,'foreign');second.body.appendChild(foreign);const d2=context.dragula([left,foreign]);
+assert.ok(document.documentElement.listenerCount()>0);assert.equal(second.documentElement.listenerCount(),0);
+console.log('BASELINE_GAP_OBSERVED no sensor listeners installed in second ownerDocument');
+d2.destroy();drake.destroy();assert.equal(document.documentElement.listenerCount(),0);console.log('BASELINE_DESTROY_CLEAN_OK');

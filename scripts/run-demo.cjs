@@ -1,0 +1,12 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const file=path.join(__dirname,'demo.cjs');
+if(!fs.existsSync(file))throw Error('Missing scripts/demo.cjs: implement the cross-frame browser scenarios first.');
+const {run}=require(file);if(typeof run!=='function')throw Error('scripts/demo.cjs must export async run({launch,bundle,check}).');
+let checks=0,inputs=0,launches=0;
+const {launch}=require('./browser.cjs'),{bundle}=require('./build.cjs');
+const check=(condition,message)=>{checks++;assert.ok(condition,message);};
+(async()=>{const report=await run({bundle,check,launch:async options=>{launches++;const b=await launch(options);const send=b.send;b.send=(method,params)=>{if(method==='Input.dispatchMouseEvent'||method==='Input.dispatchKeyEvent')inputs++;return send(method,params);};return b;}});
+assert.ok(launches>0&&inputs>=12&&checks>=12,'Demo must launch a browser, send real input, and make content assertions.');
+for(const name of ['bidirectional','scroll','reject','copy','escape','document-loss','reuse','destroy'])assert.ok(report?.cases?.includes(name),'Missing case '+name);
+console.log('CROSS_FRAME_DEMO_OK '+JSON.stringify({checks,inputs,cases:report.cases}));})().catch(e=>{console.error(e.stack);process.exitCode=1;});

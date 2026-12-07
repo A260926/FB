@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/support/dragula.css"><style>
+body{margin:30px;display:flex;gap:100px}.lane{width:200px;min-height:250px;background:#ddd;padding:12px}.card{height:55px;background:white;margin:8px;user-select:none}
+</style><div class="lane" id="left"><div class="card" id="a">A</div><div class="card" id="b">B</div></div><div class="lane" id="right"><div class="card" id="c">C</div></div><script src="/runtime.js"></script><script>
+window.events=[];window.drake=dragula([left,right]);['drag','drop','cancel','dragend'].forEach(function(n){drake.on(n,function(){events.push(n);});});window.ready=true;
+</script>
