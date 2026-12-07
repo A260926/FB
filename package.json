@@ -1,0 +1,7 @@
+{
+  "name": "drawing-review-viewport",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DOM and SVG drawing review application using the original panzoom controllers",
+  "scripts": {"baseline": "node tools/run.mjs baseline", "demo": "node tools/server.mjs", "check": "node tools/run.mjs target"}
+}

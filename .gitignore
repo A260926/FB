@@ -1,0 +1,4 @@
+/output/
+/reports/
+!vendor/
+!vendor/**

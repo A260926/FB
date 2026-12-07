@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>图纸批注视口</title>
+<link rel="stylesheet" href="review.css"><script src="../output/panzoom.js"></script>
+<h1>图纸批注视口</h1><p>拖动图纸、滚轮缩放。旋转按钮需要新的相机接口；两个视口保留各自的外层变换。</p>
+<div class="toolbar"><button id="rotate">绕批注点旋转 30°</button><button id="fit">取景到批注区域</button><button id="reset">重置视口</button></div>
+<section>DOM 视口<div class="scroll" id="dom"></div></section><section>SVG 视口<div class="scroll" id="svg"></div></section><pre id="status"></pre>
+<script type="module">
+import {mountViewport} from '../application/viewport.js';
+const drawing=await(await fetch('../fixtures/drawing.json')).json();
+window.views={};
+window.remount=(kind,affine=true)=>{views[kind]?.dispose();return views[kind]=mountViewport(document.getElementById(kind),kind,drawing,affine);};
+window.drawing=drawing;remount('dom');remount('svg');
+document.getElementById('rotate').onclick=()=>{try{for(const v of Object.values(views)){const p=v.screenPoint('anchor');v.rotateClient(p.x,p.y,(v.camera.getTransform().angle||0)+Math.PI/6);}}catch(e){document.getElementById('status').textContent=e.message;}};
+document.getElementById('fit').onclick=()=>{for(const v of Object.values(views))v.fit();};
+document.getElementById('reset').onclick=()=>{remount('dom');remount('svg');};
+window.appReady=true;
+</script></html>

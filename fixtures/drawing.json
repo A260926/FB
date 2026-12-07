@@ -1,0 +1,6 @@
+{
+  "width": 640, "height": 420,
+  "points": {"anchor": [180, 100], "corner": [580, 360], "origin": [0, 0]},
+  "fit": {"left": 80, "top": 40, "right": 500, "bottom": 280},
+  "labels": [{"x": 70, "y": 55, "text": "入口复核"}, {"x": 400, "y": 260, "text": "设备间批注"}]
+}
