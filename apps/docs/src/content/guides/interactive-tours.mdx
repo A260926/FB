@@ -1,0 +1,163 @@
+---
+title: "Interactive Tours"
+description: "Build Driver.js tours that react to your app: advance when users click the highlighted element, wait for elements that render on demand, skip optional steps and follow re-rendered elements."
+groupTitle: "Tours"
+sort: 13
+---
+
+import { CodeSample } from "../../components/CodeSample.tsx";
+import { InteractiveSample } from "../../components/InteractiveSample.tsx";
+
+A tour can follow what happens in your app instead of the Next button. This page covers tours that advance on a click, wait for elements, skip optional steps and survive re-renders.
+
+For tours where every step waits for a specific action and wrong actions get feedback, see [Action-Driven Tours](/docs/action-driven-tours).
+
+## Advance on Click
+
+`advanceOn: "click"` moves the tour on when the highlighted element is clicked, as if Next was pressed. The element's own click handler still runs. Set it for the whole tour or per step.
+
+<CodeSample
+  config={{
+    animate: true,
+    showProgress: true,
+    advanceOn: "click",
+  }}
+  tour={[
+    { element: '.line:nth-child(5)', popover: { title: 'Click to Advance', description: 'Click this highlighted line to move on. The Next button works too.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(8)', popover: { title: 'Per Step Too', description: 'Set it on a single step to use it only there. Click this line to continue.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(14)', popover: { title: 'Last Step', description: 'A click on the last step ends the tour, like the Done button.', side: "top", align: 'start' }},
+  ]}
+  id={"interactive-tour"}
+  client:load>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    advanceOn: "click",
+    showProgress: true,
+    steps: [
+      { element: "#plan", popover: { title: "Pick a Plan" } },
+      { element: "#billing", popover: { title: "Billing" } },
+      { element: "#checkout", popover: { title: "Checkout" } },
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+`advanceOn` takes any event, like `"change"` or `"dblclick"`. To remove the Next button so the click is the only way forward, make the step an [action step](/docs/action-driven-tours#make-the-user-act). `advanceOnClick: true` from earlier versions still works but is deprecated.
+
+## Wait for Elements
+
+A click often leads to something that doesn't exist yet, like a modal. Give the next step a `waitForElement` time in milliseconds: the tour stays on the current step, with its popover in a waiting state, until the element appears. Below, Next renders the element about a second later.
+
+<CodeSample
+  config={{
+    animate: true,
+    showProgress: true,
+  }}
+  tour={[
+    { element: '.line:nth-child(13)', popover: { title: 'Press Next', description: 'The next element renders about a second after you press Next. The tour waits here until it appears.', side: "bottom", align: 'start' }},
+    { element: '.dynamic-el', waitForElement: 5000, popover: { title: 'Worth the Wait', description: 'This element rendered on demand, and the tour waited for it.' }},
+  ]}
+  id={"interactive-wait"}
+  client:load>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    steps: [
+      {
+        element: "#open-modal",
+        advanceOn: "click",
+        popover: { title: "Open", instruction: "Click <b>Open</b>." },
+      },
+      {
+        element: "#modal-confirm",
+        waitForElement: 5000,
+        popover: { title: "Confirm", description: "Now it's here." },
+      },
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+If the element never appears, the step shows without it, centered on the screen. To keep the user on the current step instead, set [`onElementMissing`](/docs/action-driven-tours#recover-from-a-slow-load).
+
+## Optional Steps
+
+Some elements only exist for some users. With `skipMissingElement: true`, a step whose element is not on the page is skipped, forwards and backwards. Run the tour below with and without the banner.
+
+<InteractiveSample scenario="optional" client:load>
+  ```js
+  const driverObj = driver({
+    steps: [
+      {
+        element: "#stats",
+        popover: {
+          title: "Your numbers",
+          description: "Updated every hour.",
+        },
+      },
+      {
+        element: "#trial-banner",
+        skipMissingElement: true,
+        popover: {
+          title: "Trial banner",
+          description: "Only trial accounts see this step.",
+        },
+      },
+      {
+        element: "#export",
+        popover: {
+          title: "Export",
+          description: "Download the numbers as CSV.",
+        },
+      },
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</InteractiveSample>
+
+Set it on the driver to apply it to every step. Steps without an `element` are never skipped. Combined with `waitForElement`, the step is skipped only after the wait runs out.
+
+## Elements That Re-render
+
+Frameworks often replace an element instead of updating it. When the highlighted element is replaced, the step moves to the new element that matches its selector. There is nothing to configure. A step that got an element object instead of a selector or function has nothing to look up, so prefer selectors.
+
+<InteractiveSample scenario="rerender" client:load>
+  ```js
+  const driverObj = driver({
+    steps: [
+      {
+        element: "#sync-row",
+        popover: {
+          title: "Sync status",
+          description: "Click <b>Sync now</b> a few times.",
+        },
+      },
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</InteractiveSample>
+
+When the element is removed and nothing replaces it, [`onElementMissing`](/docs/configuration#missing-elements) decides what happens.
+
+## More Recipes
+
+<a id="steps-inside-a-dialog"></a>
+<a id="async-steps"></a>
+<a id="multi-page-tours"></a>
+
+- [Steps Inside a Dialog](/docs/steps-inside-a-dialog): point steps at elements in an open `<dialog>`.
+- [Wait for a Save](/docs/wait-for-a-save): wait for your app between steps, or load something before one.
+- [Multi-Page Tours](/docs/multi-page-tours): continue a tour on another page.

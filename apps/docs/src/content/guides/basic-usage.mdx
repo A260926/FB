@@ -1,0 +1,149 @@
+---
+title: "Basic Usage"
+description: "Get started with Driver.js: import the library, configure your steps, and create your first multi-step product tour or element highlight in minutes."
+groupTitle: "Introduction"
+sort: 2
+---
+
+import { CodeSample } from "../../components/CodeSample.tsx";
+import { HintsSample } from "../../components/HintsSample.tsx";
+
+Driver.js does three things: tours, single highlights and hints. Each starts with a few lines.
+
+## A Tour
+
+Pass `steps` to `driver()` and call `drive()`. Each step points at an element and describes it in a popover.
+
+<CodeSample
+  config={{
+    showProgress: true,
+  }}
+  tour={[
+    { element: '#tour-example pre', popover: { title: 'Highlight Anything', description: 'A step can point at any element on the page.' }},
+    { element: '#tour-example code .line:first-child', popover: { title: 'Import the Library', description: 'One import for the code.' }},
+    { element: '#tour-example code .line:nth-child(2)', popover: { title: 'Import the Styles', description: 'And one for the stylesheet.' }},
+    { popover: { title: 'No Element Needed', description: 'A step without an element shows in the middle of the screen. Use the arrow keys to move, Escape to close.' }},
+  ]}
+  id={"tour-example"}
+  client:load
+>
+```js
+import { driver } from "driver.js";
+import "driver.js/dist/driver.css";
+
+const driverObj = driver({
+  showProgress: true,
+  steps: [
+    {
+      element: ".page-header",
+      popover: {
+        title: "Header",
+        description: "Search and account live here.",
+      },
+    },
+    {
+      element: ".sidebar",
+      popover: { title: "Sidebar" },
+    },
+    { popover: { title: "That's it" } },
+  ],
+});
+
+driverObj.drive();
+```
+</CodeSample>
+
+More in [Tour Basics](/docs/tour-basics). To make steps wait for the user, see [Interactive Tours](/docs/interactive-tours) and [Action-Driven Tours](/docs/action-driven-tours).
+
+## A Single Highlight
+
+`highlight()` takes one step and shows it on its own, without navigation buttons.
+
+<CodeSample id={"some-element"} highlight={{
+  element: '#some-element',
+  popover: {
+    title: 'Title for the Popover',
+    description: 'Description for it',
+  },
+}} client:load>
+```js
+import { driver } from "driver.js";
+import "driver.js/dist/driver.css";
+
+const driverObj = driver();
+
+driverObj.highlight({
+  element: "#some-element",
+  popover: {
+    title: "Title for the Popover",
+    description: "Description for it",
+  },
+});
+```
+</CodeSample>
+
+More in [Simple Highlight](/docs/simple-highlight).
+
+## Hints
+
+Hints are pulsing beacons that open a popover when clicked. There is no overlay and the page stays usable. They come from their own entry.
+
+<HintsSample
+  idPrefix="basic"
+  buttonText="Show Hints"
+  hints={[
+    {
+      element: "#basic-export",
+      id: "export",
+      popover: {
+        title: "Export your data",
+        description: "Download this report as CSV or PDF.",
+      },
+    },
+    {
+      element: "#basic-summary",
+      id: "summary",
+      beacon: { side: "left", align: "center" },
+      popover: {
+        title: "Auto-generated summary",
+        description: "This paragraph is written for you from the quarter's numbers.",
+        side: "bottom",
+      },
+    },
+  ]}
+  client:load
+/>
+
+```js
+import { hints } from "driver.js/hints";
+import "driver.js/dist/hints.css";
+
+const productHints = hints({
+  hints: [
+    {
+      element: "#export-btn",
+      popover: {
+        title: "Export your data",
+        description: "Download this report as CSV or PDF.",
+      },
+    },
+    {
+      element: "#summary",
+      popover: {
+        title: "Auto-generated summary",
+        description: "Written for you from the numbers.",
+      },
+    },
+  ],
+});
+
+productHints.show();
+```
+
+More in the [Hints guide](/docs/hints). For onboarding task lists, see [Checklists](/docs/checklists).
+
+<a id="with-a-framework"></a>
+
+Driver.js needs no wrapper for React, Vue or Next.js. See [React and Vue](/docs/react-and-vue) for the setup and cleanup.
+
+Next: every option is in [Configuration](/docs/configuration), every method in the [API Reference](/docs/api). For ready-made solutions to common jobs, like first-run onboarding or a tour that resumes, see [All Recipes](/docs/recipes).

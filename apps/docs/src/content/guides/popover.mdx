@@ -1,0 +1,356 @@
+---
+title: "Popover"
+description: "Position Driver.js popovers with the side and align options, choose which buttons they show, change the button text, and add your own buttons and click handlers."
+groupTitle: "Tours"
+sort: 11
+---
+
+import { CodeSample } from "../../components/CodeSample.tsx";
+
+Every step and highlight can show a popover next to its element. This page covers where it sits and which buttons it has. To change how it looks, see [Theming](/docs/theming).
+
+## Position
+
+`side` picks the side of the element the popover sits on: `"top"`, `"right"`, `"bottom"` (default) or `"left"`. `align` places it along that side: `"start"` (default), `"center"` or `"end"`.
+
+```js
+import { driver } from "driver.js";
+import "driver.js/dist/driver.css";
+
+const driverObj = driver();
+
+driverObj.highlight({
+  element: "#sample-box",
+  popover: {
+    title: "Left Start",
+    description: "On the left, aligned with the top edge.",
+    side: "left",
+    align: "start",
+  },
+});
+```
+
+<div id="sample-box" className="p-12 bg-gray-200 rounded-md flex items-center justify-center">
+  <p>Use the buttons below to show the popover.</p>
+</div>
+
+<div className="flex flex-wrap mt-3 gap-1 justify-start">
+  <CodeSample
+    buttonText={"Left Start"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Left Start",
+        description: "side is <mark>left</mark> and align is <mark>start</mark>.",
+        side: "left",
+        align: "start",
+      },
+    }}
+    id={"left-start"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Left Center"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Left Center",
+        description: "side is <mark>left</mark> and align is <mark>center</mark>.",
+        side: "left",
+        align: "center",
+      },
+    }}
+    id={"left-center"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Left End"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Left End",
+        description: "side is <mark>left</mark> and align is <mark>end</mark>.",
+        side: "left",
+        align: "end",
+      },
+    }}
+    id={"left-end"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Top Start"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Top Start",
+        description: "side is <mark>top</mark> and align is <mark>start</mark>.",
+        side: "top",
+        align: "start",
+      },
+    }}
+    id={"top-start"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Top Center"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Top Center",
+        description: "side is <mark>top</mark> and align is <mark>center</mark>.",
+        side: "top",
+        align: "center",
+      },
+    }}
+    id={"top-center"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Top End"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Top End",
+        description: "side is <mark>top</mark> and align is <mark>end</mark>.",
+        side: "top",
+        align: "end",
+      },
+    }}
+    id={"top-end"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Right Start"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Right Start",
+        description: "side is <mark>right</mark> and align is <mark>start</mark>.",
+        side: "right",
+        align: "start",
+      },
+    }}
+    id={"right-start"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Right Center"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Right Center",
+        description: "side is <mark>right</mark> and align is <mark>center</mark>.",
+        side: "right",
+        align: "center",
+      },
+    }}
+    id={"right-center"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Right End"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Right End",
+        description: "side is <mark>right</mark> and align is <mark>end</mark>.",
+        side: "right",
+        align: "end",
+      },
+    }}
+    id={"right-end"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Bottom Start"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Bottom Start",
+        description: "side is <mark>bottom</mark> and align is <mark>start</mark>.",
+        side: "bottom",
+        align: "start",
+      },
+    }}
+    id={"bottom-start"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Bottom Center"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Bottom Center",
+        description: "side is <mark>bottom</mark> and align is <mark>center</mark>.",
+        side: "bottom",
+        align: "center",
+      },
+    }}
+    id={"bottom-center"}
+    client:load
+  />
+  <CodeSample
+    buttonText={"Bottom End"}
+    highlight={{
+      element: "#sample-box",
+      popover: {
+        title: "Bottom End",
+        description: "side is <mark>bottom</mark> and align is <mark>end</mark>.",
+        side: "bottom",
+        align: "end",
+      },
+    }}
+    id={"bottom-end"}
+    client:load
+  />
+</div>
+
+When the popover doesn't fit on that side, it moves to one where it does. Scroll the box near an edge of the window and try again.
+
+## Buttons
+
+`showButtons` picks the buttons: `"next"`, `"previous"` and `"close"`. A tour shows all three by default. Set it on the driver for every step, or on a step's `popover`.
+
+<div className='flex flex-col gap-1'>
+  <CodeSample
+    buttonText={"Next and Previous Only"}
+    config={{
+      showButtons: ['next', 'previous'],
+    }}
+    tour={[
+      { element: '.line:nth-child(5)', popover: { title: 'No Close Button', description: 'Escape and a click on the overlay still close the tour.', side: "bottom", align: 'start' } },
+      { element: '.line:nth-child(12)', popover: { title: 'Last Step', description: 'Next reads Done here.', side: "top", align: 'start' } },
+    ]}
+    id={"buttons-sample"}
+    client:load>
+    ```js
+    import { driver } from "driver.js";
+    import "driver.js/dist/driver.css";
+
+    const driverObj = driver({
+      showButtons: ["next", "previous"],
+      steps: [
+        { element: "#search", popover: { title: "Search" } },
+        { element: "#export", popover: { title: "Export" } },
+      ],
+    });
+
+    driverObj.drive();
+    ```
+  </CodeSample>
+  <CodeSample
+    buttonText="All Buttons"
+    config={{
+      showButtons: ['next', 'previous', 'close'],
+    }}
+    tour={[
+      { element: '#buttons-sample .line:nth-child(5)', popover: { title: 'All Buttons', description: 'This tour adds "close" to the list, which is the default for a tour.', side: "bottom", align: 'start' } },
+      { element: '#buttons-sample .line:nth-child(12)', popover: { title: 'Last Step', description: 'Next reads Done here.', side: "top", align: 'start' } },
+    ]}
+    id={"buttons-all"}
+    client:load />
+  <CodeSample
+    buttonText="No Buttons, Click to Advance"
+    config={{
+      showButtons: [],
+      advanceOn: "click",
+    }}
+    tour={[
+      { element: '#buttons-sample .line:nth-child(5)', popover: { title: 'No Buttons', description: 'This tour passes an empty list. Click the highlighted line to move on.', side: "bottom", align: 'start' } },
+      { element: '#buttons-sample .line:nth-child(12)', popover: { title: 'Last Step', description: 'Click the highlighted line again to finish.', side: "top", align: 'start' } },
+    ]}
+    id={"buttons-none"}
+    client:load />
+</div>
+
+- `disableButtons` takes the same values and shows the button greyed out. Previous is disabled on the first step.
+- The arrow keys follow the buttons: they do nothing when their button is hidden or disabled. Escape does nothing when the close button is disabled.
+- `highlight()` shows no buttons by default. Outside a tour, Next and Previous only do something if you set `onNextClick` and `onPrevClick`.
+- A step with [`popover.instruction`](/docs/action-driven-tours#make-the-user-act) keeps the Next button but shows it disabled until the user has done it.
+
+### Change Button Text
+
+`nextBtnText`, `prevBtnText` and `doneBtnText` set the button text, and HTML is allowed. `closeBtnLabel` sets the screen reader label of the close button.
+
+<CodeSample
+  config={{
+    showProgress: true,
+    nextBtnText: 'Next &rarr;',
+    prevBtnText: '&larr; Back',
+    doneBtnText: 'Finish',
+    closeBtnLabel: 'Close tour',
+  }}
+  tour={[
+    { element: '.line:nth-child(5)', popover: { title: 'Next', description: 'With an arrow.', side: "bottom", align: 'start' } },
+    { element: '.line:nth-child(7)', popover: { title: 'Done', description: 'The last step uses doneBtnText.', side: "bottom", align: 'start' } },
+  ]}
+  id={"button-text"}
+  client:load>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    nextBtnText: "Next &rarr;",
+    prevBtnText: "&larr; Back",
+    doneBtnText: "Finish",
+    closeBtnLabel: "Close tour",
+    steps: [
+      // ...
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+### Event Handlers
+
+`onNextClick`, `onPrevClick`, `onCloseClick` and `onDoneClick` run instead of the button's default action. The tour then only moves or ends when you call `moveNext()`, `movePrevious()` or `destroy()`. Set them on the driver for every step, or on a step's `popover`.
+
+`onDoneClick` runs on the last step instead of `onNextClick`, so it tells you the user finished the tour.
+
+<CodeSample
+  buttonText={"Show Example"}
+  config={{}}
+  tour={[
+    { element: '.line:nth-child(8)', popover: { title: 'Open Your Console', description: 'Each button logs a line before doing its job.', side: "bottom", align: 'start' } },
+    { element: '.line:nth-child(20)', popover: { title: 'Last Step', description: 'Done runs onDoneClick, not onNextClick.', side: "bottom", align: 'start' } },
+  ]}
+  id={"logger-events"}
+  client:load>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    steps: [
+      // ...
+    ],
+    onNextClick: () => {
+      console.log("Next clicked");
+      driverObj.moveNext();
+    },
+    onPrevClick: () => {
+      console.log("Previous clicked");
+      driverObj.movePrevious();
+    },
+    onCloseClick: () => {
+      console.log("Close clicked");
+      driverObj.destroy();
+    },
+    onDoneClick: () => {
+      console.log("Done clicked");
+      driverObj.destroy();
+    },
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+`onNextClick` also runs when the step is completed another way: the right arrow key, an overlay click with `overlayClickBehavior: "nextStep"`, [`advanceOn`](/docs/interactive-tours#advance-on-click) or `advance()`. For loading something before the next step, see [Wait for a Save](/docs/wait-for-a-save#when-next-does-the-work).
+
+<a id="custom-buttons"></a>
+
+To add your own buttons, like Skip or Restart, or translate the built-in ones, see [Custom Buttons](/docs/custom-buttons).

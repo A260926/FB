@@ -1,0 +1,39 @@
+.driver-checklist.checklist-numbered .driver-checklist-items {
+  counter-reset: checklist-step;
+}
+
+/* The number sits on the title's baseline, whatever the font. */
+.driver-checklist.checklist-numbered .driver-checklist-item {
+  counter-increment: checklist-step;
+  align-items: baseline;
+}
+
+/* The circle shows the step number until the item is done. */
+.driver-checklist.checklist-numbered .driver-checklist-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 0;
+  border-color: #d4d4d4;
+  font-size: 12px;
+  font-weight: 600;
+  color: #525252;
+}
+
+.driver-checklist.checklist-numbered .driver-checklist-check::after {
+  content: counter(checklist-step);
+}
+
+/* Kept but hidden once done, so the circle still has a baseline
+   to align by. */
+.driver-checklist.checklist-numbered .driver-checklist-item-done
+  .driver-checklist-check::after {
+  color: transparent;
+}
+
+.driver-checklist.checklist-numbered .driver-checklist-item-done
+  .driver-checklist-check {
+  border-color: var(--driver-checklist-color, #2d2d2d);
+}

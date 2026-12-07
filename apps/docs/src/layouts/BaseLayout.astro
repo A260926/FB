@@ -1,0 +1,174 @@
+---
+import Analytics from "../components/Analytics/Analytics.astro";
+import WebMcpTools from "../components/WebMcpTools.astro";
+import "../styles/tailwind.css";
+import "../styles/checklist-themes/brutalist.css";
+export interface Props {
+  permalink?: string;
+  title?: string;
+  description?: string;
+}
+
+const {
+  permalink = "",
+  title = "driver.js",
+  description = "A light-weight, no-dependency, vanilla JavaScript library to drive user's focus across the page.",
+} = Astro.props;
+
+const canonical = new URL(permalink, Astro.site ?? "https://driverjs.com").href;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+
+    <title>{title}</title>
+    <meta name="robots" content="index,follow" />
+    <meta name="description" itemprop="description" content={description} />
+
+    <link href={canonical} rel="canonical" />
+
+    <meta content="Kamran Ahmed" name="author" />
+    <meta content="summary_large_image" name="twitter:card" />
+    <meta content="@nilbuild" name="twitter:creator" />
+    <meta content={title} name="twitter:title" />
+    <meta content={description} name="twitter:description" />
+    <meta content="https://driverjs.com/og-img.png" name="twitter:image" />
+    <meta content="1200" property="og:image:width" />
+    <meta content="630" property="og:image:height" />
+    <meta content="https://driverjs.com/og-img.png" property="og:image" />
+    <meta content="Driver.js — lightweight JavaScript library for product tours and highlights" property="og:image:alt" />
+    <meta content="Driver.js" property="og:site_name" />
+    <meta content={title} property="og:title" />
+    <meta content={description} property="og:description" />
+    <meta content="website" property="og:type" />
+    <meta content="en_US" property="og:locale" />
+    <meta content={canonical} property="og:url" />
+
+    <meta name="viewport" content="width=device-width" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
+    <link rel="alternate" type="text/plain" href="/llms-full.txt" title="Full docs for LLMs" />
+    <link rel="ai-catalog" href="/.well-known/ai-catalog.json" />
+    <slot name="head" />
+
+    <style is:global>
+      .driver-popover.driverjs-theme {
+        background-color: #fde047;
+        color: #000;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-title {
+        font-size: 20px;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-title,
+      .driver-popover.driverjs-theme .driver-popover-description,
+      .driver-popover.driverjs-theme .driver-popover-progress-text {
+        color: #000;
+      }
+
+      .driver-popover.driverjs-theme button:not(.driver-popover-close-btn) {
+        flex: 1;
+        text-align: center;
+        background-color: #000;
+        color: #ffffff;
+        border: 1px solid #000;
+        text-shadow: none;
+        font-size: 14px;
+        padding: 5px 8px;
+        border-radius: 6px;
+      }
+
+      .driver-popover.driverjs-theme button:not(.driver-popover-close-btn):focus,
+      .driver-popover.driverjs-theme button:not(.driver-popover-close-btn):hover {
+        background-color: #000;
+        opacity: 0.8;
+        color: #ffffff;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-navigation-btns {
+        justify-content: space-between;
+        gap: 3px;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-footer {
+        gap: 12px;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-progress-text {
+        white-space: nowrap;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-footer button.driver-popover-btn-disabled {
+        background-color: transparent;
+        color: rgba(0, 0, 0, 0.35);
+        border-color: rgba(0, 0, 0, 0.2);
+        opacity: 1;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-close-btn {
+        color: #9b9b9b;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-close-btn:hover {
+        color: #000;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-arrow-side-left.driver-popover-arrow {
+        border-left-color: #fde047;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-arrow-side-right.driver-popover-arrow {
+        border-right-color: #fde047;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-arrow-side-top.driver-popover-arrow {
+        border-top-color: #fde047;
+      }
+
+      .driver-popover.driverjs-theme .driver-popover-arrow-side-bottom.driver-popover-arrow {
+        border-bottom-color: #fde047;
+      }
+
+      /* Action step theme used by the sample on the theming page. */
+      .docs-action-theme {
+        --driver-instruction-background: #eef2ff;
+        --driver-instruction-color: #3730a3;
+        --driver-instruction-radius: 999px;
+        --driver-instruction-padding: 8px 14px;
+        --driver-instruction-indicator-color: #6366f1;
+        --driver-instruction-indicator-size: 10px;
+        --driver-instruction-done-background: #dcfce7;
+        --driver-instruction-done-color: #166534;
+      }
+
+      .docs-action-theme.driver-popover-instruction-done .driver-popover-instruction {
+        font-weight: 600;
+      }
+
+      .docs-checklist-green {
+        --driver-checklist-color: #16a34a;
+      }
+
+      /* Beacon classes used by the samples on the hints examples page. */
+      .docs-hint-rose {
+        --driver-hint-color: #e11d48;
+      }
+
+      .docs-hint-large {
+        --driver-hint-color: #059669;
+        --driver-hint-size: 28px;
+      }
+    </style>
+  </head>
+  <body>
+    <slot />
+    <Analytics />
+    <WebMcpTools />
+  </body>
+</html>

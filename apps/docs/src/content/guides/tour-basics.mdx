@@ -1,0 +1,178 @@
+---
+title: "Tour Basics"
+description: "Build a multi-step product tour with Driver.js. Animate between steps or jump instantly, tune the animation speed, and show a step counter like 1 of 5."
+groupTitle: "Tours"
+sort: 10
+---
+
+import { CodeSample } from "../../components/CodeSample.tsx";
+
+A tour is a list of steps. Each step highlights an element and describes it in a popover. Pass the steps to `driver()` and call `drive()`.
+
+## Animated Tour
+
+The highlight glides from one step to the next by default. Users move with the buttons or the arrow keys, and close with <kbd>Escape</kbd>.
+
+<CodeSample
+  config={{
+    animate: true,
+    showProgress: true,
+  }}
+  tour={[
+    { element: '#tour-animated', popover: { title: 'Animated Tour', description: 'This tour walks through the code that creates it.', side: "left", align: 'start' }},
+    { element: '.line:nth-child(1)', popover: { title: 'Import the Library', description: 'It works the same in plain JavaScript and in frameworks.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(2)', popover: { title: 'Import the CSS', description: 'The default styles for the popover and the overlay.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(8)', popover: { title: 'An Element', description: 'Each step points at an element, here with a CSS selector.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(12)', popover: { title: 'A Popover', description: 'And describes it in a popover. side picks where the popover sits.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(19)', popover: { title: 'No Element', description: 'A step without an element is centered on the screen.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(23)', popover: { title: 'Start the Tour', description: 'drive() starts at the first step. Pass an index to start elsewhere.', side: "top", align: 'start' }},
+    { element: '#docs-sidebar a[href="/docs/configuration"]', popover: { title: 'More Options', description: 'Every option is listed on the Configuration page.', side: "right", align: 'start' }},
+    { popover: { title: 'Happy Coding', description: 'That is all it takes.' } }
+  ]}
+  id={"tour-animated"}
+  client:load
+>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    showProgress: true,
+    steps: [
+      {
+        element: ".page-header",
+        popover: {
+          title: "Header",
+          description: "Search lives here.",
+          side: "bottom",
+        },
+      },
+      {
+        element: ".sidebar",
+        popover: { title: "Sidebar", side: "right" },
+      },
+      { popover: { title: "Happy Coding" } },
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+### Animation Duration
+
+`duration` sets how long the move between steps and the fade-in take, in milliseconds. The default is `400`.
+
+<CodeSample
+  buttonText={"Fast: 150ms"}
+  config={{
+    animate: true,
+    duration: 150,
+    showProgress: true,
+  }}
+  tour={[
+    { element: '.line:nth-child(1)', popover: { title: 'Fast', description: 'The highlight snaps from step to step.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(5)', popover: { title: 'Duration', description: 'This tour uses 150 milliseconds.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(11)', popover: { title: 'Done', description: 'Now try the slow one.', side: "top", align: 'start' }},
+  ]}
+  id={"duration-example-fast"}
+  client:load
+>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    duration: 150,
+    steps: [
+      // ...
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+<div className="mb-1.5"></div>
+
+<CodeSample
+  buttonText={"Slow: 1200ms"}
+  config={{
+    animate: true,
+    duration: 1200,
+    showProgress: true,
+  }}
+  tour={[
+    { element: '#duration-example-fast .line:nth-child(1)', popover: { title: 'Slow', description: 'The highlight glides from step to step.', side: "bottom", align: 'start' }},
+    { element: '#duration-example-fast .line:nth-child(5)', popover: { title: 'Duration', description: 'The same option, set to 1200 for this tour.', side: "bottom", align: 'start' }},
+    { element: '#duration-example-fast .line:nth-child(11)', popover: { title: 'Done', description: 'The popover fades in over the same time.', side: "top", align: 'start' }},
+  ]}
+  id={"duration-example"}
+  client:load
+/>
+
+## Static Tour
+
+`animate: false` turns the animation off. The highlight jumps straight to each step.
+
+<CodeSample
+  config={{
+    animate: false,
+  }}
+  tour={[
+    { element: '#tour-static', popover: { title: 'Static Tour', description: 'No gliding and no fade-in.', side: "left", align: 'start' }},
+    { element: '.line:nth-child(5)', popover: { title: 'animate: false', description: 'One option turns the animation off.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(11)', popover: { title: 'Start the Tour', description: 'Everything else works the same.', side: "top", align: 'start' }},
+  ]}
+  id={"tour-static"}
+  client:load
+>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    animate: false,
+    steps: [
+      // ...
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+## Tour Progress
+
+`showProgress: true` shows the step count in the popover's bottom left corner, as `{{current}} of {{total}}`. Change the text with `progressText`.
+
+<CodeSample
+  config={{
+    showProgress: true,
+    progressText: "Step {{current}} of {{total}}",
+  }}
+  tour={[
+    { element: '#tour-progress-example', popover: { title: 'Progress', description: 'The step count is in the bottom left corner.', side: "left", align: 'start' }},
+    { element: '.line:nth-child(5)', popover: { title: 'showProgress', description: 'It is off by default.', side: "bottom", align: 'start' }},
+    { element: '.line:nth-child(6)', popover: { title: 'progressText', description: 'A template with the current step and the total.', side: "bottom", align: 'start' }},
+  ]}
+  id={"tour-progress-example"}
+  client:load
+>
+  ```js
+  import { driver } from "driver.js";
+  import "driver.js/dist/driver.css";
+
+  const driverObj = driver({
+    showProgress: true,
+    progressText: "Step {{current}} of {{total}}",
+    steps: [
+      // ...
+    ],
+  });
+
+  driverObj.drive();
+  ```
+</CodeSample>
+
+Both can be set per step in its `popover` as well.
