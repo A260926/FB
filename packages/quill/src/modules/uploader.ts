@@ -3,14 +3,25 @@ import type Quill from '../core/quill.js';
 import Emitter from '../core/emitter.js';
 import Module from '../core/module.js';
 import type { Range } from '../core/selection.js';
+import PendingImageController from './pending-images.js';
 
 interface UploaderOptions {
   mimetypes: string[];
+  /**
+   * When true, `upload()` inserts visible, identity-stable pending image
+   * placeholders immediately and resolves each slot with a local FileReader
+   * as reads complete. Defaults to false, in which case the configured
+   * `handler` (including a custom one) behaves exactly as before.
+   */
+  pendingImages: boolean;
   handler: (this: { quill: Quill }, range: Range, files: File[]) => void;
 }
 
 class Uploader extends Module<UploaderOptions> {
   static DEFAULTS: UploaderOptions;
+
+  /** Present only while `pendingImages` mode is active. */
+  pending: PendingImageController | null = null;
 
   constructor(quill: Quill, options: Partial<UploaderOptions>) {
     super(quill, options);
@@ -45,15 +56,28 @@ class Uploader extends Module<UploaderOptions> {
         uploads.push(file);
       }
     });
-    if (uploads.length > 0) {
-      // @ts-expect-error Fix me later
-      this.options.handler.call(this, range, uploads);
+    if (uploads.length === 0) {
+      return;
     }
+
+    if (this.options.pendingImages === true) {
+      if (this.pending == null) {
+        this.pending = new PendingImageController(this.quill);
+      }
+      // Validation happens inside the controller before any read or edit;
+      // an invalid range rejects here and leaves the document untouched.
+      this.pending.start(range, uploads);
+      return;
+    }
+
+    // @ts-expect-error Fix me later
+    this.options.handler.call(this, range, uploads);
   }
 }
 
 Uploader.DEFAULTS = {
   mimetypes: ['image/png', 'image/jpeg'],
+  pendingImages: false,
   handler(range: Range, files: File[]) {
     if (!this.quill.scroll.query('image')) {
       return;

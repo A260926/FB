@@ -20,6 +20,7 @@ import Clipboard from './modules/clipboard.js';
 import History from './modules/history.js';
 import Keyboard from './modules/keyboard.js';
 import Uploader from './modules/uploader.js';
+import PendingImage from './formats/pending-image.js';
 import Delta, { Op, OpIterator, AttributeMap } from 'quill-delta';
 import Input from './modules/input.js';
 import UINode from './modules/uiNode.js';
@@ -44,6 +45,8 @@ Quill.register({
   'blots/inline': Inline,
   'blots/scroll': Scroll,
   'blots/text': TextBlot,
+
+  'formats/pendingImage': PendingImage,
 
   'modules/clipboard': Clipboard,
   'modules/history': History,
