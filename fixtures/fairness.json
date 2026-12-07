@@ -1,0 +1,28 @@
+{
+  "capacities": {
+    "cpu": 10,
+    "memory": 10
+  },
+  "tenants": [
+    {
+      "id": "A",
+      "demand": {
+        "cpu": 1,
+        "memory": 4
+      },
+      "weight": 1,
+      "minUnits": 0,
+      "maxUnits": 10
+    },
+    {
+      "id": "B",
+      "demand": {
+        "cpu": 4,
+        "memory": 1
+      },
+      "weight": 1,
+      "minUnits": 0,
+      "maxUnits": 10
+    }
+  ]
+}
