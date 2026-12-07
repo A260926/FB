@@ -42,6 +42,8 @@ const actor = createActor(machine, { input: { userId: 'u_1' } });
 | `onRejectedEvent` | `(rejection) => void` | Dead-letter hook for events rejected at the delivery boundary. Registers a `system.onRejectedEvent` listener; see [dead letters](systems.md#dead-letters). Ignored on child actors. |
 | `onUnhandledEvent` | `(event, snapshot) => void` | Called when this state machine actor receives an event that no transition handles. Internal lifecycle and actor stop events are not reported. Unhandled public sends are reported even with `xstate.*` names, except reserved lifecycle events rejected at delivery. Applies to this actor only, including a child actor; children do not inherit it. See [unhandled events](transitions.md#unhandled-events). |
 | `clock` | `{ setTimeout, clearTimeout, now? }` | Controls [delays](delays.md) and [timeouts](timeouts.md). Use `SimulatedClock` in [tests](testing.md). |
+| `mailboxBudget` | `number` | Max events processed per mailbox flush before yielding the remainder to the scheduler. Unset drains the queue synchronously (default). See [mailbox budget](#mailbox-execution-budget). |
+| `mailboxScheduler` | `MailboxScheduler` | Replaceable scheduler for flush continuations when `mailboxBudget` is set. Defaults to the clock's timer lane. Use `ManualMailboxScheduler` in tests. |
 | `logger` | `(...args) => void` | Used by `log(...)` actions. Defaults to `console.log`. |
 | `registryKey` | `string` | Registers the actor in the [system](systems.md) under this key. |
 | `src` | `string` or actor logic | The source of the logic, used by inspectors and persistence. |
@@ -71,6 +73,94 @@ const actor = createActor(machine, {
   }
 });
 ```
+
+## Mailbox execution budget
+
+Actors queue incoming events in a mailbox and process them one at a time. By
+default, one flush drains the entire queue synchronously, including events the
+actor sends to itself while processing — a long self-send chain can therefore
+keep the main thread busy for a long time.
+
+Set `mailboxBudget` to cap how many events a single flush processes:
+
+```ts
+const actor = createActor(machine, {
+  mailboxBudget: 5
+});
+```
+
+When the budget is spent and events remain, the mailbox schedules its next
+flush through `mailboxScheduler` (or the actor [`clock`](#custom-clocks) timer
+lane, a zero-delay task by default) and returns control to the host. The next
+segment runs in a later host turn, so the browser can paint and run other
+work between segments.
+
+The budget is checked only between events: one event's state transition and
+its synchronous actions always run to completion as one atomic unit and are
+never cut in half. FIFO order is preserved across the yield boundary — events
+already queued when a segment yields are processed before events that arrive
+while the next flush is waiting.
+
+Actors without `mailboxBudget` keep the original fully synchronous behavior.
+The budget and scheduler configured on the root actor are inherited by
+actors it spawns or invokes in the same system unless those actors declare
+their own.
+
+### Custom mailbox schedulers
+
+A scheduler implements `schedule(flush)` (returning an opaque handle) and
+`cancel(handle)`:
+
+```ts
+import type { MailboxScheduler } from 'xstate';
+
+// A scheduler that yields to a host macrotask between segments.
+const scheduler: MailboxScheduler = {
+  schedule: (flush) => setTimeout(flush, 0),
+  cancel: (handle) => clearTimeout(handle)
+};
+
+const actor = createActor(machine, {
+  mailboxBudget: 2,
+  mailboxScheduler: scheduler
+});
+```
+
+A bare `(flush) => void` function (optionally returning a cancellation
+callback) and scheduler objects without `cancel` are also accepted; the
+mailbox's generation guard makes a stale continuation a no-op even if the
+scheduler cannot remove a queued task.
+
+### Testing with a manual scheduler
+
+`ManualMailboxScheduler` queues flush continuations and advances them only
+when you ask, so budgeted segments can be asserted after each step without
+real timers or sleeps:
+
+```ts
+import { createActor, createMachine, ManualMailboxScheduler } from 'xstate';
+
+const scheduler = new ManualMailboxScheduler();
+const actor = createActor(machine, {
+  mailboxBudget: 2,
+  mailboxScheduler: scheduler
+});
+
+actor.start();
+actor.send({ type: 'CHAIN' });
+// The send call ran the first segment: at most 2 events processed.
+expect(actor.getSnapshot().context.count).toBe(2);
+
+scheduler.runNext(); // run exactly one more flush segment
+expect(actor.getSnapshot().context.count).toBe(4);
+
+scheduler.runAll(); // drain every remaining segment
+```
+
+Stopping an actor while its next flush is pending cancels the scheduled task
+and invalidates the continuation, so queued events can no longer run actions
+or emit `@xstate.transition` inspection events after stop. A new actor with
+the same id never inherits the previous incarnation's scheduled task.
 
 ## Actor members
 

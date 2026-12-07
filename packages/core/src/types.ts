@@ -18,6 +18,7 @@ import type {
   EventRejection,
   EventRejectionReason
 } from './system.ts';
+import type { MailboxSchedulerInput } from './mailboxScheduler.ts';
 import type {
   NonReducibleUnknown,
   AnyFunction,
@@ -2013,6 +2014,82 @@ export interface ActorOptions<TLogic extends AnyActorLogic> {
    * @see {@link SimulatedClock}
    */
   clock?: Clock;
+  /**
+   * The optional mailbox execution budget: the maximum number of queued
+   * events a single flush processes before the remaining queue is handed
+   * back to the {@link ActorOptions.mailboxScheduler} (or the actor clock's
+   * timer lane).
+   *
+   * @remarks
+   * Without a budget, the actor's mailbox drains its whole queue
+   * synchronously in one turn — the original, non-cooperative behavior. With
+   * a positive integer budget, long self-send chains are split into segments
+   * so the host main thread can run other work (and paint) between segments.
+   *
+   * The budget is evaluated only between events. One event's state transition
+   * together with its synchronous actions/effects is never cut in half.
+   *
+   * Events already queued when a segment yields are processed before events
+   * that arrive while the next flush is waiting to be scheduled; the mailbox
+   * preserves FIFO order across the yield boundary.
+   *
+   * The budget is inherited by actors spawned/invoked in the same system when
+   * they do not declare their own `mailboxBudget`.
+   *
+   * @example
+   *
+   * ```ts
+   * const actor = createActor(machine, { mailboxBudget: 5 });
+   * ```
+   *
+   * See the `MailboxScheduler` interface and `ManualMailboxScheduler`
+   * exported from the package entry for the replaceable flush scheduler.
+   */
+  mailboxBudget?: number;
+  /**
+   * The replaceable scheduler used to continue a budget-limited mailbox flush
+   * after its execution budget is spent.
+   *
+   * @remarks
+   * Defaults to a zero-delay task on the actor {@link Clock} (the native
+   * timers by default; a `SimulatedClock` when one is configured). Pass a
+   * `ManualMailboxScheduler` in tests to advance flush segments by hand
+   * without real sleeps.
+   *
+   * The scheduler must support cancelling a pending flush (or the mailbox's
+   * generation guard makes stale tasks no-ops): stopping an actor while its
+   * next flush is pending invalidates that scheduling, so no leftover event
+   * can trigger actions or inspection events after stop.
+   *
+   * Also accepts a bare `(flush) => void` scheduler (optionally returning a
+   * cancellation callback) and structural scheduler objects with a
+   * `schedule` method.
+   *
+   * @example
+   *
+   * ```ts
+   * import { createActor, createMachine, ManualMailboxScheduler } from 'xstate';
+   *
+   * const scheduler = new ManualMailboxScheduler();
+   * const actor = createActor(machine, {
+   *   mailboxBudget: 2,
+   *   mailboxScheduler: scheduler
+   * });
+   * actor.send({ type: 'CHAIN' }); // first segment: at most 2 events
+   * scheduler.runNext(); // advance the next segment manually
+   * ```
+   */
+  mailboxScheduler?: MailboxSchedulerInput;
+  /**
+   * Grouped mailbox configuration. `mailbox.budget` is equivalent to
+   * {@link ActorOptions.mailboxBudget} and `mailbox.scheduler` to
+   * {@link ActorOptions.mailboxScheduler}; the flat options take precedence
+   * when both are given.
+   */
+  mailbox?: {
+    budget?: number;
+    scheduler?: MailboxSchedulerInput;
+  };
   /**
    * Specifies the logger to be used for `log(...)` actions. Defaults to the
    * native `console.log(...)` method.

@@ -36,6 +36,7 @@ import {
   terminateActor as terminateActorLocally,
   runStep
 } from './runtimeHelpers.ts';
+import type { MailboxSchedulerInput } from './mailboxScheduler.ts';
 
 interface ScheduledTimer {
   key: TimerKey;
@@ -568,6 +569,17 @@ export interface ActorSystem<
   _clock: Clock;
   _logger: (...args: any[]) => void;
   /**
+   * @internal Default mailbox execution budget for actors in this system
+   * that do not declare their own `mailboxBudget` (set from the root actor's
+   * options). `undefined` means every mailbox drains synchronously.
+   */
+  _mailboxBudget?: number;
+  /**
+   * @internal Default mailbox scheduler input for actors in this system that
+   * do not declare their own `mailboxScheduler`.
+   */
+  _mailboxSchedulerInput?: MailboxSchedulerInput;
+  /**
    * The runtime executing this system's effects. When unset, the built-in
    * local in-memory runtime runs them; `createActor(machine).start()` is just
    * that built-in runtime. A host runtime installed here applies to every
@@ -612,6 +624,10 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
   public scheduler: Scheduler = this;
   public _clock: Clock;
   public _logger: (...args: any[]) => void;
+  /** @internal */
+  public _mailboxBudget: number | undefined;
+  /** @internal */
+  public _mailboxSchedulerInput: MailboxSchedulerInput | undefined;
   public createActorRef: ActorSystem<T>['createActorRef'];
   public initializeActorRef: ActorSystem<T>['initializeActorRef'];
   public discardActorRef: ActorSystem<T>['discardActorRef'];
@@ -667,10 +683,14 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
       createActorRef: ActorSystem<T>['createActorRef'];
       initializeActorRef: ActorSystem<T>['initializeActorRef'];
       discardActorRef: ActorSystem<T>['discardActorRef'];
+      mailboxBudget?: number;
+      mailboxScheduler?: MailboxSchedulerInput;
     }
   ) {
     this._clock = options.clock;
     this._logger = options.logger;
+    this._mailboxBudget = options.mailboxBudget;
+    this._mailboxSchedulerInput = options.mailboxScheduler;
     this.createActorRef = options.createActorRef;
     this.initializeActorRef = options.initializeActorRef;
     this.discardActorRef = options.discardActorRef;
@@ -1205,6 +1225,8 @@ export function createRuntimeSystem<T extends ActorSystemInfo>(
     createActorRef: ActorSystem<T>['createActorRef'];
     initializeActorRef: ActorSystem<T>['initializeActorRef'];
     discardActorRef: ActorSystem<T>['discardActorRef'];
+    mailboxBudget?: number;
+    mailboxScheduler?: MailboxSchedulerInput;
   }
 ): ActorSystem<T> {
   return new RuntimeSystem(rootActor, options);

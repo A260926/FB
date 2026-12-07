@@ -7,6 +7,12 @@ import {
 } from './runtimeHelpers.ts';
 import type { ActionRecord, SentRecord } from './inspection.ts';
 import { Mailbox } from './Mailbox.ts';
+import {
+  createClockMailboxScheduler,
+  normalizeMailboxScheduler,
+  resolveMailboxConfigFromOptions,
+  type MailboxSchedulerInput
+} from './mailboxScheduler.ts';
 import { isMachineSnapshot } from './State.ts';
 import { XSTATE_SPAWN, XSTATE_STOP, XSTATE_TIMER } from './constants.ts';
 import {
@@ -243,6 +249,10 @@ export class Actor<TLogic extends AnyActorLogic> implements ActorInstance<
     ActorMailboxEvent<EventFromLogic<TLogic>>
   >;
   private _mailboxStarted = false;
+  /** This actor's own mailbox budget; falls back to the system default. */
+  private _mailboxBudget?: number;
+  /** This actor's own scheduler input; falls back to the system default. */
+  private _mailboxSchedulerInput?: MailboxSchedulerInput;
 
   private observers?: Set<Observer<SnapshotFrom<TLogic>>>;
   /** Whether a consumer subscribed to this actor's error after it errored. */
@@ -367,6 +377,10 @@ export class Actor<TLogic extends AnyActorLogic> implements ActorInstance<
       options ? { ...defaultOptions, ...options } : defaultOptions
     ) as InternalActorOptions<TLogic> & typeof defaultOptions;
 
+    const mailboxConfig = resolveMailboxConfigFromOptions(
+      resolvedOptions as unknown as Record<string, unknown>
+    );
+
     const { clock, logger, parent, syncSnapshot, id, registryKey, inspect } =
       resolvedOptions;
 
@@ -378,7 +392,9 @@ export class Actor<TLogic extends AnyActorLogic> implements ActorInstance<
           logger,
           createActorRef,
           initializeActorRef,
-          discardActorRef
+          discardActorRef,
+          mailboxBudget: mailboxConfig.budget,
+          mailboxScheduler: mailboxConfig.scheduler
         }));
 
     if (
@@ -410,6 +426,8 @@ export class Actor<TLogic extends AnyActorLogic> implements ActorInstance<
     this._syncSnapshot = syncSnapshot;
     this.options = resolvedOptions as ActorOptions<TLogic> &
       typeof defaultOptions;
+    this._mailboxBudget = mailboxConfig.budget;
+    this._mailboxSchedulerInput = mailboxConfig.scheduler;
     this.src = resolvedOptions.src ?? logic;
     if (resolvedOptions.simulate === true) {
       this.simulate = {
@@ -1502,8 +1520,11 @@ export class Actor<TLogic extends AnyActorLogic> implements ActorInstance<
     // Cancel all delayed events
     this.system.cancelAllTimers(this);
 
-    // TODO: mailbox.reset
-    this.mailbox?.clear();
+    // Drop the mailbox and invalidate any flush continuation still queued
+    // with the scheduler: after stop, no leftover event may run actions or
+    // emit '@xstate.transition' inspection events, and a later actor with the
+    // same id must not inherit this mailbox's scheduled task.
+    this.mailbox?.dispose();
     this.mailbox = undefined;
     this._boundProcess = undefined;
     this._mailboxStarted = false;
@@ -1535,7 +1556,19 @@ export class Actor<TLogic extends AnyActorLogic> implements ActorInstance<
     let mailbox = this.mailbox;
     if (!mailbox) {
       this._boundProcess ??= this._process.bind(this);
-      mailbox = this.mailbox = new Mailbox(this._boundProcess);
+      // Actor-level configuration wins; actors spawned/invoked in the same
+      // system inherit the system defaults (set from the root actor's
+      // options), which is how a shared manual scheduler drives a whole tree.
+      const budget = this._mailboxBudget ?? this.system._mailboxBudget;
+      const schedulerInput =
+        this._mailboxSchedulerInput ?? this.system._mailboxSchedulerInput;
+      const scheduler =
+        normalizeMailboxScheduler(schedulerInput) ??
+        createClockMailboxScheduler(this.clock);
+      mailbox = this.mailbox = new Mailbox(this._boundProcess, {
+        budget,
+        scheduler
+      });
       if (this._mailboxStarted) {
         mailbox.start();
       }

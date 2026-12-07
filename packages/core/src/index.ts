@@ -146,6 +146,18 @@ export type {
 } from './inspection.ts';
 export { SimulatedClock } from './SimulatedClock.ts';
 export {
+  ManualMailboxScheduler,
+  createManualMailboxScheduler,
+  ManualMailboxScheduler as ManualScheduler,
+  createManualMailboxScheduler as createManualScheduler,
+  type MailboxScheduler,
+  type MailboxSchedulerLike,
+  type MailboxSchedulerFunction,
+  type MailboxSchedulerInput,
+  type MailboxScheduleHandle
+} from './mailboxScheduler.ts';
+export type { MailboxOptions } from './Mailbox.ts';
+export {
   initialSystemTransition,
   systemTransition,
   advanceSystemTime,
