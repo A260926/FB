@@ -1,0 +1,9 @@
+#include <expat.h>
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+struct state { char text[64]; size_t used; int loads, elements; };
+static void XMLCALL chars(void *u,const XML_Char *s,int n){struct state *a=u; assert(a->used+(size_t)n<sizeof a->text); memcpy(a->text+a->used,s,(size_t)n); a->used+=(size_t)n; a->text[a->used]=0;}
+static void XMLCALL start(void *u,const XML_Char *n,const XML_Char **v){(void)n;(void)v;((struct state*)u)->elements++;}
+static int XMLCALL load(XML_Parser p,const XML_Char *c,const XML_Char *b,const XML_Char *s,const XML_Char *pub){(void)b;(void)pub;struct state *a=XML_GetUserData(p);if(strcmp(s,"catalog.xml"))return 0; a->loads++;XML_Parser q=XML_ExternalEntityParserCreate(p,c,NULL);assert(q);const char *body="<x>&leaf;</x>";int ok=XML_Parse(q,body,(int)strlen(body),1)==XML_STATUS_OK;XML_ParserFree(q);return ok;}
+int main(void){const char *doc="<!DOCTYPE r [<!ENTITY leaf 'SAFE'><!ENTITY ext SYSTEM 'catalog.xml'><!ENTITY wrap 'A&ext;B'>]><r>&wrap;</r>";for(int mode=0;mode<2;mode++)for(int chunk=1;chunk<=7;chunk+=6){struct state a={{0},0,0,0};XML_Parser p=XML_ParserCreate(NULL);assert(p);XML_SetUserData(p,&a);XML_SetElementHandler(p,start,NULL);XML_SetCharacterDataHandler(p,chars);XML_SetExternalEntityRefHandler(p,load);size_t len=strlen(doc);for(size_t off=0;off<len;){size_t n=len-off;if(n>(size_t)chunk)n=(size_t)chunk;enum XML_Status status;if(mode){void *buf=XML_GetBuffer(p,(int)n);assert(buf);memcpy(buf,doc+off,n);status=XML_ParseBuffer(p,(int)n,off+n==len);}else status=XML_Parse(p,doc+off,(int)n,off+n==len);assert(status==XML_STATUS_OK);off+=n;}assert(!strcmp(a.text,"ASAFEB"));assert(a.loads==1&&a.elements==2);printf("BASELINE mode=%s chunk=%d text=%s elements=%d external=%d\n",mode?"buffer":"parse",chunk,a.text,a.elements,a.loads);XML_ParserFree(p);}puts("BASELINE_COMPLETE cases=4");return 0;}

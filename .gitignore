@@ -1,0 +1,4 @@
+# Ensure packaged source and fixtures survive a snapshot even with global ignores.
+!*/
+!*
+.task-build/
