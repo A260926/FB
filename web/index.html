@@ -1,1 +1,154 @@
-<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><title>测量与经典控制的量子线路调试台</title><main><h1>测量与经典控制的量子线路调试台</h1><pre id="project"></pre><p>只读输入起点，编辑功能尚未实现。</p></main><script type="module" src="/app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>测量与经典控制的量子线路调试台</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --panel2: #1d2740; --line: #2b3856;
+    --text: #e6ebf5; --muted: #93a0b8; --accent: #5b9dff; --good: #46c98f;
+    --warn: #f0b455; --bad: #ff6b6b; --pick: #7c5cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0 18px 0 0; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #08111f; font-weight: 600; }
+  button.danger { color: var(--bad); }
+  button.mini { padding: 2px 7px; font-size: 12px; }
+  input[type="text"], input[type="number"], select { min-width: 0; }
+  .layout { display: grid; grid-template-columns: minmax(420px, 1.05fr) minmax(460px, 1fr); gap: 14px; padding: 14px; align-items: start; }
+  @media (max-width: 1080px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  .card h2 { font-size: 14px; margin: 0 0 10px; color: var(--accent); letter-spacing: .5px; }
+  .muted { color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .gate { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; background: var(--panel2); }
+  .gate .top { display: flex; gap: 8px; align-items: center; margin-bottom: 7px; flex-wrap: wrap; }
+  .gate .idx { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 34px; }
+  .gate .fields { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .gate label { color: var(--muted); font-size: 12px; display: flex; gap: 4px; align-items: center; }
+  .gate input[type="text"] { width: 110px; }
+  .gate input.w-num { width: 64px; }
+  .stale { opacity: .55; }
+  #banner { margin: 0 20px; border-radius: 8px; padding: 9px 12px; display: none; white-space: pre-wrap; }
+  #banner.err { display: block; background: #3a1d24; border: 1px solid var(--bad); color: #ffc7c7; }
+  #banner.ok { display: block; background: #143126; border: 1px solid var(--good); color: #bdf0da; }
+  #banner.warn { display: block; background: #352a14; border: 1px solid var(--warn); color: #ffe3b3; }
+  .steps { display: flex; gap: 6px; flex-wrap: wrap; }
+  .step { padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; }
+  .step.sel { border-color: var(--pick); background: #241f43; }
+  .branches { display: grid; gap: 8px; }
+  .branch { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; cursor: pointer; background: var(--panel2); }
+  .branch.sel { border-color: var(--pick); box-shadow: 0 0 0 1px var(--pick) inset; }
+  .branch .w { font-variant-numeric: tabular-nums; color: var(--good); font-weight: 600; }
+  .tag { display: inline-block; font-size: 12px; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; margin: 2px 4px 2px 0; color: var(--muted); }
+  .tag.skip { border-color: var(--warn); color: var(--warn); }
+  .tag.apply { border-color: var(--good); color: var(--good); }
+  table.matrix { border-collapse: collapse; font-variant-numeric: tabular-nums; display: block; overflow: auto; max-width: 100%; }
+  table.matrix th, table.matrix td { border: 1px solid var(--line); padding: 4px 8px; text-align: right; white-space: nowrap; font-size: 12px; }
+  table.matrix th { color: var(--muted); font-weight: 500; position: sticky; background: var(--panel2); }
+  td.hl { background: #3a2a12; outline: 1px solid var(--warn); }
+  .amps { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .amp { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--panel2); }
+  .amp b { color: var(--accent); }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .compare { grid-template-columns: 1fr; } }
+  .compare h3 { font-size: 13px; margin: 0 0 6px; }
+  .kv { font-variant-numeric: tabular-nums; }
+  .kv .zero { color: var(--warn); font-weight: 700; }
+  .kv .half { color: var(--good); font-weight: 700; }
+  .note { font-size: 12.5px; color: var(--muted); }
+  .addgate { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-top: 10px;
+    border-top: 1px dashed var(--line); padding-top: 12px; }
+  .addgate label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .spacer { flex: 1; }
+  .hist { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>测量与经典控制 · 量子线路调试台</h1>
+  <button id="btn-save" class="primary">保存线路</button>
+  <button id="btn-export">导出 JSON</button>
+  <button id="btn-import">导入 JSON</button>
+  <input type="file" id="file-import" accept="application/json,.json" hidden>
+  <span class="spacer"></span>
+  <span id="save-status" class="muted"></span>
+</header>
+<div id="banner"></div>
+
+<div class="layout">
+  <div>
+    <div class="card">
+      <h2>项目与初态</h2>
+      <div class="row">
+        <label>项目 id <input type="text" id="in-pid"></label>
+        <label>qubit 数
+          <select id="in-qubits"></select>
+        </label>
+        <label>初态（q0 为最高位，0/1 串）<input type="text" id="in-initial" class="w-num" style="width:110px"></label>
+      </div>
+      <p class="note" id="basis-hint"></p>
+    </div>
+
+    <div class="card">
+      <h2>门序列（稳定 id · 可插入 / 删除 / 移动 / 编辑目标、控制位与经典 bit）</h2>
+      <div id="gates"></div>
+      <div class="addgate">
+        <label>新门操作
+          <select id="new-op">
+            <option>H</option><option>X</option><option>Z</option><option>S</option>
+            <option>CNOT</option><option>MEASURE</option><option>FORGET</option>
+          </select>
+        </label>
+        <button id="btn-add" class="primary">加到末尾</button>
+        <span class="note">限制：1..6 qubit、≤64 门、≤8 MEASURE；id 必须唯一；CNOT 控制位与目标位必须不同。</span>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>逐门调试光标</h2>
+      <div class="steps" id="steps"></div>
+      <p class="note" id="step-hint"></p>
+    </div>
+
+    <div class="card" id="state-card">
+      <h2>该步的全部概率分支</h2>
+      <p class="note">选中分支只改变查看对象；分支权重始终是<strong>无条件概率</strong>，不会因选中而归一化成 1。密度矩阵始终是该步所有分支按权重的外积和。</p>
+      <div id="meta"></div>
+      <div class="branches" id="branches"></div>
+    </div>
+
+    <div class="card">
+      <h2>选中分支：复振幅</h2>
+      <div id="amplitudes"></div>
+    </div>
+
+    <div class="card">
+      <h2>密度矩阵 ρ（概率加权外积和，保留复相位与共轭）</h2>
+      <div id="density"></div>
+    </div>
+
+    <div class="card">
+      <h2>混态 vs 同概率纯态：为什么概率条一样，ρ[0][2] 却不同</h2>
+      <p class="note">两条线路的 |00⟩ 与 |10⟩ 概率都是 50/50，但左侧经过测量与经典记录，FORGET 只删除经典记录、绝不把不同结果分支的振幅重新相干相加，因此非对角元为 0；右侧 H(q0) 从未测量，是相干纯态，ρ[0][2]=0.5。数据均来自 /api/run 实际执行。</p>
+      <div class="compare" id="compare"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
