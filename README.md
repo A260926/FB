@@ -57,3 +57,46 @@ async.mapLimit(urls, 5, async function(url) {
     console.log(results)
 })
 ```
+
+## `priorityAuto(tasks, concurrency)` (offline preview scheduler)
+
+A dependency scheduler for checkpointed async-generator tasks, built on the
+stable `priorityQueue` heap and the shared queue lifecycle. Tasks are an
+object in declaration order:
+
+```js
+import priorityAuto from "./lib/priorityAuto.js";
+
+const { done, setPriority, cancel } = priorityAuto({
+  loadAssets: {
+    deps: [],
+    priority: 5,                 // smaller runs first
+    async *run() {
+      yield "checkpoint";        // pausable checkpoint; continuation is requeued
+      return { assets: ["a.css"] }; // only the final return value is a result
+    }
+  },
+  render: {
+    deps: ["loadAssets"],        // starts only after every dep succeeded
+    priority: 2,
+    async *run(results) {
+      return "rendered " + results.loadAssets.assets.length;
+    }
+  }
+}, 1); // max concurrent iterator.next() / iterator.return() operations
+
+setPriority("render", 0); // re-sorts queued (and future) segments immediately
+cancel("loadAssets");    // cancels the task and all transitive successors
+
+const { results, cancelled, errors } = await done;
+// results / errors are keyed by task id (errors keep the original exception);
+// cancelled is the cancelled ids in declaration order.
+```
+
+Priority changes take effect at the next checkpoint without preempting an
+in-flight `next()`; a cancelled started generator gets one `return()` call and
+its `finally` is awaited before its slot is released. See
+[`examples/priority-auto.example.mjs`](examples/priority-auto.example.mjs)
+for a runnable walkthrough and
+[`test/priority-auto.test.mjs`](test/priority-auto.test.mjs) for controlled
+interleaving coverage.
