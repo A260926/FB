@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>Mousetrap DOM checks</title>
+<div id="outer" tabindex="0"><div id="inner" tabindex="0"><button id="innerA">Tool A</button><button id="innerB">Tool B</button></div><button id="outerB">Editor</button></div><button id="outside">Outside</button>
+<pre id="task-result">running</pre>
+<script src="../mousetrap.js"></script>
+<script src="../plugins/pause/mousetrap-pause.js"></script>
+<script src="baseline.js"></script>
+<script>
+(async function () {
+ const report={ok:false,logs:[],counts:{}};
+ window.browserLog=line=>report.logs.push(line);
+ try {
+  const mode=new URL(location.href).searchParams.get('mode');
+  if(mode==='target') {
+   await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='../regression/scoped-sequences.js';s.onload=resolve;s.onerror=()=>reject(Error('cannot load regression/scoped-sequences.js'));document.head.appendChild(s);});
+  }
+  const names=mode==='target'?['arbitration','focusPruning','lifecycle']:['existing'];
+  const checks=mode==='target'?window.scopeChecks:window.existingChecks;
+  for(const name of names) {
+   if(!checks || typeof checks[name]!=='function')throw Error('missing function '+name);
+   report.counts[name]=0;
+   const check=(condition,message)=>{report.counts[name]++;if(!condition)throw Error(name+': '+message);};
+   await checks[name](check);
+   if(!report.counts[name])throw Error('no assertions '+name);
+  }
+  report.ok=true;
+ }catch(error){report.error=error.stack||String(error);}
+ document.getElementById('task-result').setAttribute('data-result',btoa(unescape(encodeURIComponent(JSON.stringify(report)))));
+ document.getElementById('task-result').textContent=JSON.stringify(report);
+})();
+</script>

@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>编辑器快捷键作用域</title>
+<style>body{font:16px system-ui;max-width:850px;margin:30px auto}section,aside{border:1px solid #888;padding:20px;margin:12px}button{margin:6px;padding:8px}pre{white-space:pre-wrap;background:#eef;padding:15px}</style>
+<p>点击“启用现有绑定”，把焦点放到工具按钮，再按 g、x；日志显示当前生产库的冒泡行为。</p>
+<button id="start">启用现有绑定</button><button id="pause">暂停工具区</button><button id="resume">恢复工具区</button>
+<section id="editor" tabindex="0">编辑器 <button id="editorButton">编辑区按钮</button><aside id="tool" tabindex="0">工具区 <button id="toolA">工具 A</button><button id="toolB">工具 B</button></aside></section>
+<button id="outside">区外按钮</button><p id="focus">焦点：</p><pre id="log"></pre>
+<script src="../mousetrap.js"></script><script src="../plugins/pause/mousetrap-pause.js"></script>
+<script>
+const log=document.getElementById('log'),tool=new Mousetrap(document.getElementById('tool')),editor=new Mousetrap(document.getElementById('editor'));
+document.addEventListener('focusin',e=>document.getElementById('focus').textContent='焦点：'+e.target.id);
+document.getElementById('start').onclick=()=>{tool.bind('g x',()=>{log.textContent+='tool g x\n';},'keydown');editor.bind('g x',()=>{log.textContent+='editor g x\n';},'keydown');log.textContent+='现有绑定已启用\n';};
+document.getElementById('pause').onclick=()=>tool.pause();document.getElementById('resume').onclick=()=>tool.unpause();
+</script></html>
