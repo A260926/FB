@@ -1,0 +1,18 @@
+{
+  "modules_txt": "# github.com/alecthomas/assert/v2 v2.11.0\n## explicit; go 1.18\ngithub.com/alecthomas/assert/v2\n# github.com/alecthomas/repr v0.4.0\n## explicit; go 1.18\ngithub.com/alecthomas/repr\n# github.com/hexops/gotextdiff v1.0.3\n## explicit; go 1.16\ngithub.com/hexops/gotextdiff\ngithub.com/hexops/gotextdiff/myers\ngithub.com/hexops/gotextdiff/span\n",
+  "source": "Original go.mod/go.sum; go mod vendor with Go module integrity verification",
+  "licenses": [
+    {
+      "path": "vendor/github.com/alecthomas/assert/v2/COPYING",
+      "sha256": "ec31560a57df05e92e10a288879ac52ddebc21c1861dd79bd25b5c33aaa1252a"
+    },
+    {
+      "path": "vendor/github.com/alecthomas/repr/COPYING",
+      "sha256": "094d3bf4f6aca4f593f642100c7fd3b64b45fa8757ecb28a1395143e04046391"
+    },
+    {
+      "path": "vendor/github.com/hexops/gotextdiff/LICENSE",
+      "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067"
+    }
+  ]
+}
