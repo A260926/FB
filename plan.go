@@ -34,6 +34,11 @@ type Plan struct {
 	root       *selectionPlan
 	isMutation bool
 
+	// schemaHasBatch records whether any object or interface field in
+	// the schema configures BatchResolve. Plans without it execute on
+	// the original path, unchanged.
+	schemaHasBatch bool
+
 	// abstractMu guards lazy population of fieldPlan.abstractAlternatives,
 	// which happens at execute time (concurrently across fields) the
 	// first time each concrete type is encountered for an abstract field.
@@ -151,11 +156,12 @@ func PlanQuery(schema *Schema, doc *ast.Document, operationName string) (*Plan, 
 	}
 
 	plan := &Plan{
-		schema:     schema,
-		operation:  operation,
-		fragments:  fragments,
-		rootType:   rootType,
-		isMutation: operation.GetOperation() == ast.OperationTypeMutation,
+		schema:         schema,
+		operation:      operation,
+		fragments:      fragments,
+		rootType:       rootType,
+		isMutation:     operation.GetOperation() == ast.OperationTypeMutation,
+		schemaHasBatch: schemaHasBatchResolve(*schema),
 	}
 	plan.root = plan.planSelectionSet(rootType, operation.GetSelectionSet(), nil)
 	return plan, nil
@@ -622,15 +628,21 @@ func ExecutePlan(plan *Plan, p ExecuteParams) (result *Result) {
 			plan:           plan,
 		}
 
-		data := executePlannedSelection(eCtx, plan.root, p.Root, plan.rootType, nil)
-		// Mutations run serially with each field's result
-		// dethunked depth-first; queries run all then dethunk
-		// breadth-first. The traversal here just runs the appropriate
-		// dethunker on the assembled map.
-		if plan.isMutation {
-			dethunkMapDepthFirst(data)
+		// Plans that opt into BatchResolve use the layered executor,
+		// which settles one response-object layer at a time and never
+		// starts a layer before the previous one is complete. Ordinary
+		// schemas keep the original breadth-first / depth-first
+		// dethunking behavior untouched.
+		var data map[string]interface{}
+		if planUsesBatch(plan) {
+			data = executeBatchOperation(eCtx, plan, p.Root)
 		} else {
-			dethunkMapWithBreadthFirstTraversal(data)
+			data = executePlannedSelection(eCtx, plan.root, p.Root, plan.rootType, nil)
+			if plan.isMutation {
+				dethunkMapDepthFirst(data)
+			} else {
+				dethunkMapWithBreadthFirstTraversal(data)
+			}
 		}
 		out.Data = data
 		out.Errors = append(out.Errors, eCtx.Errors...)

@@ -530,6 +530,7 @@ func defineFieldMap(ttype Named, fieldMap Fields) (FieldDefinitionMap, error) {
 			Description:       field.Description,
 			Type:              field.Type,
 			Resolve:           field.Resolve,
+			BatchResolve:      field.BatchResolve,
 			Subscribe:         field.Subscribe,
 			DeprecationReason: field.DeprecationReason,
 		}
@@ -583,6 +584,21 @@ type ResolveParams struct {
 
 type FieldResolveFn func(p ResolveParams) (interface{}, error)
 
+// BatchResult is one slot of a BatchResolveFn result. It mirrors the
+// value/error pair an ordinary FieldResolveFn can produce: Value may be
+// a scalar, object, list, or a thunk of the usual
+// func() (interface{}, error) shape.
+type BatchResult struct {
+	Value interface{}
+	Error error
+}
+
+// BatchResolveFn resolves several occurrences of the same field definition
+// in one backend call. Results are matched to inputs by position. An error
+// returned as the second return value fails every input in the batch; a
+// per-item Error fails only that occurrence.
+type BatchResolveFn func([]ResolveParams) ([]BatchResult, error)
+
 type ResolveInfo struct {
 	FieldName      string
 	FieldASTs      []*ast.Field
@@ -603,6 +619,7 @@ type Field struct {
 	Type              Output              `json:"type"`
 	Args              FieldConfigArgument `json:"args"`
 	Resolve           FieldResolveFn      `json:"-"`
+	BatchResolve      BatchResolveFn      `json:"-"`
 	Subscribe         FieldResolveFn      `json:"-"`
 	DeprecationReason string              `json:"deprecationReason"`
 	Description       string              `json:"description"`
@@ -623,6 +640,7 @@ type FieldDefinition struct {
 	Type              Output         `json:"type"`
 	Args              []*Argument    `json:"args"`
 	Resolve           FieldResolveFn `json:"-"`
+	BatchResolve      BatchResolveFn `json:"-"`
 	Subscribe         FieldResolveFn `json:"-"`
 	DeprecationReason string         `json:"deprecationReason"`
 }
