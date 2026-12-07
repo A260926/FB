@@ -124,6 +124,120 @@ And when each field is validated, its rules are also evaluated in the order they
 If a rule fails, an error is recorded for that field, and the validation will continue with the next field.
 
 
+### Validating Nested Fields with FieldPath
+
+`Field()` binds a rule set to a pointer to one field of one concrete struct
+instance, which makes it awkward when the same validation configuration must
+cover repeated form rows, slices/arrays or struct values stored in maps: the
+configuration cannot select a sub-field of every row with a single declaration.
+
+`FieldPath(selector, rules...)` solves this. It returns a `*FieldRules` just
+like `Field()`, and it is passed to the same `ValidateStruct` /
+`ValidateStructWithContext` calls. The selector addresses fields with their
+**Go field names** (not `json` aliases) and describes a path through the data:
+
+```go
+type Row struct {
+    Email string `json:"email"`
+    Code  string `json:"code"`
+}
+
+type Form struct {
+    Rows   []Row            `json:"rows"`
+    ByCode map[string]Row   `json:"by_code"`
+}
+
+config := validation.FieldPath("Rows[*].Email", validation.Required, validation.Length(3, 100))
+
+form := &Form{Rows: []Row{{Email: ""}, {Email: "a@b.com"}}}
+err := validation.ValidateStruct(form, config)
+// err is validation.Errors{
+//   "rows": validation.Errors{"0": validation.Errors{"email": ...}},
+// }
+```
+
+The selector grammar is a sequence of dot-separated field segments. Each
+segment is a Go identifier followed by optional brackets:
+
+* `Rows[*].Email` — `*` expands every element of a slice or array, in index order;
+* `Rows[0].Email` — a non-negative decimal index selects one element;
+* `ByCode["a.b"].Limit` — a JSON double-quoted string key selects one entry of
+  a string-keyed map. The dot inside `"a.b"` is part of the key;
+* `ByCode[*].Limit` — `*` expands every map entry, ordered by UTF-8 byte order
+  of the keys;
+* `Tags["t"][0]` and `Items[*][*]` — several brackets may follow a segment and
+  mix map keys with indexes.
+
+Structs and struct pointers, slices/arrays and string-keyed maps can be mixed
+along the path. Anonymous embedded fields must be written explicitly (for
+example `Embedded.Field`); `FieldPath` never promotes a same-named field from an
+embedded layer automatically. A nil intermediate pointer and an empty wildcard
+produce no leaves and never allocate objects; a nil root pointer keeps the
+historical "valid" behavior.
+
+Validation errors are returned as the same nested `validation.Errors` tree
+described above: path segments become tree levels using the `ErrorTag` names for
+struct fields (the `json` tag by default), decimal indexes for slices/arrays
+and the literal map key for maps. So `Rows[0].Email` with tags `rows`/`email`
+produces `rows -> "0" -> email`, and the map key `"a.b"` stays a single key at
+its own level instead of being split on dots. `validation.Flatten` renders the
+same path as `rows.0.email` and the JSON Pointer `/rows/0/email`
+(`/by_code/a.b/limit` for the dotted key).
+
+#### Knowing the current row in context rules
+
+A context-aware rule used inside a `FieldPath` can inspect the concrete leaf it
+is validating through `LocationFromContext`:
+
+```go
+rule := validation.WithContext(func(ctx context.Context, value interface{}) error {
+    loc, ok := validation.LocationFromContext(ctx)
+    if !ok {
+        return errors.New("missing field location")
+    }
+    // loc.Root   is the root pointer passed to ValidateStruct(WithContext);
+    // loc.Parent is the value directly containing the leaf: the declaring
+    // struct for a field, or the slice/array/map container for an indexed/mapped leaf;
+    // loc.Path   is []interface{}{"rows", 0, "email"}: tag-based field names are
+    //            strings, array indexes are int and map keys are strings.
+    row := loc.Parent.(Row)
+    if row.Must && value.(string) == "" {
+        return errors.New("this row requires an email")
+    }
+    return nil
+})
+
+err := validation.ValidateStructWithContext(ctx, form,
+    validation.FieldPath("Rows[*].Email", rule),
+)
+```
+
+The context passed to the rule keeps all values, deadline and cancellation of
+the caller's context. Every concrete leaf gets its own `FieldLocation` with a
+fresh `Path` slice; modifying that slice inside a rule cannot change the error
+tree or another leaf's location. `LocationFromContext` returns `false` for the
+plain pointer-based `Field()` entry.
+
+#### Resolution, conflicts and reuse
+
+When a validation batch contains at least one `FieldPath`, the whole batch —
+including ordinary `Field()` entries in the same call — is resolved into
+concrete targets before any user rule runs. A later malformed selector, missing
+field/key, out-of-range index, unexported field or type mismatch therefore
+returns an `InternalError` (via the existing `NewInternalError` mechanism)
+without invoking earlier rules. Two selectors that resolve to the same concrete
+leaf — including a wildcard overlapping an explicit path — are a
+configuration conflict and also raise an `InternalError`. Put multiple rules on
+one `FieldPath` when they belong to the same leaves; once execution starts,
+rules keep their usual order, short-circuit, `Skip`, `Validatable` and
+`WithContext` semantics.
+
+A `FieldPath` configuration is request-independent: it can validate different
+root instances, sequentially or concurrently, and it never caches a per-request
+reflect value or object pointer. A runnable example sharing one configuration
+over two datasets lives in [`examples/field-path`](examples/field-path/main.go).
+
+
 ### Validating a Map
 
 Sometimes you might need to work with dynamic data stored in maps rather than a typed model. You can use `validation.Map()`

@@ -28,6 +28,8 @@ type (
 	FieldRules struct {
 		fieldPtr interface{}
 		rules    []Rule
+		// selector is the parsed FieldPath selector; nil for the pointer-based Field() entry.
+		selector *fieldSelector
 	}
 )
 
@@ -77,8 +79,21 @@ func ValidateStructWithContext(ctx context.Context, structPtr interface{}, field
 		// treat a nil struct pointer as valid
 		return nil
 	}
-	value = value.Elem()
+	structValue := value.Elem()
 
+	if hasFieldPath(fields) {
+		// A batch containing FieldPath is resolved as a whole before any
+		// user rule runs; Field() entries in the same batch are pre-resolved
+		// as well.
+		return validateFieldPaths(ctx, structPtr, structValue, fields)
+	}
+	return validateStructFields(ctx, structValue, fields)
+}
+
+// validateStructFields validates a batch consisting only of pointer-based
+// Field() entries. It preserves the historical resolution order, error
+// indexes, short-circuit behavior and error merging exactly.
+func validateStructFields(ctx context.Context, value reflect.Value, fields []*FieldRules) error {
 	errs := Errors{}
 
 	for i, fr := range fields {
@@ -99,20 +114,8 @@ func ValidateStructWithContext(ctx context.Context, structPtr interface{}, field
 		} else {
 			err = ValidateWithContext(ctx, fv.Elem().Interface(), fr.rules...)
 		}
-		if err != nil {
-			if ie, ok := err.(InternalError); ok && ie.InternalError() != nil {
-				return err
-			}
-			if ft.Anonymous {
-				// merge errors from anonymous struct field
-				if es, ok := err.(Errors); ok {
-					for name, value := range es {
-						errs[name] = value
-					}
-					continue
-				}
-			}
-			errs[getErrorFieldName(ft)] = err
+		if abort := recordLegacyFieldError(errs, ft, err); abort != nil {
+			return abort
 		}
 	}
 

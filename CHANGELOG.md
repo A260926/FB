@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `validation.FieldPath(selector string, rules ...Rule) *FieldRules` binds rules to
+  concrete leaves reached by a Go-field-name selector such as `Rows[*].Email` or
+  `ByCode["a.b"].Limit`. Selectors support struct/struct-pointer traversal,
+  slices/arrays and string-keyed maps, non-negative decimal indexes, JSON
+  double-quoted string keys and `*` wildcards (index order / UTF-8 byte key
+  order), including explicit anonymous embedded fields. FieldPath entries run
+  through `ValidateStruct`/`ValidateStructWithContext` alongside the existing
+  pointer-based `Field()` entry, whose behavior is unchanged.
+- `validation.FieldLocation` and `validation.LocationFromContext` let
+  context-aware rules inspect the current leaf's `Root`, direct `Parent` and
+  typed `Path` (tag-based field names as strings, indexes as `int`, map keys as
+  strings), with a per-leaf owned path slice and preserved parent context values
+  and cancellation.
+- Batches containing a FieldPath resolve every Field/FieldPath target before any
+  rule runs; selector errors and duplicate leaf targets (including wildcard/
+  explicit overlap) are returned as `InternalError`. Nested `validation.Errors`
+  follow the selector path with `ErrorTag` names, so dotted map keys stay one
+  level. A FieldPath configuration is safe to reuse across roots and
+  concurrently without caching request reflect values or pointers.
+- New example `examples/field-path` and tests `field_path_target_test.go`.
+
 ## [4.5.0] - 2026-10-27
 
 This release restores the v4.3.0 behavior that v4.4.0 changed for empty values. It adds explicit opt-ins for the
