@@ -207,16 +207,26 @@ func (t *ExtendsNode) All() []Node {
 type ForNode struct {
 	Pos
 	TrimmableNode
-	Key  string // Name of key variable, or empty string.
-	Val  string // Name of val variable.
-	X    Expr   // Expression to iterate over.
-	Body Node   // Body of the for loop.
-	Else Node   // Body of the else section if X is empty.
+	Key       string // Name of key variable, or empty string.
+	Val       string // Name of val variable.
+	X         Expr   // Expression to iterate over.
+	Body      Node   // Body of the for loop.
+	Else      Node   // Body of the else section if X is empty.
+	Recursive bool   // True when the trailing `recursive` modifier is present.
+	Filter    Expr   // Optional `if` condition for a recursive loop; evaluated per candidate before the retained-sequence loop is bound.
 }
 
 // NewForNode returns a ForNode.
 func NewForNode(k, v string, expr Expr, body, els Node, p Pos) *ForNode {
-	return &ForNode{p, TrimmableNode{}, k, v, expr, body, els}
+	return &ForNode{
+		Pos:           p,
+		TrimmableNode: TrimmableNode{},
+		Key:           k,
+		Val:           v,
+		X:             expr,
+		Body:          body,
+		Else:          els,
+	}
 }
 
 // String returns a string representation of a ForNode.

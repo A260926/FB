@@ -262,8 +262,15 @@ func parseIfBody(t *Tree, start Pos) (body *BodyNode, els *BodyNode, err error) 
 //
 //	{% for <name, [name]> in <expr> %}
 //	{% for <name, [name]> in <expr> if <expr> %}
+//	{% for <name, [name]> in <expr> [if <expr>] recursive %}
 //	{% else %}
 //	{% endfor %}
+//
+// The trailing `recursive` modifier belongs only to this loop: it opts into
+// filtered retained-sequence loop metadata and the callable `loop(children)`
+// recursion. An `if` on a recursive loop is kept as ForNode.Filter (the
+// executor filters before binding the new layer's loop); ordinary for-if
+// keeps its historical IfNode-wrapped body and raw candidate counts.
 func parseFor(t *Tree, start Pos) (*ForNode, error) {
 	var kn, vn string
 	nam, err := t.parseInnerExpr()
@@ -302,17 +309,36 @@ func parseFor(t *Tree, start Pos) (*ForNode, error) {
 		return nil, err
 	}
 	var ifCond Expr
+	recursive := false
 	if tok.tokenType == tokenName {
-		if tok.value != "if" {
+		switch tok.value {
+		case "if":
+			ifCond, err = t.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			tok, err = t.expect(tokenTagClose, tokenName)
+			if err != nil {
+				return nil, err
+			}
+			if tok.tokenType == tokenName {
+				if tok.value != "recursive" {
+					return nil, errors.New("parse error: a parse error occured")
+				}
+				recursive = true
+				tok, err = t.expect(tokenTagClose)
+				if err != nil {
+					return nil, err
+				}
+			}
+		case "recursive":
+			recursive = true
+			tok, err = t.expect(tokenTagClose)
+			if err != nil {
+				return nil, err
+			}
+		default:
 			return nil, errors.New("parse error: a parse error occured")
-		}
-		ifCond, err = t.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		tok, err = t.expect(tokenTagClose)
-		if err != nil {
-			return nil, err
 		}
 	}
 	var body Node
@@ -320,7 +346,7 @@ func parseFor(t *Tree, start Pos) (*ForNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ifCond != nil {
+	if ifCond != nil && !recursive {
 		// Pass an empty body for the else branch so the executor doesn't
 		// have to walk a nil Node when the condition is false. Mirrors
 		// what parseIfBody already guarantees for standalone {% if %}.
@@ -343,7 +369,12 @@ func parseFor(t *Tree, start Pos) (*ForNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewForNode(kn, vn, expr, body, elseBody, start), nil
+	n := NewForNode(kn, vn, expr, body, elseBody, start)
+	n.Recursive = recursive
+	if recursive {
+		n.Filter = ifCond
+	}
+	return n, nil
 }
 
 // parseInclude parses an include statement.

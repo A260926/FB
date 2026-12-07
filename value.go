@@ -318,6 +318,12 @@ func CoerceString(v Value) string {
 
 // GetAttr attempts to access the given value and return the specified attribute.
 func GetAttr(v Value, attr Value, args ...Value) (Value, error) {
+	if l, ok := v.(*recursiveLoop); ok {
+		if val, ok := l.attr(CoerceString(attr)); ok {
+			return val, nil
+		}
+		return nil, fmt.Errorf("getattr: unable to locate attribute %q on recursive loop", CoerceString(attr))
+	}
 	if h, ok := v.(*Hash); ok {
 		if val, found := h.Get(CoerceString(attr)); found {
 			return val, nil

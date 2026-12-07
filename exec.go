@@ -48,7 +48,7 @@ func newState(name string, out io.Writer, ctx map[string]Value, env *Env) *state
 		localMacros: make(map[string]*parse.MacroNode),
 
 		env:   env,
-		scope: &scopeStack{[]map[string]Value{ctx}},
+		scope: &scopeStack{scopes: []map[string]Value{ctx}},
 	}
 }
 
@@ -114,6 +114,14 @@ func (m *metadata) noexport() {}
 // scopeStack implements the exported ContextScope interface.
 type scopeStack struct {
 	scopes []map[string]Value
+
+	// barriers holds stack indices that act as write barriers for Set.
+	// The last entry is the innermost active barrier. Reads still traverse
+	// every scope (so a recursive sub-call sees the call-site bindings),
+	// but Set only updates scopes at or above the innermost barrier; a
+	// name bound in a caller scope is shadowed by a fresh local binding
+	// instead of being mutated by the sub-call.
+	barriers []int
 }
 
 // push adds a scope on top of the stack.
@@ -124,6 +132,19 @@ func (s *scopeStack) push() {
 // pop removes the top-most scope.
 func (s *scopeStack) pop() {
 	s.scopes = s.scopes[0 : len(s.scopes)-1]
+}
+
+// pushBarrier pushes a fresh scope and marks its index as a Set write
+// barrier. Callers must pair it with popBarrier.
+func (s *scopeStack) pushBarrier() {
+	s.barriers = append(s.barriers, len(s.scopes))
+	s.push()
+}
+
+// popBarrier removes the barrier scope and its barrier marker.
+func (s *scopeStack) popBarrier() {
+	s.pop()
+	s.barriers = s.barriers[:len(s.barriers)-1]
 }
 
 // All returns a flat map of the current scope.
@@ -163,7 +184,16 @@ func (s *scopeStack) Get(name string) (Value, bool) {
 // on the scope that it was originally defined on, otherwise
 // on the local (last) scope.
 func (s *scopeStack) Set(name string, val Value) {
-	for _, scope := range s.scopes {
+	// When a write barrier is active (a recursive loop sub-call), confine
+	// the search to the barrier scope and the scopes pushed above it, so
+	// assignments made inside the sub-call cannot overwrite call-site
+	// bindings.
+	start := 0
+	if n := len(s.barriers); n > 0 {
+		start = s.barriers[n-1]
+	}
+	for i := start; i < len(s.scopes); i++ {
+		scope := s.scopes[i]
 		if _, ok := scope[name]; ok {
 			scope[name] = val
 			return
@@ -378,6 +408,13 @@ func (s *state) walkForNode(node *parse.ForNode) error {
 	res, err := s.evalExpr(node.X)
 	if err != nil {
 		return err
+	}
+	if node.Recursive {
+		// Root level of a recursive loop starts at depth 1. Its parent is
+		// the loop value of the enclosing ordinary (or recursive) loop,
+		// preserving the historical `loop.parent` meaning at the root.
+		parent, _ := s.scope.Get("loop")
+		return s.walkRecursiveFor(node, res, 1, parent)
 	}
 	kn := node.Key
 	vn := node.Val
@@ -979,6 +1016,26 @@ func (s *state) evalFunction(exp *parse.FuncExpr) (Value, error) {
 			return buf.String(), nil
 		}
 		return nil, errors.New("Unable to locate block \"" + name + "\"")
+	}
+	// A callable value bound under this name in the current scope — a
+	// recursive loop's `loop` frame, or the same frame saved with
+	// {% set branch = loop %} — is invoked directly. This is resolved
+	// before macros/environment functions so an alias keeps calling its
+	// original recursive iteration even when reached from an inner ordinary
+	// for or when an environment function shares the name.
+	if bound, ok := s.scope.Get(fnName); ok {
+		if caller, ok := bound.(loopCaller); ok {
+			eargs := exp.Args
+			args := make([]Value, len(eargs))
+			for i, e := range eargs {
+				v, err := s.evalExpr(e)
+				if err != nil {
+					return nil, err
+				}
+				args[i] = v
+			}
+			return caller.CallLoop(args...)
+		}
 	}
 	if macro, ok := s.macros[fnName]; ok {
 		eargs := exp.Args
