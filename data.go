@@ -40,6 +40,15 @@ type sessionData struct {
 	token    string
 	values   map[string]interface{}
 	mu       sync.Mutex
+
+	// migrationOriginal and migrationCandidate are set by Load when the codec
+	// offers a replacement for the record that was read from the store. They
+	// are used by Migrate (and by LoadAndSave's pre-response path) to lazily
+	// re-encrypt the record without touching the token, deadline or expiry.
+	migrationOriginal  []byte
+	migrationCandidate []byte
+	migrationDone      bool
+	migrationFailed    bool
 }
 
 func newSessionData(lifetime, idleTimeout time.Duration) *sessionData {
@@ -95,7 +104,19 @@ func (s *SessionManager) Load(ctx context.Context, token string) (context.Contex
 		token:  token,
 	}
 
-	sd.deadline, sd.values, err = s.Codec.Decode(b)
+	// Keep a private copy of the record as it was read: some stores hand back
+	// their internal byte slice, and the migration candidate must be compared
+	// against exactly these bytes later in the request.
+	original := append([]byte(nil), b...)
+
+	var candidate []byte
+	if mc, ok := s.Codec.(interface {
+		DecodeForMigration([]byte) (time.Time, map[string]interface{}, []byte, error)
+	}); ok {
+		sd.deadline, sd.values, candidate, err = mc.DecodeForMigration(original)
+	} else {
+		sd.deadline, sd.values, err = s.Codec.Decode(original)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +142,63 @@ func (s *SessionManager) Load(ctx context.Context, token string) (context.Contex
 		sd.status = Modified
 	}
 
+	// A pending migration is only useful while the request is unmodified. If
+	// Load itself marked the session as modified (idle timeout renewal), the
+	// normal Commit, which encodes with the current primary key, wins.
+	if sd.status == Unmodified && len(candidate) > 0 {
+		sd.migrationOriginal = original
+		sd.migrationCandidate = append([]byte(nil), candidate...)
+	}
+
 	return s.addSessionDataToContext(ctx, sd), nil
+}
+
+// Migrate attempts to re-encrypt the session record that was read by Load with
+// the codec's current primary key. It only performs a store write when the
+// record was accepted from legacy plaintext or a non-primary key, the request
+// has not modified, committed, renewed or destroyed the session, and the store
+// supports conditional replacement. The session token, absolute deadline,
+// expiry and response cookie are never changed.
+//
+// Migration happens automatically before LoadAndSave writes a response. This
+// method allows applications which use Load directly to perform the same
+// operation manually. Repeated calls are harmless.
+func (s *SessionManager) Migrate(ctx context.Context) error {
+	sd := s.getSessionDataFromContext(ctx)
+
+	sd.mu.Lock()
+	defer sd.mu.Unlock()
+
+	if sd.migrationDone || len(sd.migrationCandidate) == 0 {
+		return nil
+	}
+
+	// Any normal application operation wins over storage maintenance.
+	if sd.status != Unmodified {
+		sd.discardMigrationLocked()
+		return nil
+	}
+
+	// The lock is held across the conditional replacement so that a concurrent
+	// modification of the same request cannot interleave between the status
+	// check and the write.
+	if _, err := s.doStoreCompareAndSwap(ctx, sd.token, sd.migrationOriginal, sd.migrationCandidate); err != nil {
+		// Keep the original bytes and candidate so that a later explicit
+		// Migrate call may retry against the same inputs.
+		return err
+	}
+
+	// A successful swap is done. A false result means a lost race, a missing
+	// or expired record, or a store without CAS support; in every non-error
+	// case the candidate is quietly discarded.
+	sd.discardMigrationLocked()
+	return nil
+}
+
+func (sd *sessionData) discardMigrationLocked() {
+	sd.migrationOriginal = nil
+	sd.migrationCandidate = nil
+	sd.migrationDone = true
 }
 
 // Commit saves the session data to the session store and returns the session
@@ -141,6 +218,10 @@ func (s *SessionManager) Commit(ctx context.Context) (string, time.Time, error) 
 			return "", time.Time{}, err
 		}
 	}
+
+	// A business commit replaces the record outright; any pending read
+	// migration is obsolete.
+	sd.discardMigrationLocked()
 
 	b, err := s.Codec.Encode(sd.deadline, sd.values)
 	if err != nil {
@@ -172,6 +253,9 @@ func (s *SessionManager) Destroy(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	// The record is gone; a pending read migration must not resurrect it.
+	sd.discardMigrationLocked()
 
 	sd.status = Destroyed
 
@@ -330,6 +414,10 @@ func (s *SessionManager) RenewToken(ctx context.Context) error {
 			return err
 		}
 	}
+
+	// The token is being replaced; the pending record is deleted and the new
+	// record will be written by the normal Commit path.
+	sd.discardMigrationLocked()
 
 	newToken, err := generateToken()
 	if err != nil {
@@ -633,6 +721,7 @@ func (s *SessionManager) SetDeadline(ctx context.Context, expire time.Time) {
 		sd.expiry = expire
 	}
 	sd.status = Modified
+	sd.discardMigrationLocked()
 }
 
 // Expiry returns the expiry time for the session. If you are not using an idle
@@ -670,6 +759,7 @@ func (s *SessionManager) SetToken(ctx context.Context, token string) {
 
 	sd.token = token
 	sd.status = Modified
+	sd.discardMigrationLocked()
 }
 
 func (s *SessionManager) addSessionDataToContext(ctx context.Context, sd *sessionData) context.Context {
@@ -749,6 +839,26 @@ func (s *SessionManager) doStoreCommit(ctx context.Context, token string, b []by
 		return c.CommitCtx(ctx, token, b, expiry)
 	}
 	return s.Store.Commit(token, b, expiry)
+}
+
+func (s *SessionManager) doStoreCompareAndSwap(ctx context.Context, token string, before, after []byte) (swapped bool, err error) {
+	if s.HashTokenInStore {
+		token = hashToken(token)
+	}
+	c, ok := s.Store.(interface {
+		CompareAndSwapCtx(context.Context, string, []byte, []byte) (bool, error)
+	})
+	if ok {
+		return c.CompareAndSwapCtx(ctx, token, before, after)
+	}
+	n, ok := s.Store.(interface {
+		CompareAndSwap(string, []byte, []byte) (bool, error)
+	})
+	if ok {
+		return n.CompareAndSwap(token, before, after)
+	}
+	// The store does not support conditional replacement: skip migration.
+	return false, nil
 }
 
 func (s *SessionManager) doStoreAll(ctx context.Context) (map[string][]byte, error) {

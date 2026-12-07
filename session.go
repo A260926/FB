@@ -181,6 +181,12 @@ func (s *SessionManager) LoadAndSave(next http.Handler) http.Handler {
 func (s *SessionManager) commitAndAddSessionCookie(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
+	// Storage-maintenance migration happens in the same pre-response path as
+	// committing business changes, but never influences the response itself.
+	if err := s.Migrate(ctx); err != nil {
+		return err
+	}
+
 	switch s.Status(ctx) {
 	case Modified:
 		token, expiry, err := s.Commit(ctx)

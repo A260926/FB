@@ -1,6 +1,8 @@
 package memstore
 
 import (
+	"bytes"
+	"context"
 	"sync"
 	"time"
 )
@@ -81,6 +83,60 @@ func (m *MemStore) Delete(token string) error {
 	m.mu.Unlock()
 
 	return nil
+}
+
+// DeleteCtx is the same as Delete, except it takes a context.Context.
+func (m *MemStore) DeleteCtx(ctx context.Context, token string) error {
+	return m.Delete(token)
+}
+
+// FindCtx is the same as Find, except it takes a context.Context.
+func (m *MemStore) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
+	return m.Find(token)
+}
+
+// CommitCtx is the same as Commit, except it takes a context.Context.
+func (m *MemStore) CommitCtx(ctx context.Context, token string, b []byte, expiry time.Time) error {
+	return m.Commit(token, b, expiry)
+}
+
+// CompareAndSwap atomically replaces the data for token with after, but only if
+// the token currently exists with an unexpired record whose bytes are exactly
+// equal to before. The stored expiration is retained unchanged. It returns
+// false (and a nil error) if the record is missing, expired or has changed.
+// Ownership of after is taken by the store.
+func (m *MemStore) CompareAndSwap(token string, before, after []byte) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.compareAndSwapLocked(token, before, after)
+}
+
+// CompareAndSwapCtx is the same as CompareAndSwap, except it takes a
+// context.Context.
+func (m *MemStore) CompareAndSwapCtx(ctx context.Context, token string, before, after []byte) (bool, error) {
+	return m.CompareAndSwap(token, before, after)
+}
+
+func (m *MemStore) compareAndSwapLocked(token string, before, after []byte) (bool, error) {
+	current, found := m.items[token]
+	if !found {
+		return false, nil
+	}
+	if time.Now().UnixNano() > current.expiration {
+		return false, nil
+	}
+	if !bytes.Equal(current.object, before) {
+		return false, nil
+	}
+
+	object := make([]byte, len(after))
+	copy(object, after)
+	m.items[token] = item{
+		object:     object,
+		expiration: current.expiration,
+	}
+	return true, nil
 }
 
 // All returns a map containing the token and data for all active (i.e.
