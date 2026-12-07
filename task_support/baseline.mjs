@@ -1,0 +1,17 @@
+import Tagify from '../src/tagify.js';
+document.body.innerHTML='<textarea></textarea>';
+const original=document.querySelector('textarea');
+const t=new Tagify(original,{mode:'mix',pattern:/@/,whitelist:[{value:'A',label:'Alice'},{value:'B',label:'Bob'}],enforceWhitelist:true,dropdown:{enabled:99}});
+t.loadOriginalValues('Hello [[{"value":"A","label":"Alice"}]]!');
+TaskCheck.equal(t.value.length,1,'parsed tag count');
+TaskCheck.equal(t.value[0].value,'A','tag value');
+TaskCheck.equal(t.getTagElms().length,1,'DOM tag count');
+TaskCheck.equal(t.getCleanValue()[0].label,'Alice','business metadata');
+TaskCheck.equal(t.validateTag({value:'A'}),t.TEXTS.duplicate,'duplicate gate');
+TaskCheck.equal(t.validateTag({value:'C'}),t.TEXTS.notAllowed,'whitelist gate');
+TaskCheck.equal(t.getMixedTagsAsString().includes('Hello '),true,'serialized prefix');
+TaskCheck.equal(t.getMixedTagsAsString().includes('"value":"A"'),true,'serialized tag');
+await new Promise(r=>setTimeout(r,300));
+TaskCheck.equal(original.value.includes('"value":"A"'),true,'original textarea');
+console.log('TAGIFY_BASELINE '+JSON.stringify({tags:t.value.length,values:t.value.map(x=>x.value),label:t.getCleanValue()[0].label,saved:original.value.includes('"value":"A"')}));
+t.destroy();TaskCheck.done();
