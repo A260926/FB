@@ -106,6 +106,16 @@ Unreleased
 * [Optimized][commit f4b88e01f6e5673] input handling for terminals that
   support the [Kitty keyboard protocol], so as to make the [`esc-timeout`]
   option redundant
+* Added full support for the Kitty keyboard protocol's associated-text
+  channel: packets such as `CSI 97 ; 1 ; 233 u` now submit the complete
+  text (e.g. `é`, `e` + U+0301 or `中文`) instead of only the key code,
+  while the key channel is still used for binding lookup. dte now requests
+  the associated-text and all-keys flags in addition to disambiguation and
+  alternate keys (`CSI > 29 u`), with symmetric restore on exit. Each
+  text packet is inserted as one undo unit (and one macro commit);
+  modifier combinations still route exclusively through key bindings and
+  discard attached text; release events are ignored; malformed or
+  overlong text packets are discarded as a whole
 * Clarified and improved the [`dte`], [`dterc`] and [`dte-syntax`] man pages
 * Improved several existing syntax highlighters
 * Many performance optimizations

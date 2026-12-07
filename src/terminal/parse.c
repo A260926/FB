@@ -7,12 +7,14 @@
 // • ECMA-48 §5.4 (https://ecma-international.org/publications-and-standards/standards/ecma-48/)
 // • https://vt100.net/emu/dec_ansi_parser
 
+#include <string.h>
 #include "parse.h"
 #include "query.h"
 #include "util/ascii.h"
 #include "util/debug.h"
 #include "util/log.h"
 #include "util/unicode.h"
+#include "util/utf8.h"
 
 typedef enum {
     BYTE_CONTROL,       // 0x00..0x1F
@@ -252,6 +254,211 @@ static KeyCode normalize_csi_27_tilde_keycode(KeyCode mods, KeyCode key)
     return mods | key;
 }
 
+// Parse a decimal number at `*pos` within s[0..len). The number must
+// have at least one digit and its value must not exceed the Unicode
+// maximum valid codepoint. Advances `*pos` past the digits.
+static bool parse_decimal_param(const char *s, size_t len, size_t *pos, uint32_t *out)
+{
+    uint32_t num = 0;
+    unsigned int digits = 0;
+    while (*pos < len) {
+        unsigned char c = (unsigned char)s[*pos];
+        if (c < '0' || c > '9') {
+            break;
+        }
+        num = num * 10u + (uint32_t)(c - '0');
+        digits++;
+        if (num > UNICODE_MAX_VALID_CODEPOINT) {
+            return false;
+        }
+        (*pos)++;
+    }
+    if (digits == 0) {
+        return false;
+    }
+    *out = num;
+    return true;
+}
+
+// Parse a colon-separated list of decimal sub-parameters (at most
+// `max` values), starting at `*pos`. A leading/trailing/double
+// colon yields an empty sub-field and is rejected. The position is
+// left immediately after the last parsed digit (before any separator
+// or end of field).
+static bool parse_colon_params (
+    const char *s,
+    size_t len,
+    size_t *pos,
+    uint32_t *vals,
+    unsigned int max,
+    unsigned int *nr_vals
+) {
+    *nr_vals = 0;
+    while (true) {
+        if (*nr_vals >= max || !parse_decimal_param(s, len, pos, &vals[*nr_vals])) {
+            return false;
+        }
+        (*nr_vals)++;
+        if (*pos >= len || s[*pos] != ':') {
+            return true;
+        }
+        (*pos)++; // Consume ':'
+        if (*pos >= len) {
+            return false; // Trailing ':' with an empty final sub-field
+        }
+    }
+}
+
+// Decode the third field (associated text) of a Kitty `CSI u` packet:
+// a colon-separated list of Unicode scalars, encoded as UTF-8 into
+// `ev->text`. Enforces the 32-scalar limit and rejects invalid
+// scalars, surrogates and C0/C1 control characters. On failure the
+// event's text channel is cleared, so a discarded packet can never
+// leave a partial string behind.
+static bool parse_kitty_associated_text(const char *s, size_t len, KeyEvent *ev)
+{
+    size_t pos = 0;
+    unsigned int n = 0;
+    while (true) {
+        uint32_t cp = 0;
+        if (!parse_decimal_param(s, len, &pos, &cp)) {
+            goto invalid; // Empty sub-field or non-numeric byte
+        }
+        if (n >= KEY_EVENT_MAX_TEXT_SCALARS) {
+            goto invalid; // More than 32 scalars
+        }
+        if (u_is_surrogate(cp) || u_is_cntrl(cp)) {
+            goto invalid; // Invalid scalar or C0/C1 control character
+        }
+        size_t used = u_set_char_raw(ev->text + ev->text_len, cp);
+        if (ev->text_len + used >= sizeof(ev->text)) {
+            goto invalid; // Defensive; cannot happen for <= 32 valid scalars
+        }
+        ev->text_len = (uint8_t)(ev->text_len + used);
+        ev->nscalars++;
+        n++;
+        if (pos >= len) {
+            break;
+        }
+        if (s[pos] != ':') {
+            goto invalid; // Unexpected byte in text field
+        }
+        pos++; // Consume ':'
+        if (pos >= len) {
+            goto invalid; // Trailing ':' with an empty final sub-field
+        }
+    }
+
+    ev->text[ev->text_len] = '\0';
+    return ev->nscalars > 0;
+
+invalid:
+    ev->text_len = 0;
+    ev->nscalars = 0;
+    ev->text[0] = '\0';
+    return false;
+}
+
+/*
+ * Parse a complete Kitty keyboard protocol `CSI ... u` packet.
+ *
+ * Format (see https://sw.kovidgoyal.net/kitty/keyboard-protocol/):
+ *   CSI key[:alternate[:base-layout]] ; mods[:event-type] ; text[:...] u
+ *
+ * `consumed` is the total sequence length (one past the final 'u'
+ * byte), as determined by term_parse_csi_params(). The return value
+ * is always `consumed` (the packet is consumed in full, whether it
+ * produces an event or is discarded).
+ */
+static ssize_t parse_kitty_u_packet(const char *buf, size_t consumed, KeyEvent *ev)
+{
+    KeyCode *k = &ev->key;
+
+    // Parameter bytes lie between '[' (buf[1]) and the final 'u'
+    // (buf[consumed - 1]).
+    const char *s = buf + 2;
+    size_t len = consumed - 3;
+    size_t pos = 0;
+
+    uint32_t key_sub[3];
+    unsigned int nkey = 0;
+    if (!parse_colon_params(s, len, &pos, key_sub, ARRAYLEN(key_sub), &nkey)) {
+        goto ignore;
+    }
+
+    uint32_t mod_sub[2] = {0, 0};
+    unsigned int nmod = 0;
+    uint32_t event_type = 0;
+    KeyCode mods = 0;
+
+    if (pos < len && s[pos] == ';') {
+        pos++; // Consume ';' between key and modifiers fields
+        if (!parse_colon_params(s, len, &pos, mod_sub, ARRAYLEN(mod_sub), &nmod)) {
+            goto ignore;
+        }
+        if (nmod >= 2) {
+            event_type = mod_sub[1];
+        }
+        if (event_type == 3) {
+            // Key release: consume and flag it, but never edit or
+            // dispatch it as a normal key event.
+            ev->release = true;
+            *k = KEY_IGNORE;
+            return (ssize_t)consumed;
+        }
+        if (event_type > 2) {
+            // Unknown event type (only 1=press, 2=repeat, 3=release)
+            goto ignore;
+        }
+
+        mods = decode_modifiers(mod_sub[0]);
+        if (unlikely(mods == KEY_IGNORE)) {
+            goto ignore;
+        }
+    }
+
+    // Optional third field: associated text
+    if (pos < len && s[pos] == ';') {
+        pos++; // Consume ';' between modifiers and text fields
+        if (pos >= len) {
+            goto ignore; // Present but empty text field
+        }
+        if (!parse_kitty_associated_text(s + pos, len - pos, ev)) {
+            goto ignore; // Invalid text: discard the whole packet
+        }
+        pos = len; // Text field runs to the end of the parameter string
+    } else if (pos < len) {
+        goto ignore; // Trailing garbage after the last field
+    }
+
+    // Use the "base layout key" (third sub-param), if present,
+    // otherwise the primary key code — matching the legacy decoder.
+    uint32_t raw_key = (nkey == 3) ? key_sub[2] : key_sub[0];
+    KeyCode key;
+    if (raw_key == 0) {
+        // First field 0 means there is no corresponding physical key
+        // (typical for IME composition commits); the text channel is
+        // authoritative and the key channel carries only modifiers.
+        key = 0;
+    } else {
+        key = normalize_csi_u_keycode(mods, (KeyCode)raw_key);
+        if (unlikely(key == KEY_IGNORE)) {
+            goto ignore;
+        }
+    }
+
+    *k = mods | key;
+    return (ssize_t)consumed;
+
+ignore:
+    ev->release = false;
+    ev->text_len = 0;
+    ev->nscalars = 0;
+    ev->text[0] = '\0';
+    *k = KEY_IGNORE;
+    return (ssize_t)consumed;
+}
+
 static ssize_t parse_ss3(const char *buf, size_t length, size_t i, KeyCode *k)
 {
     if (unlikely(i >= length)) {
@@ -425,8 +632,9 @@ exit_loop:
     return i;
 }
 
-static ssize_t parse_csi(const char *buf, size_t len, size_t i, KeyCode *k)
+static ssize_t parse_csi(const char *buf, size_t len, size_t i, KeyEvent *ev)
 {
+    KeyCode *k = &ev->key;
     TermControlParams csi = {.nparams = 0};
     bool maybe_query_reply = (i < len && buf[i] >= '<' && buf[i] <= '?');
     uint8_t param_prefix = maybe_query_reply ? buf[i] : 0;
@@ -436,6 +644,15 @@ static ssize_t parse_csi(const char *buf, size_t len, size_t i, KeyCode *k)
         BUG_ON(i < len);
         return TPARSE_PARTIAL_MATCH;
     }
+
+    // Kitty keyboard protocol `CSI ... u` key packets are parsed by a
+    // dedicated strict decoder, because the associated-text field can
+    // contain up to 32 colon-separated codepoints (beyond the generic
+    // CSI sub-param storage) and needs whole-packet validation.
+    if (csi.final_byte == 'u' && !maybe_query_reply && csi.nr_intermediate == 0) {
+        return parse_kitty_u_packet(buf, i, ev);
+    }
+
     if (unlikely(csi.unhandled_bytes)) {
         goto ignore;
     }
@@ -449,51 +666,11 @@ static ssize_t parse_csi(const char *buf, size_t len, size_t i, KeyCode *k)
         goto ignore;
     }
 
-    /*
-     * This handles the basic CSI u ("fixterms") encoding and also the
-     * extended kitty keyboard encoding.
-     *
-     * • https://www.leonerd.org.uk/hacks/fixterms/
-     * • https://sw.kovidgoyal.net/kitty/keyboard-protocol/
-     * • https://invisible-island.net/xterm/manpage/xterm.html#VT100-Widget-Resources:formatOtherKeys
-     *
-     * kitty params: key:unshifted-key:base-layout-key ; mods:event-type ; text
-     */
-    KeyCode key, mods = 0;
-    if (csi.final_byte == 'u') {
-        if (unlikely(csi.nsub[0] > 3 || csi.nsub[1] > 2 || csi.nsub[2] > 1)) {
-            // Don't allow unknown sub-params
-            goto ignore;
-        }
-        // Use the "base layout key", if present
-        key = csi.params[0][csi.nsub[0] == 3 ? 2 : 0];
-        switch (csi.nparams) {
-        case 3:
-        case 2:
-            if (unlikely(csi.params[1][1] > 2)) {
-                // Key release event
-                goto ignore;
-            }
-            mods = decode_modifiers(csi.params[1][0]);
-            if (unlikely(mods == KEY_IGNORE)) {
-                goto ignore;
-            }
-            // Fallthrough
-        case 1:
-            key = normalize_csi_u_keycode(mods, key);
-            if (unlikely(key == KEY_IGNORE)) {
-                goto ignore;
-            }
-            *k = mods | key;
-            return i;
-        }
-        goto ignore;
-    }
-
     if (unlikely(csi.have_subparams)) {
         goto ignore;
     }
 
+    KeyCode key, mods = 0;
     switch (csi.final_byte) {
     case '~':
         switch (csi.nparams) {
@@ -629,8 +806,10 @@ static ssize_t parse_dcs(const char *buf, size_t len, size_t i, KeyCode *k)
  *
  * See also: rxvt.c and linux.c
  */
-ssize_t term_parse_sequence(const char *buf, size_t length, KeyCode *k)
+ssize_t term_parse_key_event(const char *buf, size_t length, KeyEvent *ev)
 {
+    KeyCode *k = &ev->key;
+
     if (unlikely(length >= 1 && buf[0] != '\033')) {
         // Unreachable, except via edge case tests in test_term_parse_sequence()
         return TPARSE_NO_MATCH;
@@ -643,7 +822,7 @@ ssize_t term_parse_sequence(const char *buf, size_t length, KeyCode *k)
     switch (buf[1]) {
     case 'O': return parse_ss3(buf, length, 2, k);
     case 'P': return parse_dcs(buf, length, 2, k);
-    case '[': return parse_csi(buf, length, 2, k);
+    case '[': return parse_csi(buf, length, 2, ev);
     case ']': return parse_osc(buf, length, 2, k);
     case '\\': // String Terminator
         // No-op; see: https://vt100.net/emu/dec_ansi_parser#STESC
@@ -652,4 +831,20 @@ ssize_t term_parse_sequence(const char *buf, size_t length, KeyCode *k)
     }
 
     return TPARSE_NO_MATCH;
+}
+
+ssize_t term_parse_sequence(const char *buf, size_t length, KeyCode *k)
+{
+    KeyEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ssize_t rc = term_parse_key_event(buf, length, &ev);
+
+    if (rc > 0) {
+        // The historical KeyCode-only API reported key-release packets
+        // (Kitty event-type 3) as KEY_IGNORE; preserve that behavior so
+        // existing callers and tests keep working.
+        *k = ev.release ? KEY_IGNORE : ev.key;
+    }
+
+    return rc;
 }

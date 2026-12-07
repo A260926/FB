@@ -368,8 +368,8 @@ void main_loop(EditorState *e, unsigned int terminal_query_level, bool timing)
             ui_resize(e);
         }
 
-        KeyCode key = term_read_input(&e->terminal, e->options.esc_timeout);
-        if (unlikely(key == KEY_NONE)) {
+        KeyEvent ev = term_read_key_event(&e->terminal, e->options.esc_timeout);
+        if (unlikely(key_event_is_empty(&ev))) {
             continue;
         }
 
@@ -377,11 +377,11 @@ void main_loop(EditorState *e, unsigned int terminal_query_level, bool timing)
         timing = unlikely(timing) && xgettime(&start);
         const ScreenState s = get_screen_state(e);
 
-        if (unlikely(key == KEYCODE_REDRAW)) {
+        if (unlikely(ev.key == KEYCODE_REDRAW)) {
             e->screen_update |= UPDATE_ALL_WINDOWS;
         } else {
             clear_error(&e->err);
-            handle_input(e, key);
+            handle_key_event(e, &ev);
             sanity_check(e->view);
         }
 

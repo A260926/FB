@@ -38,6 +38,14 @@ enum {
 };
 
 ssize_t term_parse_sequence(const char *buf, size_t length, KeyCode *k) WARN_UNUSED_RESULT NONNULL_ARGS WRITEONLY(3);
+
+// Like term_parse_sequence(), but also decodes the Kitty keyboard
+// protocol associated-text field into `ev`. The `ev->key` channel
+// has the same meaning as the KeyCode returned by term_parse_sequence().
+// Packets with invalid/oversized associated text are consumed in full
+// and reported as KEY_IGNORE with an empty text channel.
+ssize_t term_parse_key_event(const char *buf, size_t length, KeyEvent *ev) WARN_UNUSED_RESULT NONNULL_ARGS;
+
 size_t term_parse_csi_params(const char *buf, size_t len, size_t i, TermControlParams *csi) WARN_UNUSED_RESULT NONNULL_ARGS;
 
 #endif

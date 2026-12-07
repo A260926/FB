@@ -790,10 +790,13 @@ KeyCode term_handle_query_reply(Terminal *term, TermFeatureFlags detected)
             // (i.e. due to feature flags set by term_init())
             term_put_literal(obuf, "\033[>4m");
         }
-        // Enable Kitty Keyboard Protocol bits 1 and 4 (1|4 == 5). See also:
+        // Enable Kitty Keyboard Protocol with the same requested flags as
+        // term_enable_private_modes(): disambiguate (1) + alternate keys
+        // (4) + all keys (8) + associated text (16) == 29. See also:
         // • https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#:~:text=CSI%20%3E%20Pp%20m
         // • https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement
-        term_put_literal(obuf, "\033[>5u");
+        static_assert(KITTY_KBD_REQUESTED_FLAGS == 29, "Kitty keyboard flags: 1|4|8|16");
+        term_put_literal(obuf, "\033[>29u");
     }
 
     bool using_kittykbd = (existing | detected) & TFLAG_KITTY_KEYBOARD;

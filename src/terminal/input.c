@@ -289,20 +289,23 @@ static KeyCode term_read_input_legacy(Terminal *term, unsigned int esc_timeout_m
    pastes (Kitty keyboard support is assumed to also imply bracketed
    paste support)
 */
-static KeyCode term_read_input_modern(Terminal *term)
+static KeyEvent read_modern_key_event(Terminal *term)
 {
     TermInputBuffer *input = &term->ibuf;
+    KeyEvent ev;
+    memset(&ev, 0, sizeof(ev));
+
     if (!input->len && !fill_buffer(input)) {
-        return KEY_NONE;
+        return ev; // key == KEY_NONE, no text
     }
 
     if (input->buf[0] != '\033') {
-        return read_simple(term);
+        ev.key = read_simple(term);
+        return ev;
     }
 
-    KeyCode key;
     while (1) {
-        ssize_t len = term_parse_sequence(input->buf, input->len, &key);
+        ssize_t len = term_parse_key_event(input->buf, input->len, &ev);
         if (len != TPARSE_PARTIAL_MATCH) {
             if (unlikely(len == TPARSE_NO_MATCH)) {
                 // This return code only exists for term_read_input_legacy().
@@ -312,7 +315,8 @@ static KeyCode term_read_input_modern(Terminal *term)
                 // byte that follows it.
                 BUG_ON(input->len < 2); // Implied by the conditions above
                 len = 2;
-                key = KEY_IGNORE;
+                memset(&ev, 0, sizeof(ev));
+                ev.key = KEY_IGNORE;
             }
             consume_input(input, len);
             break;
@@ -322,26 +326,44 @@ static KeyCode term_read_input_modern(Terminal *term)
         ssize_t rc = read(STDIN_FILENO, input->buf + input->len, avail); // NOLINT(*-unsafe-functions)
         if (unlikely(rc <= 0)) {
             LOG_ERRNO_ON(rc < 0, "read");
-            return KEY_NONE;
+            return (KeyEvent){0};
         }
 
         TRACE_INPUT("read %zu bytes into input buffer", (size_t)rc);
         input->len += (size_t)rc;
     }
 
-    if (unlikely(key & KEYCODE_QUERY_REPLY_BIT)) {
-        TermFeatureFlags features = key & ~KEYCODE_QUERY_REPLY_BIT;
-        return term_handle_query_reply(term, features);
+    if (unlikely(ev.key & KEYCODE_QUERY_REPLY_BIT)) {
+        TermFeatureFlags features = ev.key & ~KEYCODE_QUERY_REPLY_BIT;
+        KeyEvent out = {0};
+        out.key = term_handle_query_reply(term, features);
+        return out;
     }
 
-    return (key == KEY_IGNORE) ? KEY_NONE : key;
+    if (ev.key == KEY_IGNORE) {
+        // Malformed/unsupported packet, or a key-release event (the
+        // parser flags these with ev.release). No dispatchable key;
+        // preserve the release flag so the event loop can skip it.
+        KeyEvent out = ev;
+        out.key = KEY_NONE;
+        return out;
+    }
+
+    return ev;
+}
+
+KeyEvent term_read_key_event(Terminal *term, unsigned int esc_timeout_ms)
+{
+    if (term->features & TFLAG_KITTY_KEYBOARD) {
+        return read_modern_key_event(term);
+    }
+
+    KeyEvent ev = {0};
+    ev.key = term_read_input_legacy(term, esc_timeout_ms);
+    return ev;
 }
 
 KeyCode term_read_input(Terminal *term, unsigned int esc_timeout_ms)
 {
-    if (term->features & TFLAG_KITTY_KEYBOARD) {
-        return term_read_input_modern(term);
-    }
-
-    return term_read_input_legacy(term, esc_timeout_ms);
+    return term_read_key_event(term, esc_timeout_ms).key;
 }

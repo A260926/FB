@@ -2,6 +2,8 @@
 #include "color.h"
 #include "output.h"
 
+static_assert(KITTY_KBD_REQUESTED_FLAGS == 29, "Kitty keyboard flags: 1|4|8|16");
+
 void term_init(Terminal *term, const char *name, const char *colorterm)
 {
     TermFeatureFlags features = term_get_features(strview(name), strview(colorterm));
@@ -32,8 +34,11 @@ void term_enable_private_modes(Terminal *term)
     }
 
     if (features & TFLAG_KITTY_KEYBOARD) {
+        // Enable the Kitty keyboard protocol with dte's requested flags:
+        // disambiguate (1) + alternate keys (4) + all keys as CSI u (8)
+        // + associated text (16) == 29. See KITTY_KBD_REQUESTED_FLAGS and:
         // https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement
-        term_put_literal(obuf, "\033[>5u");
+        term_put_literal(obuf, "\033[>29u");
     } else if (features & TFLAG_MODIFY_OTHER_KEYS) {
         // Try to use "modifyOtherKeys" mode (level 2 or 1)
         term_put_literal(obuf, "\033[>4;1m\033[>4;2m");

@@ -33,6 +33,25 @@ typedef enum {
     TFLAG_NCV_REVERSE = 1 << 23, // Colors can't be used with ATTR_REVERSE
 } TermFeatureFlags;
 
+// Kitty keyboard protocol request flags, encoded in the `CSI > flags u`
+// enable sequence. See:
+// https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement
+enum {
+    KITTY_KBD_FLAG_DISAMBIGUATE = 1 << 0, // Disambiguate Escape/Tab/Enter/Backspace encodings
+    KITTY_KBD_FLAG_REPORT_EVENTS = 1 << 1, // Report press/repeat/release event types
+    KITTY_KBD_FLAG_ALTERNATE_KEYS = 1 << 2, // Report alternate (shifted) key codes
+    KITTY_KBD_FLAG_ALL_KEYS = 1 << 3, // Encode all keys as CSI u sequences
+    KITTY_KBD_FLAG_ASSOCIATED_TEXT = 1 << 4, // Report the text produced by each key event
+
+    // dte requests disambiguation and alternate-keys (as before), plus
+    // all-keys encoding and associated-text delivery: 1|4|8|16 == 29
+    KITTY_KBD_REQUESTED_FLAGS =
+        KITTY_KBD_FLAG_DISAMBIGUATE
+        | KITTY_KBD_FLAG_ALTERNATE_KEYS
+        | KITTY_KBD_FLAG_ALL_KEYS
+        | KITTY_KBD_FLAG_ASSOCIATED_TEXT,
+};
+
 TermFeatureFlags term_get_features(StringView name, StringView colorterm);
 const char *term_feature_to_str(TermFeatureFlags flag) RETURNS_NONNULL;
 

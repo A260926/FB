@@ -44,12 +44,43 @@ static bool insert_paste(EditorState *e, const ModeHandler *handler, bool bracke
     return true;
 }
 
-static bool handle_input_single (
+// Deliver a complete associated-text string through the current
+// mode's editing chain. Each packet is one independent commit:
+// • normal buffer: replaces any character selection and records a
+//   single undo unit; the macro recorder stores the whole packet as
+//   one `insert -m` entry (preserving commit boundaries and the real
+//   UTF-8 text, independent of terminal layout)
+// • command/search line: inserted at the byte cursor position (which
+//   advances by the UTF-8 byte length) and completion/history-search
+//   state is cleared
+static bool insert_associated_text(EditorState *e, const ModeHandler *handler, StringView text)
+{
+    if (handler->cmds == &normal_commands) {
+        View *view = e->view;
+        begin_change(CHANGE_MERGE_NONE);
+        insert_text(view, text, true);
+        end_change();
+        macro_insert_text_hook(&e->macro, text);
+        return true;
+    }
+
+    BUG_ON(handler->cmds != &cmd_mode_commands && handler->cmds != &search_mode_commands);
+    CommandLine *c = &e->cmdline;
+    c->pos += string_insert_buf(&c->buf, c->pos, text.data, text.length);
+    if (handler->cmds == &cmd_mode_commands) {
+        maybe_reset_completion(c);
+    }
+    c->search_pos = NULL;
+    return true;
+}
+
+static bool handle_event_single (
     EditorState *e,
     const ModeHandler *handler,
-    KeyCode key,
+    const KeyEvent *ev,
     ModeHandlerFlags inherited_flags
 ) {
+    KeyCode key = ev->key;
     bool bracketed_paste = (key == KEYCODE_BRACKETED_PASTE);
     if (bracketed_paste || key == KEYCODE_DETECTED_PASTE) {
         return insert_paste(e, handler, bracketed_paste);
@@ -58,6 +89,18 @@ static bool handle_input_single (
     ModeHandlerFlags noinsert_flags = MHF_NO_TEXT_INSERTION | MHF_NO_TEXT_INSERTION_RECURSIVE;
     ModeHandlerFlags flag_union = handler->flags | inherited_flags;
     bool insert_unicode_range = !(flag_union & noinsert_flags);
+
+    if (key_event_has_text(ev) && key_event_command_modifiers(ev) == 0) {
+        // A packet carrying associated text with no command modifiers
+        // (i.e. plain keys or Shift alone): the whole text string is
+        // authoritative. Modes that accept text insertion receive it
+        // here; modes with -u/-U skip insertion and fall through to
+        // key-binding lookup (and then their fallthrough modes).
+        if (insert_unicode_range) {
+            return insert_associated_text(e, handler, string_view(ev->text, ev->text_len));
+        }
+        return handle_binding(e, handler, key);
+    }
 
     if (insert_unicode_range) {
         const CommandSet *cmds = handler->cmds;
@@ -88,19 +131,23 @@ static bool handle_input_single (
         }
     }
 
+    // Text-less packets and packets carrying Ctrl/Alt/Meta/Super/Hyper
+    // follow the original key-binding path. For modifier packets the
+    // attached text (if any) is deliberately discarded: a binding hit
+    // runs the command exactly once, and a miss must never insert text.
     return handle_binding(e, handler, key);
 }
 
 // Recursion is bounded by the depth of fallthrough modes, which is
 // typically not more than 5 or so
 // NOLINTNEXTLINE(misc-no-recursion)
-static bool handle_input_recursive (
+static bool handle_event_recursive (
     EditorState *e,
     const ModeHandler *handler,
-    KeyCode key,
+    const KeyEvent *ev,
     ModeHandlerFlags inherited_flags
 ) {
-    if (handle_input_single(e, handler, key, inherited_flags)) {
+    if (handle_event_single(e, handler, ev, inherited_flags)) {
         return true;
     }
 
@@ -109,7 +156,7 @@ static bool handle_input_recursive (
 
     for (size_t i = 0, n = ftmodes->count; i < n; i++) {
         const ModeHandler *h = ftmodes->ptrs[i];
-        if (handle_input_recursive(e, h, key, inherited_flags)) {
+        if (handle_event_recursive(e, h, ev, inherited_flags)) {
             return true;
         }
     }
@@ -136,9 +183,20 @@ void string_append_def_mode(String *buf, const ModeHandler *mode)
     }
 }
 
+bool handle_key_event(EditorState *e, const KeyEvent *ev)
+{
+    // Release events never edit or trigger bindings.
+    if (unlikely(ev->release)) {
+        return true;
+    }
+    return handle_event_recursive(e, e->mode, ev, 0);
+}
+
 bool handle_input(EditorState *e, KeyCode key)
 {
-    return handle_input_recursive(e, e->mode, key, 0);
+    KeyEvent ev = {0};
+    ev.key = key;
+    return handle_key_event(e, &ev);
 }
 
 void collect_modes(const HashMap *modes, PointerArray *a, StringView prefix)

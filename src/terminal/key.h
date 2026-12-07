@@ -1,6 +1,7 @@
 #ifndef TERMINAL_KEY_H
 #define TERMINAL_KEY_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "util/macros.h"
@@ -9,6 +10,14 @@ enum {
     // Buffer size for keycode_to_str()
     KEYCODE_STR_BUFSIZE = 32 // next_pow2(sizeof("QUERY REPLY; 0x12345678"))
 };
+
+// Maximum number of Unicode scalars that may be carried by the
+// associated-text field of a single Kitty keyboard protocol packet
+// (CSI key ; mods ; text:codepoints u).
+#define KEY_EVENT_MAX_TEXT_SCALARS 32
+
+// A valid Unicode scalar encodes to at most 4 UTF-8 bytes, plus NUL
+#define KEY_EVENT_TEXT_SIZE (KEY_EVENT_MAX_TEXT_SCALARS * 4 + 1)
 
 // NOLINTNEXTLINE(readability-enum-initial-value,cert-int09-c)
 enum {
@@ -119,6 +128,47 @@ static inline KeyCode keycode_get_key(KeyCode k)
 static inline KeyCode keycode_get_modifiers(KeyCode k)
 {
     return k & MOD_MASK;
+}
+
+// One decoded terminal input event, preserving BOTH channels carried
+// by a Kitty keyboard protocol packet:
+//
+// • `key`  - the normalized KeyCode (with modifiers), used for
+//            key-binding lookup exactly as before
+// • `text` - the complete associated text, as NUL-terminated UTF-8
+//            (empty when the packet has no associated-text field)
+//
+// A packet may carry both (e.g. `ESC[97;1;233u` has key 'a' and text
+// "é"). The mode dispatch decides which channel is authoritative:
+// command modifiers always route `key` through binding lookup and
+// discard `text`; otherwise the whole `text` string is submitted when
+// the current mode accepts text insertion.
+typedef struct {
+    KeyCode key;
+    char text[KEY_EVENT_TEXT_SIZE]; // Associated UTF-8 text (NUL-terminated)
+    uint8_t text_len;                // Number of UTF-8 bytes in `text` (excluding NUL)
+    uint8_t nscalars;               // Number of Unicode scalars in `text`
+    bool release;                   // Kitty event-type 3 (key release)
+} KeyEvent;
+
+static inline bool key_event_has_text(const KeyEvent *ev)
+{
+    return ev->text_len != 0;
+}
+
+// Modifier bits that force a packet through command-key/binding
+// routing rather than text insertion. Shift alone is excluded, so
+// Shift+printable packets still submit their associated text.
+static inline KeyCode key_event_command_modifiers(const KeyEvent *ev)
+{
+    return ev->key & (MOD_CTRL | MOD_META | MOD_SUPER | MOD_HYPER);
+}
+
+// True for events that carry nothing at all (no key, no text and not
+// a release), i.e. ones the input loop should simply skip.
+static inline bool key_event_is_empty(const KeyEvent *ev)
+{
+    return ev->key == KEY_NONE && ev->text_len == 0 && !ev->release;
 }
 
 KeyCode keycode_from_str(const char *str) NONNULL_ARGS WARN_UNUSED_RESULT;

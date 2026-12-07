@@ -10,7 +10,7 @@ if [[ $mode == target ]]; then
 bash checks/link.sh .task-build/associated-demo examples/associated-text-demo.c
 .task-build/associated-demo
 bash checks/link.sh .task-build/target task_support/driver.c checks/associated-text.c
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/dte-target-XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
