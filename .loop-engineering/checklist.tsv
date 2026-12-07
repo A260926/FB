@@ -1,0 +1,6 @@
+line	status	text	evidence
+3	already-done	Define search as synchronous lexical substring matching.	.loop-engineering/retrieval-contract-checklist.md:3
+4	already-done	Verify create, exact-ID fetch, exact-term search, and agent-context retrieval.	.loop-engineering/retrieval-contract-checklist.md:4
+5	already-done	Verify discoverability survives a database/service restart.	.loop-engineering/retrieval-contract-checklist.md:5
+6	already-done	Make the absence of semantic paraphrase matching explicit.	.loop-engineering/retrieval-contract-checklist.md:6
+7	already-done	Run focused and full regression gates.	.loop-engineering/retrieval-contract-checklist.md:7

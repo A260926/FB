@@ -1,0 +1,10 @@
+export type UiCommand =
+  | 'new-note'
+  | 'delete-note'
+  | 'focus-search'
+  | 'save-note'
+  | 'toggle-star'
+  | 'toggle-archive'
+  | 'toggle-filters'
+  | 'open-tags-editor'
+  | 'copy-rich-text'

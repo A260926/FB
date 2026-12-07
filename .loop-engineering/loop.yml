@@ -1,0 +1,63 @@
+objective: "Define and verify Strata's synchronous lexical create-to-retrieval contract"
+checklist_file: ".loop-engineering/retrieval-contract-checklist.md"
+max_iterations: 1
+max_no_progress: 1
+max_consecutive_failures: 1
+
+allowed_actions:
+  - read_files
+  - edit_files
+  - run_tests
+  - commit_local_changes
+  - push_commits
+
+blocked_actions:
+  - deploy
+  - destructive_cleanup
+  - production_config_change
+  - release_actions
+
+eval_gates:
+  - id: completion_audit
+    command: "npm test -- --run && npx tsc -b --pretty false && npx eslint app/cli/commands/search.ts app/cli/commands/agent.ts app/main/ai/tools.ts app/renderer/src/tests/notesApiServer.test.ts && npm run build"
+    required: true
+
+  - id: unit_tests
+    command: "npm test -- --run"
+    required: true
+    when_files_match:
+      - "app/**"
+      - "package.json"
+      - "vitest.config.ts"
+
+  - id: typecheck
+    command: "npx tsc -b --pretty false"
+    required: true
+    when_files_match:
+      - "app/**"
+      - "tsconfig*.json"
+
+  - id: lint
+    command: "npx eslint app/cli/commands/search.ts app/cli/commands/agent.ts app/main/ai/tools.ts app/renderer/src/tests/notesApiServer.test.ts"
+    required: true
+    when_files_match:
+      - "app/**"
+      - "skills/**"
+      - "CLI.md"
+      - "docs/**"
+
+  - id: diff_check
+    command: "git diff --check -- app API.md CLI.md"
+    required: true
+
+commit:
+  enabled: false
+  strategy: small_meaningful
+  push: false
+
+memory:
+  enabled: false
+  provider: strata
+  project: "Agent Notes"
+  mode: consolidate
+  retrieval_tests: true
