@@ -142,6 +142,198 @@ export function invoke(fn, ...transitions) {
     });
 }
 
+let parallelType = {};
+
+function isRealMachine(value) {
+  return value !== null && typeof value === 'object' && machine.isPrototypeOf(value);
+}
+
+function validateParallelBranches(branches) {
+  if(!branches || typeof branches !== 'object')
+    throw new TypeError('parallel() expects a branches object mapping branch names to machines');
+  let names = Object.keys(branches);
+  if(names.length === 0)
+    throw new TypeError('parallel() branch table must not be empty');
+  for(let name of names) {
+    if(!isRealMachine(branches[name]))
+      throw new TypeError(`parallel() branch "${name}" must be a real machine created with createMachine`);
+  }
+  return branches;
+}
+
+function notifyParent(group) {
+  if(typeof group.service.onChange === 'function')
+    group.service.onChange(group.service);
+}
+
+function enterParallel(machine, service, event) {
+  let descriptor = this;
+  let group = {
+    descriptor,
+    service,
+    names: Object.keys(descriptor.branches),
+    records: {},
+    children: {},
+    detached: false,
+    started: false,
+    joined: false
+  };
+  service._parallelGroup = group;
+  service.children = group.children;
+
+  for(let name of group.names)
+    startParallelBranch(group, name, event);
+  group.started = true;
+
+  // Every branch may have reached a terminal state synchronously while the
+  // group was starting; settle once after the whole table is alive so a
+  // synchronously completing branch can never converge the group early.
+  if(allParallelBranchesSucceeded(group))
+    joinParallelGroup(group);
+
+  return service.machine;
+}
+
+function exitParallel(machine, service) {
+  let group = service._parallelGroup;
+  if(!group || group.descriptor !== this)
+    return;
+  // Detach this generation's callback ownership. Child services may still
+  // emit late notifications (resolved Promises, saved child.send handles);
+  // their records no longer match the active group and are ignored.
+  group.detached = true;
+  service._parallelGroup = null;
+  delete service.children;
+}
+
+function startParallelBranch(group, name, entryEvent, initialContext = group.service.context) {
+  let branchMachine = group.descriptor.branches[name];
+  let record = { name, machine: branchMachine, service: null, status: 'running' };
+  group.records[name] = record;
+  let child = interpret(branchMachine, changed => {
+    onParallelBranchChange(group, record, changed);
+  }, initialContext, entryEvent);
+  record.service = child;
+  group.children[name] = child;
+  refreshParallelBranchStatus(record);
+  return child;
+}
+
+function restartParallelBranch(group, record, retryEvent) {
+  let failedService = record.service;
+  let newRecord = { name: record.name, machine: record.machine, service: null, status: 'running' };
+  // Replacing the record invalidates the previous service's callback closure.
+  group.records[record.name] = newRecord;
+  let child = interpret(record.machine, changed => {
+    onParallelBranchChange(group, newRecord, changed);
+  }, failedService.context, retryEvent);
+  newRecord.service = child;
+  group.children[record.name] = child;
+  refreshParallelBranchStatus(newRecord);
+  notifyParent(group);
+  return child;
+}
+
+function refreshParallelBranchStatus(record) {
+  let child = record.service;
+  if(!child) {
+    record.status = 'running';
+    return;
+  }
+  let state = child.machine.state;
+  record.status = state.value.final
+    ? (state.name === 'failed' ? 'failed' : 'success')
+    : 'running';
+}
+
+function onParallelBranchChange(group, record, changed) {
+  if(group.detached || group.records[record.name] !== record)
+    return;
+  if(!record.service && changed && typeof changed === 'object' && changed.machine) {
+    // The branch's initial enter cascade (e.g. an immediate chain to final)
+    // can notify before interpret returns the service; register the emitting
+    // branch service so parent observers can already read it via children.
+    record.service = changed;
+    group.children[record.name] = changed;
+  }
+  refreshParallelBranchStatus(record);
+  // Branch progress is still reported through the parent's onChange so the
+  // panel can read service.children and render every branch.
+  notifyParent(group);
+  if(group.started)
+    maybeJoinParallelGroup(group);
+}
+
+function allParallelBranchesSucceeded(group) {
+  return group.names.every(name => group.records[name] && group.records[name].status === 'success');
+}
+
+function maybeJoinParallelGroup(group) {
+  if(group.joined || group.detached)
+    return;
+  if(!allParallelBranchesSucceeded(group))
+    return;
+  joinParallelGroup(group);
+}
+
+function joinParallelGroup(group) {
+  group.joined = true;
+  let data = {};
+  for(let name of group.names)
+    data[name] = group.records[name].service.context;
+  let doneEvent = { type: 'done', data };
+  let candidates = group.descriptor.transitions.get('done');
+  if(candidates && candidates.length)
+    return transitionTo(group.service, group.service.machine, doneEvent, candidates);
+  return group.service.send(doneEvent);
+}
+
+function sendParallelControl(service, event, kind) {
+  let group = service._parallelGroup;
+  let name = event ? event.branch : undefined;
+  let branches = group && group.descriptor.branches;
+  if(!group || group.detached || !branches || !Object.prototype.hasOwnProperty.call(branches, name))
+    throw new TypeError(`Unknown parallel branch: ${String(name)}`);
+  let record = group.records[name];
+  if(!record || !record.service)
+    throw new TypeError(`Unknown parallel branch: ${String(name)}`);
+
+  if(kind === 'parallel.send') {
+    let child = record.service;
+    // Events into an already-final branch are a no-op (this also keeps the
+    // debug "no transitions" hook from firing for terminal branches).
+    if(child.machine.state.value.final)
+      return child.machine;
+    return child.send(event.event);
+  }
+
+  let terminal = record.service.machine.state;
+  // Only a branch that ended in the final state named "failed" can be retried;
+  // retrying a running or successfully-final branch is a no-op.
+  if(!(terminal.value.final && terminal.name === 'failed'))
+    return record.service.machine;
+
+  restartParallelBranch(group, record, event);
+  return record.service.machine;
+}
+
+/**
+ * A `parallel` state runs every named child machine independently while the
+ * parent stays in this state. All branches reaching a final state whose name
+ * is not `failed` joins them with a single `{ type: 'done', data }` event;
+ * branches ending in final `failed` stay put until `parallel.retry`.
+ */
+export function parallel(branches, ...transitions) {
+  validateParallelBranches(branches);
+  return create(parallelType, {
+    branches: valueEnumerable(branches),
+    transitions: valueEnumerable(transitionsToMap(transitions)),
+    final: valueEnumerable(transitions.length === 0),
+    enter: valueEnumerable(enterParallel),
+    exit: valueEnumerable(exitParallel)
+  });
+}
+
 let machine = {
   get state() {
     return {
@@ -177,6 +369,11 @@ function transitionTo(service, machine, fromEvent, candidates) {
         original: { value: original }
       });
 
+      let oldState = machine.state.value;
+      if(oldState && typeof oldState.exit === 'function') {
+        oldState.exit.call(oldState, machine, service, fromEvent);
+      }
+
       if (d._onEnter) d._onEnter(machine, to, service.context, context, fromEvent);
       let state = newMachine.state.value;
       service.machine = newMachine;
@@ -189,6 +386,9 @@ function transitionTo(service, machine, fromEvent, candidates) {
 
 function send(service, event) {
   let eventName = event.type || event;
+  if(eventName === 'parallel.send' || eventName === 'parallel.retry') {
+    return sendParallelControl(service, event, eventName);
+  }
   let { machine } = service;
   let { value: state, name: currentStateName } = machine.state;
   

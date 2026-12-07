@@ -22,10 +22,13 @@ declare module 'robot3' {
 
   /**
    * The debugging object contains an _onEnter method, wich can be set to invoke
-   * this function on every transition.
+   * this function on every transition. `_create` runs validation when a machine
+   * is created (including the transition targets of parallel branch machines).
    */
   export const d: {
     _onEnter?: OnEnterFunction<Machine<any>>
+    _create?: (current: string, states: Record<string, MachineState<string>>) => void
+    _send?: (eventName: string, currentStateName: string) => void
   }
 
   /**
@@ -151,6 +154,33 @@ declare module 'robot3' {
   // fixme: this type isn't 100% correct, as it adds the child's transitions to the parent.
     MachineState<GetMachineTransitions<M>>
 
+  /**
+   * A `parallel` state runs every named child machine independently while the
+   * parent remains in this state. All branches reaching a final state whose
+   * name is not `failed` join exactly once with a `{ type: 'done', data }`
+   * event whose `data` maps each branch name to that branch's context. A branch
+   * ending in the final state named `failed` is retried with
+   * `{ type: 'parallel.retry', branch }`.
+   *
+   * The branch table must be non-empty and every value must be a real machine.
+   *
+   * @param branches - A map of branch names to child machines, e.g.
+   *   `{ preview: previewMachine, capabilities: capabilitiesMachine }`.
+   * @param args - Transitions (typically `transition('done', 'next')` and any
+   *   parent events such as `transition('leave', 'idle')`).
+   */
+  export type ParallelBranches = { [branch: string]: Machine<any, any, any> };
+
+  export interface ParallelState<B extends ParallelBranches = ParallelBranches> extends MachineState<string> {
+    branches: B
+    exit?: any
+  }
+
+  export function parallel<B extends ParallelBranches>(
+    branches: B,
+    ...args: (Transition<string> | Immediate<string> | Reducer<any, any> | Guard<any, any> | Action<any, any>)[]
+  ): ParallelState<B>
+
   /* General Types */
 
   export type ContextFunction<T> = (initialContext: T) => T
@@ -165,8 +195,29 @@ declare module 'robot3' {
     service: Service<T>
   ) => void
 
-  export type SendEvent<T extends string = string> = T | { type: T; [key: string]: any }
+  export type SendEvent<T extends string = string> = T | ParallelControlEvent | { type: T; [key: string]: any }
   export type SendFunction<T extends string> = (event: SendEvent<T> & {}) => void
+
+  /**
+   * Routes an event to exactly one named parallel branch. The branch must be
+   * running; sending to an already-final branch is a no-op.
+   */
+  export type ParallelSendEvent = {
+    type: 'parallel.send'
+    branch: string
+    event: SendEvent<string>
+  }
+
+  /**
+   * Restarts a single parallel branch that ended in the final `failed` state.
+   * Retrying a running or successfully-final branch is a no-op.
+   */
+  export type ParallelRetryEvent = {
+    type: 'parallel.retry'
+    branch: string
+  }
+
+  export type ParallelControlEvent = ParallelSendEvent | ParallelRetryEvent
 
   /**
    * This function is invoked before entering a new state and is bound to the debug
@@ -219,6 +270,12 @@ declare module 'robot3' {
 
   export interface Service<M extends Machine> {
     child?: Service<M>
+    /**
+     * Named child services of the active `parallel` state, keyed by the branch
+     * names passed to `parallel({ ... })`. Present only while the parent is in
+     * that parallel state; cleared when the parent leaves it.
+     */
+    children?: { [branch: string]: Service<Machine> }
     machine: M
     context: M['context']
     onChange: InterpretOnChangeFunction<M>
