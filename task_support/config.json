@@ -1,0 +1,12 @@
+{
+  "target": "tests/queue-edit.cjs",
+  "example": "examples/queue.cjs",
+  "baseline": "tests/baseline.cjs",
+  "groups": [
+    "draft",
+    "rebase",
+    "commit",
+    "uncertain",
+    "compat"
+  ]
+}
