@@ -1,0 +1,4 @@
+!vendor/
+!vendor/dom/
+!vendor/dom/node_modules/
+!vendor/dom/node_modules/**
