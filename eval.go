@@ -42,6 +42,9 @@ type evalVisitor struct {
 
 	// used for info on panic
 	curNode ast.Node
+
+	// names of the partials currently being evaluated, root template first
+	partialNames []string
 }
 
 // NewEvalVisitor instanciate a new evaluation visitor with given context and initial private data frame
@@ -218,11 +221,6 @@ func (v *evalVisitor) curExpr() *ast.Expression {
 //
 // Error functions
 //
-
-// errPanic panics
-func (v *evalVisitor) errPanic(err error) {
-	panic(fmt.Errorf("Evaluation error: %s\nCurrent node:\n\t%s", err, v.curNode))
-}
 
 // errorf panics with a custom message
 func (v *evalVisitor) errorf(format string, args ...interface{}) {
@@ -687,6 +685,36 @@ func (v *evalVisitor) findPartial(name string) *partial {
 	return findPartial(name)
 }
 
+// enterPartial records that a partial is being evaluated.
+func (v *evalVisitor) enterPartial(name string) {
+	v.partialNames = append(v.partialNames, name)
+}
+
+// leavePartial removes the last entered partial.
+func (v *evalVisitor) leavePartial() {
+	if len(v.partialNames) > 0 {
+		v.partialNames = v.partialNames[:len(v.partialNames)-1]
+	}
+}
+
+// partialChain returns a root-to-inner copy of the entered partials.
+func (v *evalVisitor) partialChain() []string {
+	return append([]string(nil), v.partialNames...)
+}
+
+// partialCallError builds an evaluation error anchored at the statement that
+// invoked a partial, for failures that happen before the partial itself can
+// be evaluated (partial not found or partial source that fails to parse).
+// The partial name is included in the chain even though it was not entered.
+func (v *evalVisitor) partialCallError(node *ast.PartialStatement, name string, err error) {
+	panic(&evalError{
+		err:      err,
+		node:     node,
+		line:     node.Location().Line,
+		partials: append(v.partialChain(), name),
+	})
+}
+
 // partialContext computes partial context
 func (v *evalVisitor) partialContext(node *ast.PartialStatement) reflect.Value {
 	if nb := len(node.Params); nb > 1 {
@@ -710,11 +738,13 @@ func (v *evalVisitor) partialContext(node *ast.PartialStatement) reflect.Value {
 }
 
 // evalPartial evaluates a partial
-func (v *evalVisitor) evalPartial(p *partial, node *ast.PartialStatement) string {
+func (v *evalVisitor) evalPartial(p *partial, node *ast.PartialStatement) (result string) {
 	// get partial template
 	partialTpl, err := p.template()
 	if err != nil {
-		v.errPanic(err)
+		// the partial itself could not be parsed: anchor the failure at the
+		// call site and keep the partial in the chain
+		v.partialCallError(node, p.name, err)
 	}
 
 	// push partial context
@@ -723,8 +753,20 @@ func (v *evalVisitor) evalPartial(p *partial, node *ast.PartialStatement) string
 		v.pushCtx(ctx)
 	}
 
+	v.enterPartial(p.name)
+	defer func() {
+		if e := recover(); e != nil {
+			// A panic unwinding through the partial: turn an ordinary error
+			// into an evalError while this partial is still on the chain, so
+			// the enclosing attempt gets the full root-to-inner path. Runtime
+			// errors and non-error panics keep propagating unchanged.
+			panic(v.classifyPanic(e))
+		}
+		v.leavePartial()
+	}()
+
 	// evaluate partial template
-	result, _ := partialTpl.program.Accept(v).(string)
+	result, _ = partialTpl.program.Accept(v).(string)
 
 	// ident partial
 	result = indentLines(result, node.Indent)
@@ -814,6 +856,11 @@ func (v *evalVisitor) VisitMustache(node *ast.MustacheStatement) interface{} {
 func (v *evalVisitor) VisitBlock(node *ast.BlockStatement) interface{} {
 	v.at(node)
 
+	// builtin attempt block: isolated failure boundary with its own fallback
+	if node.Expression.HelperName() == attemptHelperName {
+		return v.VisitAttempt(node)
+	}
+
 	v.pushBlock(node)
 
 	var result interface{}
@@ -859,7 +906,82 @@ func (v *evalVisitor) VisitBlock(node *ast.BlockStatement) interface{} {
 	return result
 }
 
-// VisitPartial implements corresponding Visitor interface method
+// VisitAttempt implements the evaluation of the builtin {{#attempt}} block.
+//
+// The body is evaluated once into a private buffer: on success its output is
+// returned as is. On an ordinary evaluation error (partial lookup or parsing
+// failure, evaluation error, or a plain error panicked by a Go helper), the
+// output produced so far is discarded, the renderer state is restored to what
+// it was when the block was entered, and the inverse block is evaluated once
+// with @failure set to a RenderFailure. Without an inverse block, failure
+// produces an empty string.
+//
+// Runtime errors and non-error panics are not captured, and a failure of the
+// fallback block itself is not retried: it propagates to the enclosing
+// attempt, if any.
+func (v *evalVisitor) VisitAttempt(node *ast.BlockStatement) interface{} {
+	v.at(node)
+
+	// the inverse-first form ({{^attempt}}...{{/attempt}}) parses with a nil
+	// Program: treat its single program as the body with no fallback.
+	body := node.Program
+	inverse := node.Inverse
+	if body == nil {
+		body = inverse
+		inverse = nil
+	}
+
+	snap := v.snapshotEval()
+
+	output, failed := v.evalAttemptBody(body)
+	if failed == nil {
+		return output
+	}
+
+	failure := renderFailure(failed)
+
+	// restore contexts, data frame, block params, block and expression stacks
+	v.restoreEval(snap)
+
+	if inverse == nil {
+		return ""
+	}
+
+	// expose the failure through a private data frame derived from the frame
+	// that was active when the block was entered
+	frame := snap.dataFrame.Copy()
+	frame.Set("failure", failure)
+	v.setDataFrame(frame)
+
+	inverseOutput, inverseFailed := v.evalAttemptBody(inverse)
+	if inverseFailed != nil {
+		// the fallback itself failed: do not catch it again in this block,
+		// re-panic so an enclosing attempt can handle it, seeing the actual
+		// fallback failure location and cause. The enclosing block restores
+		// the renderer state itself.
+		panic(inverseFailed)
+	}
+
+	// fallback succeeded: pop its private data frame
+	v.popDataFrame()
+
+	return inverseOutput
+}
+
+// evalAttemptBody evaluates a program with panic recovery, returning its
+// output and the captured evaluation error. A nil error means success.
+func (v *evalVisitor) evalAttemptBody(program *ast.Program) (output string, failure *evalError) {
+	defer func() {
+		// recover() must be called directly by this deferred function.
+		if e := v.classifyPanic(recover()); e != nil {
+			failure = e
+			output = ""
+		}
+	}()
+
+	output, _ = program.Accept(v).(string)
+	return output, nil
+}
 func (v *evalVisitor) VisitPartial(node *ast.PartialStatement) interface{} {
 	v.at(node)
 
@@ -877,7 +999,7 @@ func (v *evalVisitor) VisitPartial(node *ast.PartialStatement) interface{} {
 
 	partial := v.findPartial(name)
 	if partial == nil {
-		v.errorf("Partial not found: %s", name)
+		v.partialCallError(node, name, fmt.Errorf("Partial not found: %s", name))
 	}
 
 	return v.evalPartial(partial, node)

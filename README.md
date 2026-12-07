@@ -46,6 +46,7 @@ The full API documentation is available here: <http://godoc.org/github.com/aymer
   - [Dynamic Partials](#dynamic-partials)
   - [Partial Contexts](#partial-contexts)
   - [Partial Parameters](#partial-parameters)
+- [Attempt Blocks](#attempt-blocks)
 - [Utility Functions](#utility-functions)
 - [Mustache](#mustache)
 - [Limitations](#limitations)
@@ -1265,6 +1266,73 @@ Displays:
 ```html
 My hero is Goldorak
 ```
+
+
+## Attempt Blocks
+
+The built-in `{{#attempt}}` block isolates the rendering of an optional
+fragment, such as a card assembled from partials. When the body evaluates
+successfully its output is emitted once, unchanged. When it fails with an
+ordinary error — a partial that cannot be found or parsed, an evaluation
+error, or a plain `error` panicked by a Go helper — the output produced so far
+is discarded and the `{{else}}` fallback is evaluated once. Sibling fragments
+keep rendering, so one broken card no longer aborts the whole page. Without a
+fallback block, a failed `attempt` outputs an empty string.
+
+The fallback restarts from the context and private data frame captured when
+the block was entered: contexts, `@index`, block-parameter aliases, block and
+expression state pushed by a failed `each`, `with`, partial or block helper
+are not visible inside it.
+
+Inside the fallback, `@failure` is a `*raymond.RenderFailure` describing the
+captured error:
+
+- `Message` — the original error message, rendered with normal HTML escaping
+  when printed through `{{@failure.Message}}`
+- `Line` — the 1-based line of the node that actually failed; for a partial
+  that could not be parsed or found, the line of the partial call
+- `Partials` — the root-to-inner names of the partials entered at failure
+  time (the unparsable or missing partial is included); empty outside
+  partials
+- `Cause` — the original error, usable with `errors.Is` and `errors.As`
+
+Go helpers read the same value with `options.Data("failure")`. The binding is
+removed when the block ends and never affects other blocks or concurrent
+renders.
+
+For example:
+
+```go
+tpl := raymond.MustParse(`
+  {{#each cards}}
+    <div class="card">
+      {{#attempt}}{{> card}}{{else}}
+        unavailable ({{@failure.Message}})
+      {{/attempt}}
+    </div>
+  {{/each}}`)
+tpl.RegisterPartialTemplate("card", raymond.MustParse(`{{title}}`))
+
+result, err := tpl.Exec(map[string]interface{}{
+    "cards": []map[string]string{
+        {"title": "hello"},
+        {"title": "world"},
+    },
+})
+```
+
+Attempt blocks can be nested. When an inner fallback succeeds, the outer body
+simply continues. If the inner fallback itself fails, that failure is not
+retried by the same block: it propagates to the enclosing `attempt`, which
+sees the real fallback location and cause. Side effects already performed by
+Go helpers are not undone, and the failed body is never re-executed.
+
+Runtime errors (for example a nil-pointer dereference) and non-error panic
+values are deliberately not captured and keep aborting the render, as does a
+parse error in the root template itself.
+
+For concurrent rendering of one pre-parsed template, register partials up
+front with `RegisterPartialTemplate`, as shown above.
 
 
 ## Utility Functions
