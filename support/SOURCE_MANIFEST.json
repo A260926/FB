@@ -1,0 +1,195 @@
+{
+  "repo": "https://github.com/katspaugh/wavesurfer.js",
+  "commit": "64f94c88fb1584636e63d1e5d83faec301616214",
+  "license": "BSD-3-Clause",
+  "original_source_files": [
+    {
+      "path": "LICENSE",
+      "sha256": "0fc992dc27cc34dde78bfeb024b4cadff6320f0dcbee2f1228efaeb533ca1364"
+    },
+    {
+      "path": "build-config/fragments/common.js",
+      "sha256": "80fd581e02dd36897002808fd7aeb83f9581db9e8d05f3821a946896e524a91a"
+    },
+    {
+      "path": "package.json",
+      "sha256": "349a30fae64ede4418406567a5ea9ded744b7f41256d789ac823f3bd886cb629"
+    },
+    {
+      "path": "spec/wavesurfer.spec.js",
+      "sha256": "b801c88c06774914b2a7b98635de027530fe85fbef9afdb5326629dea67a805b"
+    },
+    {
+      "path": "spec/webaudio.spec.js",
+      "sha256": "ad75f7c2dbd28dbc9b08b0c13f55be8b9f54f68bca5dfb558ddc2277b21eb6b0"
+    },
+    {
+      "path": "src/drawer.canvasentry.js",
+      "sha256": "e5c583d70a6986ae0fecd1ffdf6c79495e93d67b16473f69e49bd57fe15011f3"
+    },
+    {
+      "path": "src/drawer.js",
+      "sha256": "a51a4d6d8a00b13c93f2fee3fc19c16516355a3a4ecffa54447684321d58c2c4"
+    },
+    {
+      "path": "src/drawer.multicanvas.js",
+      "sha256": "19daa51142a9f0a7436c52b8b27b9c4ea4683e44c6351db95fef07f678d708f7"
+    },
+    {
+      "path": "src/html-init.js",
+      "sha256": "416d696fe1714826a3878e6c0ebe6128c597db038dc37ec1d80976104e878580"
+    },
+    {
+      "path": "src/mediaelement-webaudio.js",
+      "sha256": "76c3d6e3be808628b6c4fdf405ca346ab42e05606fb8e272d340a6d830d051df"
+    },
+    {
+      "path": "src/mediaelement.js",
+      "sha256": "10ee60f49af802f1b2549120387adcccff8c98c7cd5ffc92d4af9382a4183195"
+    },
+    {
+      "path": "src/peakcache.js",
+      "sha256": "6e085cf5dac344464a0570965d038c2b2131b30a3349eae3d89a83332cb8bad6"
+    },
+    {
+      "path": "src/plugin/cursor/index.js",
+      "sha256": "a4868c6eb67ff4883bfd6aa8e0829cd2c05a7339ad8fb1a8e56284ae0a6b11ba"
+    },
+    {
+      "path": "src/plugin/elan/index.js",
+      "sha256": "65d5bb4a63f10ddb1658a9ac3b361df97e067650b50d274d6c1b37e481047c74"
+    },
+    {
+      "path": "src/plugin/markers/index.js",
+      "sha256": "afc2398233ab2e47b962884061888f8455080e48dc7209bc876911cf2face57a"
+    },
+    {
+      "path": "src/plugin/mediasession/index.js",
+      "sha256": "3b37802bf4acbb32c821f98da72cbdeba1b03b90588dd8499423b3f935ec6ffa"
+    },
+    {
+      "path": "src/plugin/microphone/index.js",
+      "sha256": "edc9aa0b4e55106e5e7e89f3432ae0ef5042a5cedbb42380b398726f1e445d50"
+    },
+    {
+      "path": "src/plugin/minimap/index.js",
+      "sha256": "32be065b8f8f04090cc0854a50f1c14fde0b3285afa0124e9b1f87f09efd4fdf"
+    },
+    {
+      "path": "src/plugin/playhead/index.js",
+      "sha256": "6c2b282371b33348524b207949dde9548416169b23cfe43e359e9e42c4995c86"
+    },
+    {
+      "path": "src/plugin/regions/index.js",
+      "sha256": "fe35d1c92e7fe2c6d46ad2a13bb91cf8719783ae2df8d54c54b96c617154afcc"
+    },
+    {
+      "path": "src/plugin/regions/region.js",
+      "sha256": "416540f278beeac31bccd44cd4d316a73659475f2ca065c5af15558b9fef5419"
+    },
+    {
+      "path": "src/plugin/spectrogram/fft.js",
+      "sha256": "f855e5a46b3c6efc0fa785183507a89455231b7d7b9fd20b25686b85e34330ae"
+    },
+    {
+      "path": "src/plugin/spectrogram/index.js",
+      "sha256": "96b581c3e3eb844c4a03b150aa5e63482a62b19ede9398bbcd686af644b62c5d"
+    },
+    {
+      "path": "src/plugin/timeline/index.js",
+      "sha256": "2d663659033130f6f69b652b976f429d1cae3c16510c97cb5ad03646a1b337e8"
+    },
+    {
+      "path": "src/util/absMax.js",
+      "sha256": "7a09e6431837304169726f0eb1d427b91faecd8503c965a269f8ed52b7d8d87d"
+    },
+    {
+      "path": "src/util/clamp.js",
+      "sha256": "63200908180c3c1bf4b1520ac3899152c65e74046cf2f2d587f3dc02ddf40910"
+    },
+    {
+      "path": "src/util/fetch.js",
+      "sha256": "a41ccdd84f3659d4d2db7346ccb6d82fcce35848496cc9cdde5fb5e722c8c981"
+    },
+    {
+      "path": "src/util/frame.js",
+      "sha256": "821d30b6dca7734aaa5307c6cf1ffc9b8d6b257f05e5fd285f2fe2d5094177e6"
+    },
+    {
+      "path": "src/util/get-id.js",
+      "sha256": "fff81732091fca4a9803a320bc8332040cbecb688baddbda9ec007a5d7e30629"
+    },
+    {
+      "path": "src/util/index.js",
+      "sha256": "dfff1b55f654fb0d5041de5b0b7bb98c0539cf2f3851023394f92ddf2e91789c"
+    },
+    {
+      "path": "src/util/max.js",
+      "sha256": "fc2e07e0fcbd4f589aaae9fad7d03cafd3fb13d56135c3c44f5705a7b29fc649"
+    },
+    {
+      "path": "src/util/min.js",
+      "sha256": "cf20c23185bcde1a8bf7f5cdaf0cd954f652481b58b7db5502597abc9b9fdbab"
+    },
+    {
+      "path": "src/util/observer.js",
+      "sha256": "33d8c630d632b1177e28fb4b07114cdde94b2f638b15bb5c375501098845651d"
+    },
+    {
+      "path": "src/util/orientation.js",
+      "sha256": "7d929ea800895f089227c0cb687dbf5606adaab4a0af7053cf5b3897e1beef07"
+    },
+    {
+      "path": "src/util/prevent-click.js",
+      "sha256": "d54af436dc5d1180659209dfe9a734aa6aa85b9885e1f861432a5966286bf6c2"
+    },
+    {
+      "path": "src/util/request-animation-frame.js",
+      "sha256": "d5b48eb9357c70e8d4fcdc2155e026b757d7cf6281f089780a68a018bcaf09f6"
+    },
+    {
+      "path": "src/util/silence-mode.js",
+      "sha256": "06ff9ffe85daa8316f3d30e25af5cadd6e3f82168e68c0a58af6157f2cc9b6b1"
+    },
+    {
+      "path": "src/util/style.js",
+      "sha256": "e7d3552255f327f678eaf25bdc1036ce85e988bd45c67603fa16f43d38d9cb12"
+    },
+    {
+      "path": "src/wavesurfer.js",
+      "sha256": "7304ac0f2327de349be6251040a2d15b136da75c02d0af3130f41ee96bbbfa9b"
+    },
+    {
+      "path": "src/webaudio.js",
+      "sha256": "50fd6295d408565069b7af70479c9b3e832f39156715346f6c9c7feb47abd543"
+    }
+  ],
+  "support": "No production modifications. Node module resolution, browser source server, baseline and vendored upstream runtime dependency only.",
+  "dependency": {
+    "name": "debounce",
+    "version": "1.2.1",
+    "upstream_repo": "https://github.com/component/debounce",
+    "distribution": "https://registry.npmjs.org/debounce/-/debounce-1.2.1.tgz",
+    "archive_sha256": "1322e231cf61e920c655c7be711b766fd4def5205f28054ade59f7ab3ba6e3b3",
+    "license": "MIT",
+    "files": [
+      {
+        "path": "support/vendor/debounce/CONTRIBUTORS",
+        "sha256": "0378bec6e52090b77221c3bfa93f2dd05fa22c28c7d23a5c2fe5e17dad925bbb"
+      },
+      {
+        "path": "support/vendor/debounce/LICENSE",
+        "sha256": "87c2f96d275cd4fb2b047e23f792f34704ffb798949039da60392b7122685412"
+      },
+      {
+        "path": "support/vendor/debounce/index.js",
+        "sha256": "99a25e6992e3ac65efedc6025b816f8611d5c424b46a3a0c562dd83cf5c11c50"
+      },
+      {
+        "path": "support/vendor/debounce/package.json",
+        "sha256": "1761f9fd117d03bc0688650f6b09379b01c9728efc2bdda960d62ba66dec95d6"
+      }
+    ]
+  },
+  "development_dependencies": "Original webpack/Karma/Babel/Jasmine devDependencies are not installed or required by the provided source baseline. Full upstream suite not executed."
+}
