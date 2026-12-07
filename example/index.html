@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>Nested columns</title>
+<link rel="stylesheet" href="tabulator.css"><style>body{font:14px sans-serif;margin:24px}button{margin:8px}</style>
+<p>展开的列组表头，C 可直接编辑。普通 D/E 叶列支持现有同父拖动。</p>
+<button id="toggle">显示/隐藏 B</button><div id="table"></div>
+<script type="module">
+import Tabulator from '../src/js/core/TabulatorFull.js';
+import {columns,rows} from '../fixtures/columns.mjs';
+const table=new Tabulator('#table',{height:300,layout:'fitData',data:rows(),movableColumns:true,columns:columns()});
+document.querySelector('#toggle').onclick=()=>table.getColumn('b').toggle();window.table=table;
+</script></html>

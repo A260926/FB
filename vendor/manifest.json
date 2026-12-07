@@ -1,0 +1,9 @@
+{
+  "name": "domino",
+  "version": "2.1.6",
+  "license": "BSD-2-Clause",
+  "source": "https://registry.npmjs.org/domino/-/domino-2.1.6.tgz",
+  "archive_sha256": "3343d0037ff12e486cf64a6eb5455f272fbba205fcc967882d86bb24ee6df159",
+  "runtime_dependencies": [],
+  "layout_limit": "DOM only; deterministic geometry is in task_support/dom.mjs"
+}

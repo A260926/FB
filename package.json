@@ -1,0 +1,10 @@
+{
+  "name": "tabulator-column-tree-workspace",
+  "version": "6.7.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "baseline": "node task_support/run.cjs baseline",
+    "demo": "node task_support/run.cjs target"
+  }
+}

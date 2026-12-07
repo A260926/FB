@@ -1,0 +1,10 @@
+{
+  "target": "test/column-tree.cjs",
+  "groups": [
+    "tree",
+    "identity",
+    "gesture",
+    "redraw",
+    "legacy"
+  ]
+}
