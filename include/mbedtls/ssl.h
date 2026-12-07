@@ -1264,6 +1264,14 @@ typedef enum {
  *      mbedtls_ssl_session_save() and ssl_session_load()
  *      ssl_session_copy()
  */
+
+/**
+ * Maximum length, in bytes, of an application authentication context label
+ * accepted by mbedtls_ssl_set_authentication_context(). The label is copied
+ * verbatim (including embedded zero bytes) and never sent on the wire.
+ */
+#define MBEDTLS_SSL_AUTH_CONTEXT_MAX_LEN 32
+
 struct mbedtls_ssl_session {
 #if defined(MBEDTLS_SSL_MAX_FRAGMENT_LENGTH)
     unsigned char MBEDTLS_PRIVATE(mfl_code);     /*!< MaxFragmentLength negotiated by peer */
@@ -1289,6 +1297,17 @@ struct mbedtls_ssl_session {
     size_t MBEDTLS_PRIVATE(id_len);              /*!< session id length  */
     unsigned char MBEDTLS_PRIVATE(id)[32];       /*!< session identifier */
     unsigned char MBEDTLS_PRIVATE(master)[48];   /*!< the master secret  */
+
+    /** Application authentication-context label bound to this session.
+     *
+     * This is a local, non-secret policy-generation tag copied from the
+     * client connection label when the handshake that created the session
+     * started. It is never transmitted. \c auth_context_len == 0 means an
+     * unbound (legacy) session; otherwise the first \c auth_context_len bytes
+     * of \c auth_context are the exact label bytes. The binding is preserved
+     * by session copy, save/load and TLS 1.3 ticket updates. */
+    unsigned char MBEDTLS_PRIVATE(auth_context)[MBEDTLS_SSL_AUTH_CONTEXT_MAX_LEN];
+    unsigned char MBEDTLS_PRIVATE(auth_context_len);
 
 #if defined(MBEDTLS_X509_CRT_PARSE_C)
 #if defined(MBEDTLS_SSL_KEEP_PEER_CERTIFICATE)
@@ -1959,6 +1978,24 @@ struct mbedtls_ssl_context {
      */
     char *MBEDTLS_PRIVATE(hostname);
 #endif /* MBEDTLS_X509_CRT_PARSE_C */
+
+    /*
+     * Application authentication context (see
+     * mbedtls_ssl_set_authentication_context()).
+     *
+     * Local non-secret label identifying the application's server
+     * authentication assumptions (trust anchors, verification callback
+     * policy and its generation). It is copied verbatim, never sent on the
+     * wire and does not replace hostname or certificate verification.
+     * auth_context_len == 0 selects the legacy unbound behavior.
+     * auth_context_locked is set when ClientHello processing starts and
+     * freezes the label for the whole handshake attempt (including
+     * WANT_READ/WANT_WRITE retries); mbedtls_ssl_session_reset() clears all
+     * three fields.
+     */
+    unsigned char MBEDTLS_PRIVATE(auth_context)[MBEDTLS_SSL_AUTH_CONTEXT_MAX_LEN];
+    unsigned char MBEDTLS_PRIVATE(auth_context_len);
+    unsigned char MBEDTLS_PRIVATE(auth_context_locked);
 
 #if defined(MBEDTLS_SSL_ALPN)
     const char *MBEDTLS_PRIVATE(alpn_chosen);    /*!<  negotiated protocol                   */
@@ -3337,6 +3374,65 @@ void mbedtls_ssl_conf_session_cache(mbedtls_ssl_config *conf,
  */
 int mbedtls_ssl_set_session(mbedtls_ssl_context *ssl, const mbedtls_ssl_session *session);
 #endif /* MBEDTLS_SSL_CLI_C */
+
+/**
+ * \brief          Set the application authentication context label for a
+ *                 client TLS connection.
+ *
+ *                 The label is a local, non-secret byte tag that identifies
+ *                 one set of server-authentication assumptions: the trusted
+ *                 CA set, the certificate verification callback policy and
+ *                 its generation. Applications that share a recovery session
+ *                 store across tenants or policy versions use a different
+ *                 label per policy generation so that a recovery credential
+ *                 obtained under one policy cannot be resumed under another.
+ *
+ *                 The label is copied verbatim (\p len bytes, including zero
+ *                 bytes), is never sent on the wire and does not participate
+ *                 in or replace certificate chain or hostname verification.
+ *                 The existing hostname check still applies when labels match.
+ *
+ *                 Call this after mbedtls_ssl_setup() or
+ *                 mbedtls_ssl_session_reset(), before the first handshake
+ *                 attempt. It may be called before or after
+ *                 mbedtls_ssl_set_session(); importing a session does not
+ *                 compare labels. The binding is only evaluated when ClientHello
+ *                 processing starts: if the imported resumption candidate's
+ *                 binding status, length or bytes do not match the label set on
+ *                 the connection, the handshake fails with
+ *                 #MBEDTLS_ERR_SSL_BAD_INPUT_DATA before any ClientHello byte is
+ *                 sent and without falling back to an unconstrained handshake.
+ *                 The label is frozen for the whole attempt (including
+ *                 WANT_READ/WANT_WRITE retries); calls after the attempt
+ *                 starts or after handshake completion are rejected.
+ *                 mbedtls_ssl_session_reset() clears the connection label;
+ *                 previously exported sessions are independent and keep their
+ *                 binding.
+ *
+ *                 Full handshakes stamp the active label onto the exported
+ *                 client session; TLS 1.2 session IDs and TLS 1.3 tickets
+ *                 (including tickets received after the handshake) retain it
+ *                 through copy, save and load.
+ *
+ * \param ssl      SSL client context, configured via mbedtls_ssl_setup().
+ * \param id       Label bytes. May be \c NULL only when \p len is 0, which
+ *                 selects the legacy unbound mode. Caller storage can be
+ *                 changed or freed as soon as the function returns.
+ * \param len      Label length in bytes, from 1 to
+ *                 #MBEDTLS_SSL_AUTH_CONTEXT_MAX_LEN (32), or 0 for unbound
+ *                 mode with \p id == \c NULL.
+ *
+ * \return         \c 0 on success.
+ * \return         #MBEDTLS_ERR_SSL_BAD_INPUT_DATA if \p ssl is \c NULL,
+ *                 unconfigured or a server context, if the arguments are
+ *                 invalid (\p id == \c NULL with positive \p len, non-\c NULL
+ *                 \p id with \p len == 0, or \p len greater than
+ *                 #MBEDTLS_SSL_AUTH_CONTEXT_MAX_LEN), or if the label is
+ *                 already frozen because a handshake attempt has started.
+ *                 On failure the context state is unchanged.
+ */
+int mbedtls_ssl_set_authentication_context(mbedtls_ssl_context *ssl,
+                                          const unsigned char *id, size_t len);
 
 /**
  * \brief          Load serialized session data into a session structure.

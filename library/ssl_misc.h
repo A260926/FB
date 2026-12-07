@@ -1783,6 +1783,19 @@ MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_session_copy(mbedtls_ssl_session *dst,
                              const mbedtls_ssl_session *src);
 
+#if defined(MBEDTLS_SSL_CLI_C)
+/*
+ * Authentication-context binding check and label stamping, invoked at the
+ * start of ClientHello processing (ssl_prepare_client_hello()). Freezes the
+ * connection label for the handshake attempt, verifies that an imported
+ * resumption candidate carries the same binding, and stamps the label onto
+ * the session being negotiated. Returns MBEDTLS_ERR_SSL_BAD_INPUT_DATA on a
+ * binding mismatch before any ClientHello byte is produced.
+ */
+MBEDTLS_CHECK_RETURN_CRITICAL
+int mbedtls_ssl_auth_context_prepare_client_hello(mbedtls_ssl_context *ssl);
+#endif /* MBEDTLS_SSL_CLI_C */
+
 #if defined(MBEDTLS_SSL_PROTO_TLS1_2)
 /* The hash buffer must have at least MBEDTLS_MD_MAX_SIZE bytes of length. */
 MBEDTLS_CHECK_RETURN_CRITICAL

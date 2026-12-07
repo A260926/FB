@@ -15,13 +15,18 @@ real encrypted TLS records through fragmented memory transports. No certificate
 or private-key files are input or output.
 
 The opt-in authentication-context behavior is described in
-`docs/authentication-context.md` and is not implemented in this initial source.
-The target command is `bash task_support/run.sh target`. Add the requested C
-test file and usage example before running it. Define `task_cases[]` and
-`task_case_count` following `task_support/check.h`, with at least one nonempty
-case in each of binding, persistence, lifecycle. Each case returns zero on
-success and uses TASK_CHECK for its assertions. The runner rejects missing/empty
-files, empty groups, cases with no assertions and early exit.
+`docs/authentication-context.md` and implemented by
+`mbedtls_ssl_set_authentication_context()` in `include/mbedtls/ssl.h` and
+`library/ssl_tls.c` (with the ClientHello gate in `library/ssl_client.c`).
+The target command is `bash task_support/run.sh target`; it builds the C
+regression `tests/auth_context_target.c` (groups binding, persistence,
+lifecycle via `task_support/check.h`), the policy scenario
+`examples/policy_demo.c` and the usage example `examples/context_usage.c`.
+Define `task_cases[]` and `task_case_count` following `task_support/check.h`,
+with at least one nonempty case in each of binding, persistence, lifecycle.
+Each case returns zero on success and uses TASK_CHECK for its assertions. The
+runner rejects missing/empty files, empty groups, cases with no assertions and
+early exit.
 
 The provided policy_demo target consumer exercises the new API itself;
 passing self-written tests alone cannot replace its handshake checks. Target

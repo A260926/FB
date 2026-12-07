@@ -1557,6 +1557,13 @@ int mbedtls_ssl_session_reset_int(mbedtls_ssl_context *ssl, int partial)
     ssl->state = MBEDTLS_SSL_HELLO_REQUEST;
     ssl->tls_version = ssl->conf->max_tls_version;
 
+    /* Reset removes the connection authentication-context label and its
+     * frozen state. Independently exported mbedtls_ssl_session objects are
+     * not touched and keep their own binding. */
+    memset(ssl->auth_context, 0, sizeof(ssl->auth_context));
+    ssl->auth_context_len = 0;
+    ssl->auth_context_locked = 0;
+
     mbedtls_ssl_session_reset_msg_layer(ssl, partial);
 
     /* Reset renegotiation state */
@@ -1777,6 +1784,108 @@ int mbedtls_ssl_set_session(mbedtls_ssl_context *ssl, const mbedtls_ssl_session 
     }
 
     ssl->handshake->resume = 1;
+
+    return 0;
+}
+#endif /* MBEDTLS_SSL_CLI_C */
+
+/*
+ * Application authentication context label.
+ *
+ * The label is a local non-secret tag identifying the application's
+ * server-authentication policy generation. It is stored inline in both the
+ * SSL context and sessions (so the existing session copy path copies it) and
+ * serialized with sessions; it is never written to the TLS wire.
+ */
+int mbedtls_ssl_set_authentication_context(mbedtls_ssl_context *ssl,
+                                          const unsigned char *id, size_t len)
+{
+    if (ssl == NULL) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    /* The feature is client-only: unconfigured contexts and server contexts
+     * have no application policy label to bind recovery credentials to. */
+    if (ssl->conf == NULL ||
+        ssl->conf->endpoint != MBEDTLS_SSL_IS_CLIENT) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    /* Once ClientHello processing has started the label is frozen for the
+     * whole handshake attempt, including WANT_READ/WANT_WRITE retries and
+     * after completion. Reset is the supported way to start a new policy
+     * generation on a context. */
+    if (ssl->auth_context_locked != 0) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    /* NULL with zero length explicitly selects legacy/unbound mode. */
+    if (id == NULL && len == 0) {
+        memset(ssl->auth_context, 0, sizeof(ssl->auth_context));
+        ssl->auth_context_len = 0;
+        return 0;
+    }
+
+    /* Reject NULL with positive length, a non-NULL pointer with zero length
+     * and overlong labels without changing the current state. */
+    if (id == NULL || len == 0 ||
+        len > MBEDTLS_SSL_AUTH_CONTEXT_MAX_LEN) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    /* Copy the exact bytes; clear trailing storage so no stale byte can
+     * ever influence comparisons or serialization. Caller memory is not
+     * retained. */
+    memcpy(ssl->auth_context, id, len);
+    memset(ssl->auth_context + len, 0, sizeof(ssl->auth_context) - len);
+    ssl->auth_context_len = (unsigned char) len;
+
+    return 0;
+}
+
+#if defined(MBEDTLS_SSL_CLI_C)
+/*
+ * Called at the very beginning of ClientHello processing, before the
+ * ClientHello message is built or any byte reaches the send callback.
+ *
+ * Freezes the connection label. When an imported resumption candidate is
+ * present (mbedtls_ssl_set_session() set handshake->resume), its binding
+ * status, length and bytes must match the connection label exactly; a
+ * bound/unbound mismatch in either direction is fatal and no unconstrained
+ * fallback handshake is attempted. The frozen label is then stamped onto the
+ * session being negotiated, which is the session that later becomes
+ * ssl->session (and, for TLS 1.3, is updated in place by post-handshake
+ * tickets), so exports and persisted sessions retain the binding.
+ */
+int mbedtls_ssl_auth_context_prepare_client_hello(mbedtls_ssl_context *ssl)
+{
+    mbedtls_ssl_session *candidate;
+
+    if (ssl == NULL || ssl->session_negotiate == NULL) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    candidate = ssl->session_negotiate;
+
+    /* Freeze the label chosen by the application for this attempt. */
+    ssl->auth_context_locked = 1;
+
+    if (ssl->handshake != NULL && ssl->handshake->resume != 0) {
+        if (candidate->auth_context_len != ssl->auth_context_len ||
+            (candidate->auth_context_len != 0 &&
+             memcmp(candidate->auth_context, ssl->auth_context,
+                    candidate->auth_context_len) != 0)) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("authentication context mismatch "
+                                      "with resumption candidate"));
+            return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+        }
+    }
+
+    candidate->auth_context_len = ssl->auth_context_len;
+    if (ssl->auth_context_len != 0) {
+        memcpy(candidate->auth_context, ssl->auth_context,
+               ssl->auth_context_len);
+    }
 
     return 0;
 }
@@ -4197,6 +4306,15 @@ static int ssl_tls13_session_load(const mbedtls_ssl_session *session,
 #define SSL_SERIALIZED_SESSION_CONFIG_ALPN 0
 #endif /* MBEDTLS_SSL_ALPN */
 
+/*
+ * The session serialization gained the authentication-context binding
+ * (a length-prefixed label right after the version/endpoint/ciphersuite
+ * header). This format bit is set in the header so that blobs produced by
+ * earlier versions are rejected with MBEDTLS_ERR_SSL_VERSION_MISMATCH
+ * instead of being misparsed as unbound sessions.
+ */
+#define SSL_SERIALIZED_SESSION_CONFIG_AUTH_CONTEXT 1
+
 #define SSL_SERIALIZED_SESSION_CONFIG_TIME_BIT          0
 #define SSL_SERIALIZED_SESSION_CONFIG_CRT_BIT           1
 #define SSL_SERIALIZED_SESSION_CONFIG_CLIENT_TICKET_BIT 2
@@ -4208,6 +4326,7 @@ static int ssl_tls13_session_load(const mbedtls_ssl_session *session,
 #define SSL_SERIALIZED_SESSION_CONFIG_EARLY_DATA_BIT    8
 #define SSL_SERIALIZED_SESSION_CONFIG_RECORD_SIZE_BIT   9
 #define SSL_SERIALIZED_SESSION_CONFIG_ALPN_BIT          10
+#define SSL_SERIALIZED_SESSION_CONFIG_AUTH_CONTEXT_BIT 11
 
 #define SSL_SERIALIZED_SESSION_CONFIG_BITFLAG                           \
     ((uint16_t) (                                                      \
@@ -4226,7 +4345,9 @@ static int ssl_tls13_session_load(const mbedtls_ssl_session *session,
          (SSL_SERIALIZED_SESSION_CONFIG_RECORD_SIZE << \
              SSL_SERIALIZED_SESSION_CONFIG_RECORD_SIZE_BIT) | \
          (SSL_SERIALIZED_SESSION_CONFIG_ALPN << \
-             SSL_SERIALIZED_SESSION_CONFIG_ALPN_BIT)))
+             SSL_SERIALIZED_SESSION_CONFIG_ALPN_BIT) | \
+         (SSL_SERIALIZED_SESSION_CONFIG_AUTH_CONTEXT << \
+             SSL_SERIALIZED_SESSION_CONFIG_AUTH_CONTEXT_BIT)))
 
 static const unsigned char ssl_serialized_session_header[] = {
     MBEDTLS_VERSION_MAJOR,
@@ -4392,6 +4513,20 @@ static int ssl_session_save(const mbedtls_ssl_session *session,
         p += 2;
     }
 
+    /*
+     * Application authentication-context binding: one length byte followed
+     * by exactly auth_context_len raw label bytes (length 0 for an unbound
+     * session). This is local policy metadata, not TLS wire data.
+     */
+    used += 1 + session->auth_context_len;
+    if (used <= buf_len) {
+        *p++ = session->auth_context_len;
+        if (session->auth_context_len != 0) {
+            memcpy(p, session->auth_context, session->auth_context_len);
+            p += session->auth_context_len;
+        }
+    }
+
     /* Forward to version-specific serialization routine. */
     remaining_len = (buf_len >= used) ? buf_len - used : 0;
     switch (session->tls_version) {
@@ -4481,6 +4616,27 @@ static int ssl_session_load(mbedtls_ssl_session *session,
     session->endpoint = *p++;
     session->ciphersuite = MBEDTLS_GET_UINT16_BE(p, 0);
     p += 2;
+
+    /*
+     * Application authentication-context binding. The header format bit
+     * guarantees this field is present in every blob reaching here; a
+     * truncated length, an impossible length or an incomplete label is a
+     * hard error and must never decode as an unbound session.
+     */
+    if (1 > (size_t) (end - p)) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+    session->auth_context_len = *p++;
+    if (session->auth_context_len > MBEDTLS_SSL_AUTH_CONTEXT_MAX_LEN) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+    if (session->auth_context_len > (size_t) (end - p)) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+    if (session->auth_context_len != 0) {
+        memcpy(session->auth_context, p, session->auth_context_len);
+        p += session->auth_context_len;
+    }
 
     /* Dispatch according to TLS version. */
     remaining_len = (size_t) (end - p);

@@ -744,6 +744,18 @@ static int ssl_prepare_client_hello(mbedtls_ssl_context *ssl)
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
+    /*
+     * Authentication-context binding gate: freeze the application label for
+     * this attempt and reject an imported recovery candidate whose policy
+     * binding does not match before the ClientHello is built or sent. This
+     * runs before the TLS 1.3 hostname ticket guard so that a matching label
+     * can never bypass the hostname check below.
+     */
+    ret = mbedtls_ssl_auth_context_prepare_client_hello(ssl);
+    if (ret != 0) {
+        return ret;
+    }
+
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3) && \
     defined(MBEDTLS_SSL_SESSION_TICKETS) && \
     defined(MBEDTLS_HAVE_TIME)

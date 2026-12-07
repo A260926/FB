@@ -2,6 +2,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* The target harness (task_support/run.sh) compiles this consumer with
+ * -DA4447_TARGET; the scenario below is gated on CHECK_TARGET. Map the
+ * harness task flag onto the consumer gate so the new API is exercised. */
+#if defined(A4447_TARGET) && !defined(CHECK_TARGET)
+#define CHECK_TARGET 1
+#endif
 #define MUST(x) do { if (!(x)) { fprintf(stderr,"FAIL line=%d expression=%s\n",__LINE__,#x); return 1; } } while (0)
 static int run(int version, const char *name)
 {

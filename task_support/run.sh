@@ -22,7 +22,8 @@ done
 grep -Fx 'POLICY_DEMO_COMPLETE versions=2' out/policy.txt
 .task-build/context_usage >out/usage.txt
 grep -Fx 'CONTEXT_USAGE_COMPLETE' out/usage.txt
-  output_log=$(mktemp)
+  output_log=$(mktemp 2>/dev/null) || output_log="${TMPDIR:-/tmp}/auth_context_target.$$.log"
+  if ! (: > "$output_log" 2>/dev/null); then output_log=".task-build/target-output.$$.log"; fi
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
