@@ -24,7 +24,11 @@ type Koanf struct {
 	confMapFlat map[string]any
 	keyMap      KeyMap
 	conf        Conf
-	mu          sync.RWMutex
+	// origins mirrors confMap when Conf.TrackOrigins is enabled and holds the
+	// ordered write chains of every terminal value. It is unused (and never
+	// maintained) for untracked instances.
+	origins *originNode
+	mu      sync.RWMutex
 }
 
 // Conf is the Koanf configuration.
@@ -39,6 +43,14 @@ type Conf struct {
 	// the first loaded file will define the desired type, and if the second file loads
 	// a different type will cause an error.
 	StrictMerge bool
+
+	// TrackOrigins enables provenance tracking. When true, every write
+	// (Load with WithSource, Set, Delete, Cut/Copy and Merge/MergeAt)
+	// maintains an origin tree alongside the config map, and Explain can
+	// report the ordered sources of each terminal value. It defaults to
+	// false, in which case all behavior and getters remain unchanged and
+	// Explain returns an empty result.
+	TrackOrigins bool
 }
 
 // KeyMap represents a map of flattened delimited keys and the non-delimited
@@ -91,6 +103,7 @@ func NewWithConf(conf Conf) *Koanf {
 		confMapFlat: make(map[string]any),
 		keyMap:      make(KeyMap),
 		conf:        conf,
+		origins:     newOriginRoot(),
 	}
 }
 
@@ -200,7 +213,22 @@ func (ko *Koanf) Print() {
 // parent.child.sub.a.b, `Cut("parent.child")` returns a new Koanf
 // instance with the config map `sub.a.b` where everything above
 // `parent.child` are cut out.
+//
+// When origin tracking is enabled, the origin tree is cut and copied
+// independently as well: attributions in the returned instance report
+// paths relative to the new root while the recorded Origin.Path values
+// keep their original source-relative locations. The value subtree and the
+// origin subtree are snapshotted together under the read lock.
 func (ko *Koanf) Cut(path string) *Koanf {
+	if !ko.conf.TrackOrigins {
+		return ko.cutWithoutOrigins(path)
+	}
+	return ko.cutWithOrigins(path)
+}
+
+// cutWithoutOrigins is the historical Cut implementation used by untracked
+// instances.
+func (ko *Koanf) cutWithoutOrigins(path string) *Koanf {
 	out := make(map[string]any)
 
 	// Cut only makes sense if the requested key path is a map.
@@ -213,6 +241,48 @@ func (ko *Koanf) Cut(path string) *Koanf {
 	return n
 }
 
+// cutWithOrigins snapshots the value subtree and the matching origin
+// subtree together and installs the independent copies in a new tracked
+// instance.
+func (ko *Koanf) cutWithOrigins(path string) *Koanf {
+	ko.mu.RLock()
+	defer ko.mu.RUnlock()
+
+	out := make(map[string]any)
+	rootOrigins := newOriginRoot()
+
+	if path == "" {
+		// Copy() cuts at the root.
+		out = maps.Copy(ko.confMap)
+		if o := cloneOriginNode(ko.origins); o != nil {
+			rootOrigins = o
+		}
+	} else if p, ok := ko.keyMap[path]; ok {
+		if v, isMap := maps.Search(ko.confMap, p).(map[string]any); isMap {
+			out = maps.Copy(v)
+			if node := cloneOriginAt(ko.origins, p); node != nil && node.writers == nil {
+				// Promote the container subtree to the new root so current
+				// paths move with the cut root. Writer paths inside are
+				// copied unchanged.
+				rootOrigins = newOriginRoot()
+				rootOrigins.children = node.children
+			}
+			// If the cut target is an empty-map terminal (node.writers !=
+			// nil) or has no origin node, the cut root is an empty map and
+			// the fresh empty origin root matches it.
+		}
+	}
+
+	maps.IntfaceKeysToStrings(out)
+
+	n := NewWithConf(ko.conf)
+	n.confMap = out
+	n.origins = rootOrigins
+	n.confMapFlat, n.keyMap = maps.Flatten(n.confMap, nil, n.conf.Delim)
+	n.keyMap = populateKeyParts(n.keyMap, n.conf.Delim)
+	return n
+}
+
 // Copy returns a copy of the Koanf instance.
 func (ko *Koanf) Copy() *Koanf {
 	return ko.Cut("")
@@ -221,7 +291,7 @@ func (ko *Koanf) Copy() *Koanf {
 // Merge merges the config map of a given Koanf instance into
 // the current instance.
 func (ko *Koanf) Merge(in *Koanf) error {
-	return ko.merge(in.Raw(), new(options))
+	return ko.importFrom(in, "")
 }
 
 // MergeAt merges the config map of a given Koanf instance into
@@ -233,13 +303,74 @@ func (ko *Koanf) MergeAt(in *Koanf, path string) error {
 	if path == "" {
 		return ko.Merge(in)
 	}
+	return ko.importFrom(in, path)
+}
 
-	// Unflatten the config map with the given key path.
-	n := maps.Unflatten(map[string]any{
-		path: in.Raw(),
-	}, ko.conf.Delim)
+// importFrom is the shared implementation of Merge and MergeAt. atPath is
+// the delimited target path ("" for a root Merge).
+//
+// Untracked destinations use the original value-only merge path. Tracked
+// destinations snapshot the source's values and origins together and then
+// merge both trees with the same leaf rules as Load: tracked sources splice
+// their complete writer chains (without deduplication) under the target
+// prefix; untracked sources contribute a single "<merge>" writer carrying
+// the source instance's original structure paths.
+func (ko *Koanf) importFrom(in *Koanf, atPath string) error {
+	if !ko.conf.TrackOrigins {
+		if atPath == "" {
+			return ko.merge(in.Raw(), new(options))
+		}
 
-	return ko.merge(n, new(options))
+		// Unflatten the config map with the given key path.
+		n := maps.Unflatten(map[string]any{
+			atPath: in.Raw(),
+		}, ko.conf.Delim)
+
+		return ko.merge(n, new(options))
+	}
+
+	srcVals, srcOrigins, srcTracked := in.snapshotOriginImport()
+
+	ko.mu.Lock()
+	defer ko.mu.Unlock()
+
+	var prefix []string
+	if atPath != "" {
+		prefix = splitFragments(atPath, ko.conf.Delim)
+	}
+
+	// The incoming origin tree carries the writers contributed by the
+	// source: its full chains when tracked, or one synthetic <merge>
+	// writer per terminal leaf when untracked.
+	incomingOrigins := srcOrigins
+	if !srcTracked || incomingOrigins == nil {
+		incomingOrigins = buildWriteOriginTree(srcVals, originSourceMerge)
+	}
+	if len(prefix) > 0 {
+		srcVals = wrapMapPrefix(srcVals, prefix)
+		incomingOrigins = wrapOriginPrefix(incomingOrigins, prefix)
+	}
+
+	if ko.conf.StrictMerge {
+		// Merge into copies so a strict type error leaves the live values
+		// and origins untouched.
+		dstVals := maps.Copy(ko.confMap)
+		dstOrigins := cloneOriginNode(ko.origins)
+		if dstOrigins == nil {
+			dstOrigins = newOriginRoot()
+		}
+		if err := mergePairStrictRec(srcVals, dstVals, incomingOrigins, dstOrigins, ""); err != nil {
+			return err
+		}
+		ko.confMap = dstVals
+		ko.origins = dstOrigins
+	} else {
+		mergePairRec(srcVals, ko.confMap, incomingOrigins, ko.origins)
+	}
+
+	ko.confMapFlat, ko.keyMap = maps.Flatten(ko.confMap, nil, ko.conf.Delim)
+	ko.keyMap = populateKeyParts(ko.keyMap, ko.conf.Delim)
+	return nil
 }
 
 // Set sets the value at a specific key.
@@ -249,7 +380,9 @@ func (ko *Koanf) Set(key string, val any) error {
 		key: val,
 	}, ko.conf.Delim)
 
-	return ko.merge(n, new(options))
+	// Set writes are attributed to the "<set>" source. Untracked instances
+	// ignore the source name and behave exactly as before.
+	return ko.merge(n, newOptions([]Option{WithSource(originSourceSet)}))
 }
 
 // Marshal takes a Parser implementation and marshals the config map into bytes,
@@ -317,6 +450,9 @@ func (ko *Koanf) Delete(path string) {
 		ko.confMap = make(map[string]any)
 		ko.confMapFlat = make(map[string]any)
 		ko.keyMap = make(KeyMap)
+		// Drop all provenance as well so a later rebuild starts fresh and
+		// cannot resurrect old writer chains.
+		ko.origins = newOriginRoot()
 		return
 	}
 
@@ -330,6 +466,11 @@ func (ko *Koanf) Delete(path string) {
 	// Update the flattened version as well.
 	ko.confMapFlat, ko.keyMap = maps.Flatten(ko.confMap, nil, ko.conf.Delim)
 	ko.keyMap = populateKeyParts(ko.keyMap, ko.conf.Delim)
+
+	// Remove the matching origin nodes and prune emptied containers.
+	if ko.conf.TrackOrigins {
+		originDeletePath(ko.origins, p)
+	}
 }
 
 // Get returns the raw, uncast any value of a given key path
@@ -451,6 +592,15 @@ func (ko *Koanf) merge(c map[string]any, opts *options) error {
 	ko.mu.Lock()
 
 	maps.IntfaceKeysToStrings(c)
+
+	// A custom merge callback can write arbitrary values that cannot be
+	// attributed leaf by leaf. Refuse before invoking it on tracked
+	// instances, leaving values and origins untouched.
+	if opts.merge != nil && ko.conf.TrackOrigins {
+		ko.mu.Unlock()
+		return ErrUntraceableMerge
+	}
+
 	if opts.merge != nil {
 		// Deep-copy confMap so the custom merge function can safely call
 		// ko.Get*() methods (which acquire a read lock) without deadlocking.
@@ -465,6 +615,30 @@ func (ko *Koanf) merge(c map[string]any, opts *options) error {
 			return err
 		}
 		ko.confMap = dest
+	} else if ko.conf.TrackOrigins {
+		source := opts.source
+		if source == "" {
+			source = originSourceLoad
+		}
+		incomingOrigins := buildWriteOriginTree(c, source)
+
+		if ko.conf.StrictMerge {
+			// Merge into copies first; a strict type error must leave both
+			// the values and the origin chains exactly as they were.
+			dest := maps.Copy(ko.confMap)
+			destOrigins := cloneOriginNode(ko.origins)
+			if destOrigins == nil {
+				destOrigins = newOriginRoot()
+			}
+			if err := mergePairStrictRec(c, dest, incomingOrigins, destOrigins, ""); err != nil {
+				ko.mu.Unlock()
+				return err
+			}
+			ko.confMap = dest
+			ko.origins = destOrigins
+		} else {
+			mergePairRec(c, ko.confMap, incomingOrigins, ko.origins)
+		}
 	} else if ko.conf.StrictMerge {
 		dest := maps.Copy(ko.confMap)
 		if err := maps.MergeStrict(c, dest); err != nil {
