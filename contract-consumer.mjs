@@ -1,0 +1,5 @@
+import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {inferNetwork} from './src/core.mjs';
+const x=JSON.parse(readFileSync(new URL('./fixtures/network.json',import.meta.url)));
+const z=inferNetwork(x);assert.equal(z.status,'ok');assert(Math.abs(z.evidenceMass-.44)<1e-10);const expected=[0,6/11,7/22,3/22];z.joint.forEach((v,i)=>assert(Math.abs(v-expected[i])<1e-10));assert(Math.abs(z.marginals.Rain[1]-5/11)<1e-10);assert(z.trace.length>0);const s=inferNetwork({...x,evidence:{hard:{},soft:{Wet:[.1,.9]}}});assert.equal(s.status,'ok');assert(Math.abs(s.evidenceMass-.452)<1e-10);assert(Math.abs(s.marginals.Rain[1]-45/113)<1e-10);
+const impossible=inferNetwork({...x,evidence:{hard:{Rain:'false',Sprinkler:'false',Wet:'true'},soft:{}}});assert.equal(impossible.status,'inconsistent');assert.equal(impossible.evidenceMass,0);assert.equal(impossible.joint,null);const small=inferNetwork({...x,maxFactorEntries:1});assert.equal(small.status,'budget');assert.equal(small.joint,null);assert.equal(small.evidenceMass,null);
+console.log('case_fd0023c2_CONSUMER_OK');

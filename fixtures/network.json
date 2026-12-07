@@ -1,0 +1,75 @@
+{
+  "variables": [
+    {
+      "id": "Rain",
+      "values": [
+        "false",
+        "true"
+      ],
+      "parents": [],
+      "cpt": [
+        [
+          0.8,
+          0.2
+        ]
+      ]
+    },
+    {
+      "id": "Sprinkler",
+      "values": [
+        "false",
+        "true"
+      ],
+      "parents": [],
+      "cpt": [
+        [
+          0.7,
+          0.3
+        ]
+      ]
+    },
+    {
+      "id": "Wet",
+      "values": [
+        "false",
+        "true"
+      ],
+      "parents": [
+        "Rain",
+        "Sprinkler"
+      ],
+      "cpt": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    }
+  ],
+  "query": [
+    "Rain",
+    "Sprinkler"
+  ],
+  "evidence": {
+    "hard": {
+      "Wet": "true"
+    },
+    "soft": {}
+  },
+  "eliminationOrder": [
+    "Wet"
+  ],
+  "maxFactorEntries": 64
+}
