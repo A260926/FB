@@ -749,8 +749,13 @@ proto.onresize = function() {
 utils.debounceMethod( Flickity, 'onresize', 150 );
 
 proto.resize = function() {
-  // #1177 disable resize behavior when animating or dragging for iOS 15
-  if ( !this.isActive || this.isAnimating || this.isDragging ) return;
+  if ( !this.isActive ) return;
+  // opt-in liveResize re-lays-out without stopping drag or inertia
+  if ( this.isAnimating || this.isDragging ) {
+    if ( this.options.liveResize ) this.liveResize();
+    // #1177 disable resize behavior when animating or dragging for iOS 15
+    return;
+  }
   this.getSize();
   // wrap values
   if ( this.isWrapping ) {

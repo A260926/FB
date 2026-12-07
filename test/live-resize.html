@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flickity liveResize — animated sidebar</title>
+  <link rel="stylesheet" href="../css/flickity.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; color: #222; }
+
+    .app { display: flex; min-height: 100vh; }
+
+    /* the sidebar whose width is animated continuously */
+    .sidebar {
+      width: 140px;
+      flex: 0 0 auto;
+      background: #19222e;
+      color: #cdd7e2;
+      padding: 16px;
+      transition: width 0.35s ease;
+    }
+    .sidebar.is-wide { width: 320px; }
+    .sidebar h2 { font-size: 14px; margin: 0 0 12px; }
+    .sidebar button {
+      display: block;
+      width: 100%;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 6px;
+      background: #19f;
+      color: #06223a;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sidebar label { display: block; font-size: 13px; margin-bottom: 8px; }
+    .sidebar .readout {
+      margin-top: 16px;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      line-height: 1.7;
+      color: #8fb4d6;
+      word-break: break-all;
+    }
+
+    .main { flex: 1 1 auto; min-width: 0; padding: 24px; }
+    .main h1 { font-size: 18px; }
+    .carousel { margin-bottom: 40px; }
+    .carousel-cell {
+      width: 160px;
+      height: 120px;
+      margin-right: 14px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .carousel-cell:nth-child(3n+1) { background: #19f; width: 120px; }
+    .carousel-cell:nth-child(3n+2) { background: #f44; width: 200px; }
+    .carousel-cell:nth-child(3n) { background: #fa0; width: 150px; }
+    .hint { font-size: 13px; color: #667; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <h2>Sidebar</h2>
+      <button id="toggleWidth">Toggle sidebar width</button>
+      <button id="autoWidth">Auto-animate: off</button>
+      <label><input type="checkbox" id="liveResize" checked> liveResize</label>
+      <div class="readout" id="readout"></div>
+    </aside>
+
+    <main class="main">
+      <h1>Drag or flick, then animate the sidebar</h1>
+      <p class="hint">
+        With <code>liveResize</code> on, the grab point stays glued to the pointer
+        while the sidebar width animates. Turn it off to see the old behavior:
+        re-layout waits until the drag / inertia stops.
+      </p>
+
+      <div class="carousel" id="grouped">
+        <div class="carousel-cell">1</div>
+        <div class="carousel-cell">2</div>
+        <div class="carousel-cell">3</div>
+        <div class="carousel-cell">4</div>
+        <div class="carousel-cell">5</div>
+        <div class="carousel-cell">6</div>
+      </div>
+
+      <div class="carousel" id="wrapped">
+        <div class="carousel-cell">A</div>
+        <div class="carousel-cell">B</div>
+        <div class="carousel-cell">C</div>
+      </div>
+    </main>
+  </div>
+
+  <!-- vendor browser globals, dependency order -->
+  <script src="../vendor/ev-emitter/ev-emitter.js"></script>
+  <script src="../vendor/get-size/get-size.js"></script>
+  <script src="../vendor/fizzy-ui-utils/utils.js"></script>
+  <script src="../vendor/unidragger/unidragger.js"></script>
+  <script src="../vendor/imagesloaded/imagesloaded.js"></script>
+
+  <!-- Flickity modules, dependency order -->
+  <script src="../js/cell.js"></script>
+  <script src="../js/slide.js"></script>
+  <script src="../js/animate.js"></script>
+  <script src="../js/core.js"></script>
+  <script src="../js/drag.js"></script>
+  <script src="../js/live-resize.js"></script>
+  <script src="../js/prev-next-button.js"></script>
+  <script src="../js/page-dots.js"></script>
+  <script src="../js/player.js"></script>
+  <script src="../js/add-remove-cell.js"></script>
+  <script src="../js/lazyload.js"></script>
+  <script src="../js/imagesloaded.js"></script>
+
+  <script>
+    const sidebar = document.getElementById('sidebar');
+    const readout = document.getElementById('readout');
+    const liveToggle = document.getElementById('liveResize');
+
+    function createCarousel( element, options ) {
+      const flkty = new Flickity( element, {
+        percentPosition: false,
+        liveResize: true,
+        ...options,
+      } );
+      // the sidebar animation changes the container width every frame;
+      // re-measure on every size change instead of waiting for window resize
+      const observer = new ResizeObserver( () => flkty.resize() );
+      observer.observe( element );
+      return flkty;
+    }
+
+    const grouped = createCarousel( '#grouped', { groupCells: true } );
+    const wrapped = createCarousel( '#wrapped', { wrapAround: true } );
+
+    // flip liveResize without rebuilding the carousels
+    liveToggle.addEventListener( 'change', () => {
+      grouped.options.liveResize = liveToggle.checked;
+      wrapped.options.liveResize = liveToggle.checked;
+    } );
+
+    document.getElementById('toggleWidth').addEventListener( 'click', () => {
+      sidebar.classList.toggle('is-wide');
+    } );
+
+    // continuous width animation, like a sidebar that slides in and out
+    let autoTimer = null;
+    const autoButton = document.getElementById('autoWidth');
+    autoButton.addEventListener( 'click', () => {
+      if ( autoTimer ) {
+        clearInterval( autoTimer );
+        autoTimer = null;
+        autoButton.textContent = 'Auto-animate: off';
+      } else {
+        autoTimer = setInterval( () => sidebar.classList.toggle('is-wide'), 900 );
+        autoButton.textContent = 'Auto-animate: on';
+      }
+    } );
+
+    // numeric readout of the live geometry while interacting
+    function tick() {
+      readout.innerHTML =
+        `sidebar: ${sidebar.offsetWidth}px<br>` +
+        `viewport: ${grouped.size.innerWidth}px<br>` +
+        `x: ${grouped.x.toFixed(2)}<br>` +
+        `dragging: ${Boolean(grouped.isDragging)}<br>` +
+        `animating: ${Boolean(grouped.isAnimating)}<br>` +
+        `slides: ${grouped.slides.length} · index: ${grouped.selectedIndex}`;
+      requestAnimationFrame( tick );
+    }
+    tick();
+  </script>
+</body>
+</html>

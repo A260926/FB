@@ -95,6 +95,8 @@ proto.handlePointerDown = function( event ) {
   if ( document.activeElement !== this.element ) document.activeElement.blur();
   // stop if it was moving
   this.dragX = this.x;
+  // grab point from the cell hit by this press, for live resize anchoring
+  this._captureDragStartAnchor();
   this.viewport.classList.add('is-pointer-down');
   // track scrolling
   this.pointerDownScroll = getScrollPosition();
@@ -136,11 +138,26 @@ proto.handleDragMove = function( event, pointer, moveVector ) {
   event.preventDefault();
 
   this.previousDragX = this.dragX;
+  // keep the raw cumulative displacement for live resize re-syncing
+  if ( this.options.liveResize ) {
+    this.dragMoveVector = { x: moveVector.x, y: moveVector.y };
+  }
+  this.dragX = this._getDragX( moveVector );
+  this.dragMoveTime = new Date();
+};
+
+/**
+ * resolve a cumulative pointer displacement to a drag position
+ * @param {Object} moveVector - { x, y } from pointer down
+ * @returns {Number} dragX
+ */
+proto._getDragX = function( moveVector ) {
   // reverse if right-to-left
   let direction = this.options.rightToLeft ? -1 : 1;
+  let moveX = moveVector.x;
   // wrap around move. #589
-  if ( this.isWrapping ) moveVector.x %= this.slideableWidth;
-  let dragX = this.dragStartPosition + moveVector.x * direction;
+  if ( this.isWrapping ) moveX %= this.slideableWidth;
+  let dragX = this.dragStartPosition + moveX * direction;
 
   if ( !this.isWrapping ) {
     // slow drag
@@ -149,9 +166,7 @@ proto.handleDragMove = function( event, pointer, moveVector ) {
     let endBound = Math.min( -this.getLastSlide().target, this.dragStartPosition );
     dragX = dragX < endBound ? ( dragX + endBound ) * 0.5 : dragX;
   }
-
-  this.dragX = dragX;
-  this.dragMoveTime = new Date();
+  return dragX;
 };
 
 proto.handleDragEnd = function() {
@@ -174,6 +189,10 @@ proto.handleDragEnd = function() {
     index += this.dragEndBoostSelect();
   }
   delete this.previousDragX;
+  delete this.dragMoveVector;
+  delete this.dragMoveCell;
+  delete this.dragMoveCellShift;
+  delete this.dragStartRatio;
   // apply selection
   // HACK, set flag so dragging stays in correct direction
   this.isDragSelect = this.isWrapping;

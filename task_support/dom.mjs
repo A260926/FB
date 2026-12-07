@@ -35,7 +35,7 @@ export function setupDOM() {
   document.readyState='loading';document.activeElement=document.body;
   Element.prototype.replaceChildren=function(...nodes){for(const c of [...this.childNodes])c.remove();this.append(...nodes);};
   const add=Element.prototype.addEventListener, remove=Element.prototype.removeEventListener; const objects=new WeakMap();
-  Element.prototype.addEventListener=function(type,fn,...rest){if(typeof fn!=='function'){if(!objects.has(fn))objects.set(fn,e=>fn.handleEvent(e));fn=objects.get(fn);}add.call(this,type,fn,...rest);};
+  Element.prototype.addEventListener=function(type,fn,...rest){if(typeof fn!=='function'){const obj=fn;if(!objects.has(obj))objects.set(obj,e=>obj.handleEvent(e));fn=objects.get(obj);}add.call(this,type,fn,...rest);};
   Element.prototype.removeEventListener=function(type,fn,...rest){remove.call(this,type,objects.get(fn)||fn,...rest);};
   class ImageElement extends Element {constructor(){super(1,'IMG');}}
   const create=document.createElement.bind(document);document.createElement=tag=>String(tag).toLowerCase()==='img'?new ImageElement():create(tag);

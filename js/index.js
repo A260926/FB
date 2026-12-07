@@ -12,6 +12,7 @@
 if ( typeof module == 'object' && module.exports ) {
   const Flickity = require('./core');
   require('./drag');
+  require('./live-resize');
   require('./prev-next-button');
   require('./page-dots');
   require('./player');

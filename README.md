@@ -128,6 +128,12 @@ var flky = new Flickity( '.gallery', {
   resize: true,
   // listens to window resize events to adjust size & positions
 
+  liveResize: false,
+  // re-measure and re-layout on resize() even while dragging or inertia
+  // sliding. Keeps the grabbed cell point fixed under the pointer while
+  // dragging, and preserves pixel velocity while gliding. Off by default,
+  // resize() waits for the carousel to stop moving
+
   rightToLeft: false,
   // enables right-to-left layout
 
