@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {Schema}=require('prosemirror-model');
+const api=require('../dist/index.js');
+const {EditorState,TextSelection,SelectionRange}=api;
+const schema=new Schema({nodes:{doc:{content:'paragraph+'},paragraph:{content:'text*'},text:{}},marks:{strong:{},em:{},color:{attrs:{value:{default:'red'}}}}});
+const doc=schema.node('doc',null,[schema.node('paragraph',null,[schema.text('abcd',[schema.marks.strong.create()])])]);
+const original=EditorState.create({doc,selection:TextSelection.create(doc,2)});
+let state=original.apply(original.tr.addStoredMark(schema.marks.em.create()).insertText('X'));
+assert.equal(state.doc.textContent,'aXbcd');
+assert.deepEqual(state.doc.nodeAt(2).marks.map(m=>m.type.name),['strong','em']);
+state=state.apply(state.tr.insertText('Y'));
+assert.equal(state.doc.textContent,'aXYbcd');assert.equal(state.selection.head,4);
+assert.deepEqual(state.doc.nodeAt(3).marks.map(m=>m.type.name),['strong','em']);
+assert.equal(original.doc.textContent,'abcd');assert.equal(original.selection.head,2);
+console.log('BASELINE_SINGLE_OK text=aXYbcd marks=strong,em');
+const bookmark=original.selection.getBookmark();const tr=original.tr.insertText('Z',1);
+const mapped=bookmark.map(tr.mapping).resolve(tr.doc);
+assert.equal(mapped.head,3);assert.equal(original.selection.head,2);
+const restored=EditorState.fromJSON({schema},state.toJSON());
+assert.ok(restored.doc.eq(state.doc));assert.ok(restored.selection.eq(state.selection));
+console.log('BASELINE_PERSISTENCE_OK bookmark=3 old=2 json=true');
+if(!api.MultiTextSelection){
+ class RangeProbe extends TextSelection {constructor(doc){super(doc.resolve(2));this.ranges=[2,4].map(p=>new SelectionRange(doc.resolve(p),doc.resolve(p)))}}
+ const probe=EditorState.create({doc,selection:new RangeProbe(doc)});
+ const changed=probe.apply(probe.tr.insertText('X'));
+ assert.equal(changed.doc.textContent,'aXbcd');assert.equal('cursorMarks' in probe,false);
+ console.log('BASELINE_GAP multi=false cursorMarks=false ranges=aXbcd');
+}else console.log('BASELINE_GAP multi-export-now-present');
