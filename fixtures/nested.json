@@ -1,0 +1,93 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "blockquote",
+      "attrs": {
+        "id": "outer"
+      },
+      "content": [
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "north"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "north"
+            }
+          ]
+        },
+        {
+          "type": "blockquote",
+          "attrs": {
+            "id": "inner"
+          },
+          "content": [
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "alpha"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "alpha"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "bravo"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "bravo"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "charlie"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "charlie"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "south"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "south"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "attrs": {
+        "id": "tail"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "tail"
+        }
+      ]
+    }
+  ]
+}
