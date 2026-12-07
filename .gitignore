@@ -1,0 +1,6 @@
+/var/
+/reports/
+*.test
+.DS_Store
+!/vendor/
+!/vendor/**

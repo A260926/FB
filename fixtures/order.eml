@@ -1,0 +1,7 @@
+From: orders@example.test
+To: alice@example.test
+Message-ID: <order-41@example.test>
+Subject: Order 41 receipt
+
+Your order is ready.
+.Leading dot remains message content.
