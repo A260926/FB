@@ -6,7 +6,6 @@ const assert = require('assert');
 const wrapEmitter = require('../emitter-listener/listener.cjs');
 const async_hooks = require('async_hooks');
 
-const CONTEXTS_SYMBOL = 'cls@contexts';
 const ERROR_SYMBOL = 'error@context';
 
 const DEBUG_CLS_HOOKED = process.env.DEBUG_CLS_HOOKED;
@@ -228,39 +227,49 @@ Namespace.prototype.bindEmitter = function bindEmitter(emitter) {
   assert.ok(emitter.on && emitter.addListener && emitter.emit, 'can only bind real EEs');
 
   let namespace = this;
-  let thisSymbol = 'context@' + this.name;
 
-  // Capture the context active at the time the emitter is bound.
-  function attach(listener) {
-    if (!listener) {
-      return;
-    }
-    if (!listener[CONTEXTS_SYMBOL]) {
-      listener[CONTEXTS_SYMBOL] = Object.create(null);
-    }
-
-    listener[CONTEXTS_SYMBOL][thisSymbol] = {
+  /*
+   * Capture the context that is active for this namespace at the moment each
+   * individual listener registration happens.  Metadata is attached to that
+   * registration slot (not to the listener function object), so the same
+   * function registered twice, on two emitters or in two namespaces keeps
+   * independent contexts.
+   */
+  function capture(listener, eventName) {
+    return {
       namespace: namespace,
       context: namespace.active
     };
   }
 
-  // At emit time, bind the listener within the correct context.
-  function bind(unwrapped) {
-    if (!(unwrapped && unwrapped[CONTEXTS_SYMBOL])) {
-      return unwrapped;
+  /*
+   * At emit time run the listener inside the captured context.  A null capture
+   * means ambient execution: the active context of the emitting caller is left
+   * untouched.  Every namespace restores the caller's prior context, whether
+   * the listener returns normally, emits recursively, or throws.
+   */
+  function invoke(metadata, fn, receiver, args) {
+    if (!metadata || !metadata.context) {
+      return fn.apply(receiver, args);
     }
 
-    let wrapped = unwrapped;
-    let unwrappedContexts = unwrapped[CONTEXTS_SYMBOL];
-    Object.keys(unwrappedContexts).forEach(function (name) {
-      let thunk = unwrappedContexts[name];
-      wrapped = thunk.namespace.bind(wrapped, thunk.context);
-    });
-    return wrapped;
+    let context = metadata.context;
+    namespace.enter(context);
+    try {
+      return fn.apply(receiver, args);
+    } catch (exception) {
+      if (exception) {
+        exception[ERROR_SYMBOL] = context;
+      }
+      throw exception;
+    } finally {
+      namespace.exit(context);
+    }
   }
 
-  wrapEmitter(emitter, attach, bind);
+  // The namespace object doubles as the idempotency key: binding the same
+  // namespace to the same emitter twice must not stack duplicate layers.
+  wrapEmitter.registerHooks(emitter, namespace, { capture, invoke });
 };
 
 /**
