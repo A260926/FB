@@ -1,0 +1,23 @@
+{
+  "name": "@github/mini-throttle",
+  "version": "2.1.0",
+  "repository": {
+    "url": "git+https://github.com/github/mini-throttle.git",
+    "type": "git"
+  },
+  "license": "MIT",
+  "dist": {
+    "shasum": "583a1d5e383caa21a1c067a649f15f7ab575dccf",
+    "tarball": "https://registry.npmjs.org/@github/mini-throttle/-/mini-throttle-2.1.0.tgz",
+    "fileCount": 16,
+    "integrity": "sha512-iEeR2OdVCPkdIPUszL8gJnKNu4MR8ANh7y0u/LPyaatYezgaWxUZEzhFntloqQq+HE6MZkFy+cl+xzCNuljOdw==",
+    "signatures": [
+      {
+        "sig": "MEYCIQCVk75ewD96ayWLAT4rB7m2PAli3fArYrML7qrMDK2vPwIhAK/xCNRuugJQdk14UNKxE02czCq543EgeW8nZNv9KcXH",
+        "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+      }
+    ],
+    "unpackedSize": 14803,
+    "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJh2I4uCRA9TVsSAnZWagAAnn0QAIGhCsG9AJsogQ3ECeTV\nxQSsHzjwJWWDcPAao6E4Q/vF8WP/bGU7iTjiIIuAe7maq6fAtu03YPjZulug\nME5v4MzDUCmTF6uf8sBePBhfOCqLwx1/9ZnUuENOhakPT1/FerNUPMl26ePv\nvbVMX/qsJ001UkARv79AIG7yckMgO10IgWlhUNG0SKLn7XLD8ljDCP+v/bZw\nwWleSzmIATQxDc5hYlojZtttEqD8CxQi/g76+4fUyBFKMwPwjc/cyGJphAbR\nR7nPUaZFUm48NK3bRFOwavGZxW2hdL8Y5E+4F4Z5SWx2hla33vKOJoP1lIFK\nujCJxHo+s8n0GXdNzKMEksG2Vtvf/bfYyzmgpybxh6SAL6tpNDUzgOsjJOFG\n+yoT/x6e556HBHch0winEMe/rod7++m/xUNbXkEwB2depmCWNvnnj+XLO0wQ\nKhy5s5mImCZkwlso871CuJSmy0hRWB8lygRZhnN2/uk1vXDwXDz7YI2+18O1\nHhUhe2yIkwahWMk5pZwP2ai5OyZwlUHpqGVZn+adesibAOZ4NOsulLwowkiM\nGL0lZXHjns+zS7nPwQwyU1tlrjKaZHj/W3D9Nn9BL+wMNWeObZg4DkjIlf6D\n2ERjojc+iaPc95bHS6gx9naVWZp2nVDG3gGrNdEOAlXB0/5ftYXpeGXJDFqL\nNXKF\r\n=Z9tt\r\n-----END PGP SIGNATURE-----\r\n"
+  }
+}

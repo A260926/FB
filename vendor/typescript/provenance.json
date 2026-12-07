@@ -1,0 +1,22 @@
+{
+  "name": "typescript",
+  "version": "5.8.3",
+  "license": "Apache-2.0",
+  "repository": {
+    "url": "git+https://github.com/microsoft/TypeScript.git",
+    "type": "git"
+  },
+  "dist": {
+    "shasum": "92f8a3e5e3cf497356f4178c34cd65a7f5e8440e",
+    "tarball": "https://registry.npmjs.org/typescript/-/typescript-5.8.3.tgz",
+    "fileCount": 130,
+    "integrity": "sha512-p1diW6TqL9L07nNxvRMM7hMMw4c5XOo/1ibL4aAIGmSAt9slTE1Xgw5KWuof2uTOvCg9BY7ZRi+GaF+7sfgPeQ==",
+    "signatures": [
+      {
+        "sig": "MEUCICgNzEJKBTUaaiiKgg7R0IlwNqfaQnF9gNt4o7IXrwwtAiEA2P9N8bFaSXiQTC6Ix7s0XOloYMV4e2030bP/JdXRImo=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "unpackedSize": 22867703
+  }
+}
