@@ -11,6 +11,11 @@ let css = function (val, ...defs) {
     let ctx = this && !this.Object ? this : {};
     let _val = val.call ? val(ctx.p) : val;
 
+    // Style sessions own their sheet (an in-memory {data} sheet on the
+    // server or a wrapper around the adopted <style> node in the browser);
+    // the legacy API keeps resolving the shared #_goober target.
+    let sheet = ctx.__session ? ctx.__session.sheet : getSheet(ctx.target);
+
     return hash(
         _val.unshift
             ? _val.raw
@@ -19,10 +24,11 @@ let css = function (val, ...defs) {
                 : // Regular arrays
                   Object.assign({}, ..._val.map((i) => (i && i.call ? i(ctx.p) : i)))
             : _val,
-        getSheet(ctx.target),
+        sheet,
         ctx.g,
         ctx.o,
-        ctx.k
+        ctx.k,
+        ctx
     );
 };
 

@@ -90,3 +90,74 @@ export type Tagged<P extends Object = {}> = <PP extends Object = { as?: any }>(
 export interface CSSAttribute extends CSSProperties {
     [key: string]: CSSAttribute | string | number | undefined | null;
 }
+
+/* ------------------------------------------------------------------ */
+/* Named style sessions                                                */
+/* ------------------------------------------------------------------ */
+
+/** Attribute marking the single <style> node owned by a session. */
+export const SESSION_STYLE_ATTR: 'data-goober-session';
+
+/** Identifier grammar for session ids and layer names. */
+export type StyleSessionName = string; // must match /^[A-Za-z][A-Za-z0-9_-]*$/
+
+/** A JSON-serializable snapshot returned by {@link StyleSession.extract}. */
+export interface StyleSessionSnapshot {
+    kind: 'goober-style-session';
+    version: 1;
+    id: StyleSessionName;
+    layers: StyleSessionName[];
+    /** Full sheet text, including the declared `@layer` order preamble. */
+    css: string;
+    /** Registration manifest used to take over and verify the sheet. */
+    rules: Array<{ layer: StyleSessionName; css: string }>;
+}
+
+/** The four existing entry points bound to one declared session layer. */
+export interface StyleSessionLayer {
+    css(
+        tag: CSSAttribute | TemplateStringsArray | string | StylesGenerator<any>,
+        ...props: Array<string | number | ((props: any) => CSSAttribute | string | number | false | undefined)>
+    ): string;
+    glob(
+        tag: CSSAttribute | TemplateStringsArray | string | StylesGenerator<any>,
+        ...props: Array<string | number | ((props: any) => CSSAttribute | string | number | false | undefined)>
+    ): void;
+    keyframes(
+        tag: CSSAttribute | TemplateStringsArray | string | StylesGenerator<any>,
+        ...props: Array<string | number | ((props: any) => CSSAttribute | string | number | false | undefined)>
+    ): string;
+    styled: StyledFunction & BabelPluginTransformGooberStyledFunction;
+}
+
+export interface StyleSession {
+    /** Stable session identifier. */
+    readonly id: StyleSessionName;
+    /** Predeclared ordered layer names. */
+    readonly layers: StyleSessionName[];
+    /** The owned style node in the browser; `null` for in-memory (SSR) sheets. */
+    readonly node: HTMLStyleElement | null;
+    /** Returns the css/glob/keyframes/styled entry set for a declared layer. */
+    layer(name: StyleSessionName): StyleSessionLayer;
+    /** Reads a JSON-serializable takeover snapshot without clearing the session. */
+    extract(): StyleSessionSnapshot;
+}
+
+export interface CreateStyleSessionOptions {
+    /** Stable session id, matching /^[A-Za-z][A-Za-z0-9_-]*$/. */
+    id: StyleSessionName;
+    /** Non-empty, ordered, unique layer names (same identifier grammar). */
+    layers: StyleSessionName[];
+    /** Browser mount root: a Document or ShadowRoot. Omit for an in-memory SSR sheet. */
+    target?: Document | ShadowRoot;
+    /** Snapshot produced by another (server) session; triggers verified adoption. */
+    snapshot?: StyleSessionSnapshot;
+}
+
+/**
+ * Creates an isolated named style session for independently mounted,
+ * on-demand components on the same page. Session identities are stable
+ * across server and browser; class and animation names are isolated per
+ * session; layers only affect the cascade order.
+ */
+export function createStyleSession(options: CreateStyleSessionOptions): StyleSession;
