@@ -1,0 +1,40 @@
+{
+  "orientation": "horizontal",
+  "spacing": 4,
+  "panels": [
+    {
+      "id": "a",
+      "contentLeft": 0,
+      "innerSpan": 600,
+      "min": [
+        120,
+        140
+      ],
+      "max": [
+        null,
+        null
+      ]
+    },
+    {
+      "id": "b",
+      "contentLeft": 50,
+      "innerSpan": 600,
+      "min": [
+        220,
+        180
+      ],
+      "max": [
+        null,
+        null
+      ]
+    }
+  ],
+  "requests": [
+    150,
+    500
+  ],
+  "collapse": {
+    "panel": "b",
+    "side": "first"
+  }
+}

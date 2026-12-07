@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Linked SplitPanel workspace</title>
+<link rel="stylesheet" href="packages/widgets/style/widget.css"><link rel="stylesheet" href="packages/widgets/style/splitpanel.css"><link rel="stylesheet" href="packages/dragdrop/style/index.css">
+<style>body{font:16px sans-serif}#a,#b{position:relative;width:600px;height:110px;background:#eee;margin:20px 0}#b{margin-left:50px}.lm-SplitPanel-child{box-sizing:border-box;border:1px solid #555;padding:12px}.lm-SplitPanel-handle{background:#496dc8}</style>
+<p id="status">Independent upstream panels; add the shared guide and collapse/restore controls.</p><div id="a"></div><div id="b"></div>
+<script src=".task-build/lumino.js"></script><script>
+const panels=['a','b'].map((id,i)=>{const panel=new L.SplitPanel({spacing:4});
+for(let n=0;n<2;n++){const w=new L.Widget();w.node.textContent=id+' pane '+n;w.node.style.minWidth=((i?[220,180]:[120,140])[n])+'px';panel.addWidget(w);}
+L.Widget.attach(panel,document.getElementById(id));panel.node.style.width='600px';panel.node.style.height='110px';panel.setRelativeSizes([1,1]);panel.fit();return panel;});L.MessageLoop.flush();
+window.panels=panels;
+</script>

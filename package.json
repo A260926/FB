@@ -1,0 +1,9 @@
+{
+  "name": "lumino-linked-splits-source",
+  "private": true,
+  "scripts": {
+    "build": "node task_support/build.cjs",
+    "baseline": "node task_support/run.cjs baseline",
+    "test": "node task_support/run.cjs target"
+  }
+}

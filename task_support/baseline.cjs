@@ -1,0 +1,27 @@
+const assert=require('node:assert/strict');
+const {build}=require('./build.cjs');
+const {graph,load}=build();
+const {BoxEngine,BoxSizer}=load('packages/widgets/src/boxengine.ts');
+const {Message,ConflatableMessage,MessageLoop}=load('packages/messaging/src/index.ts');
+const {AttachedProperty}=load('packages/properties/src/index.ts');
+function pair(min){return min.map((m,i)=>Object.assign(new BoxSizer(),{sizeHint:i?296:300,minSize:m,maxSize:Infinity}));}
+const a=pair([120,140]),b=pair([220,180]);
+assert.equal(BoxEngine.calc(a,596),0);assert.equal(BoxEngine.calc(b,596),0);
+BoxEngine.adjust(a,0,-150);BoxEngine.calc(a,596);
+BoxEngine.adjust(b,0,-150);BoxEngine.calc(b,596);
+assert.deepEqual(a.map(x=>x.size),[150,446]);assert.deepEqual(b.map(x=>x.size),[220,376]);
+console.log('LUMINO_REAL_CLAMP_OK',JSON.stringify({a:a.map(x=>x.size),b:b.map(x=>x.size)}));
+const constrained=pair([120,140]);constrained[0].maxSize=200;BoxEngine.calc(constrained,596);
+assert.deepEqual(constrained.map(x=>x.size),[200,396]);
+constrained[0].minSize=0;constrained[0].maxSize=0;BoxEngine.calc(constrained,596);
+assert.deepEqual(constrained.map(x=>x.size),[0,596]);
+console.log('LUMINO_ZERO_ACTIVE_SIZE_OK');
+let delivered=[];const owner={processMessage(msg){delivered.push(msg.type);}};
+MessageLoop.postMessage(owner,new ConflatableMessage('fit-request'));
+MessageLoop.postMessage(owner,new ConflatableMessage('fit-request'));
+MessageLoop.flush();assert.deepEqual(delivered,['fit-request']);
+const property=new AttachedProperty({name:'baseline-fixture',create:()=>0,changed:(o,old,v)=>MessageLoop.postMessage(o,new Message('property-'+v))});
+property.set(owner,2);MessageLoop.flush();assert.equal(property.get(owner),2);
+assert.deepEqual(delivered,['fit-request','property-2']);MessageLoop.clearData(owner);
+assert.ok(graph['packages/widgets/src/splitlayout.ts']);assert.ok(graph['packages/widgets/src/splitpanel.ts']);
+console.log('LUMINO_MESSAGE_PROPERTY_OK',JSON.stringify({modules:Object.keys(graph).length,delivered}));
