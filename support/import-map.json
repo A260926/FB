@@ -1,0 +1,17 @@
+{
+  "imports": {
+    "../src/component": "../src/component.js",
+    "../src/constants": "../src/constants.js",
+    "../src/create-context": "../src/create-context.js",
+    "../src/create-element": "../src/create-element.js",
+    "../src/create-portal": "../src/create-portal.js",
+    "../src/diff/catch-error": "../src/diff/catch-error.js",
+    "../src/diff/children": "../src/diff/children.js",
+    "../src/diff/index": "../src/diff/index.js",
+    "../src/diff/props": "../src/diff/props.js",
+    "../src/index": "../src/index.js",
+    "../src/options": "../src/options.js",
+    "../src/render": "../src/render.js",
+    "../src/util": "../src/util.js"
+  }
+}
