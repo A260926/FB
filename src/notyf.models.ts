@@ -54,6 +54,18 @@ export class NotyfArray<T> {
     return this.notifications.indexOf(elem);
   }
 
+  public get length() {
+    return this.notifications.length;
+  }
+
+  public toArray(): T[] {
+    return this.notifications.slice();
+  }
+
+  public forEach(cb: (elem: T) => void) {
+    this.notifications.slice().forEach(cb);
+  }
+
   public onUpdate(fn: NotyfArrayEventFn<T>) {
     this.updateFn = fn;
   }

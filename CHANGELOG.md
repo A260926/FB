@@ -1,3 +1,22 @@
+# Unreleased
+
+## Feature
+
+- Per-channel display capacity (`channels` option). Notifications over a
+  channel's capacity are queued without creating a toast or announcing it,
+  and their duration starts only when they are actually displayed.
+- Countdown pauses while the pointer is over a notification and while the page
+  is hidden, then resumes from the remaining time.
+- `setChannelCapacity()` and `getChannel()` helpers.
+
+## Fix
+
+- The channel slot is released only after the closing animation ends, with a
+  bounded fallback when the animation event never fires.
+- Duplicated `animationend` events release a slot at most once.
+- `dismiss()` of a queued notification cancels only that entry, and `dismissAll`
+  no longer repopulates its queues while the visible toasts close.
+
 # 3.10.0
 
 ## Feature

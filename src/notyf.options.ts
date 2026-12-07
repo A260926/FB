@@ -11,6 +11,8 @@ export interface INotyfPosition {
 export enum NotyfEvent {
   Dismiss = 'dismiss',
   Click = 'click',
+  MouseEnter = 'mouseenter',
+  MouseLeave = 'mouseleave',
 }
 
 export interface INotyfIcon {
@@ -34,7 +36,62 @@ export interface INotyfNotificationOptions {
   ripple: boolean;
   position: INotyfPosition;
   dismissible: boolean;
+  /**
+   * Logical channel used to calculate the notification display capacity. When
+   * omitted, the notification type is used as its channel.
+   */
+  channel?: string;
+  /**
+   * Alias of `channel`.
+   */
+  group?: string;
+  /**
+   * Alias of `channel`.
+   */
+  category?: string;
+  /**
+   * Maximum number of visible notifications for this channel. Usually it is
+   * configured once in `channels`, but it can also be declared per type or per
+   * notification as an override.
+   */
+  capacity?: number;
+  /**
+   * Aliases of `capacity`.
+   */
+  maxVisible?: number;
+  limit?: number;
+  max?: number;
+  size?: number;
 }
+
+export interface INotyfChannelOptions {
+  /**
+   * Maximum number of simultaneously visible notifications in this channel.
+   */
+  capacity?: number;
+  /**
+   * Aliases of `capacity`.
+   */
+  maxVisible?: number;
+  limit?: number;
+  max?: number;
+  size?: number;
+  /**
+   * Notification types that belong to this channel. This lets a channel be
+   * selected without setting `channel` on every notification. If omitted, this
+   * channel is addressed by its map key or by its own `channel`/`name`/`type`.
+   */
+  types?: string[];
+  type?: string;
+  name?: string;
+  channel?: string;
+}
+
+export type INotyfChannelInput = number | INotyfChannelOptions;
+
+export type INotyfChannelConfig =
+  | { [channel: string]: INotyfChannelInput }
+  | INotyfChannelOptions[];
 
 export interface INotyfOptions {
   types: Array<DeepPartial<INotyfNotificationOptions>>;
@@ -42,6 +99,53 @@ export interface INotyfOptions {
   ripple: boolean;
   position: INotyfPosition;
   dismissible: boolean;
+  /**
+   * Display capacity per channel. Both:
+   *   { upload: 2, system: 1 }
+   * and:
+   *   { upload: { capacity: 2 }, system: { capacity: 1 } }
+   * are accepted. Channels are independent, so an exhausted channel never
+   * consumes the capacity of another one.
+   */
+  channels?: INotyfChannelConfig;
+  /**
+   * Alternate spelling of `channels`, merged into it.
+   */
+  capacities?: INotyfChannelConfig;
+  /**
+   * Alternate spelling of `channels`, merged into it.
+   */
+  channelCapacities?: INotyfChannelConfig;
+  /**
+   * Alternate spelling of `channels`, merged into it.
+   */
+  perChannel?: INotyfChannelConfig;
+  /**
+   * Alternate spelling of `channels`, merged into it.
+   */
+  byChannel?: INotyfChannelConfig;
+  /**
+   * Alternate spelling of `channels`, merged into it.
+   */
+  channelLimits?: INotyfChannelConfig;
+  /**
+   * Alternate spelling of `channels`, merged into it.
+   */
+  perType?: INotyfChannelConfig;
+  /**
+   * Fallback capacity for channels that do not have an explicit entry.
+   * When unset, capacity is unlimited (the historical behaviour). A numeric
+   * value caps every channel that has no explicit entry.
+   */
+  capacity?: number | INotyfChannelConfig;
+  /**
+   * Alias of the fallback capacity (or a channel map).
+   */
+  maxVisible?: number | INotyfChannelConfig;
+  /**
+   * Alias of the fallback capacity (or a channel map).
+   */
+  limit?: number | INotyfChannelConfig;
 }
 
 export const DEFAULT_OPTIONS: INotyfOptions = {
@@ -72,4 +176,6 @@ export const DEFAULT_OPTIONS: INotyfOptions = {
     y: 'bottom',
   },
   dismissible: false,
+  channels: {},
+  capacity: Infinity,
 };

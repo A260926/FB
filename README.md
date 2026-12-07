@@ -94,6 +94,8 @@ ripple | `boolean` | true | Whether to show the notification with a ripple effec
 position | [`INotyfPosition`](#inotyfposition) | `{x:'right',y:'bottom'}` | Viewport location where notifications are rendered
 dismissible | `boolean` | false | Whether to allow users to dismiss the notification with a button
 types | [`INotyfNotificationOptions[]`](#inotyfnotificationoptions) | Success and error toasts | Array with individual configurations for each type of toast
+channels | [`INotyfChannelConfig`](#inotyfchannelconfig) | `{}` | Display capacity per channel. See [Per-channel capacity](#per-channel-capacity).
+capacity | `number` | Infinity | Fallback capacity for channels without an explicit entry
 
 ### `dismiss(notification: NotyfNotification)`
 
@@ -107,7 +109,9 @@ notyf.dismiss(notification);
 
 ### `dismissAll()`
 
-Dismiss all the active notifications.
+Dismiss all the active notifications, including the ones waiting in a channel's
+queue. Notifications released by the closing animations are not replaced by
+queued ones, so the screen stays empty after this call.
 
 ```javascript
 const notyf = new Notyf();
@@ -115,6 +119,60 @@ notyf.success('Address updated');
 notyf.error('Please fill out the form');
 notyf.dismissAll();
 ```
+
+### `setChannelCapacity(channel: string, capacity: number)`
+
+Updates the display capacity of a channel at runtime. Notifications that were
+waiting in that channel's queue are promoted immediately if the new capacity
+allows it.
+
+```javascript
+notyf.setChannelCapacity('upload', 4);
+```
+
+### `getChannel(channel: string)`
+
+Returns `{ capacity, visible, queued }` for the given channel. Useful for
+observability and tests.
+
+### Per-channel capacity
+
+Notifications can be grouped into independent "channels", each with its own
+number of simultaneously visible toasts. A notification that does not fit is
+queued: no DOM node is created and nothing is announced to screen readers until
+it is actually displayed. Its duration only starts to count down at that point.
+
+```javascript
+const notyf = new Notyf({
+  duration: 2000,
+  channels: {
+    upload: 2, // at most two upload toasts on screen
+    system: 1, // system warnings keep their own, separate slot
+  },
+});
+
+notyf.success({ message: 'Uploading file 1', channel: 'upload' });
+notyf.success({ message: 'Uploading file 2', channel: 'upload' });
+notyf.success({ message: 'Uploading file 3', channel: 'upload' }); // queued
+notyf.error({ message: 'Disk almost full', channel: 'system' }); // shown independently
+```
+
+`channels` accepts either `{ name: capacity }` or `{ name: { capacity } }`. A
+type can be bound to a channel with `types: ['success']`, and per-notification
+`channel` / `capacity` options always win. When no channel is given, the
+notification type is used as its channel, so the classic `success`/`error` API
+keeps working unchanged.
+
+Counting rules:
+
+- The countdown of each notification is paused while the pointer is over it
+  (hover) and while the page is hidden (`visibilitychange`). On resume it
+  continues from the exact remaining time — it never restarts from the
+  beginning.
+- A channel slot is released only after the closing animation finishes. If the
+  animation event never fires, a bounded fallback removes the toast anyway.
+- `dismiss()` with a queued notification removes only that queue entry; other
+  notifications keep their identity and position.
 
 ## Events
 
@@ -173,6 +231,14 @@ background | `string` | Background color of the toast
 message | `string` | Message to be rendered inside of the toast. Becomes the default message when used in the global config.
 ripple | `boolean` | Whether or not to render the ripple at revealing
 dismissible | `boolean` | Whether to allow users to dismiss the notification with a button
+channel | `string` | Channel used for display capacity. Defaults to the notification type
+capacity | `number` | Per-notification override of the channel capacity
+
+### INotyfChannelConfig
+
+Display capacity per channel. Accepts either `{ [channel]: number }` or
+`{ [channel]: { capacity, types? } }`. Channels are completely independent:
+one channel being full never blocks or consumes the slots of another.
 
 ### INotyfIcon
 

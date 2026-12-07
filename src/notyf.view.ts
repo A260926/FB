@@ -12,12 +12,37 @@ import {
   NotyfEvent,
   INotyfIcon,
 } from './notyf.options';
+import { scheduleTimeout, NotyfTimerHandle } from './notyf.timers';
 
 export class NotyfView {
+  /**
+   * Event names that may indicate the closing animation finished. Browsers
+   * prefix the animation event differently, so all known spellings are
+   * observed. Transition events are intentionally excluded: the toast contains
+   * unrelated transitions (e.g. the dismiss button hover effect) whose end
+   * would otherwise settle a removal before the closing animation completes.
+   */
+  private static readonly ANIMATION_END_EVENTS = [
+    'animationend',
+    'webkitAnimationEnd',
+    'oAnimationEnd',
+    'oanimationend',
+    'MSAnimationEnd',
+  ];
+
+  /**
+   * Grace period after which a toast is removed even if its `animationend`
+   * event never fires. Keeps capacity from being leaked by browsers or
+   * environments that don't dispatch animation events (e.g. tests, reduced
+   * motion, hidden pages). The CSS closing animation lasts ~550ms, so this
+   * wait is just long enough to let it complete.
+   */
+  private static readonly ANIMATION_FALLBACK_MS = 600;
+
   public a11yContainer!: HTMLElement;
   public animationEndEventName: string;
   public container: HTMLElement;
-  private notifications: IRenderedNotification[] = [];
+  public notifications: IRenderedNotification[] = [];
   private events: Partial<Record<NotyfEvent, NotyfEventCallback>> = {};
 
   private readonly X_POSITION_FLEX_MAP: Record<NotyfHorizontalPosition, string> = {
@@ -57,24 +82,53 @@ export class NotyfView {
     }
   }
 
-  public removeNotification(notification: NotyfNotification) {
+  public removeNotification(notification: NotyfNotification, onClosed?: () => void) {
     const renderedNotification = this._popRenderedNotification(notification);
-    let node!: HTMLElement;
     if (!renderedNotification) {
+      // Nothing was rendered for this notification (it was queued, or already
+      // removed). Report closure anyway so callers can settle their state.
+      if (onClosed) {
+        onClosed();
+      }
       return;
     }
-    node = renderedNotification.node;
+    const node = renderedNotification.node;
     node.classList.add('notyf__toast--disappear');
-    let handleEvent: (e: Event) => void;
-    node.addEventListener(
-      this.animationEndEventName,
-      (handleEvent = (event: Event) => {
-        if (event.target === node) {
-          node.removeEventListener(this.animationEndEventName, handleEvent);
-          this.container.removeChild(node);
-        }
-      }),
-    );
+    let settled = false;
+    let fallbackTimer: NotyfTimerHandle | null = null;
+    const eventNames = NotyfView.ANIMATION_END_EVENTS;
+
+    // The node may leave the DOM due to an abrupt animation event, an explicit
+    // animationend, or the fallback timer below. All paths funnel through
+    // `settle`, which is idempotent so duplicated events are harmless.
+    const settle = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (fallbackTimer !== null) {
+        fallbackTimer();
+        fallbackTimer = null;
+      }
+      eventNames.forEach((name) => node.removeEventListener(name, handleEvent));
+      node.removeEventListener(this.animationEndEventName, handleEvent);
+      if (node.parentNode === this.container) {
+        this.container.removeChild(node);
+      }
+      if (onClosed) {
+        onClosed();
+      }
+    };
+    const handleEvent = (event: Event) => {
+      if (event.target === node) {
+        settle();
+      }
+    };
+    eventNames.forEach((name) => node.addEventListener(name, handleEvent));
+    node.addEventListener(this.animationEndEventName, handleEvent);
+    // Controlled exit path for environments where the animation event never
+    // fires (animation disabled, node detached, reduced motion, etc.).
+    fallbackTimer = scheduleTimeout(NotyfView.ANIMATION_FALLBACK_MS, settle);
   }
 
   public addNotification(notification: NotyfNotification) {
@@ -196,6 +250,25 @@ export class NotyfView {
       this.events[NotyfEvent.Click]?.({ target: notification, event }),
     );
 
+    // Pause countdown while the user is hovering over a toast. Both the
+    // non-bubbling enter/leave pair and the bubbling over/out pair are handled
+    // so that mouse, touch and synthetic events all behave consistently.
+    notificationElem.addEventListener('mouseenter', (event) =>
+      this.events[NotyfEvent.MouseEnter]?.({ target: notification, event }),
+    );
+    notificationElem.addEventListener('mouseleave', (event) =>
+      this.events[NotyfEvent.MouseLeave]?.({ target: notification, event }),
+    );
+    notificationElem.addEventListener('mouseover', (event) =>
+      this.events[NotyfEvent.MouseEnter]?.({ target: notification, event }),
+    );
+    notificationElem.addEventListener('mouseout', (event) => {
+      const related = (event as MouseEvent).relatedTarget as Node | null;
+      if (!related || !notificationElem.contains(related)) {
+        this.events[NotyfEvent.MouseLeave]?.({ target: notification, event });
+      }
+    });
+
     // Adjust margins depending on whether its an upper or lower notification
     const className = this.getYPosition(options) === 'top' ? 'upper' : 'lower';
     notificationElem.classList.add(`notyf__toast--${className}`);
@@ -254,9 +327,9 @@ export class NotyfView {
     //   second time without clearing and then using a non-zero delay.
     // (using JAWS 17 at time of this writing).
     // https://github.com/angular/material2/blob/master/src/cdk/a11y/live-announcer/live-announcer.ts
-    setTimeout(() => {
+    scheduleTimeout(100, () => {
       this.a11yContainer.textContent = message;
-    }, 100);
+    });
   }
 
   /**
