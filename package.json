@@ -1,0 +1,14 @@
+{
+  "name": "synthetic-rotation-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Synthetic multi-season rotation workbench (fixtures/rotation.json only; no real agronomy, weather, sensors or farm-supply data).",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test --test-reporter=tap"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

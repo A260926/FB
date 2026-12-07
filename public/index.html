@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>合成轮作工作台</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>合成轮作工作台</h1>
+    <p class="subtitle">仅使用 fixtures/rotation.json 的合成状态转移表 · 不接天气、传感器或农资系统 · 仅供讲解多季规划</p>
+  </div>
+  <div class="actions">
+    <button id="btn-preview" class="primary">仅预览候选</button>
+    <button id="btn-apply" class="apply">应用当前选择</button>
+    <button id="btn-save">保存方案</button>
+    <button id="btn-undo" class="ghost">撤销已应用更改</button>
+    <button id="btn-reset" class="ghost">重置工作区</button>
+  </div>
+</header>
+
+<main>
+  <section class="card" id="meta-card">
+    <div class="meta-grid" id="meta-grid"></div>
+    <div class="legend">
+      <span class="badge fixed-badge">固定</span>
+      <span>格子内选择作物即固定该地块该季；留空表示交给求解器。</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>地块 × 季节</h2>
+      <span class="muted" id="plan-status">尚未保存方案</span>
+    </div>
+    <div class="grid-scroll">
+      <table class="grid" id="grid"></table>
+    </div>
+  </section>
+
+  <section class="card" id="detail-card">
+    <div class="card-head">
+      <h2>逐季状态</h2>
+      <span class="muted">每季开始 / 结束养分 · 用水 · 产出 · 下一季限制</span>
+    </div>
+    <div class="detail" id="detail"></div>
+  </section>
+
+  <section class="card" id="compare-card">
+    <div class="card-head">
+      <h2>已应用方案 vs 候选</h2>
+      <span class="muted" id="compare-summary">—</span>
+    </div>
+    <div class="compare" id="compare"></div>
+  </section>
+
+  <section class="card" id="history-card">
+    <div class="card-head">
+      <h2>版本历史</h2>
+      <span class="muted">旧版本按它当时的作物表回看</span>
+    </div>
+    <ul class="history" id="history"></ul>
+    <div class="version-view" id="version-view"></div>
+  </section>
+
+  <section class="card" id="messages-card">
+    <div class="card-head"><h2>消息</h2></div>
+    <ul class="messages" id="messages"></ul>
+  </section>
+</main>
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>
