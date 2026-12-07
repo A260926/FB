@@ -19,4 +19,5 @@ export default [
   "value",
   "visited",
   "validating",
+  "validationPending",
 ] as const; 

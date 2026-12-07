@@ -7,7 +7,8 @@ import { ARRAY_ERROR } from "./constants";
  */
 function publishFieldState<FormValues = Record<string, any>>(
   formState: InternalFormState<FormValues>,
-  field: InternalFieldState
+  field: InternalFieldState,
+  validationPending: boolean = false
 ): FieldState {
   const {
     errors,
@@ -70,6 +71,7 @@ function publishFieldState<FormValues = Record<string, any>>(
     value,
     visited,
     validating,
+    validationPending,
   };
 }
 

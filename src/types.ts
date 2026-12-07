@@ -32,6 +32,7 @@ export interface FormSubscription extends Subscription {
   touched?: boolean;
   valid?: boolean;
   validating?: boolean;
+  validationPending?: boolean;
   values?: boolean;
   visited?: boolean;
 }
@@ -62,6 +63,13 @@ export interface FormState<
   touched?: { [key: string]: boolean };
   valid?: boolean;
   validating?: boolean;
+  /**
+   * True while there is still validation work whose result is current for the
+   * present values (the latest generation of each field / form validation).
+   * Unlike `validating`, superseded promises that are still pending do not
+   * keep this flag true. Submit waits only on this work.
+   */
+  validationPending?: boolean;
   values: FormValues;
   visited?: { [key: string]: boolean };
 }
@@ -94,6 +102,13 @@ export interface FieldState<FieldValue = any> {
   touched?: boolean;
   valid?: boolean;
   validating?: boolean;
+  /**
+   * True while this field has an in-flight validation from its latest
+   * validation generation (same registered instance). Superseded requests for
+   * the same field whose promises have not settled do not count here; they
+   * still keep `validating` true until the Promise settles.
+   */
+  validationPending?: boolean;
   value?: FieldValue;
   visited?: boolean;
 }
@@ -117,6 +132,7 @@ export interface FieldSubscription {
   touched?: boolean;
   valid?: boolean;
   validating?: boolean;
+  validationPending?: boolean;
   value?: boolean;
   visited?: boolean;
 }

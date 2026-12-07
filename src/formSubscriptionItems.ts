@@ -21,6 +21,7 @@ export default [
   "touched",
   "valid",
   "validating",
+  "validationPending",
   "values",
   "visited",
 ] as const; 

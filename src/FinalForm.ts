@@ -92,7 +92,9 @@ function convertToExternalFormState<
   valid,
   validating,
   values,
-}: InternalFormState<FormValues>): FormState<FormValues, InitialFormValues> {
+}: InternalFormState<FormValues>,
+  validationPending: boolean,
+): FormState<FormValues, InitialFormValues> {
   return {
     active: active as keyof FormValues | undefined,
     dirty: !pristine,
@@ -115,6 +117,7 @@ function convertToExternalFormState<
     submitErrors,
     valid,
     validating: validating > 0,
+    validationPending,
     values,
   };
 }
@@ -212,15 +215,111 @@ function createForm<
   let validationPaused = false;
   let validationBlocked = false;
   let preventNotificationWhileValidationPaused = false;
-  let nextAsyncValidationKey = 0;
   let nextFieldInstanceId = 0;
-  const asyncValidationPromises: { [key: number]: Promise<any> } = {};
+  let nextValidationJobId = 0;
+  // Bumped by every validation round that runs the form-level validate.
+  // A record-level job is current only for the generation it was started in;
+  // a newer round (even a field-scoped one) supersedes it.
+  let formValidationGeneration = 0;
+
+  /**
+   * One in-flight async validator invocation.
+   *
+   * `isCurrent()` tells whether this job's result may still be written to the
+   * published state. Field jobs are superseded only by a newer validation run
+   * for the SAME field instance (same name + instanceId + per-field key); jobs
+   * for fields outside a new round's `validateFields` selection stay current.
+   * Record-level jobs are superseded by the newest form validation round.
+   */
+  interface ValidationJob {
+    id: number;
+    kind: "field" | "record";
+    name?: string;
+    settled: boolean;
+    /**
+     * Chain that applies the resolved validation error. Rejects when the
+     * underlying validator promise rejects so the submit barrier keeps the
+     * historical rejection behavior (async validate rejection logs and aborts).
+     */
+    chain: Promise<void>;
+    isCurrent: () => boolean;
+  }
+  const validationJobs: { [id: number]: ValidationJob } = {};
+
+  const getFormValidationPending = (): boolean =>
+    Object.keys(validationJobs).some((id) => {
+      const job = validationJobs[Number(id)];
+      return !!job && !job.settled && job.isCurrent();
+    });
+
+  const getFieldValidationPending = (field: InternalFieldState): boolean =>
+    Object.keys(validationJobs).some((id) => {
+      const job = validationJobs[Number(id)];
+      return (
+        !!job &&
+        !job.settled &&
+        job.kind === "field" &&
+        job.name === field.name &&
+        job.isCurrent()
+      );
+    });
+
+  const startValidationJob = (options: {
+    kind: ValidationJob["kind"];
+    name?: string;
+    promise: Promise<any>;
+    isCurrent: () => boolean;
+    onSettled: (outcome: {
+      fulfilled: boolean;
+      value?: any;
+      reason?: any;
+    }) => void;
+  }): ValidationJob => {
+    const id = ++nextValidationJobId;
+    const job: ValidationJob = {
+      id,
+      kind: options.kind,
+      name: options.name,
+      settled: false,
+      chain: undefined as unknown as Promise<void>,
+      isCurrent: options.isCurrent,
+    };
+    // Internal counter keeps `formState.validating` (and the published
+    // `validating` boolean) meaning "a Promise is still outstanding",
+    // including superseded jobs that have not settled yet.
+    state.formState.validating++;
+    job.chain = options.promise.then(
+      (value) => {
+        options.onSettled({ fulfilled: true, value });
+      },
+      (reason) => {
+        options.onSettled({ fulfilled: false, reason });
+        // Propagate rejection to the submit barrier; the terminal catch below
+        // only prevents unhandled-rejection warnings when nobody is awaiting.
+        throw reason;
+      },
+    );
+    job.chain.catch(() => {
+      // Settlement bookkeeping (counters/notifications) already ran in
+      // onSettled; this handler just marks the chain as handled.
+    });
+    validationJobs[id] = job;
+    return job;
+  };
+
+  const finishValidationJob = (job: ValidationJob): void => {
+    if (job.settled) {
+      return;
+    }
+    job.settled = true;
+    delete validationJobs[job.id];
+    if (state.formState.validating > 0) {
+      state.formState.validating--;
+    }
+  };
+
   const pendingAsyncCallbacks: (() => void)[] = [];
   let asyncCallbacksScheduled = false;
-  const clearAsyncValidationPromise = (key: number) => (result: any) => {
-    delete asyncValidationPromises[key];
-    return result;
-  };
 
   const scheduleAsyncCallbacks = () => {
     if (!asyncCallbacksScheduled && pendingAsyncCallbacks.length > 0) {
@@ -315,19 +414,32 @@ function createForm<
 
   const runRecordLevelValidation = (
     setErrors: (errors: AnyObject, isAsync: boolean) => void,
-  ): Promise<any>[] => {
-    const promises = [];
+    round: { formGeneration: number; onAsyncSettled: () => void },
+  ): ValidationJob[] => {
+    const jobs: ValidationJob[] = [];
     if (validate) {
       const errorsOrPromise = validate({ ...state.formState.values }); // clone to avoid writing
       if (isPromise(errorsOrPromise)) {
-        promises.push(
-          errorsOrPromise.then((errors: any) => setErrors(errors, true)),
-        );
+        const formGeneration = round.formGeneration;
+        const job = startValidationJob({
+          kind: "record",
+          promise: errorsOrPromise,
+          // Only the newest form validation round may write record errors.
+          isCurrent: () => formValidationGeneration === formGeneration,
+          onSettled: (outcome) => {
+            finishValidationJob(job);
+            if (outcome.fulfilled) {
+              setErrors(outcome.value, true);
+            }
+            round.onAsyncSettled();
+          },
+        });
+        jobs.push(job);
       } else {
         setErrors(errorsOrPromise, false);
       }
     }
-    return promises;
+    return jobs;
   };
 
   const getValidators = (field: InternalFieldState) => {
@@ -346,47 +458,91 @@ function createForm<
   const runFieldLevelValidation = (
     field: InternalFieldState,
     setError: (error: any | undefined) => void,
-  ): Promise<any>[] => {
-    const promises = [];
+    round: {
+      fieldGenerations: Record<string, number>;
+      fieldInstances: Record<string, number | undefined>;
+      onAsyncSettled: () => void;
+    },
+  ): ValidationJob[] => {
+    const jobs: ValidationJob[] = [];
     const validators = getValidators(field);
     if (validators.length) {
       let error: any;
-      // Bump validation key once per validation run (all validators share same key)
+      // Bump validation key once per validation run (all validators share same key).
+      // This is the per-field generation that invalidates only this field's
+      // previous in-flight results; other fields' generations are untouched.
       field.asyncValidationKey++;
       const fieldValidationKey = field.asyncValidationKey;
+      field.instanceId = field.instanceId ?? ++nextFieldInstanceId;
+      const fieldInstanceId = field.instanceId;
+      round.fieldGenerations[field.name] = fieldValidationKey;
+      round.fieldInstances[field.name] = fieldInstanceId;
       validators.forEach((validator) => {
         const errorOrPromise = validator(
           getIn(state.formState.values as object, field.name),
           state.formState.values,
           validator.length === 0 || validator.length === 3
-            ? publishFieldState(state.formState, field)
+            ? publishFieldState(
+                state.formState,
+                field,
+                getFieldValidationPending(field),
+              )
             : undefined,
         );
 
         if (errorOrPromise && isPromise(errorOrPromise)) {
-          // Track async validation with per-field counter
+          // Track async validation with per-field counter (counts every
+          // outstanding Promise for this field instance, superseded ones
+          // included, so `validating` keeps its "Promise still pending" meaning).
           field.asyncValidationCount++;
           field.validating = true;
-          const fieldInstanceId = field.instanceId; // Capture stable instance ID
-          const promise = errorOrPromise.then((error) => {
-            const currentField = state.fields[field.name];
-            // Only mutate if the field instance is still the same (check stable instanceId)
-            if (currentField && currentField.instanceId === fieldInstanceId) {
-              // Decrement async validation counter (guard against underflow)
-              if (currentField.asyncValidationCount > 0) {
-                currentField.asyncValidationCount--;
+          const job = startValidationJob({
+            kind: "field",
+            name: field.name,
+            promise: errorOrPromise,
+            // A field job is current only while the same registered instance
+            // still owns the generation this run started. Unregister/
+            // re-register with the same name or a newer run for this field
+            // invalidates it; independent fields are unaffected.
+            isCurrent: () => {
+              const currentField = state.fields[field.name];
+              return (
+                !!currentField &&
+                currentField.instanceId === fieldInstanceId &&
+                currentField.asyncValidationKey === fieldValidationKey
+              );
+            },
+            onSettled: (outcome) => {
+              finishValidationJob(job);
+              const currentField = state.fields[field.name];
+              const sameInstance =
+                !!currentField && currentField.instanceId === fieldInstanceId;
+              // Decrement the outstanding counter on the live instance when
+              // possible (change/blur spread copies carry the count forward);
+              // otherwise settle the captured (possibly unregistered) field.
+              const counterField: InternalFieldState = sameInstance
+                ? currentField!
+                : field;
+              if (counterField.asyncValidationCount > 0) {
+                counterField.asyncValidationCount--;
               }
-              // Only set validating=false if all async validations for this field are complete
-              if (currentField.asyncValidationCount === 0) {
-                currentField.validating = false;
+              if (counterField.asyncValidationCount === 0) {
+                counterField.validating = false;
               }
-              // Only apply error if this validation hasn't been superseded by a newer one
-              if (fieldValidationKey === currentField.asyncValidationKey) {
-                setError(error);
+              if (outcome.fulfilled) {
+                // Only apply the error if this validation hasn't been
+                // superseded by a newer run for the same field instance.
+                if (
+                  sameInstance &&
+                  currentField!.asyncValidationKey === fieldValidationKey
+                ) {
+                  setError(outcome.value);
+                }
               }
-            }
-          }); // errors must be resolved, not rejected
-          promises.push(promise);
+              round.onAsyncSettled();
+            },
+          });
+          jobs.push(job);
         } else if (!error) {
           // first registered validator wins
           error = errorOrPromise;
@@ -394,7 +550,7 @@ function createForm<
       });
       setError(error);
     }
-    return promises;
+    return jobs;
   };
 
   const runValidation = (fieldChanged: string | undefined, callback: () => void) => {
@@ -433,68 +589,104 @@ function createForm<
     let recordLevelErrors: AnyObject = {};
     let asyncRecordLevelErrors: AnyObject = {};
     const fieldLevelErrors: Record<string, any> = {};
-
-    const promises = [
-      ...runRecordLevelValidation((errors, wasAsync: boolean) => {
-        if (wasAsync) {
-          asyncRecordLevelErrors = errors || {};
-        } else {
-          recordLevelErrors = errors || {};
-        }
-      }),
-      ...fieldKeys.reduce(
-        (result, name) =>
-          result.concat(
-            runFieldLevelValidation(fields[name], (error: any) => {
-              fieldLevelErrors[name] = error;
-            }),
-          ),
-        [],
-      ),
-    ];
-
-    const hasAsyncValidations = promises.length > 0;
-    const asyncValidationPromiseKey = ++nextAsyncValidationKey;
-    const promise = Promise.all(promises)
-      .then(clearAsyncValidationPromise(asyncValidationPromiseKey))
-      .catch((error) => {
-        // Clear the promise even on rejection to prevent infinite loop (#166)
-        clearAsyncValidationPromise(asyncValidationPromiseKey)(undefined);
-        throw error;
-      });
-
-    // backwards-compat: add promise to submit-blocking promises iff there are any promises to await
-    if (hasAsyncValidations) {
-      asyncValidationPromises[asyncValidationPromiseKey] = promise;
-    }
+    // Per-field generation captured by THIS round, used to keep a stale round's
+    // async flush from writing fields that a newer run already owns.
+    const roundFieldGenerations: Record<string, number> = {};
+    const roundFieldInstances: Record<string, number | undefined> = {};
+    const formGeneration = validate ? ++formValidationGeneration : formValidationGeneration;
 
     const processErrors = (afterAsync: boolean) => {
-      let merged = {
-        ...(limitedFieldLevelValidation ? formState.errors : {}),
-        ...recordLevelErrors,
-        ...(afterAsync
-          ? asyncRecordLevelErrors // new async errors
-          : formState.asyncErrors), // previous async errors
+      const recordCurrent =
+        !afterAsync ||
+        formGeneration === 0 ||
+        formValidationGeneration === formGeneration;
+      // Whether a field target of this round still owns the generation the
+      // round started for it. Fields without validators have no captured
+      // generation and are reconciled through the record-level merge.
+      const isFieldCurrentForRound = (name: string): boolean => {
+        const generation = roundFieldGenerations[name];
+        const liveField = fields[name];
+        return (
+          generation === undefined ||
+          (!!liveField &&
+            liveField.instanceId === roundFieldInstances[name] &&
+            liveField.asyncValidationKey === generation)
+        );
       };
+      // A fully current round can run the historical whole-round reconciliation
+      // (which clears record errors no longer present in the newest result).
+      // A round interleaved with newer rounds for some of its targets instead
+      // merges only its still-current contributions into the live errors.
+      const wholeRoundCurrent =
+        !afterAsync ||
+        (recordCurrent && fieldKeys.every((name) => isFieldCurrentForRound(name)));
+
+      let merged: AnyObject;
+      if (!afterAsync) {
+        // Synchronous phase keeps the historical merge exactly.
+        merged = {
+          ...(limitedFieldLevelValidation ? formState.errors : {}),
+          ...recordLevelErrors,
+          ...formState.asyncErrors,
+        };
+      } else if (wholeRoundCurrent) {
+        // Fully current async round: same merge as the original implementation.
+        merged = {
+          ...(limitedFieldLevelValidation ? formState.errors : {}),
+          ...recordLevelErrors,
+          ...asyncRecordLevelErrors,
+        };
+      } else {
+        // Interleaved/stale round: build on the live published errors and layer
+        // only this round's still-current record result.
+        merged = { ...formState.errors };
+        if (recordCurrent) {
+          merged = {
+            ...merged,
+            ...recordLevelErrors,
+            ...asyncRecordLevelErrors,
+          };
+        }
+      }
       const forEachError = (fn: (name: string, error: any) => void) => {
         fieldKeys.forEach((name) => {
           if (fields[name]) {
             // make sure field is still registered
+            if (afterAsync && !wholeRoundCurrent && !isFieldCurrentForRound(name)) {
+              // A newer run owns this field; leave the live error untouched.
+              return;
+            }
             // field-level errors take precedent over record-level errors
             const recordLevelError = getIn(recordLevelErrors, name);
-            const asyncRecordLevelError = afterAsync ? getIn(asyncRecordLevelErrors, name) : undefined;
+            const asyncRecordLevelError = afterAsync
+              ? getIn(asyncRecordLevelErrors, name)
+              : undefined;
             const errorFromParent = getIn(merged, name);
             const hasFieldLevelValidation = getValidators(safeFields[name])
               .length;
             const fieldLevelError = fieldLevelErrors[name];
-            fn(
-              name,
-              (hasFieldLevelValidation && fieldLevelError) ||
-              (validate && (asyncRecordLevelError || recordLevelError)) ||
-              (!recordLevelError && !limitedFieldLevelValidation
-                ? errorFromParent
-                : undefined),
-            );
+            let resolvedError: any;
+            if (afterAsync && !wholeRoundCurrent && !recordCurrent) {
+              // This round's form validation was superseded by a newer round;
+              // only this round's still-current field result may be applied,
+              // and a falsy/undefined field result must not drag stale record
+              // errors back into the live state.
+              resolvedError =
+                hasFieldLevelValidation && fieldLevelError
+                  ? fieldLevelError
+                  : undefined;
+              if (resolvedError === undefined) {
+                return;
+              }
+            } else {
+              resolvedError =
+                (hasFieldLevelValidation && fieldLevelError) ||
+                (validate && (asyncRecordLevelError || recordLevelError)) ||
+                (!recordLevelError && !limitedFieldLevelValidation
+                  ? errorFromParent
+                  : undefined);
+            }
+            fn(name, resolvedError);
           }
         });
       };
@@ -506,21 +698,83 @@ function createForm<
           const existing = getIn(merged, name);
           const copy: any = [...existing];
           copy[ARRAY_ERROR] = error[ARRAY_ERROR];
-          merged = setIn(merged, name, copy);
+          merged = setIn(merged, name, copy) || {};
         }
       });
       if (!shallowEqual(formState.errors, merged)) {
         formState.errors = merged;
       }
-      if (afterAsync) {
+      if (afterAsync && recordCurrent) {
         formState.asyncErrors = asyncRecordLevelErrors;
       }
-      formState.error = recordLevelErrors[FORM_ERROR];
+      // The dedicated FORM_ERROR slot follows the synchronous record result of
+      // the latest round; a stale round must not overwrite it.
+      if (!afterAsync || recordCurrent) {
+        formState.error = recordLevelErrors[FORM_ERROR];
+      }
     };
 
+    // Every async job settlement (fulfilled or rejected, current or superseded)
+    // funnels through here: apply whatever is still valid, merge errors and
+    // pump the same notification callback the synchronous path uses.
+    const handleAsyncSettled = () => {
+      processErrors(true);
+      callback();
+      // If the last outstanding Promise just drained and the last published
+      // form state still reported validating, force a form notification so the
+      // validating -> false transition is never missed (the round callback may
+      // itself be routed through an async callback scheduler).
+      if (
+        state.formState.validating === 0 &&
+        state.lastFormState &&
+        state.lastFormState.validating
+      ) {
+        notifyFormListeners();
+      }
+    };
+    const roundMeta = {
+      fieldGenerations: roundFieldGenerations,
+      fieldInstances: roundFieldInstances,
+      onAsyncSettled: handleAsyncSettled,
+    };
+
+    const jobs: ValidationJob[] = [
+      ...runRecordLevelValidation(
+        (errors, wasAsync: boolean) => {
+          if (wasAsync) {
+            asyncRecordLevelErrors = errors || {};
+          } else {
+            recordLevelErrors = errors || {};
+          }
+        },
+        { formGeneration, onAsyncSettled: handleAsyncSettled },
+      ),
+      ...fieldKeys.reduce(
+        (result, name) => {
+          const field = fields[name];
+          if (!field) {
+            return result;
+          }
+          return result.concat(
+            runFieldLevelValidation(
+              field,
+              (error: any) => {
+                fieldLevelErrors[name] = error;
+              },
+              roundMeta,
+            ),
+          );
+        },
+        [] as ValidationJob[],
+      ),
+    ];
+
+    const hasAsyncValidations = jobs.length > 0;
+
     if (hasAsyncValidations) {
-      // async validations are running, ensure validating is true before notifying
-      state.formState.validating++;
+      // Jobs already incremented formState.validating while starting; notify
+      // once so subscribers see validating/validationPending with the running
+      // work before the synchronous errors are published.
       callback();
     }
 
@@ -528,30 +782,6 @@ function createForm<
     processErrors(false);
     // sync errors have been set. notify listeners while we wait for others
     callback();
-
-    if (hasAsyncValidations) {
-      const afterPromise = () => {
-        state.formState.validating--;
-        callback();
-        // field async validation may affect formState validating
-        // so force notifyFormListeners if validating is still 0 after callback finished
-        // and lastFormState validating is true
-        if (state.formState.validating === 0 && state.lastFormState.validating) {
-          notifyFormListeners();
-        }
-      };
-
-      promise
-        .then(() => {
-          if (nextAsyncValidationKey > asyncValidationPromiseKey) {
-            // if this async validator has been superseded by another, ignore its results
-            return;
-          }
-
-          processErrors(true);
-        })
-        .then(afterPromise, afterPromise);
-    }
   };
 
   const notifyFieldListeners = (name: string | undefined) => {
@@ -562,7 +792,11 @@ function createForm<
     const safeFields = { ...fields };
     const notifyField = (name: string | undefined) => {
       const field = safeFields[name];
-      const fieldState = publishFieldState(formState, field);
+      const fieldState = publishFieldState(
+        formState,
+        field,
+        getFieldValidationPending(field),
+      );
       const { lastFieldState } = field;
       field.lastFieldState = fieldState;
       const fieldSubscriber = fieldSubscribers[name];
@@ -661,7 +895,10 @@ function createForm<
       !formState.submitError &&
       !hasAnyError(formState.errors) &&
       !(formState.submitErrors && hasAnyError(formState.submitErrors));
-    const nextFormState = convertToExternalFormState(formState) as FormState<FormValues, InitialFormValues>;
+    const nextFormState = convertToExternalFormState(
+      formState,
+      getFormValidationPending(),
+    ) as FormState<FormValues, InitialFormValues>;
     const { modified, touched, visited } = safeFieldKeys.reduce(
       (result, key) => {
         result.modified[key] = safeFields[key].modified;
@@ -1276,19 +1513,25 @@ function createForm<
       // Only clear submit errors if we're actually proceeding with submission
       delete formState.submitErrors;
       delete formState.submitError;
-      const asyncValidationPromisesKeys = Object.keys(asyncValidationPromises);
-      if (asyncValidationPromisesKeys.length) {
-        // still waiting on async validation to complete...
+      // Wait only for validation work whose results are still current for the
+      // present values -- the exact set reported by `validationPending`.
+      // Superseded jobs (e.g. a previous username request whose Promise never
+      // resolves) stay in `validationJobs` for `validating` but must not block
+      // submitting the current value. The latest round of form-level validate
+      // is always current until a newer round starts, so it still blocks.
+      const currentValidationJobs = Object.keys(validationJobs)
+        .map((key) => validationJobs[Number(key)])
+        .filter((job) => job && !job.settled && job.isCurrent());
+      if (currentValidationJobs.length) {
+        // still waiting on still-valid async validation to complete...
         return Promise.all(
-          asyncValidationPromisesKeys.map(
-            (key) => asyncValidationPromises[Number(key)],
-          ),
+          currentValidationJobs.map((job) => job.chain),
         ).then(
           () => api.submit(),
           (err) => {
             console.error(err);
             return undefined;
-          }
+          },
         ) as Promise<FormValues | undefined>;
       }
 
@@ -1416,7 +1659,11 @@ function createForm<
       if (!field) {
         return undefined;
       }
-      return publishFieldState(state.formState, field);
+      return publishFieldState(
+        state.formState,
+        field,
+        getFieldValidationPending(field),
+      );
     },
 
     subscribeFormState: (
