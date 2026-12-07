@@ -1,0 +1,26 @@
+{
+  "width": 30,
+  "height": 12,
+  "items": [
+    {
+      "label": "alpha",
+      "width": 12,
+      "height": 2
+    },
+    {
+      "label": "beta",
+      "width": 12,
+      "height": 2
+    },
+    {
+      "label": "gamma",
+      "width": 12,
+      "height": 2
+    }
+  ],
+  "overlay": {
+    "width": 8,
+    "height": 2,
+    "content": "ACTIONS"
+  }
+}
