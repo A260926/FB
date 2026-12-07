@@ -1,0 +1,19 @@
+{
+  "name": "git-partial-staging-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "浏览器里的 Git 部分暂存工作面：HEAD/index/worktree 三基底块级 stage/unstage，真实索引锁保护的原子提交。",
+  "scripts": {
+    "start": "node server.mjs",
+    "fixture:init": "node scripts/init-fixture.mjs",
+    "consumer": "node contract-consumer.mjs",
+    "fixture:check": "node fixture-check.mjs",
+    "test": "node --test test/task.test.mjs",
+    "check": "sh taskcheck.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "UNLICENSED"
+}
