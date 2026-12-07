@@ -1,0 +1,6 @@
+{
+  "name": "follow-redirects-source-seed",
+  "private": true,
+  "main": "index.js",
+  "scripts": {"baseline": "node support/baseline.cjs"}
+}
