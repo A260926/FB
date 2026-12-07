@@ -1,5 +1,237 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>本地开发工作台</title><style>body{max-width:960px;margin:32px auto;font:16px system-ui;background:#17202b;color:#e7edf6}button,input{padding:8px;margin:4px}pre{padding:16px;background:#0d141c;white-space:pre-wrap;min-height:180px}</style><h1>本地开发工作台</h1><p>随附 reader 接收 status、exit 7 等输入；这里只启动本应用的固定程序。</p><button id="run">运行交互作业</button><input id="input" placeholder="status"><button id="send">发送一行</button><pre id="terminal"></pre><pre id="state"></pre><script type="module">
-const post=(url,body)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-document.querySelector('#run').onclick=()=>post('/api/run',{});document.querySelector('#send').onclick=()=>post('/api/input',{text:document.querySelector('#input').value+'\n'});
-async function poll(){try{let s=await(await fetch('/api/snapshot')).json();document.querySelector('#terminal').textContent=s.output;document.querySelector('#state').textContent=JSON.stringify({...s,output:undefined},null,2)}finally{setTimeout(poll,150)}}poll();
-</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地开发工作台 · 多作业工作区</title>
+<style>
+  :root { color-scheme: dark; }
+  body { max-width: 1080px; margin: 28px auto; padding: 0 16px; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:#17202b; color:#e7edf6; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 26px 0 8px; border-left: 4px solid #4f8cff; padding-left: 8px; }
+  p.hint { color:#9fb0c7; margin: 4px 0 12px; }
+  button, input, select { padding: 7px 12px; margin: 3px 4px 3px 0; border-radius: 6px; border:1px solid #3a4a61; background:#223044; color:#e7edf6; font: inherit; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { background:#2c3f5c; border-color:#5b7bb0; }
+  button:disabled { opacity:.45; cursor: not-allowed; }
+  button.primary { background:#2f6fed; border-color:#2f6fed; }
+  button.warn { background:#8a5a00; border-color:#b97a00; }
+  button.danger { background:#8c2f39; border-color:#b0444f; }
+  input[type=text] { min-width: 260px; background:#0d141c; }
+  label.chk { display:inline-flex; align-items:center; gap:6px; margin: 0 10px; }
+  label.chk input { margin:0; }
+  pre { padding: 14px 16px; background:#0d141c; border:1px solid #243146; border-radius:8px; white-space: pre-wrap; word-break: break-all; min-height: 120px; max-height: 360px; overflow:auto; }
+  #state { min-height: 40px; max-height: 260px; font-size:12px; color:#a9c2e8; }
+  #msg { min-height: 22px; margin: 8px 0; font-size: 14px; }
+  #msg.ok { color:#7ee0a0; }
+  #msg.err { color:#ff8a8a; }
+  #brokerline { color:#9fb0c7; font-size:13px; margin: 6px 0; }
+  .job { border:1px solid #2c3c55; border-radius:10px; padding:10px 14px; margin:10px 0; background:#1b2738; }
+  .job.fg { border-color:#4f8cff; box-shadow: 0 0 0 1px #4f8cff inset; }
+  .jobhead { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+  .jid { font-weight:700; font-family: ui-monospace, Menlo, monospace; }
+  .pgid { color:#9fb0c7; font-family: ui-monospace, Menlo, monospace; font-size:12px; }
+  .spacer { flex:1; }
+  .badge { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid transparent; }
+  .state-running { background:#14361f; color:#7ee0a0; border-color:#2c6b41; }
+  .state-stopped { background:#3d2f10; color:#ffd27a; border-color:#8a6a1f; }
+  .state-exited { background:#2c2f36; color:#b9c2d0; border-color:#4a5260; }
+  .badge.fg { background:#16294d; color:#9cc2ff; border-color:#3a6fd8; }
+  table.members { width:100%; border-collapse: collapse; margin-top:8px; font-size:13px; }
+  table.members th, table.members td { text-align:left; padding:4px 8px; border-top:1px solid #28374e; vertical-align: top; }
+  table.members th { color:#8fa3c0; font-weight:600; }
+  td.num, .mono { font-family: ui-monospace, Menlo, monospace; }
+  .closedbanner { background:#4a1f27; border:1px solid #b0444f; color:#ffc4cb; padding:8px 12px; border-radius:8px; margin:10px 0; display:none; }
+</style>
+</head>
+<body>
+<h1>本地开发工作台 · 同终端多作业工作区</h1>
+<p class="hint">只运行随包固定 actor（reader / worker / selfstop）。每个作业是一到两个共享进程组的成员，共用 broker 的一个控制终端；没有为作业另建终端，也不接 shell 的 fg/bg。</p>
+<div id="closedbanner" class="closedbanner">会话已关闭，不再接受新请求。</div>
+<div id="brokerline">broker: <span id="brokerPID" class="mono">—</span> · 终端前台 PGID: <span id="fgPGID" class="mono">—</span></div>
+<div id="msg"></div>
+
+<h2>原有单作业运行与输入</h2>
+<p>
+  <button id="run" class="primary">运行交互 reader 作业（/api/run）</button>
+  <input id="input" type="text" placeholder="例如 status 或 exit 7">
+  <button id="send">发送一行</button>
+  <button id="ctrlc" class="danger" title="向当前前台整组发送 Ctrl-C（终端行规程，字节 3）">Ctrl-C</button>
+  <button id="ctrlz" class="warn" title="向当前前台整组发送 Ctrl-Z（终端行规程，字节 26）">Ctrl-Z</button>
+</p>
+<pre id="terminal" aria-label="终端合并文本"></pre>
+
+<h2>新建多成员作业</h2>
+<p>
+  成员 1（组长）：
+  <select id="role1">
+    <option value="reader">reader</option>
+    <option value="worker">worker</option>
+    <option value="selfstop">selfstop</option>
+  </select>
+  成员 2（可选）：
+  <select id="role2">
+    <option value="none">（无）</option>
+    <option value="reader">reader</option>
+    <option value="worker" selected>worker</option>
+    <option value="selfstop">selfstop</option>
+  </select>
+  <label class="chk"><input id="foreground" type="checkbox" checked>启动后切到前台</label>
+  <button id="startjob" class="primary">启动作业（POST /api/jobs）</button>
+</p>
+
+<h2>作业列表与成员状态</h2>
+<div id="jobs"></div>
+
+<h2>状态快照（真实 wait 结果聚合）</h2>
+<pre id="state"></pre>
+
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const SIGNAL_NAMES = {1:'SIGHUP',2:'SIGINT',3:'SIGQUIT',9:'SIGKILL',15:'SIGTERM',17:'SIGSTOP',18:'SIGTSTP',19:'SIGCONT',20:'SIGCHLD',21:'SIGTTIN',22:'SIGTTOU'};
+const STATE_TEXT = {running:'运行中', stopped:'已停止', exited:'已退出'};
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function sigName(m, field) {
+  const n = m[field] || 0;
+  if (!n) return '—';
+  return m[field + 'Name'] || SIGNAL_NAMES[n] || ('SIG' + n);
+}
+function setMsg(text, isErr) {
+  const el = $('#msg');
+  el.textContent = text || '';
+  el.className = isErr ? 'err' : 'ok';
+}
+async function postJSON(url, body) {
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body ?? {})});
+  const text = await r.text();
+  let data = null;
+  if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+  return {status:r.status, ok:r.ok, data};
+}
+async function act(url, label) {
+  try {
+    const res = await postJSON(url, {});
+    if (res.ok) { setMsg(label + ' 已接受（204）'); poll(); }
+    else { setMsg(label + ' 失败：HTTP ' + res.status + ' ' + (typeof res.data === 'string' ? res.data.trim() : ''), true); }
+  } catch (e) { setMsg(label + ' 请求异常：' + e, true); }
+}
+
+$('#run').onclick = () => act('/api/run', '运行单作业');
+$('#send').onclick = async () => {
+  const v = $('#input').value;
+  if (v === '') return;
+  const res = await postJSON('/api/input', {text: v + '\n'});
+  if (res.ok) { $('#input').value = ''; setMsg('已发送一行'); poll(); }
+  else setMsg('发送输入失败：HTTP ' + res.status, true);
+};
+$('#ctrlc').onclick = () => postJSON('/api/input', {text:'\x03'}).then(r => setMsg(r.ok ? '已发送 Ctrl-C（字节 3，经行规程到前台整组）' : 'Ctrl-C 发送失败 HTTP ' + r.status, !r.ok));
+$('#ctrlz').onclick = () => postJSON('/api/input', {text:'\x1a'}).then(r => setMsg(r.ok ? '已发送 Ctrl-Z（字节 26，经行规程到前台整组）' : 'Ctrl-Z 发送失败 HTTP ' + r.status, !r.ok));
+
+$('#startjob').onclick = async () => {
+  const roles = [$('#role1').value];
+  if ($('#role2').value !== 'none') roles.push($('#role2').value);
+  if (roles.length < 1 || roles.length > 2) { setMsg('每个作业需要一到两个成员', true); return; }
+  const res = await postJSON('/api/jobs', {roles, foreground: $('#foreground').checked});
+  if (res.status === 201 && res.data && res.data.id) {
+    setMsg('作业已启动：' + res.data.id + '（' + roles.join('+') + '）');
+    poll();
+  } else {
+    setMsg('启动作业失败：HTTP ' + res.status + ' ' + (typeof res.data === 'string' ? res.data.trim() : JSON.stringify(res.data)), true);
+  }
+};
+
+$('#jobs').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn) return;
+  const card = ev.target.closest('.job');
+  const id = card && card.dataset.id;
+  if (!id) return;
+  const actName = btn.dataset.act;
+  const label = {foreground:'切到前台', background:'放回后台', suspend:'挂起'}[actName] || actName;
+  btn.disabled = true;
+  act('/api/jobs/' + encodeURIComponent(id) + '/' + actName, '作业 ' + id + ' ' + label)
+    .finally(() => { btn.disabled = false; });
+});
+
+function renderJobs(s) {
+  const fg = s.foregroundPGID || 0;
+  const host = $('#jobs');
+  if (!s.jobs || s.jobs.length === 0) {
+    host.innerHTML = '<p class="hint">还没有作业。用上方表单启动一个真实 actor 作业。</p>';
+    return;
+  }
+  host.innerHTML = s.jobs.map((j) => {
+    const isFG = j.pgid > 0 && j.pgid === fg;
+    const stateKey = j.state;
+    const rows = (j.members || []).map((m) => {
+      let stop = '—', exit = '—';
+      if (m.state === 'stopped') stop = esc(sigName(m, 'stopSignal')) + ' <span class="num">(' + m.stopSignal + ')</span>';
+      if (m.state === 'exited') {
+        exit = m.signal
+          ? '被信号 ' + esc(sigName(m, 'signal')) + ' <span class="num">(' + m.signal + ')</span> 终止，ExitCode=-1'
+          : '正常退出，ExitCode=<span class="num">' + m.exitCode + '</span>';
+      }
+      return '<tr>'
+        + '<td class="num">' + m.pid + '</td>'
+        + '<td>' + esc(m.role || '?') + '</td>'
+        + '<td><span class="badge state-' + esc(stateKeyForMember(m.state)) + '">' + (STATE_TEXT[m.state] || esc(m.state)) + '</span></td>'
+        + '<td>' + stop + '</td>'
+        + '<td>' + exit + '</td>'
+        + '</tr>';
+    }).join('');
+    const dead = j.state === 'exited';
+    return '<div class="job' + (isFG ? ' fg' : '') + '" data-id="' + esc(j.id) + '">'
+      + '<div class="jobhead">'
+      +   '<span class="jid">' + esc(j.id) + '</span>'
+      +   '<span class="badge state-' + esc(j.state) + '">' + (STATE_TEXT[j.state] || esc(j.state)) + '</span>'
+      +   (isFG ? '<span class="badge fg">控制终端前台 PGID</span>' : '')
+      +   '<span class="pgid">PGID=' + j.pgid + '</span>'
+      +   '<span class="spacer"></span>'
+      +   '<button data-act="foreground"' + (dead ? ' disabled' : '') + '>切到前台</button>'
+      +   '<button data-act="background"' + (dead ? ' disabled' : '') + '>放回后台</button>'
+      +   '<button data-act="suspend"' + (dead ? ' disabled' : '') + '>挂起</button>'
+      + '</div>'
+      + '<table class="members"><thead><tr><th>PID</th><th>成员</th><th>运行状态</th><th>停止原因</th><th>退出结果</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table>'
+      + '</div>';
+  }).join('');
+}
+function stateKeyForMember(st) { return st; }
+
+let lastOutput = '';
+let lastJobsKey = '';
+async function poll() {
+  try {
+    const s = await (await fetch('/api/snapshot')).json();
+    const term = $('#terminal');
+    if (s.output !== lastOutput) {
+      const nearBottom = term.scrollTop + term.clientHeight > term.scrollHeight - 40;
+      term.textContent = s.output || '';
+      lastOutput = s.output || '';
+      if (nearBottom) term.scrollTop = term.scrollHeight;
+    }
+    $('#state').textContent = JSON.stringify({
+      brokerPID: s.brokerPID, foregroundPGID: s.foregroundPGID,
+      closed: s.closed, lastError: s.lastError, jobs: s.jobs
+    }, null, 2);
+    $('#brokerPID').textContent = s.brokerPID || '—';
+    $('#fgPGID').textContent = s.foregroundPGID || '—';
+    $('#closedbanner').style.display = s.closed ? 'block' : 'none';
+    // Only rebuild the job cards when state actually changes, so a button
+    // press is never interrupted by a periodic DOM replacement.
+    const jobsKey = JSON.stringify(s.jobs) + '|' + s.foregroundPGID;
+    if (jobsKey !== lastJobsKey) {
+      lastJobsKey = jobsKey;
+      renderJobs(s);
+    }
+  } catch (e) {
+    setMsg('快照拉取失败：' + e, true);
+  }
+}
+poll();
+setInterval(poll, 150);
+</script>
+</body>
+</html>
