@@ -29,5 +29,26 @@ class Store {
       return {id:page.id, before, after};
     });
   }
+  // Conditional whole-batch rollback. The conflict check and every page
+  // mutation run in one transaction, so a conflict never leaves partial writes.
+  undo(job) {
+    return this.transaction(s => {
+      const conflicts = [];
+      for (const change of job.changes) {
+        const current = s.documents[change.id];
+        const after = change.after;
+        if (!current || current.revision !== after.revision || current.owner !== after.owner) conflicts.push(change.id);
+      }
+      if (conflicts.length) return {conflicts: conflicts.sort()};
+      for (const change of job.changes) {
+        if (change.before) {
+          s.documents[change.id] = {id:change.id, html:change.before.html, revision:++s.revision, owner:change.before.owner};
+        } else {
+          delete s.documents[change.id];
+        }
+      }
+      return {conflicts: []};
+    });
+  }
 }
 module.exports = {Store};

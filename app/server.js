@@ -19,6 +19,8 @@ function createApplication(stateFile, options={}) {
       if(req.method==='POST'&&url.pathname==='/api/jobs')return send(202,jobs.start((await body(req)).chapters));
       let m=url.pathname.match(/^\/api\/jobs\/([^/]+)$/);
       if(req.method==='GET'&&m)return send(jobs.get(m[1])?200:404,jobs.get(m[1]));
+      m=url.pathname.match(/^\/api\/jobs\/([^/]+)\/undo$/);
+      if(req.method==='POST'&&m){const job=await jobs.undo(m[1]);if(!job)return send(404,{error:'not found'});return send(job.state==='undo-conflict'?409:200,job);}
       m=url.pathname.match(/^\/api\/documents\/([a-z][a-z0-9-]*)$/);
       if(req.method==='PUT'&&m){const data=await body(req);if(typeof data.html!=='string')return send(400,{error:'html required'});return send(200,store.edit(m[1],data.html));}
       if(req.method==='GET'&&url.pathname==='/api/documents')return send(200,Object.values(store.snapshot().documents));
