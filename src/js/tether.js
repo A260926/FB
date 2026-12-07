@@ -6,6 +6,7 @@ if (typeof TetherBase === 'undefined') {
 
 const {
   getScrollParents,
+  getClippingParents,
   getBounds,
   getOffsetParent,
   extend,
@@ -265,6 +266,7 @@ class TetherClass extends Evented {
     } else {
       this.scrollParents = getScrollParents(this.target);
     }
+    this.clippingParents = getClippingParents(this.target);
 
     if(!(this.options.enabled === false)) {
       this.enable(pos);
@@ -383,6 +385,13 @@ class TetherClass extends Evented {
     return this._cache[k];
   }
 
+  positionParents() {
+    // Ancestors that can move the target or alter its visible clipping area.
+    // The same node may be both a scroll parent and a clipping parent.
+    const parents = this.scrollParents.concat(this.clippingParents || []);
+    return parents.filter((parent, i) => parents.indexOf(parent) === i);
+  }
+
   enable(pos=true) {
     if (!(this.options.addTargetClasses === false)) {
       addClass(this.target, this.getClass('enabled'));
@@ -390,7 +399,7 @@ class TetherClass extends Evented {
     addClass(this.element, this.getClass('enabled'));
     this.enabled = true;
 
-    this.scrollParents.forEach((parent) => {
+    this.positionParents().forEach((parent) => {
       if (parent !== this.target.ownerDocument) {
         parent.addEventListener('scroll', this.position);
       }
@@ -407,7 +416,7 @@ class TetherClass extends Evented {
     this.enabled = false;
 
     if (typeof this.scrollParents !== 'undefined') {
-      this.scrollParents.forEach((parent) => {
+      this.positionParents().forEach((parent) => {
         parent.removeEventListener('scroll', this.position);
       })
     }

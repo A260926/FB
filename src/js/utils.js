@@ -76,6 +76,36 @@ function getScrollParents(el) {
   return parents;
 }
 
+const CLIPPING_OVERFLOW = ['auto', 'scroll', 'overlay', 'hidden', 'clip'];
+
+function isClippingOverflow(value) {
+  return CLIPPING_OVERFLOW.indexOf(value) >= 0;
+}
+
+function getClippingParents(el) {
+  // Every ancestor whose own client area can clip the element.  Unlike
+  // getScrollParents this also includes overflow: hidden/clip containers,
+  // which may be scrolled programmatically even though the user cannot scroll
+  // them.  Overflow is evaluated per axis because the two axes are independent.
+  const parents = [];
+  let parent = el.parentNode;
+
+  while (parent && parent.nodeType === 1) {
+    let style;
+    try {
+      style = getComputedStyle(parent);
+    } catch (err) {}
+
+    if (style && (isClippingOverflow(style.overflowX) || isClippingOverflow(style.overflowY))) {
+      parents.push(parent);
+    }
+
+    parent = parent.parentNode;
+  }
+
+  return parents;
+}
+
 const uniqueId = (() => {
   let id = 0;
   return () => ++id;
@@ -358,6 +388,8 @@ class Evented {
 TetherBase.Utils = {
   getActualBoundingClientRect,
   getScrollParents,
+  getClippingParents,
+  isClippingOverflow,
   getBounds,
   getOffsetParent,
   extend,

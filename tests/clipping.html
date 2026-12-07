@@ -1,0 +1,413 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0}
+body{min-height:2200px}
+/* Two-layer clip: outer hidden, inner auto with vertical and horizontal scrollbars. */
+#outer{position:absolute;left:80px;top:90px;width:260px;height:150px;overflow:hidden;border:7px solid black}
+#inner{position:relative;margin:20px;width:400px;height:280px;overflow:auto;border:5px solid blue}
+#content{position:relative;width:600px;height:600px}
+#target{position:absolute;left:50px;top:50px;width:30px;height:20px}
+#float{position:absolute;width:90px;height:40px;background:red;color:#fff}
+
+/* Single-axis clip: overflow-x stays visible and overflow-y is clipped separately.
+   (overflow-x: visible with overflow-y: hidden computes to auto, which would clip.) */
+#xbox{position:relative;margin:12px 8px;width:300px;height:120px;overflow-x:visible;overflow-y:clip;border:3px solid green}
+#xcontent{position:relative;width:600px;height:300px}
+#xtarget{position:relative;left:240px;top:100px;width:40px;height:18px}
+#xfloat{position:absolute;width:80px;height:30px;background:orange}
+
+/* Space that can shrink to an empty intersection. */
+#emptybox{position:relative;margin:12px 8px;width:120px;height:60px;overflow:hidden;border:4px solid purple}
+#emptycontent{position:relative;width:300px;height:200px}
+#etarget{position:relative;left:70px;top:40px;width:20px;height:12px}
+#efloat{position:absolute;width:40px;height:20px;background:teal}
+
+/* Second clipping container used as the replacement target. */
+#second{position:relative;margin:12px 8px;width:200px;height:100px;overflow:hidden;border:2px solid #333}
+#scontent{position:relative;width:400px;height:300px}
+#starget{position:relative;left:40px;top:40px;width:20px;height:16px}
+
+/* Element for the never-positioned empty case. */
+#freshfloat{position:absolute;width:40px;height:20px;background:olive}
+
+/* Element that switches target, so its previous state cannot leak from earlier sections. */
+#switchfloat{position:absolute;width:60px;height:24px;background:#555}
+</style>
+
+<div id="outer"><div id="inner"><div id="content"><button id="target">A</button></div></div></div><div id="float">panel</div>
+
+<div id="xbox"><div id="xcontent"><button id="xtarget">B</button></div></div><div id="xfloat">single axis</div>
+
+<div id="emptybox"><div id="emptycontent"><button id="etarget">C</button></div></div><div id="efloat">empty</div>
+
+<div id="second"><div id="scontent"><button id="starget">D</button></div></div>
+
+<div id="freshfloat">fresh</div>
+<div id="switchfloat">switch</div>
+
+<pre id="result"></pre><script>window.sourceErrors=[];window.addEventListener('error',e=>sourceErrors.push(e.message));</script><script src="/bundle.js"></script>
+<script>
+const observations=[];
+const checks=[];
+const check=(name,ok,detail)=>{checks.push({name,ok,detail});if(!ok)throw new Error(name);};
+const near=(a,b,eps=1.1)=>Math.abs(a-b)<eps;
+const rect=el=>{const r=el.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
+const push=(name,data)=>observations.push(Object.assign({name,ok:true},data));
+
+function clientArea(el){
+  const r=rect(el);
+  const s=getComputedStyle(el);
+  return {
+    left:r.left+parseFloat(s.borderLeftWidth),
+    top:r.top+parseFloat(s.borderTopWidth),
+    right:r.left+parseFloat(s.borderLeftWidth)+el.clientWidth,
+    bottom:r.top+parseFloat(s.borderTopWidth)+el.clientHeight
+  };
+}
+
+function scrollPositions(els){
+  return els.map(el=>({id:el.id,top:el.scrollTop,left:el.scrollLeft}));
+}
+
+function expectClassMap(el){
+  const c={};
+  for(const name of ['tether-pinned','tether-pinned-top','tether-pinned-bottom',
+    'tether-pinned-left','tether-pinned-right','tether-out-of-bounds',
+    'tether-out-of-bounds-top','tether-out-of-bounds-bottom',
+    'tether-out-of-bounds-left','tether-out-of-bounds-right',
+    'tether-clipping-empty']){
+    if(el.classList.contains(name)) c[name]=true;
+  }
+  return c;
+}
+
+try {
+  const target=document.querySelector('#target');
+  const floating=document.querySelector('#float');
+  const inner=document.querySelector('#inner');
+  const outer=document.querySelector('#outer');
+  const pageScrollStart=[pageYOffset,pageXOffset];
+
+  // ---- 1. Two clipping ancestors (plus scrollbars on #inner) ----
+  const tether=new Tether({
+    element:floating,target,
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:'clippingParents',attachment:'both',pin:true}]
+  });
+
+  const innerArea=clientArea(inner);
+  const outerArea=clientArea(outer);
+  const intersection={
+    left:Math.max(innerArea.left,outerArea.left),
+    top:Math.max(innerArea.top,outerArea.top),
+    right:Math.min(innerArea.right,outerArea.right),
+    bottom:Math.min(innerArea.bottom,outerArea.bottom)
+  };
+  const targetRect=rect(target);
+  const f=rect(floating);
+
+  check('two-layer-clipping-area-is-nested-client-intersection',
+    near(intersection.left,innerArea.left)&&near(intersection.top,innerArea.top)&&
+    near(intersection.right,outerArea.right)&&near(intersection.bottom,outerArea.bottom),
+    {innerArea,outerArea,intersection});
+  check('two-layer-attachment-stays-visible',
+    f.top>=intersection.top-1&&f.bottom<=intersection.bottom+1&&
+    f.left>=intersection.left-1&&f.right<=intersection.right+1,
+    {floating:f,target:targetRect,intersection});
+  check('two-layer-attachment-below-target',near(f.top,targetRect.bottom),{floating:f,target:targetRect});
+
+  push('two-layer-clipping-intersection',{
+    intersection,innerArea,outerArea,floating:f,target:targetRect,
+    innerClient:{clientWidth:inner.clientWidth,clientHeight:inner.clientHeight,
+      offsetWidth:inner.offsetWidth,offsetHeight:inner.offsetHeight},
+    classes:floating.className
+  });
+
+  // Flip: move the target near the bottom of the visible area.
+  target.style.top='100px';
+  tether.position();
+  const flipped=rect(floating),flipTarget=rect(target);
+  check('clip-forces-flip-above-target',near(flipped.bottom,flipTarget.top),{flipped,flipTarget});
+  check('flipped-stays-inside-clip',flipped.top>=intersection.top-1&&flipped.bottom<=intersection.bottom+1,
+    {flipped,intersection});
+  push('two-layer-flip',{floating:flipped,target:flipTarget,intersection,classes:floating.className});
+
+  // Pin: with a tall panel, flipping runs out of room at the top and pins.
+  floating.style.height='110px';
+  target.style.top='50px';
+  tether.position();
+  const pinned=rect(floating);
+  check('clip-flip-pins-to-top-edge',
+    near(pinned.top,intersection.top)&&floating.classList.contains('tether-pinned-top'),
+    {pinned,intersection,classes:floating.className});
+  check('pinned-stays-inside-clip',pinned.bottom<=intersection.bottom+1,{pinned,intersection});
+  push('two-layer-flip-and-pin',{
+    floating:pinned,intersection,classes:floating.className,classMap:expectClassMap(floating)
+  });
+  floating.style.height='40px';
+
+  // ---- 2. Ancestor scrolling repositions, including hidden containers ----
+  const innerScrollBefore={top:inner.scrollTop,left:inner.scrollLeft};
+  inner.scrollTop=40;
+  inner.dispatchEvent(new Event('scroll'));
+  const afterInner=rect(floating);
+  check('inner-scroll-repositions',near(afterInner.top,rect(target).bottom),{afterInner});
+  push('ancestor-scroll-reposition',{
+    innerScrollBefore,innerScrollAfter:{top:inner.scrollTop,left:inner.scrollLeft},
+    target:rect(target),floating:afterInner,classes:floating.className
+  });
+
+  const outerScrollBefore=outer.scrollTop;
+  outer.scrollTop=15;
+  outer.dispatchEvent(new Event('scroll'));
+  const afterOuter=rect(floating);
+  check('hidden-container-programmatic-scroll-repositions',
+    afterOuter.top!==afterInner.top||afterOuter.left!==afterInner.left,
+    {afterInner,afterOuter});
+  push('hidden-container-scroll-reposition',{
+    outerScrollBefore,outerScrollAfter:outer.scrollTop,
+    before:afterInner,after:afterOuter,classes:floating.className
+  });
+
+  // ---- 3. Page scroll: layout viewport clips the intersection ----
+  inner.scrollTop=0;outer.scrollTop=0;
+  window.scrollTo(0,150);
+  window.dispatchEvent(new Event('scroll'));
+  Tether.Utils.flush();
+  // Clip area in document coordinates, then expressed relative to the viewport
+  // (getBoundingClientRect), which is what the assertions below compare.
+  const pageAreaDoc={
+    left:Math.max(pageXOffset,innerArea.left,outerArea.left),
+    top:Math.max(pageYOffset,innerArea.top,outerArea.top),
+    right:Math.min(pageXOffset+document.documentElement.clientWidth,innerArea.right,outerArea.right),
+    bottom:Math.min(pageYOffset+document.documentElement.clientHeight,innerArea.bottom,outerArea.bottom)
+  };
+  const pageArea={
+    left:pageAreaDoc.left-pageXOffset,top:pageAreaDoc.top-pageYOffset,
+    right:pageAreaDoc.right-pageXOffset,bottom:pageAreaDoc.bottom-pageYOffset
+  };
+  const afterPageScroll=rect(floating);
+  check('page-scroll-uses-document-coordinates',
+    afterPageScroll.top>=pageArea.top-1&&afterPageScroll.bottom<=pageArea.bottom+1&&
+    afterPageScroll.left>=pageArea.left-1&&afterPageScroll.right<=pageArea.right+1,
+    {afterPageScroll,pageArea,pageAreaDoc});
+  push('page-scroll-clipping',{
+    page:[pageYOffset,pageXOffset],pageArea,pageAreaDoc,floating:afterPageScroll,classes:floating.className
+  });
+  window.scrollTo(0,0);
+  window.dispatchEvent(new Event('scroll'));
+  Tether.Utils.flush();
+  check('page-scroll-restored',pageYOffset===pageScrollStart[0]&&pageXOffset===pageScrollStart[1],
+    {pageYOffset,pageXOffset});
+
+  tether.destroy();
+
+  // ---- 4. Single-axis clipping: overflow-y hidden clips, overflow-x visible does not ----
+  const xtarget=document.querySelector('#xtarget');
+  const xfloat=document.querySelector('#xfloat');
+  const xbox=document.querySelector('#xbox');
+  const xTether=new Tether({
+    element:xfloat,target:xtarget,
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:'clippingParents',pin:true}]
+  });
+  const xArea=clientArea(xbox);
+  const xT=rect(xtarget),xF=rect(xfloat);
+  const xStyle=getComputedStyle(xbox);
+  // Y is clipped: the panel below the target crosses the clip edge and pins to it.
+  check('single-axis-clips-y',
+    near(xF.bottom,xArea.bottom)&&xfloat.classList.contains('tether-pinned-bottom'),
+    {xF,xT,xArea,overflowX:xStyle.overflowX,overflowY:xStyle.overflowY,
+      classes:xfloat.className});
+  // X is not clipped (overflow-x: visible): the panel keeps the target's left
+  // edge and extends past the box's right client edge.
+  check('single-axis-does-not-clip-visible-axis',
+    near(xF.left,xT.left)&&xF.right>xArea.right,
+    {xF,xT,xArea,classes:xfloat.className,overflowX:xStyle.overflowX});
+  push('single-axis-clipping',{box:xArea,target:xT,floating:xF,classes:xfloat.className});
+
+  // ---- 5. Oversized on an axis: settle on start edge, flag opposite side ----
+  const pinFloat=document.querySelector('#efloat');
+  const emptybox=document.querySelector('#emptybox');
+  const eTether=new Tether({
+    element:pinFloat,target:document.querySelector('#etarget'),
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:'clippingParents',attachment:'',pin:true}]
+  });
+  emptybox.style.height='12px'; // client height 4px, less than the 20px panel
+  eTether.position();
+  const emptyArea=clientArea(emptybox);
+  const pf=rect(pinFloat);
+  check('oversized-axis-starts-at-start-edge',near(pf.top,emptyArea.top),{pf,emptyArea});
+  check('oversized-axis-flags-opposite-side',
+    pinFloat.classList.contains('tether-pinned-top')&&
+    pinFloat.classList.contains('tether-out-of-bounds-bottom'),
+    {classes:pinFloat.className});
+  push('oversized-pin-and-out-of-bounds',{
+    box:emptyArea,floating:pf,classes:pinFloat.className,classMap:expectClassMap(pinFloat)
+  });
+
+  // ---- 6. Empty intersection: keep previous finite position, then recover ----
+  emptybox.style.width='0px';
+  const beforeEmpty=rect(pinFloat);
+  eTether.position();
+  const afterEmpty=rect(pinFloat);
+  check('empty-intersection-marks-and-keeps-position',
+    pinFloat.classList.contains('tether-clipping-empty')&&
+    afterEmpty.top===beforeEmpty.top&&afterEmpty.left===beforeEmpty.left,
+    {beforeEmpty,afterEmpty,classes:pinFloat.className});
+  push('empty-intersection',{
+    beforeEmpty,afterEmpty,classes:pinFloat.className,classMap:expectClassMap(pinFloat)
+  });
+
+  emptybox.style.width='120px';
+  emptybox.style.height='60px';
+  eTether.position();
+  const recovered=rect(pinFloat),recoveredArea=clientArea(emptybox);
+  check('recovery-removes-marker-and-repositions',
+    !pinFloat.classList.contains('tether-clipping-empty')&&
+    (recovered.top!==afterEmpty.top||recovered.left!==afterEmpty.left)&&
+    recovered.top>=recoveredArea.top&&recovered.bottom<=recoveredArea.bottom&&
+    recovered.left>=recoveredArea.left&&recovered.right<=recoveredArea.right,
+    {recovered,recoveredArea,afterEmpty,classes:pinFloat.className});
+  push('empty-intersection-recovery',{
+    recovered,recoveredArea,classes:pinFloat.className,classMap:expectClassMap(pinFloat)
+  });
+
+  // First positioning while empty must not write a position.
+  const freshFloat=document.querySelector('#freshfloat');
+  emptybox.style.width='0px';
+  const freshTether=new Tether({
+    element:freshFloat,target:document.querySelector('#etarget'),
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:'clippingParents',pin:true}]
+  });
+  check('first-position-empty-writes-no-position',
+    freshFloat.style.top===''&&freshFloat.style.left===''&&
+    freshFloat.style.position===''&&
+    freshFloat.classList.contains('tether-clipping-empty'),
+    {style:freshFloat.style.cssText,classes:freshFloat.className});
+  push('first-position-empty',{
+    style:freshFloat.style.cssText,classes:freshFloat.className,classMap:expectClassMap(freshFloat)
+  });
+  emptybox.style.width='120px';
+  freshTether.position();
+  check('first-position-empty-recovers',
+    !freshFloat.classList.contains('tether-clipping-empty')&&freshFloat.style.position==='absolute',
+    {style:freshFloat.style.cssText,classes:freshFloat.className});
+  freshTether.destroy();
+
+  // ---- 7. setOptions target switch replaces the clipping chain and listeners ----
+  const switchFloat=document.querySelector('#switchfloat');
+  const yTether=new Tether({
+    element:switchFloat,target:target,
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:'clippingParents',pin:true}]
+  });
+  const oldParents=yTether.clippingParents.slice();
+  const second=document.querySelector('#second');
+  const starget=document.querySelector('#starget');
+  yTether.setOptions({
+    element:switchFloat,target:starget,
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:'clippingParents',pin:true}]
+  });
+  const newParents=yTether.clippingParents.slice();
+  check('target-switch-replaces-clipping-chain',
+    newParents.some(p=>p.id==='second')&&newParents.every(p=>oldParents.indexOf(p)<0),
+    {old:oldParents.map(e=>e.id),fresh:newParents.map(e=>e.id)});
+
+  const beforeOldChainScroll=rect(switchFloat);
+  inner.scrollTop=60;
+  inner.dispatchEvent(new Event('scroll'));
+  const afterOldChainScroll=rect(switchFloat);
+  check('old-chain-no-longer-listens',
+    afterOldChainScroll.top===beforeOldChainScroll.top&&
+    afterOldChainScroll.left===beforeOldChainScroll.left,
+    {beforeOldChainScroll,afterOldChainScroll,innerScrollTop:inner.scrollTop});
+  push('target-switch-old-chain-ignored',{
+    old:oldParents.map(e=>e.id),fresh:newParents.map(e=>e.id),
+    innerScrollTop:inner.scrollTop,before:beforeOldChainScroll,after:afterOldChainScroll
+  });
+
+  second.scrollTop=10;
+  second.dispatchEvent(new Event('scroll'));
+  const afterNewChainScroll=rect(switchFloat);
+  check('new-chain-listens',
+    near(afterNewChainScroll.top,rect(starget).bottom)&&
+    near(afterNewChainScroll.left,rect(starget).left),
+    {afterNewChainScroll,starget:rect(starget)});
+  push('target-switch-new-chain-listens',{
+    secondScrollTop:second.scrollTop,floating:afterNewChainScroll,
+    target:rect(starget),classes:switchFloat.className
+  });
+
+  // ---- 8. disable / destroy stop listening, re-enable restores ----
+  yTether.disable();
+  const beforeDisabled=rect(switchFloat);
+  second.scrollTop=40;
+  second.dispatchEvent(new Event('scroll'));
+  const afterDisabled=rect(switchFloat);
+  check('disabled-ignores-old-chain',
+    afterDisabled.top===beforeDisabled.top&&afterDisabled.left===beforeDisabled.left,
+    {beforeDisabled,afterDisabled});
+  yTether.enable();
+  second.scrollTop=50;
+  second.dispatchEvent(new Event('scroll'));
+  const afterEnabled=rect(switchFloat);
+  check('reenable-restores-listening',near(afterEnabled.top,rect(starget).bottom),{afterEnabled});
+  push('disable-enable',{
+    beforeDisabled,afterDisabled,afterEnabled,secondScrollTop:second.scrollTop,
+    classes:switchFloat.className
+  });
+
+  yTether.destroy();
+  eTether.destroy();
+
+  // ---- 9. Existing modes unchanged: window and explicit element ----
+  const legacyFloat=document.querySelector('#float');
+  const legacy=new Tether({
+    element:legacyFloat,target:document.querySelector('#target'),
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:'window',pin:true}]
+  });
+  const lf=rect(legacyFloat),lt=rect(document.querySelector('#target'));
+  check('window-mode-keeps-attachment',near(lf.top,lt.bottom)&&near(lf.left,lt.left),{lf,lt});
+  push('legacy-window-mode',{floating:lf,target:lt});
+  legacy.setOptions({
+    element:legacyFloat,target:document.querySelector('#target'),
+    attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},
+    constraints:[{to:inner,pin:true}]
+  });
+  const lm=rect(legacyFloat);
+  check('explicit-element-mode-keeps-attachment',near(lm.top,lt.bottom),{lm});
+  push('legacy-explicit-element-mode',{floating:lm,innerClient:clientArea(inner)});
+  legacy.destroy();
+
+  // ---- 10. Ancestors were not auto-scrolled by Tether itself ----
+  const finalScroll=scrollPositions([inner,outer,xbox,second]);
+  check('no-auto-scroll-of-ancestors',
+    inner.scrollTop===60&&inner.scrollLeft===0&&outer.scrollTop===0&&outer.scrollLeft===0&&
+    xbox.scrollTop===0&&xbox.scrollLeft===0&&second.scrollTop===50&&second.scrollLeft===0,
+    {scroll:finalScroll});
+  push('ancestor-scroll-state',{scroll:finalScroll,page:[pageYOffset,pageXOffset]});
+
+  xTether.destroy();
+
+  document.querySelector('#result').textContent=JSON.stringify({ok:true,checks,observations});
+} catch(error) {
+  document.querySelector('#result').textContent=JSON.stringify({
+    ok:false,checks,observations,error:String(error.stack),sourceErrors,
+    scroll:scrollPositions(['#inner','#outer','#xbox','#second'].map(id=>document.querySelector(id))),
+    page:[pageYOffset,pageXOffset]
+  });
+}
+</script>

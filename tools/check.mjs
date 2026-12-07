@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {bundle} from './bundle.mjs';
 
@@ -30,11 +30,29 @@ const server = http.createServer((req, res) => {
     res.end(fs.readFileSync(name));
   } catch {res.writeHead(404).end();}
 });
-await new Promise((resolve, reject) => {server.once('error', reject); server.listen(0, '127.0.0.1', resolve);});
+let serverUrl;
+try {
+  await new Promise((resolve, reject) => {server.once('error', reject); server.listen(0, '127.0.0.1', resolve);});
+  serverUrl = `http://127.0.0.1:${server.address().port}`;
+} catch (error) {
+  if (error.code !== 'EPERM') throw error;
+  // Sandboxes without local port binding fall back to a self-contained file URL.
+  server.removeAllListeners('error');
+  serverUrl = null;
+}
+let fallbackDir;
+if (!serverUrl) {
+  fallbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-fixture-'));
+  const html = fs.readFileSync(path.join(root, fixture), 'utf8')
+    .replaceAll('src="/bundle.js"', 'src="./bundle.js"');
+  fs.writeFileSync(path.join(fallbackDir, 'index.html'), html);
+  fs.writeFileSync(path.join(fallbackDir, 'bundle.js'), bundle(root));
+  serverUrl = pathToFileURL(path.join(fallbackDir, 'index.html')).href;
+}
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-browser-'));
 let child;
 try {
-  const url = `http://127.0.0.1:${server.address().port}${fixture}`;
+  const url = serverUrl.startsWith('file:') ? serverUrl : `${serverUrl}${fixture}`;
   child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run',
     '--single-process', '--no-zygote', '--no-sandbox', '--in-process-gpu',
     '--disable-background-networking', '--disable-default-apps', '--no-proxy-server',
@@ -56,5 +74,6 @@ try {
 } finally {
   child?.kill();
   await new Promise(resolve => server.close(resolve));
+  if (fallbackDir) fs.rmSync(fallbackDir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
   fs.rmSync(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
 }

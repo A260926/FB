@@ -2,18 +2,99 @@
 
 const {
   getBounds,
+  isClippingOverflow,
   extend,
+  addClass,
+  removeClass,
   updateClasses,
   defer
 } = TetherBase.Utils;
 
 const BOUNDS_FORMAT = ['left', 'top', 'right', 'bottom'];
 
+const CLIPPING_MARKER = 'tether-clipping-empty';
+
+const AXES = ['x', 'y'];
+
+const AXIS_START = {x: 'Left', y: 'Top'};
+const AXIS_END = {x: 'Right', y: 'Bottom'};
+
+// Visible area contributed by each clipping ancestor, evaluated per axis:
+// auto, scroll, overlay, hidden and clip tighten the axis; visible does not.
+function tetherClippedByAxis(style, axis) {
+  // Prefer the per-axis computed value.  Only fall back to the shorthand when
+  // the browser does not compute overflowX/overflowY separately.
+  const longhand = style[axis === 'x' ? 'overflowX' : 'overflowY'];
+  if (typeof longhand === 'string' && longhand !== '') {
+    return isClippingOverflow(longhand);
+  }
+
+  return isClippingOverflow(style.overflow);
+}
+
+// Client area of a clipping ancestor in document coordinates: the clientLeft/
+// clientTop/clientWidth/clientHeight box, so borders and scrollbars (which are
+// excluded from clientWidth/clientHeight) are not part of the visible area.
+function getClientBounds(node) {
+  const bounds = getBounds(node);
+  const out = {
+    left: bounds.left + node.clientLeft,
+    top: bounds.top + node.clientTop
+  };
+
+  out.right = out.left + node.clientWidth;
+  out.bottom = out.top + node.clientHeight;
+
+  if (node.ownerDocument !== document) {
+    let win = node.ownerDocument.defaultView;
+    out.left += win.pageXOffset;
+    out.right += win.pageXOffset;
+    out.top += win.pageYOffset;
+    out.bottom += win.pageYOffset;
+  }
+
+  return out;
+}
+
+function getClippingRect(tether) {
+  const doc = tether.target.ownerDocument;
+  const win = doc.defaultView;
+
+  // Start from the layout viewport, in document coordinates.
+  const rect = {
+    left: win.pageXOffset,
+    top: win.pageYOffset,
+    right: win.pageXOffset + doc.documentElement.clientWidth,
+    bottom: win.pageYOffset + doc.documentElement.clientHeight
+  };
+
+  (tether.clippingParents || []).forEach(node => {
+    const style = getComputedStyle(node);
+    const bounds = getClientBounds(node);
+
+    AXES.forEach(axis => {
+      if (!tetherClippedByAxis(style, axis)) {
+        return;
+      }
+
+      const start = AXIS_START[axis].toLowerCase();
+      const end = AXIS_END[axis].toLowerCase();
+      rect[start] = Math.max(rect[start], bounds[start]);
+      rect[end] = Math.min(rect[end], bounds[end]);
+    });
+  });
+
+  return rect;
+}
+
 function getBoundingRect(tether, to) {
   if (to === 'scrollParent') {
     to = tether.scrollParents[0];
   } else if (to === 'window') {
     to = [pageXOffset, pageYOffset, innerWidth + pageXOffset, innerHeight + pageYOffset];
+  } else if (to === 'clippingParents') {
+    const rect = getClippingRect(tether);
+    return [rect.left, rect.top, rect.right, rect.bottom];
   }
 
   if (to === document) {
@@ -72,6 +153,8 @@ TetherBase.modules.push({
 
     const {height: targetHeight, width: targetWidth} = targetSize;
 
+    // tether-clipping-empty belongs to the element and is maintained outside of
+    // the deferred pinned/out-of-bounds class update.
     const allClasses = [this.getClass('pinned'), this.getClass('out-of-bounds')];
 
     this.options.constraints.forEach(constraint => {
@@ -95,7 +178,38 @@ TetherBase.modules.push({
     const tAttachment = extend({}, targetAttachment);
     const eAttachment = extend({}, this.attachment);
 
-    this.options.constraints.forEach(constraint => {
+    // A 'clippingParents' constraint is resolved once, before any flipping or
+    // pinning, so the several ancestors form a single visible area rather than
+    // one constraint per ancestor.
+    const clippingBounds = [];
+    let clippingEmpty = false;
+
+    this.options.constraints.forEach((constraint, i) => {
+      if (constraint.to !== 'clippingParents') {
+        return;
+      }
+
+      const bounds = getBoundingRect(this, 'clippingParents');
+      clippingBounds[i] = bounds;
+      if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) {
+        clippingEmpty = true;
+      }
+    });
+
+    if (clippingEmpty) {
+      // Nothing of the element can be visible.  Keep the previous finite
+      // position (or leave the element alone if it has never been positioned)
+      // and advertise the state instead of producing nonsense bounds.
+      // Returning false stops Tether before it moves the element.
+      addClass(this.element, CLIPPING_MARKER);
+      return false;
+    }
+
+    // A usable intersection, or a target without clipping ancestors, clears any
+    // empty marker left by an earlier configuration.
+    removeClass(this.element, CLIPPING_MARKER);
+
+    this.options.constraints.forEach((constraint, i) => {
       let {to, attachment, pin} = constraint;
 
       if (typeof attachment === 'undefined') {
@@ -109,7 +223,7 @@ TetherBase.modules.push({
         changeAttachX = changeAttachY = attachment;
       }
 
-      const bounds = getBoundingRect(this, to);
+      const bounds = clippingBounds[i] || getBoundingRect(this, to);
 
       if (changeAttachY === 'target' || changeAttachY === 'both') {
         if (top < bounds[1] && tAttachment.top === 'top') {
@@ -304,6 +418,42 @@ TetherBase.modules.push({
           pinned.push('right');
         } else {
           oob.push('right');
+        }
+      }
+
+      // When the element is larger than the space available on one axis, the
+      // ordinary checks can pin the far edge and slide the element past the
+      // opposite edge (pinning bottom to bounds[3] - height puts the top above
+      // bounds[1]).  If both sides of that axis may pin, settle on its start
+      // edge and keep the opposite side flagged as out of bounds.
+      if (to === 'clippingParents') {
+        const settleOversizedAxis = (capacity, size, start, end) => {
+          if (size <= capacity || pin.indexOf(start) < 0 || pin.indexOf(end) < 0) {
+            return false;
+          }
+
+          for (let i = pinned.length - 1; i >= 0; --i) {
+            if (pinned[i] === start || pinned[i] === end) {
+              pinned.splice(i, 1);
+            }
+          }
+          for (let i = oob.length - 1; i >= 0; --i) {
+            if (oob[i] === start || oob[i] === end) {
+              oob.splice(i, 1);
+            }
+          }
+
+          pinned.push(start);
+          oob.push(end);
+          return true;
+        };
+
+        if (settleOversizedAxis(bounds[3] - bounds[1], height, 'top', 'bottom')) {
+          top = bounds[1];
+        }
+
+        if (settleOversizedAxis(bounds[2] - bounds[0], width, 'left', 'right')) {
+          left = bounds[0];
         }
       }
 
