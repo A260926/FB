@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>定向纽结图平滑态工作台</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <h1>定向纽结图 · 平滑态工作台</h1>
+  <p class="note">
+    纯组合图编辑器（原生 SVG）。屏幕上的线条相交只是布线显示，<strong>不会</strong>自动成为交叉点；
+    交叉点只能显式添加。本工具不做照片识别、任意曲线成结识别或三维绳索模拟。
+  </p>
+</header>
+
+<main>
+<section class="editor-pane">
+  <div class="toolbar">
+    <button id="addCrossing" type="button">＋ 添加交叉点</button>
+    <button id="connectMode" type="button">🔗 连线模式：关</button>
+    <button id="deleteMode" type="button">✂ 删边模式：关</button>
+    <button id="undoEdge" type="button">↩ 撤销连线</button>
+    <label>自由圆 freeLoops
+      <input id="freeLoops" type="number" min="0" max="4" step="1" value="0" style="width:4em">
+    </label>
+    <button id="analyze" type="button">计算括号多项式</button>
+    <button id="loadSample" type="button">载入公开双交叉样例</button>
+    <button id="loadCurl" type="button">载入单扭转</button>
+  </div>
+
+  <div class="svg-wrap">
+    <svg id="canvas" viewBox="0 0 760 520" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#333"></path>
+        </marker>
+      </defs>
+      <g id="edgeLayer"></g>
+      <g id="smoothLayer"></g>
+      <g id="nodeLayer"></g>
+    </svg>
+  </div>
+
+  <div id="message" class="message" role="status"></div>
+
+  <div class="panels">
+    <div class="panel">
+      <h2>选中交叉点</h2>
+      <div id="inspector"><p class="muted">点击画布上的交叉点进行编辑；拖动可移动（坐标仅用于显示）。</p></div>
+    </div>
+    <div class="panel">
+      <h2>定向分量</h2>
+      <div id="components"><p class="muted">计算后列出每个定向分量，可整体反转方向。</p></div>
+    </div>
+    <div class="panel">
+      <h2>校验</h2>
+      <ul id="errors" class="errors"><li class="muted">尚未计算。</li></ul>
+    </div>
+  </div>
+</section>
+
+<section class="results-pane">
+  <div class="panel">
+    <h2>不变量结果</h2>
+    <div id="summary"><p class="muted">尚未计算。</p></div>
+  </div>
+
+  <div class="panel">
+    <h2>平滑态（点击某一态 → 沿闭环高亮）</h2>
+    <div class="state-controls">
+      <button id="selectAllA" type="button">选全 A 态</button>
+      <button id="clearState" type="button">取消高亮</button>
+      <span id="stateInfo" class="muted"></span>
+    </div>
+    <div class="table-scroll"><table id="statesTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="panel">
+    <h2>逐项合并（解释消去）</h2>
+    <div class="table-scroll"><table id="mergeTable"><thead></thead><tbody></tbody></table></div>
+    <p class="note">括号 = 全部 2<sup>n</sup> 个平滑态贡献之和；同指数系数相加，和为 0 的指数项被移除。</p>
+  </div>
+
+  <div class="panel">
+    <h2>保存版本到 Node 服务</h2>
+    <div class="toolbar">
+      <input id="graphName" type="text" placeholder="图名称（同名追加为新版本）" style="flex:1;min-width:12em">
+      <button id="saveGraph" type="button">保存当前图</button>
+      <button id="refreshSaved" type="button">刷新列表</button>
+    </div>
+    <div class="table-scroll"><table id="savedTable"><thead></thead><tbody></tbody></table></div>
+    <p class="note">保存时剥离画布坐标，绑定 SHA-256 端口拓扑哈希；同一名称再次保存即生成新版本。</p>
+  </div>
+</section>
+</main>
+
+<section class="compare">
+  <h2>两个已保存图并排比较</h2>
+  <p class="note">归一化多项式不同 ⇒ 两图不等价；归一化相同仅说明该不变量不能区分，<strong>不</strong>构成变形等价证明。</p>
+  <div class="compare-grid">
+    <div class="panel compare-slot" id="slotL"><h3>左图</h3><p class="muted">从已保存列表“载入到左图”。</p></div>
+    <div class="panel compare-slot" id="slotR"><h3>右图</h3><p class="muted">从已保存列表“载入到右图”。</p></div>
+  </div>
+  <div id="compareVerdict" class="verdict muted">尚未载入两侧。</div>
+</section>
+
+<footer>
+  <p class="note">
+    符号约定：端口 0 北 / 1 东 / 2 南 / 3 西，顺时针固定；over=0 偶数端口股在上，over=1 奇数端口股在上。
+    归一化 F(A)=(-A³)<sup>−w</sup>⟨D⟩；Jones 变量仅形式换元 A=t<sup>−1/4</sup>，分数指数不舍入。
+  </p>
+</footer>
+
+<script type="module" src="/app.mjs"></script>
+</body>
+</html>

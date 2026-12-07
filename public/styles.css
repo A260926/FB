@@ -1,0 +1,78 @@
+:root {
+  --bg: #f6f7fb;
+  --panel: #ffffff;
+  --line: #d7dbe6;
+  --ink: #1f2430;
+  --muted: #6b7280;
+  --accent: #2563eb;
+  --accent-soft: #dbeafe;
+  --warn: #b45309;
+  --err: #b91c1c;
+  --ok: #15803d;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+header, footer { padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--line); }
+footer { border-bottom: none; border-top: 1px solid var(--line); }
+h1 { margin: 0 0 6px; font-size: 20px; }
+h2 { margin: 0 0 10px; font-size: 15px; }
+h3 { margin: 0 0 8px; font-size: 14px; }
+.note { margin: 6px 0; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+main { display: grid; grid-template-columns: minmax(420px, 1.15fr) minmax(420px, 1fr); gap: 16px; padding: 16px 22px; }
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+.editor-pane, .results-pane { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button {
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 8px; padding: 6px 11px; font-size: 13px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.danger { color: var(--err); }
+input, select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.svg-wrap { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+svg { width: 100%; height: auto; display: block; touch-action: none; }
+.message { min-height: 20px; font-size: 13px; }
+.message.err { color: var(--err); }
+.message.ok { color: var(--ok); }
+.panels { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+@media (max-width: 720px) { .panels { grid-template-columns: 1fr; } }
+.muted { color: var(--muted); font-size: 12.5px; }
+.errors { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--err); }
+.errors li { margin: 3px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { border: 1px solid var(--line); padding: 5px 7px; text-align: left; white-space: nowrap; }
+th { background: #f1f4fa; position: sticky; top: 0; }
+.table-scroll { max-height: 300px; overflow: auto; }
+tr.state-row { cursor: pointer; }
+tr.state-row:hover { background: #f8fafc; }
+tr.state-row.selected { background: var(--accent-soft); }
+.poly { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; white-space: normal; }
+.loop-pill { display: inline-block; border-radius: 999px; padding: 1px 8px; margin: 1px 2px; font-size: 11.5px; color: #fff; }
+.compare { padding: 4px 22px 22px; }
+.compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 900px) { .compare-grid { grid-template-columns: 1fr; } }
+.verdict { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 13.5px; }
+.verdict.diff { border-color: var(--err); color: var(--err); }
+.verdict.same { border-color: var(--warn); color: var(--warn); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.port-btn { padding: 2px 7px; margin: 2px; border-radius: 6px; font-size: 12px; }
+.port-btn.in { background: var(--accent-soft); border-color: var(--accent); }
+.small { font-size: 11.5px; color: var(--muted); }
+svg .crossing-node { cursor: pointer; }
+svg .crossing-node.selected > circle.body { stroke: var(--accent); stroke-width: 3; }
+svg .port-dot { cursor: pointer; }
+svg .edge-line { stroke: #374151; stroke-width: 2.4; fill: none; }
+svg .edge-line.pending { stroke: var(--accent); stroke-dasharray: 6 4; }
+svg .edge-line.hl { stroke-width: 5; }
+svg .free-loop { stroke: #7c3aed; stroke-width: 2.2; fill: none; stroke-dasharray: 3 4; }
+svg text { font-size: 11px; fill: var(--muted); user-select: none; }
+svg .cid { font-size: 13px; font-weight: 700; fill: var(--ink); }
