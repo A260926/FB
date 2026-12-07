@@ -1,0 +1,8 @@
+{
+  "name": "typescript",
+  "version": "5.7.3",
+  "url": "https://registry.npmjs.org/typescript/-/typescript-5.7.3.tgz",
+  "archive_sha256": "80cfca1254bab8e81d639178e42d6406d856fba6e34cad60d1ab50ee6e5f7ebb",
+  "license": "Apache-2.0",
+  "use": "transpileModule only, no runtime dependencies"
+}

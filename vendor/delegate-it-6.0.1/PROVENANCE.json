@@ -1,0 +1,9 @@
+{
+  "name": "delegate-it",
+  "version": "6.0.1",
+  "url": "https://registry.npmjs.org/delegate-it/-/delegate-it-6.0.1.tgz",
+  "archive_sha256": "6ea5ae23af647d75bca8b90a2311a58e53e8839535c7a95647c49a3b625962ae",
+  "license": "MIT",
+  "runtime_dependencies": [],
+  "excluded_type_dependency": "typed-query-selector is erased from JavaScript; emitted .js imports are relative."
+}
