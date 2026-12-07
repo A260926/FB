@@ -1,0 +1,4 @@
+# Fixed runtime dependency sources are part of this seed.
+!vendor/
+!vendor/node_modules/
+!vendor/node_modules/**
