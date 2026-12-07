@@ -1,0 +1,3 @@
+package main
+import("fmt";"net/http";"net/http/httptest";"github.com/gorilla/mux")
+func main(){r:=mux.NewRouter();r.PathPrefix("/org/{org}").Subrouter().HandleFunc("/item/{id:[0-9]+}",func(w http.ResponseWriter,q *http.Request){fmt.Fprintf(w,"%s:%s",mux.Vars(q)["org"],mux.Vars(q)["id"])}).Methods("GET").Name("item");w:=httptest.NewRecorder();r.ServeHTTP(w,httptest.NewRequest("GET","http://example.test/org/a/item/12",nil));if w.Code!=200||w.Body.String()!="a:12"{panic("subrouter matching")};u,e:=r.Get("item").URL("org","b","id","3");if e!=nil||u.Path!="/org/b/item/3"{panic("URL builder")};fmt.Println("BASELINE case_ab6ba431 OK")}
