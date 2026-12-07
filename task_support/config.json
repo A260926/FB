@@ -1,0 +1,10 @@
+{
+  "groups": [
+    "planes",
+    "fragments",
+    "submission"
+  ],
+  "target": "checks/clipping.target.mjs",
+  "example": "examples/clipping.mjs",
+  "label": "CLIPPING"
+}
