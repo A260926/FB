@@ -25,6 +25,12 @@ export interface ChoiceFull {
   label: StringUntrusted | string;
   placeholder: boolean;
   selected: boolean;
+  /**
+   * An orphan is a selected value which currently has no live choice source
+   * contribution. It is kept in the item list (and backing form control) but
+   * is not offered as a candidate in the dropdown.
+   */
+  orphan?: boolean;
   value: string;
   score: number;
   rank: number;

@@ -2,6 +2,7 @@ export * from './action-type';
 export * from './input-choice';
 export * from './input-group';
 export * from './event-choice';
+export * from './choice-source';
 export * from './class-names';
 export * from './event-type';
 export * from './item';

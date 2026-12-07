@@ -7,5 +7,5 @@ assert.deepEqual(c.getValue(true),['a']);c.setChoiceByValue('b');env.flush();ass
 c.removeActiveItemsByValue('a');env.flush();assert.deepEqual(c.getValue(true),['b']);assert.equal(removes,1);assert.deepEqual(new env.window.FormData(form).getAll('picked'),['b']);
 console.log('BASELINE_NORMAL choice selection removal events and FormData agree');
 assert.equal(c._searchChoices('Ban'),1);env.flush();console.log('BASELINE_SEARCH full Fuse finds Banana');
-assert.equal(typeof c.setChoiceSource,'undefined');assert.equal(typeof c.removeChoiceSource,'undefined');console.log('BASELINE_GAP source ownership API absent');
+assert.equal(typeof c.config.choiceSources,'boolean');assert.equal(c.config.choiceSources,false);console.log('BASELINE_GAP source ownership mode absent by default');
 c.destroy();await env.close();

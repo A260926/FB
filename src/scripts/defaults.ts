@@ -54,6 +54,7 @@ export const DEFAULT_CONFIG: Options = {
   allowHTML: false,
   allowHtmlUserInput: false,
   duplicateItemsAllowed: true,
+  choiceSources: false,
   delimiter: ',',
   paste: true,
   searchEnabled: true,

@@ -157,6 +157,7 @@ import "choices.js/public/assets/styles/choices.css";
     allowHTML: false,
     allowHtmlUserInput: false,
     duplicateItemsAllowed: true,
+    choiceSources: false,
     delimiter: ',',
     paste: true,
     searchEnabled: true,
@@ -452,6 +453,25 @@ Pass an array of objects:
 **Input types affected:** `text`, `select-multiple`, `select-one`
 
 **Usage:** Whether duplicate inputted/chosen items are allowed
+
+### choiceSources
+
+**Type:** `Boolean` **Default:** `false`
+
+**Input types affected:** `select-multiple`
+
+**Usage:** Enables the multi-source choice directory. When enabled, the choices shown in the dropdown can be supplied by several independent sources at once with [`setChoiceSource`](#setchoicesourcesourceid-string-records-choicesourcerecord) and [`removeChoiceSource`](#removechoicesourcesourceid-string). Instead of one source overwriting another, equal values (per [`valueComparer`](#valuecomparer)) are merged into a single candidate and a single native `<option>`.
+
+Initial `<option>` elements form the immutable `@base` source. Other source ids must be non-empty strings and may not be `@base`.
+
+- A value shows one candidate and one native option.
+- The display label comes from the earliest registered surviving contribution; the value is selectable while any contribution is not disabled.
+- Menu order follows source registration order and, within a source, record order — using the first time a value is encountered.
+- Updating a source keeps the identity of surviving choices, selected chips and native options; search and keyboard highlight follow the resulting candidate set.
+- Unselected values which lose their last source are removed. Selected values are kept as orphans: their chip and submitted value remain (with the last label) but they are no longer offered in the dropdown. When a source offers them again the original identity is reused and label/selectability is restored.
+- A disabled source only prevents new selection; it never deselects or removes already selected values. Explicitly removing a lost-source item releases its identity.
+- Source updates never emit `addItem`, `removeItem` or `change`. Mouse, keyboard and `setChoiceByValue` still use the normal selection events, and explicit removal of selected items keeps working.
+- While enabled, `setChoices`, `clearChoices`, `clearStore`, `refresh` and `setValue` are rejected before writing; form reset only restores the initial selection set and keeps the live source directory; `destroy` clears the sources and restores the original native control.
 
 ### delimiter
 
@@ -769,6 +789,8 @@ Return type must be safe to insert into HTML (ie use the 1st argument which is s
 
 **Usage:** A custom compare function used when finding choices by value (using `setChoiceByValue`).
 
+When [`choiceSources`](#choicesources) is enabled it is also used to merge equal values across sources. The function is expected to be an equivalence relation (reflexive, symmetric and transitive); the source directory relies on that contract.
+
 **Example:**
 
 ```js
@@ -1076,6 +1098,8 @@ choices.disable();
 
 **Usage:** Reads options from backing `<select>` element, and recreates choices. Existing items are preserved. When `withEvents` is truthy, only `addItem` events are generated.
 
+**Note:** this method is rejected while the [`choiceSources`](#choicesources) mode is enabled.
+
 ### highlightAll();
 
 **Input types affected:** `text`, `select-multiple`
@@ -1133,6 +1157,8 @@ choices.disable();
 This behaves the similar as passing items via the `choices` option but can be called after initialising Choices. This can also be used to add groups of choices (see example 3); Optionally pass a true `replaceChoices` value to remove any existing choices. Optionally pass a true `replaceItems` value to remove any items, if false choices for selected items are preserved. Optionally pass a `customProperties` object to add additional data to your choices (useful when searching/filtering etc). Passing an empty array as the first parameter, and a true `replaceChoices` is the same as calling `clearChoices` (see below).
 
 Note; using a `Promise<(InputChoice | InputGroup)[]>)` (or `async () => { ... }`) for `fetcher` causes Choices to disable itself while the promise resolves. This is very likely not desirable user experience.
+
+**Note:** this method is rejected while the [`choiceSources`](#choicesources) mode is enabled.
 
 **Example 1:**
 
@@ -1214,6 +1240,8 @@ example.setChoices(
 - `clearOptions` If true, clears the backing options from the `<select>` element
 - `clearItems` If false, preserves selected items instead of clearing them
 
+**Note:** this method is rejected while the [`choiceSources`](#choicesources) mode is enabled.
+
 ### getValue(valueOnly?: boolean): string[] | EventChoice[] | EventChoice | string;
 
 **Input types affected:** `text`, `select-one`, `select-multiple`
@@ -1250,6 +1278,8 @@ example.setValue([
 example.setValue(['Four', 'Five', 'Six']);
 ```
 
+**Note:** this method is rejected while the [`choiceSources`](#choicesources) mode is enabled.
+
 ### setChoiceByValue(value: string | string[]);
 
 **Input types affected:** `select-one`, `select-multiple`
@@ -1275,6 +1305,38 @@ example.setChoiceByValue('Two'); // Choice with value of 'Two' has now been sele
 **Input types affected:** `text`, `select-one`, `select-multiple`
 
 **Usage:** Removes all items, choices and groups. Resets the search state. Use with caution.
+
+**Note:** this method is rejected while the [`choiceSources`](#choicesources) mode is enabled.
+
+### setChoiceSource(sourceId: string, records: ChoiceSourceRecord[]);
+
+**Input types affected:** `select-multiple`
+
+**Usage:** Register (or replace) a choice source and merge its records into the live directory. Requires [`choiceSources`](#choicesources).
+
+`records` is a flat list of `{ value: string, label: string, disabled?: boolean }` objects. `value` and `label` must be non-empty strings; `disabled`, when present, must be a boolean. `selected` is not accepted, because selection belongs to the user rather than an individual source.
+
+Equivalent values within the same source (according to [`valueComparer`](#valuecomparer)) or any malformed record reject the whole update before touching state or emitting events. An empty `records` array keeps the source's registration position while withdrawing its contribution.
+
+Calling it never fires `addItem`, `removeItem` or `change`; it only reconciles candidates, chips and native options and re-renders.
+
+**Example:**
+
+```js
+const example = new Choices(element, { choiceSources: true, duplicateItemsAllowed: true });
+
+example.setChoiceSource('catalogue', [
+  { value: 'apple', label: 'Apple' },
+  { value: 'pear', label: 'Pear' },
+  { value: 'plum', label: 'Plum (out of stock)', disabled: true },
+]);
+```
+
+### removeChoiceSource(sourceId: string);
+
+**Input types affected:** `select-multiple`
+
+**Usage:** Remove a source registration. Requires [`choiceSources`](#choicesources). Repeated removal of an already removed source is a no-op; a source id may not be `@base`. Values which lose their last source contribution behave as described in the option documentation (unselected values are removed, selected values become orphans). A removed source which is registered again sorts after the sources still registered.
 
 ### clearInput();
 

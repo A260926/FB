@@ -1,6 +1,6 @@
-import { activateChoices, addChoice, removeChoice, filterChoices } from './actions/choices';
+import { activateChoices, addChoice, removeChoice, filterChoices, replaceChoices } from './actions/choices';
 import { addGroup } from './actions/groups';
-import { addItem, highlightItem, removeItem } from './actions/items';
+import { addItem, highlightItem, removeItem, replaceItems } from './actions/items';
 import { Container, Dropdown, Input, List, WrappedInput, WrappedSelect } from './components';
 import { DEFAULT_CONFIG } from './defaults';
 import { InputChoice } from './interfaces/input-choice';
@@ -23,6 +23,7 @@ import {
   sortByRank,
   strToEl,
   unwrapStringForEscaped,
+  unwrapStringForRaw,
 } from './lib/utils';
 import Store from './store/store';
 import { coerceBool, mapInputToChoice } from './lib/choice-input';
@@ -30,8 +31,9 @@ import { ChoiceFull } from './interfaces/choice-full';
 import { GroupFull } from './interfaces/group-full';
 import { EventChoiceValueType, EventType, KeyCodeMap, PassedElementType, PassedElementTypes } from './interfaces';
 import { EventChoice } from './interfaces/event-choice';
+import { ChoiceSourceRecord } from './interfaces/choice-source';
 import { NoticeType, NoticeTypes, Templates } from './interfaces/templates';
-import { isHtmlInputElement, isHtmlSelectElement } from './lib/html-guard-statements';
+import { isHtmlInputElement, isHtmlOptgroup, isHtmlSelectElement } from './lib/html-guard-statements';
 import { Searcher } from './interfaces/search';
 import { getSearcher } from './search';
 // eslint-disable-next-line import/no-named-default
@@ -147,6 +149,36 @@ class Choices {
 
   _presetChoices: (ChoiceFull | GroupFull)[];
 
+  /** Ordered registry of externally supplied choice sources (`@base` is implicit). */
+  _choiceSources: Map<string, ChoiceSourceRecord[]> = new Map();
+
+  _choiceSourceMode: boolean = false;
+
+  /** Original `<option>` elements forming the immutable `@base` source. */
+  _baseOptionElements: HTMLOptionElement[] = [];
+
+  /** Generated native options owned by the source engine. */
+  _generatedSourceOptions: Set<HTMLOptionElement> = new Set();
+
+  /** Snapshot of initial base option selection/disabled state (for destroy). */
+  _baseInitialSelection: boolean[] = [];
+
+  _baseInitialDisabled: boolean[] = [];
+
+  _baseInitialLabels: string[] = [];
+
+  /** Suppresses the source-directory guard and rebuild while tearing down. */
+  _destroyingSources: boolean = false;
+
+  /** True while the initial preset choices are loaded before the first rebuild. */
+  _initialisingSource: boolean = false;
+
+  /** Highlight id carried across a directory rebuild. */
+  _pendingHighlightId?: number;
+
+  /** Set when a rebuild needs the highlight fallback to the first candidate. */
+  _pendingHighlightReset: boolean = false;
+
   _initialItems: string[];
 
   _searcher: Searcher<ChoiceFull>;
@@ -213,7 +245,19 @@ class Choices {
     this._isSelectOneElement = isSelectOne;
     this._isSelectMultipleElement = isSelectMultiple;
     this._isSelectElement = isSelectOne || isSelectMultiple;
+    if (config.choiceSources && !isSelectMultiple) {
+      throw new TypeError('choiceSources option can only be used with select-multiple inputs');
+    }
+    this._choiceSourceMode = !!config.choiceSources && isSelectMultiple;
+    if (this._choiceSourceMode) {
+      // Directory order follows source registration order, so sorting would
+      // otherwise reorder the merged candidates.
+      config.shouldSort = false;
+    }
     this._canAddUserChoices = (isText && config.addItems) || (isSelect && config.addChoices);
+    if (this._choiceSourceMode) {
+      this._canAddUserChoices = false;
+    }
 
     if (typeof config.renderSelectedChoices !== 'boolean') {
       config.renderSelectedChoices = config.renderSelectedChoices === 'always' || isSelectOne;
@@ -369,8 +413,16 @@ class Choices {
     this.passedElement.reveal();
     this.containerOuter.unwrap(this.passedElement.element);
 
-    this._store._listeners = []; // prevents select/input value being wiped
-    this.clearStore(false);
+    if (this._choiceSourceMode) {
+      this._destroyingSources = true;
+      this._store._listeners = []; // prevents select/input value being wiped
+      this.clearStore(false);
+      this._destroyChoiceSources();
+      this._destroyingSources = false;
+    } else {
+      this._store._listeners = []; // prevents select/input value being wiped
+      this.clearStore(false);
+    }
     this._stopSearch();
 
     this._templates = Choices.defaults.templates;
@@ -542,6 +594,7 @@ class Choices {
     }
 
     this._removeHighlightedChoices();
+    this._highlightPosition = 0;
 
     requestAnimationFrame(() => {
       this.dropdown.hide();
@@ -572,6 +625,7 @@ class Choices {
 
       return this;
     }
+    this._assertChoiceSourceMode('setValue');
 
     this._store.withTxn(() => {
       items.forEach((value: string | InputChoice) => {
@@ -607,6 +661,58 @@ class Choices {
 
     // @todo integrate with Store
     this._searcher.reset();
+
+    return this;
+  }
+
+  /**
+   * Register or replace a choice source and merge its records into the live
+   * choice directory. Requires the `choiceSources` option and a
+   * `select-multiple` input.
+   *
+   * The supplied records are validated as a whole before any state is touched.
+   * This method never emits `addItem`, `removeItem` or `change`; it only
+   * reconciles the directory and re-renders.
+   */
+  setChoiceSource(sourceId: string, records: ChoiceSourceRecord[]): this {
+    if (!this.initialisedOK) {
+      this._warnChoicesInitFailed('setChoiceSource');
+
+      return this;
+    }
+    this._assertChoiceSourceEnabled('setChoiceSource');
+    this._assertChoiceSourceId(sourceId);
+    if (!this._validateChoiceSourceRecords(records)) {
+      throw new TypeError('setChoiceSource received invalid records');
+    }
+
+    this._choiceSources.set(sourceId, records.map((record) => ({ ...record })));
+    this._rebuildChoiceDirectory();
+
+    return this;
+  }
+
+  /**
+   * Remove a source registration. Repeated removal of an unknown source is a
+   * no-op. The `@base` source (initial `<option>` elements) is immutable.
+   */
+  removeChoiceSource(sourceId: string): this {
+    if (!this.initialisedOK) {
+      this._warnChoicesInitFailed('removeChoiceSource');
+
+      return this;
+    }
+    this._assertChoiceSourceEnabled('removeChoiceSource');
+    this._assertChoiceSourceId(sourceId);
+    if (sourceId === '@base') {
+      throw new TypeError('The @base choice source can not be removed');
+    }
+    if (!this._choiceSources.has(sourceId)) {
+      return this;
+    }
+
+    this._choiceSources.delete(sourceId);
+    this._rebuildChoiceDirectory();
 
     return this;
   }
@@ -691,6 +797,7 @@ class Choices {
 
       return this as unknown as never;
     }
+    this._assertChoiceSourceMode('setChoices');
     if (!this._isSelectElement) {
       throw new TypeError(`setChoices can't be used with INPUT based Choices`);
     }
@@ -795,6 +902,7 @@ class Choices {
   }
 
   refresh(withEvents: boolean = false, selectFirstOption: boolean = false, deselectAll: boolean = false): this {
+    this._assertChoiceSourceMode('refresh');
     if (!this._isSelectElement) {
       if (!this.config.silent) {
         console.warn('refresh method can only be used on choices backed by a <select> element');
@@ -878,6 +986,7 @@ class Choices {
   }
 
   clearChoices(clearOptions: boolean = true, clearItems: boolean = false): this {
+    this._assertChoiceSourceMode('clearChoices');
     if (clearOptions) {
       if (clearItems) {
         this.passedElement.element.replaceChildren('');
@@ -905,6 +1014,7 @@ class Choices {
   }
 
   clearStore(clearOptions: boolean = true): this {
+    this._assertChoiceSourceMode('clearStore');
     this.clearChoices(clearOptions, true);
     this._stopSearch();
     this._lastAddedChoiceId = 0;
@@ -969,9 +1079,13 @@ class Choices {
     const renderLimit = isSearching ? config.searchResultLimit : config.renderChoiceLimit;
 
     if (this._isSelectElement) {
-      const backingOptions = activeChoices.filter((choice) => !choice.element);
-      if (backingOptions.length) {
-        (this.passedElement as WrappedSelect).addOptions(backingOptions);
+      // Source mode renders directly from the store; native options are kept in
+      // sync by the directory engine, so do not append duplicates here.
+      if (!this._choiceSourceMode) {
+        const backingOptions = activeChoices.filter((choice) => !choice.element);
+        if (backingOptions.length) {
+          (this.passedElement as WrappedSelect).addOptions(backingOptions);
+        }
       }
     }
 
@@ -1369,7 +1483,30 @@ class Choices {
       if (choicesFromOptions) {
         this._presetChoices.push(...choicesFromOptions);
       }
+      if (this._choiceSourceMode) {
+        // In source mode only the initial HTML options form the @base source;
+        // configured `choices` and optgroup nesting do not participate. The
+        // base source is flat and immutable.
+        const wrapped = this.passedElement as WrappedSelect;
+        this._baseOptionElements = Array.from(
+          this.passedElement.element.querySelectorAll<HTMLOptionElement>('option'),
+        );
+        const baseChoices = this._baseOptionElements.map((option) => wrapped._optionToChoice(option));
+        this._presetChoices = baseChoices;
+        this._baseInitialSelection = this._baseOptionElements.map((option) => !!option.selected);
+        this._baseInitialDisabled = this._baseOptionElements.map((option) => !!option.disabled);
+        this._baseInitialLabels = this._baseOptionElements.map((option) => option.textContent || '');
+      }
     }
+  }
+
+  get _baseSourceRecords(): { value: string; label: string; disabled: boolean; element: HTMLOptionElement }[] {
+    return this._baseOptionElements.map((element) => ({
+      value: element.value,
+      label: element.label,
+      disabled: !!element.disabled,
+      element,
+    }));
   }
 
   _handleLoadingState(setLoading = true): void {
@@ -2042,6 +2179,38 @@ class Choices {
   }
 
   _onFormReset(): void {
+    if (this._choiceSourceMode) {
+      // Form reset only restores the initial selection set; the live source
+      // directory is left untouched.
+      this._store.withTxn(() => {
+        this.clearInput();
+        this.hideDropdown();
+
+        const target = this._initialItems;
+        // Deselect anything which is not part of the initial selection set.
+        this._store.items
+          .filter((item) => !target.some((value) => this.config.valueComparer(item.value, value)))
+          .forEach((item) => this._removeItemSilently(item));
+
+        target.forEach((value) => {
+          if (this._store.items.some((item) => this.config.valueComparer(item.value, value))) {
+            return;
+          }
+          // Reset restores the initial selection even if the source now marks
+          // that value disabled, matching the native form reset behaviour.
+          const choice = this._store.choices.find((candidate) => this.config.valueComparer(candidate.value, value));
+          if (choice) {
+            this._addItem(choice, false);
+          }
+        });
+        this.unhighlightAll();
+      });
+      this._searcher.reset();
+      this._syncSourceState();
+
+      return;
+    }
+
     this._store.withTxn(() => {
       this.clearInput();
       this.hideDropdown();
@@ -2082,15 +2251,35 @@ class Choices {
 
   _highlightChoice(el: HTMLElement | null = null): void {
     const choices = Array.from(this.dropdown.element.querySelectorAll<HTMLElement>(selectableChoiceIdentifier));
+    const { highlightedState } = this.config.classNames;
 
     if (!choices.length) {
+      // Do not leave aria-activedescendant pointing at an element which no
+      // longer exists in the (rebuild) candidate list.
+      this._removeHighlightedChoices();
+      this._highlightPosition = 0;
+      if (this.dropdown.isActive) {
+        this.input.removeActiveDescendant();
+        this.containerOuter.removeActiveDescendant();
+      }
+
       return;
     }
 
     let passedEl = el;
-    const { highlightedState } = this.config.classNames;
 
     this._removeHighlightedChoices();
+
+    // After a source update, keep the highlight on the same value when it is
+    // still selectable, otherwise fall back to the first candidate in the new
+    // order.
+    if (!passedEl && this._pendingHighlightId !== undefined) {
+      const pendingId = this._pendingHighlightId;
+      this._pendingHighlightId = undefined;
+      passedEl = choices.find((choice) => parseDataSetId(choice) === pendingId) || null;
+      this._highlightPosition = 0;
+    }
+    this._pendingHighlightId = undefined;
 
     if (passedEl) {
       this._highlightPosition = choices.indexOf(passedEl);
@@ -2115,12 +2304,15 @@ class Choices {
       el: passedEl,
     });
 
-    if (this.dropdown.isActive) {
-      // IE11 ignores aria-label and blocks virtual keyboard
-      // if aria-activedescendant is set without a dropdown
-      this.input.setActiveDescendant(passedEl.id);
-      this.containerOuter.setActiveDescendant(passedEl.id);
-    }
+    const reapplyHighlight = (): void => {
+      if (this.dropdown.isActive && passedEl.id) {
+        // IE11 ignores aria-label and blocks virtual keyboard
+        // if aria-activedescendant is set without a dropdown
+        this.input.setActiveDescendant(passedEl.id);
+        this.containerOuter.setActiveDescendant(passedEl.id);
+      }
+    };
+    reapplyHighlight();
   }
 
   _addItem(item: ChoiceFull, withEvents: boolean = true, userTriggered = false): void {
@@ -2149,7 +2341,9 @@ class Choices {
       return;
     }
 
+    this._releaseSourceItem(item);
     this._store.dispatch(removeItem(item));
+    this._syncSourceItemOption(item);
     const notice = this._notice;
     if (notice && notice.type === NoticeTypes.noChoices) {
       this._clearNotice();
@@ -2158,7 +2352,62 @@ class Choices {
     this.passedElement.triggerEvent(EventType.removeItem, getChoiceForOutput(item));
   }
 
+  /**
+   * Release the identity of a lost-source orphan (chip and native option) when
+   * the user removes it explicitly.
+   */
+  _releaseSourceItem(item: ChoiceFull): void {
+    if (!this._choiceSourceMode || !item.orphan) {
+      return;
+    }
+    const element = item.element as HTMLOptionElement | undefined;
+    if (element && element.tagName === 'OPTION') {
+      element.remove();
+      this._generatedSourceOptions.delete(element);
+    }
+    item.element = undefined;
+  }
+
+  /**
+   * Mirror a source-mode item's selection and disabled state onto its native
+   * option. Called after selection changes happen outside the directory engine.
+   */
+  _syncSourceItemOption(item: ChoiceFull): void {
+    if (!this._choiceSourceMode) {
+      return;
+    }
+    const element = item.element as HTMLOptionElement | undefined;
+    if (!element || element.tagName !== 'OPTION') {
+      return;
+    }
+    const option = element;
+    option.selected = item.selected;
+    option.disabled = item.orphan ? false : item.disabled && !item.selected;
+    if (item.selected) {
+      option.setAttribute('selected', '');
+    } else {
+      option.removeAttribute('selected');
+    }
+  }
+
+  /**
+   * Remove an item without emitting selection events. Used by form reset which
+   * restores state rather than performing a user removal.
+   */
+  _removeItemSilently(item: ChoiceFull): void {
+    if (!item.id) {
+      return;
+    }
+
+    this._releaseSourceItem(item);
+    this._store.dispatch(removeItem(item));
+    this._syncSourceItemOption(item);
+  }
+
   _addChoice(choice: ChoiceFull, withEvents: boolean = true, userTriggered = false): void {
+    if (this._choiceSourceMode && !this._initialisingSource) {
+      throw new TypeError('Choices can not be added directly while choiceSources is enabled');
+    }
     if (choice.id) {
       throw new TypeError('Can not re-add a choice which has already been added');
     }
@@ -2323,6 +2572,7 @@ class Choices {
   }
 
   _initStore(): void {
+    this._initialisingSource = true;
     this._store.subscribe(this._render).withTxn(() => {
       this._addPredefinedChoices(
         this._presetChoices,
@@ -2330,6 +2580,10 @@ class Choices {
         false,
       );
     });
+    this._initialisingSource = false;
+    if (this._choiceSourceMode) {
+      this._rebuildChoiceDirectory();
+    }
 
     if (!this._store.choices.length || (this._isSelectOneElement && this._hasNonChoicePlaceholder)) {
       this._render();
@@ -2405,6 +2659,476 @@ class Choices {
     return null;
   }
 
+  /**
+   * Refresh the contents of an existing dropdown candidate element while
+   * keeping its identity, so label/disabled changes show up without churn.
+   */
+  _refreshChoiceElement(choice: ChoiceFull): void {
+    const element = choice.choiceEl as HTMLElement;
+    const fresh = this._templates.choice(this.config, choice, this.config.itemSelectText, undefined);
+    Array.from(element.attributes).forEach((attribute) => element.removeAttribute(attribute.name));
+    Array.from(fresh.attributes).forEach((attribute) => element.setAttribute(attribute.name, attribute.value));
+    element.replaceChildren(...Array.from(fresh.childNodes));
+    choice.choiceEl = element;
+  }
+
+  /**
+   * Refresh the contents of an existing selected chip while keeping its identity.
+   */
+  _refreshItemElement(item: ChoiceFull): void {
+    const element = item.itemEl as HTMLElement;
+    const fresh = this._templates.item(this.config, item, this.config.removeItemButton);
+    Array.from(element.attributes).forEach((attribute) => element.removeAttribute(attribute.name));
+    Array.from(fresh.attributes).forEach((attribute) => element.setAttribute(attribute.name, attribute.value));
+    element.replaceChildren(...Array.from(fresh.childNodes));
+    item.itemEl = element;
+  }
+
+  _assertChoiceSourceEnabled(caller: string): void {
+    if (!this._choiceSourceMode) {
+      throw new TypeError(`${caller} requires the choiceSources option on a select-multiple input`);
+    }
+  }
+
+  _assertChoiceSourceMode(caller: string): void {
+    if (this._choiceSourceMode && !this._destroyingSources) {
+      throw new TypeError(`${caller} is not available while choiceSources is enabled`);
+    }
+  }
+
+  _assertChoiceSourceId(sourceId: string): void {
+    if (typeof sourceId !== 'string' || !sourceId) {
+      throw new TypeError('Choice source id must be a non-empty string');
+    }
+    if (sourceId === '@base') {
+      throw new TypeError('The @base choice source can not be modified');
+    }
+  }
+
+  /**
+   * Validate a whole source payload before the directory is touched. Only flat
+   * `{ value, label, disabled? }` records with non-empty string value/label and
+   * an optional boolean disabled flag are accepted. Equivalent values within
+   * one source (according to `valueComparer`) reject the whole update.
+   */
+  _validateChoiceSourceRecords(records: ChoiceSourceRecord[]): boolean {
+    if (!Array.isArray(records)) {
+      throw new TypeError('setChoiceSource requires an array of records');
+    }
+
+    const seenValues: string[] = [];
+    records.forEach((record) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) {
+        throw new TypeError('setChoiceSource records must be plain objects');
+      }
+
+      const keys = Object.keys(record);
+      const allowedKeys = ['value', 'label', 'disabled'];
+      if (keys.some((key) => allowedKeys.indexOf(key) < 0)) {
+        throw new TypeError(`setChoiceSource records may only contain ${allowedKeys.join(', ')}`);
+      }
+
+      if (typeof record.value !== 'string' || !record.value) {
+        throw new TypeError('setChoiceSource record value must be a non-empty string');
+      }
+      if (typeof record.label !== 'string' || !record.label) {
+        throw new TypeError('setChoiceSource record label must be a non-empty string');
+      }
+      if ('disabled' in record && typeof record.disabled !== 'boolean') {
+        throw new TypeError('setChoiceSource record disabled must be a boolean when present');
+      }
+
+      if (seenValues.some((value) => this.config.valueComparer(value, record.value))) {
+        throw new TypeError('setChoiceSource records must not contain equivalent values');
+      }
+      seenValues.push(record.value);
+    });
+
+    return true;
+  }
+
+  _createSourceChoice(value: string, label: ChoiceFull['label'], disabled: boolean): ChoiceFull {
+    this._lastAddedChoiceId++;
+    const choice: ChoiceFull = {
+      id: this._lastAddedChoiceId,
+      group: null,
+      score: 0,
+      rank: 0,
+      value,
+      label,
+      active: true,
+      selected: false,
+      disabled,
+      placeholder: false,
+      highlighted: false,
+    };
+    choice.elementId = `${this._baseId}-${this._idNames.itemChoice}-${choice.id}`;
+
+    return choice;
+  }
+
+  /**
+   * Reconcile the choice directory with the registered sources.
+   *
+   * A single merged entry is produced for every equivalence class of values
+   * (as defined by `valueComparer`). Directory order follows the first time a
+   * value is encountered scanning sources in registration order and records in
+   * record order. Choice, native option and item (chip) identities are reused
+   * when their value class survives the update.
+   */
+  _rebuildChoiceDirectory(): void {
+    if (!this._choiceSourceMode) {
+      return;
+    }
+
+    const entries: {
+      sourceOrder: number;
+      recordOrder: number;
+      sourceId: string;
+      value: string;
+      label: ChoiceFull['label'];
+      disabled: boolean;
+      element?: HTMLOptionElement;
+    }[] = [];
+
+    this._baseSourceRecords.forEach((record, index) => {
+      entries.push({
+        sourceOrder: 0,
+        recordOrder: index,
+        sourceId: '@base',
+        value: record.value,
+        label: record.label,
+        disabled: !!record.disabled,
+        element: record.element,
+      });
+    });
+
+    let sourceOrder = 1;
+    this._choiceSources.forEach((records, sourceId) => {
+      records.forEach((record, index) => {
+        entries.push({
+          sourceOrder,
+          recordOrder: index,
+          sourceId,
+          value: record.value,
+          label: record.label,
+          disabled: !!record.disabled,
+        });
+      });
+      sourceOrder++;
+    });
+
+    const groups: {
+      value: string;
+      label: ChoiceFull['label'];
+      disabled: boolean;
+      element?: HTMLOptionElement;
+      contributions: (typeof entries)[number][];
+    }[] = [];
+
+    entries.forEach((entry) => {
+      let group = groups.find((candidate) => this.config.valueComparer(candidate.value, entry.value));
+      if (!group) {
+        group = {
+          value: entry.value,
+          label: entry.label,
+          disabled: entry.disabled,
+          element: entry.element,
+          contributions: [],
+        };
+        groups.push(group);
+      }
+      group.contributions.push(entry);
+      group.disabled = group.contributions.every((contribution) => contribution.disabled);
+      if (!group.element && entry.element) {
+        group.element = entry.element;
+      }
+    });
+
+    const oldChoices = this._store.choices;
+    const oldItems = this._store.items;
+    const priorEntities = oldChoices;
+    const usedPrior = new Set<ChoiceFull>();
+    const orphansByValue: ChoiceFull[] = oldItems.filter(
+      (item) => !oldChoices.some((choice) => choice.id === item.id),
+    );
+
+    // Reuse the previous entity (and therefore the previous public value) when
+    // its equivalence class survives, so identities stay stable across updates.
+    groups.forEach((group) => {
+      const prior = priorEntities.find(
+        (entity) => !usedPrior.has(entity) && this.config.valueComparer(entity.value, group.value),
+      );
+      if (prior) {
+        usedPrior.add(prior);
+        group.value = prior.value;
+        (group as { prior?: ChoiceFull }).prior = prior;
+
+        return;
+      }
+      // A returning source revives the orphan identity for the same value.
+      const orphan = orphansByValue.find(
+        (item) => !usedPrior.has(item) && this.config.valueComparer(item.value, group.value),
+      );
+      if (orphan) {
+        usedPrior.add(orphan);
+        group.value = orphan.value;
+        (group as { prior?: ChoiceFull }).prior = orphan;
+      }
+    });
+
+    const nextChoices: ChoiceFull[] = [];
+    groups.forEach((group) => {
+      const prior = (group as { prior?: ChoiceFull }).prior;
+      const choice = prior || this._createSourceChoice(group.value, group.label, group.disabled);
+      choice.value = group.value;
+      choice.label = group.label;
+      choice.disabled = group.disabled;
+      choice.active = true;
+      choice.orphan = false;
+      choice.placeholder = false;
+      choice.score = 0;
+      choice.rank = 0;
+      nextChoices.push(choice);
+    });
+
+    // Orphaned values: still selected, but no longer offered by any source.
+    // They no longer own a choice, only a chip and native option identity.
+    const nextItems: ChoiceFull[] = [];
+    oldItems.forEach((item) => {
+      const surviving = nextChoices.find((choice) => choice === item);
+      if (surviving) {
+        surviving.selected = true;
+        surviving.orphan = false;
+        nextItems.push(surviving);
+
+        return;
+      }
+
+      item.selected = true;
+      item.active = false;
+      item.score = 0;
+      item.rank = 0;
+      nextItems.push(item);
+    });
+    nextItems.forEach((item) => {
+      item.orphan = !nextChoices.some((choice) => choice === item);
+    });
+
+    // Each value class shows exactly one native option in directory order.
+    const plannedPlacements: HTMLOptionElement[] = [];
+    nextChoices.forEach((choice) => {
+      const group = groups.find((candidate) => this.config.valueComparer(candidate.value, choice.value));
+      const current = choice.element as HTMLOptionElement | undefined;
+      let element: HTMLOptionElement | undefined = current && current.tagName === 'OPTION' ? current : undefined;
+      if (!element) {
+        element = group ? group.element : undefined;
+      }
+      if (!element) {
+        element = this._templates.option(choice);
+        this._generatedSourceOptions.add(element);
+        plannedPlacements.push(element);
+      }
+      choice.element = element;
+    });
+    plannedPlacements.forEach((option) => this.passedElement.element.appendChild(option));
+
+    // Orphans keep a native option so their value is still submitted through
+    // the backing form control, even though they are not dropdown candidates.
+    nextItems.forEach((item) => {
+      if (item.orphan) {
+        item.element = this._ensureOrphanOption(item);
+      }
+    });
+
+    // A returning source revives the orphan's chip and native option identity.
+    nextChoices.forEach((choice) => {
+      const orphan = nextItems.find(
+        (item) => item.orphan && item !== choice && this.config.valueComparer(item.value, choice.value),
+      );
+      if (orphan) {
+        nextItems.splice(nextItems.indexOf(orphan), 1);
+        orphan.orphan = false;
+        orphan.selected = false;
+        orphan.active = false;
+        const orphanElement = orphan.element as HTMLOptionElement | undefined;
+        if (orphanElement && orphanElement.tagName === 'OPTION') {
+          choice.element = orphanElement;
+          this._generatedSourceOptions.delete(orphanElement);
+          this._generatedSourceOptions.add(orphanElement);
+        }
+      }
+    });
+
+    // Remove generated options which are no longer needed.
+    const usedElements = new Set<Element>();
+    nextChoices.concat(nextItems).forEach((entity) => {
+      if (entity.element) {
+        usedElements.add(entity.element);
+      }
+    });
+    this._generatedSourceOptions.forEach((element) => {
+      if (!usedElements.has(element)) {
+        element.remove();
+        this._generatedSourceOptions.delete(element);
+      }
+    });
+    // Keep generated native options in directory order behind the original
+    // `@base` options, so the backing select mirrors the candidate order.
+    nextChoices.forEach((choice) => {
+      const element = choice.element;
+      if (element && !isHtmlOptgroup(element) && this._generatedSourceOptions.has(element as HTMLOptionElement)) {
+        const option = element as HTMLOptionElement;
+        option.value = choice.value;
+        option.textContent = unwrapStringForRaw(choice.label);
+        option.disabled = choice.disabled && !choice.selected;
+        this.passedElement.element.appendChild(option);
+      }
+    });
+
+    const syncOption = (entity: ChoiceFull): void => {
+      const element = entity.element;
+      if (!element || isHtmlOptgroup(element)) {
+        return;
+      }
+      const option = element as HTMLOptionElement;
+      option.value = entity.value;
+      option.textContent = unwrapStringForRaw(entity.label);
+      // Disabled only blocks new selection; a selected value stays submittable.
+      option.disabled = entity.disabled && !entity.selected && !entity.orphan;
+      option.selected = entity.selected;
+      if (entity.selected) {
+        option.setAttribute('selected', '');
+      } else {
+        option.removeAttribute('selected');
+      }
+    };
+    nextChoices.forEach(syncOption);
+    nextItems.forEach(syncOption);
+
+    // Remember which candidate was highlighted in the dropdown (DOM highlight
+    // is separate from selected-item highlighting) so it can be kept when its
+    // value class survives, or otherwise replaced by the first candidate.
+    const highlightedEl = this.choiceList.element.querySelector<HTMLElement>(
+      getClassNamesSelector(this.config.classNames.highlightedState),
+    );
+    // When the dropdown is closed, any DOM highlight belongs to the old
+    // candidate list. Clear it and its active descendant now; the next open
+    // starts from the first candidate of the new order.
+    const activeDescendant =
+      this.input.element.getAttribute('aria-activedescendant') ||
+      this.containerOuter.element.getAttribute('aria-activedescendant');
+    if (activeDescendant) {
+      const orphanedHighlight = this.choiceList.element.querySelector<HTMLElement>(`[id="${activeDescendant}"]`);
+      if (orphanedHighlight) {
+        removeClassesFromElement(orphanedHighlight, this.config.classNames.highlightedState);
+        orphanedHighlight.setAttribute('aria-selected', 'false');
+      }
+      this.input.removeActiveDescendant();
+      this.containerOuter.removeActiveDescendant();
+    }
+    this._pendingHighlightId = highlightedEl ? parseDataSetId(highlightedEl) : undefined;
+    this._pendingHighlightReset = !!this.dropdown.isActive;
+
+    // Reconcile in a single transaction so listeners see one state update.
+    this._store.withTxn(() => {
+      this._store.dispatch(replaceChoices(nextChoices));
+      this._store.dispatch(replaceItems(nextItems));
+    });
+
+    // Refresh surviving candidate/chip contents in place so labels and disabled
+    // styling follow the source update without breaking element identity.
+    nextChoices.forEach((choice) => {
+      if (choice.choiceEl && choice.choiceEl.parentElement) {
+        this._refreshChoiceElement(choice);
+      }
+    });
+    nextItems.forEach((item) => {
+      if (item.itemEl && item.itemEl.parentElement) {
+        this._refreshItemElement(item);
+      }
+    });
+
+    this._searcher.reset();
+    if (this._isSearching) {
+      const searchValue = this.input.value;
+      this._currentValue = '';
+      this._highlightPosition = 0;
+      if (searchValue) {
+        this._searchChoices(searchValue);
+      }
+    }
+    if (this._pendingHighlightReset) {
+      this._pendingHighlightReset = false;
+      this._highlightChoice();
+    }
+  }
+
+  /**
+   * Keep native option selection/disabled flags in sync after non-directory
+   * updates such as a form reset.
+   */
+  _syncSourceState(): void {
+    if (!this._choiceSourceMode) {
+      return;
+    }
+    const syncOption = (entity: ChoiceFull): void => {
+      const element = entity.element;
+      if (!element || isHtmlOptgroup(element)) {
+        return;
+      }
+      const option = element as HTMLOptionElement;
+      option.selected = entity.selected;
+      option.disabled = entity.disabled && !entity.selected;
+      if (entity.selected) {
+        option.setAttribute('selected', '');
+      } else {
+        option.removeAttribute('selected');
+      }
+    };
+    this._store.choices.forEach(syncOption);
+    this._store.items.filter((item) => item.orphan).forEach(syncOption);
+  }
+
+  _destroyChoiceSources(): void {
+    this._generatedSourceOptions.forEach((element) => {
+      element.remove();
+    });
+    this._generatedSourceOptions.clear();
+
+    // Restore the backing select to its original selection for original options.
+    this._baseOptionElements.forEach((option, index) => {
+      const initial = this._baseInitialSelection[index];
+      option.selected = !!initial;
+      option.disabled = this._baseInitialDisabled[index];
+      option.textContent = this._baseInitialLabels[index];
+      if (initial) {
+        option.setAttribute('selected', '');
+      } else {
+        option.removeAttribute('selected');
+      }
+    });
+
+    this._choiceSources.clear();
+  }
+
+  _ensureOrphanOption(orphan: ChoiceFull): HTMLOptionElement {
+    // Orphans keep a native option so their value is still submitted through
+    // the backing form control, even though they are not dropdown candidates.
+    let option = orphan.element && !isHtmlOptgroup(orphan.element) ? (orphan.element as HTMLOptionElement) : undefined;
+    if (!option) {
+      option = this._templates.option(orphan);
+      this._generatedSourceOptions.add(option);
+      this.passedElement.element.appendChild(option);
+    }
+    option.value = orphan.value;
+    option.textContent = unwrapStringForRaw(orphan.label);
+    option.disabled = false;
+    option.selected = true;
+    option.setAttribute('selected', '');
+
+    return option;
+  }
   _warnChoicesInitFailed(caller: string): void {
     if (this.config.silent) {
       return;

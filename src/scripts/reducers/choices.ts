@@ -19,6 +19,11 @@ export default function choices(s: StateType, action: ActionTypes, context?: Opt
       break;
     }
 
+    case ActionType.REPLACE_CHOICES: {
+      state = action.choices;
+      break;
+    }
+
     case ActionType.REMOVE_CHOICE: {
       action.choice.choiceEl = undefined;
 
@@ -44,7 +49,11 @@ export default function choices(s: StateType, action: ActionTypes, context?: Opt
 
       state.forEach((choice) => {
         const result = scoreLookup[choice.id];
-        if (result !== undefined) {
+        if (choice.orphan) {
+          choice.score = 0;
+          choice.rank = 0;
+          choice.active = false;
+        } else if (result !== undefined) {
           choice.score = result.score;
           choice.rank = result.rank;
           choice.active = true;
@@ -63,7 +72,7 @@ export default function choices(s: StateType, action: ActionTypes, context?: Opt
 
     case ActionType.ACTIVATE_CHOICES: {
       state.forEach((choice) => {
-        choice.active = action.active;
+        choice.active = choice.orphan ? false : action.active;
         if (context && context.appendGroupInSearch) {
           choice.choiceEl = undefined;
         }

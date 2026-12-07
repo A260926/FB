@@ -5,6 +5,7 @@ import { AnyAction } from '../interfaces/store';
 
 export type ChoiceActions =
   | AddChoiceAction
+  | ReplaceChoicesAction
   | RemoveChoiceAction
   | FilterChoicesAction
   | ActivateChoicesAction
@@ -12,6 +13,14 @@ export type ChoiceActions =
 
 export interface AddChoiceAction extends AnyAction<typeof ActionType.ADD_CHOICE> {
   choice: ChoiceFull;
+}
+
+/**
+ * Internal action used by the choice-source directory to reconcile the whole
+ * choice list without emitting selection events.
+ */
+export interface ReplaceChoicesAction extends AnyAction<typeof ActionType.REPLACE_CHOICES> {
+  choices: ChoiceFull[];
 }
 
 export interface RemoveChoiceAction extends AnyAction<typeof ActionType.REMOVE_CHOICE> {
@@ -34,6 +43,11 @@ export interface ClearChoicesAction extends AnyAction<typeof ActionType.CLEAR_CH
 export const addChoice = (choice: ChoiceFull): AddChoiceAction => ({
   type: ActionType.ADD_CHOICE,
   choice,
+});
+
+export const replaceChoices = (choices: ChoiceFull[]): ReplaceChoicesAction => ({
+  type: ActionType.REPLACE_CHOICES,
+  choices,
 });
 
 export const removeChoice = (choice: ChoiceFull): RemoveChoiceAction => ({

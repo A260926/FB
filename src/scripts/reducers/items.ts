@@ -35,6 +35,11 @@ export default function items(s: StateType, action: ActionTypes, context?: Optio
       break;
     }
 
+    case ActionType.REPLACE_ITEMS: {
+      state = action.items;
+      break;
+    }
+
     case ActionType.REMOVE_ITEM: {
       action.item.selected = false;
       const el = action.item.element as HTMLOptionElement | undefined;

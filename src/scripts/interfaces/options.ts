@@ -286,6 +286,24 @@ export interface Options {
   duplicateItemsAllowed: boolean;
 
   /**
+   * Enables the multi-source choice directory for `select-multiple` inputs.
+   *
+   * When enabled, choices can be supplied by several independent sources through
+   * `setChoiceSource(sourceId, records)` and `removeChoiceSource(sourceId)`.
+   * Initial `<option>` elements form the immutable `@base` source. Sources are
+   * merged by `valueComparer` instead of letting one source overwrite another.
+   *
+   * While enabled, `setChoices`, `clearChoices`, `clearStore`, `refresh` and
+   * `setValue` are rejected because they would rebuild the choice directory
+   * behind the sources' backs.
+   *
+   * **Input types affected:** select-multiple
+   *
+   * @default false
+   */
+  choiceSources: boolean;
+
+  /**
    * What divides each value. The default delimiter separates each value with a comma: `"Value 1, Value 2, Value 3"`.
    *
    * **Input types affected:** text
