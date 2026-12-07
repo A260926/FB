@@ -1,0 +1,342 @@
+{
+  "global": "AceModules",
+  "exports": {
+    "editor": "vendor/ace/src/editor.js",
+    "renderer": "vendor/ace/src/virtual_renderer.js",
+    "session": "vendor/ace/src/edit_session.js",
+    "document": "vendor/ace/src/document.js",
+    "undo": "vendor/ace/src/undomanager.js",
+    "range": "vendor/ace/src/range.js",
+    "workspace": "app/workspace.cjs"
+  },
+  "dependencies": {
+    "vendor/ace/src/lib/oop.js": {},
+    "vendor/ace/src/lib/useragent.js": {},
+    "vendor/ace/src/lib/dom.js": {
+      "./useragent": "vendor/ace/src/lib/useragent.js"
+    },
+    "vendor/ace/src/lib/deep_copy.js": {},
+    "vendor/ace/src/lib/lang.js": {
+      "./deep_copy": "vendor/ace/src/lib/deep_copy.js"
+    },
+    "vendor/ace/src/lib/keys.js": {
+      "./oop": "vendor/ace/src/lib/oop.js"
+    },
+    "vendor/ace/src/lib/event.js": {
+      "./keys": "vendor/ace/src/lib/keys.js",
+      "./useragent": "vendor/ace/src/lib/useragent.js"
+    },
+    "vendor/ace/src/lib/net.js": {
+      "./dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/lib/event_emitter.js": {},
+    "vendor/ace/src/lib/report_error.js": {},
+    "vendor/ace/src/lib/default_english_messages.js": {},
+    "vendor/ace/src/lib/app_config.js": {
+      "./oop": "vendor/ace/src/lib/oop.js",
+      "./event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "./report_error": "vendor/ace/src/lib/report_error.js",
+      "./default_english_messages": "vendor/ace/src/lib/default_english_messages.js"
+    },
+    "vendor/ace/src/theme/textmate-css.js": {},
+    "vendor/ace/src/theme/textmate.js": {
+      "./textmate-css": "vendor/ace/src/theme/textmate-css.js",
+      "../lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/config.js": {
+      "./lib/lang": "vendor/ace/src/lib/lang.js",
+      "./lib/net": "vendor/ace/src/lib/net.js",
+      "./lib/dom": "vendor/ace/src/lib/dom.js",
+      "./lib/app_config": "vendor/ace/src/lib/app_config.js",
+      "./theme/textmate": "vendor/ace/src/theme/textmate.js"
+    },
+    "vendor/ace/src/clipboard.js": {},
+    "vendor/ace/src/keyboard/textinput.js": {
+      "../lib/event": "vendor/ace/src/lib/event.js",
+      "../config": "vendor/ace/src/config.js",
+      "../lib/useragent": "vendor/ace/src/lib/useragent.js",
+      "../lib/dom": "vendor/ace/src/lib/dom.js",
+      "../lib/lang": "vendor/ace/src/lib/lang.js",
+      "../clipboard": "vendor/ace/src/clipboard.js",
+      "../lib/keys": "vendor/ace/src/lib/keys.js"
+    },
+    "vendor/ace/src/mouse/default_handlers.js": {
+      "../lib/useragent": "vendor/ace/src/lib/useragent.js"
+    },
+    "vendor/ace/src/mouse/mouse_event.js": {
+      "../lib/event": "vendor/ace/src/lib/event.js",
+      "../lib/useragent": "vendor/ace/src/lib/useragent.js"
+    },
+    "vendor/ace/src/range.js": {},
+    "vendor/ace/src/lib/scroll.js": {},
+    "vendor/ace/src/tooltip.js": {
+      "./lib/dom": "vendor/ace/src/lib/dom.js",
+      "./lib/event": "vendor/ace/src/lib/event.js",
+      "./range": "vendor/ace/src/range.js",
+      "./lib/scroll": "vendor/ace/src/lib/scroll.js"
+    },
+    "vendor/ace/src/mouse/default_gutter_handler.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js",
+      "./mouse_event": "vendor/ace/src/mouse/mouse_event.js",
+      "../tooltip": "vendor/ace/src/tooltip.js",
+      "../config": "vendor/ace/src/config.js",
+      "../range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/mouse/dragdrop_handler.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js",
+      "../lib/event": "vendor/ace/src/lib/event.js",
+      "../lib/useragent": "vendor/ace/src/lib/useragent.js"
+    },
+    "vendor/ace/src/mouse/touch_handler.js": {
+      "./mouse_event": "vendor/ace/src/mouse/mouse_event.js",
+      "../lib/event": "vendor/ace/src/lib/event.js",
+      "../lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/mouse/mouse_handler.js": {
+      "../lib/event": "vendor/ace/src/lib/event.js",
+      "../lib/useragent": "vendor/ace/src/lib/useragent.js",
+      "./default_handlers": "vendor/ace/src/mouse/default_handlers.js",
+      "./default_gutter_handler": "vendor/ace/src/mouse/default_gutter_handler.js",
+      "./mouse_event": "vendor/ace/src/mouse/mouse_event.js",
+      "./dragdrop_handler": "vendor/ace/src/mouse/dragdrop_handler.js",
+      "./touch_handler": "vendor/ace/src/mouse/touch_handler.js",
+      "../config": "vendor/ace/src/config.js"
+    },
+    "vendor/ace/src/mouse/fold_handler.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/keyboard/keybinding.js": {
+      "../lib/keys": "vendor/ace/src/lib/keys.js",
+      "../lib/event": "vendor/ace/src/lib/event.js"
+    },
+    "vendor/ace/src/lib/bidiutil.js": {},
+    "vendor/ace/src/bidihandler.js": {
+      "./lib/bidiutil": "vendor/ace/src/lib/bidiutil.js",
+      "./lib/lang": "vendor/ace/src/lib/lang.js"
+    },
+    "vendor/ace/src/selection.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/lang": "vendor/ace/src/lib/lang.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "./range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/tokenizer.js": {
+      "./lib/report_error": "vendor/ace/src/lib/report_error.js"
+    },
+    "vendor/ace/src/mode/text_highlight_rules.js": {
+      "../lib/deep_copy": "vendor/ace/src/lib/deep_copy.js"
+    },
+    "vendor/ace/src/mode/behaviour.js": {},
+    "vendor/ace/src/token_iterator.js": {
+      "./range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/mode/behaviour/cstyle.js": {
+      "../../lib/oop": "vendor/ace/src/lib/oop.js",
+      "../behaviour": "vendor/ace/src/mode/behaviour.js",
+      "../../token_iterator": "vendor/ace/src/token_iterator.js",
+      "../../lib/lang": "vendor/ace/src/lib/lang.js"
+    },
+    "vendor/ace/src/unicode.js": {},
+    "vendor/ace/src/mode/text.js": {
+      "../config": "vendor/ace/src/config.js",
+      "../tokenizer": "vendor/ace/src/tokenizer.js",
+      "./text_highlight_rules": "vendor/ace/src/mode/text_highlight_rules.js",
+      "./behaviour/cstyle": "vendor/ace/src/mode/behaviour/cstyle.js",
+      "../unicode": "vendor/ace/src/unicode.js",
+      "../lib/lang": "vendor/ace/src/lib/lang.js",
+      "../token_iterator": "vendor/ace/src/token_iterator.js",
+      "../range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/line_widgets.js": {
+      "./lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/apply_delta.js": {},
+    "vendor/ace/src/anchor.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js"
+    },
+    "vendor/ace/src/document.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./apply_delta": "vendor/ace/src/apply_delta.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "./range": "vendor/ace/src/range.js",
+      "./anchor": "vendor/ace/src/anchor.js"
+    },
+    "vendor/ace/src/background_tokenizer.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js"
+    },
+    "vendor/ace/src/search_highlight.js": {
+      "./lib/lang": "vendor/ace/src/lib/lang.js",
+      "./range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/undomanager.js": {
+      "./range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/edit_session/fold_line.js": {
+      "../range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/range_list.js": {
+      "./range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/edit_session/fold.js": {
+      "../range_list": "vendor/ace/src/range_list.js"
+    },
+    "vendor/ace/src/edit_session/folding.js": {
+      "../range": "vendor/ace/src/range.js",
+      "./fold_line": "vendor/ace/src/edit_session/fold_line.js",
+      "./fold": "vendor/ace/src/edit_session/fold.js",
+      "../token_iterator": "vendor/ace/src/token_iterator.js",
+      "../mouse/mouse_event": "vendor/ace/src/mouse/mouse_event.js"
+    },
+    "vendor/ace/src/edit_session/bracket_match.js": {
+      "../token_iterator": "vendor/ace/src/token_iterator.js",
+      "../range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/edit_session.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/lang": "vendor/ace/src/lib/lang.js",
+      "./bidihandler": "vendor/ace/src/bidihandler.js",
+      "./config": "vendor/ace/src/config.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "./selection": "vendor/ace/src/selection.js",
+      "./mode/text": "vendor/ace/src/mode/text.js",
+      "./range": "vendor/ace/src/range.js",
+      "./line_widgets": "vendor/ace/src/line_widgets.js",
+      "./document": "vendor/ace/src/document.js",
+      "./background_tokenizer": "vendor/ace/src/background_tokenizer.js",
+      "./search_highlight": "vendor/ace/src/search_highlight.js",
+      "./undomanager": "vendor/ace/src/undomanager.js",
+      "./edit_session/folding": "vendor/ace/src/edit_session/folding.js",
+      "./edit_session/bracket_match": "vendor/ace/src/edit_session/bracket_match.js"
+    },
+    "vendor/ace/src/search.js": {
+      "./lib/lang": "vendor/ace/src/lib/lang.js",
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/keyboard/hash_handler.js": {
+      "../lib/keys": "vendor/ace/src/lib/keys.js",
+      "../lib/useragent": "vendor/ace/src/lib/useragent.js"
+    },
+    "vendor/ace/src/commands/command_manager.js": {
+      "../lib/oop": "vendor/ace/src/lib/oop.js",
+      "../keyboard/hash_handler": "vendor/ace/src/keyboard/hash_handler.js",
+      "../lib/event_emitter": "vendor/ace/src/lib/event_emitter.js"
+    },
+    "vendor/ace/src/commands/default_commands.js": {
+      "../lib/lang": "vendor/ace/src/lib/lang.js",
+      "../config": "vendor/ace/src/config.js",
+      "../range": "vendor/ace/src/range.js"
+    },
+    "vendor/ace/src/keyboard/gutter_handler.js": {
+      "../lib/keys": "vendor/ace/src/lib/keys.js"
+    },
+    "vendor/ace/src/editor.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/dom": "vendor/ace/src/lib/dom.js",
+      "./lib/lang": "vendor/ace/src/lib/lang.js",
+      "./lib/useragent": "vendor/ace/src/lib/useragent.js",
+      "./keyboard/textinput": "vendor/ace/src/keyboard/textinput.js",
+      "./mouse/mouse_handler": "vendor/ace/src/mouse/mouse_handler.js",
+      "./mouse/fold_handler": "vendor/ace/src/mouse/fold_handler.js",
+      "./keyboard/keybinding": "vendor/ace/src/keyboard/keybinding.js",
+      "./edit_session": "vendor/ace/src/edit_session.js",
+      "./search": "vendor/ace/src/search.js",
+      "./range": "vendor/ace/src/range.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "./commands/command_manager": "vendor/ace/src/commands/command_manager.js",
+      "./commands/default_commands": "vendor/ace/src/commands/default_commands.js",
+      "./config": "vendor/ace/src/config.js",
+      "./token_iterator": "vendor/ace/src/token_iterator.js",
+      "./keyboard/gutter_handler": "vendor/ace/src/keyboard/gutter_handler.js",
+      "./clipboard": "vendor/ace/src/clipboard.js",
+      "./lib/keys": "vendor/ace/src/lib/keys.js",
+      "./lib/event": "vendor/ace/src/lib/event.js",
+      "./tooltip": "vendor/ace/src/tooltip.js"
+    },
+    "vendor/ace/src/layer/lines.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/layer/gutter.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js",
+      "../lib/oop": "vendor/ace/src/lib/oop.js",
+      "../lib/lang": "vendor/ace/src/lib/lang.js",
+      "../lib/event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "./lines": "vendor/ace/src/layer/lines.js",
+      "../config": "vendor/ace/src/config.js"
+    },
+    "vendor/ace/src/layer/marker.js": {
+      "../range": "vendor/ace/src/range.js",
+      "../lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/layer/text_util.js": {},
+    "vendor/ace/src/layer/text.js": {
+      "../lib/oop": "vendor/ace/src/lib/oop.js",
+      "../lib/dom": "vendor/ace/src/lib/dom.js",
+      "../lib/lang": "vendor/ace/src/lib/lang.js",
+      "./lines": "vendor/ace/src/layer/lines.js",
+      "../lib/event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "../config": "vendor/ace/src/config.js",
+      "./text_util": "vendor/ace/src/layer/text_util.js"
+    },
+    "vendor/ace/src/layer/cursor.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "vendor/ace/src/scrollbar.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/dom": "vendor/ace/src/lib/dom.js",
+      "./lib/event": "vendor/ace/src/lib/event.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js"
+    },
+    "vendor/ace/src/scrollbar_custom.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/dom": "vendor/ace/src/lib/dom.js",
+      "./lib/event": "vendor/ace/src/lib/event.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js"
+    },
+    "vendor/ace/src/renderloop.js": {
+      "./lib/event": "vendor/ace/src/lib/event.js"
+    },
+    "vendor/ace/src/layer/font_metrics.js": {
+      "../lib/oop": "vendor/ace/src/lib/oop.js",
+      "../lib/dom": "vendor/ace/src/lib/dom.js",
+      "../lib/lang": "vendor/ace/src/lib/lang.js",
+      "../lib/event": "vendor/ace/src/lib/event.js",
+      "../lib/event_emitter": "vendor/ace/src/lib/event_emitter.js"
+    },
+    "vendor/ace/src/css/editor-css.js": {},
+    "vendor/ace/src/layer/decorators.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js",
+      "../lib/oop": "vendor/ace/src/lib/oop.js",
+      "../lib/event_emitter": "vendor/ace/src/lib/event_emitter.js"
+    },
+    "vendor/ace/src/virtual_renderer.js": {
+      "./lib/oop": "vendor/ace/src/lib/oop.js",
+      "./lib/dom": "vendor/ace/src/lib/dom.js",
+      "./lib/lang": "vendor/ace/src/lib/lang.js",
+      "./config": "vendor/ace/src/config.js",
+      "./layer/gutter": "vendor/ace/src/layer/gutter.js",
+      "./layer/marker": "vendor/ace/src/layer/marker.js",
+      "./layer/text": "vendor/ace/src/layer/text.js",
+      "./layer/cursor": "vendor/ace/src/layer/cursor.js",
+      "./scrollbar": "vendor/ace/src/scrollbar.js",
+      "./scrollbar_custom": "vendor/ace/src/scrollbar_custom.js",
+      "./renderloop": "vendor/ace/src/renderloop.js",
+      "./layer/font_metrics": "vendor/ace/src/layer/font_metrics.js",
+      "./lib/event_emitter": "vendor/ace/src/lib/event_emitter.js",
+      "./css/editor-css": "vendor/ace/src/css/editor-css.js",
+      "./layer/decorators": "vendor/ace/src/layer/decorators.js",
+      "./lib/useragent": "vendor/ace/src/lib/useragent.js",
+      "./layer/text_util": "vendor/ace/src/layer/text_util.js"
+    },
+    "vendor/ace/src/test/mockdom.js": {
+      "../lib/dom": "vendor/ace/src/lib/dom.js"
+    },
+    "app/workspace.cjs": {
+      "../vendor/ace/src/document": "vendor/ace/src/document.js",
+      "../vendor/ace/src/edit_session": "vendor/ace/src/edit_session.js",
+      "../vendor/ace/src/undomanager": "vendor/ace/src/undomanager.js"
+    }
+  }
+}

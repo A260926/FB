@@ -1,0 +1,4 @@
+const assert=require('node:assert/strict');
+function checker(){let total=0;const counts={};return {counts,get total(){return total;},check:function(group,actual,expected,message){if(arguments.length!==4||typeof group!=='string'||typeof message!=='string')throw Error('check(group, actual, expected, message)');assert.deepStrictEqual(actual,expected,message);total++;counts[group]=(counts[group]||0)+1;},requireGroups(groups){for(const g of groups)assert.ok(counts[g]>=2,'Missing/zero/skipped comparisons for '+g);}};}
+async function runAdditional(file){const c=checker();const extra=require(file);assert.equal(typeof extra.run,'function','tests export run(check)');await extra.run(c.check);c.requireGroups(['timeline','relocation','lifecycle']);return {checks:c.total,counts:c.counts};}
+module.exports={checker,runAdditional};

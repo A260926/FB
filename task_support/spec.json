@@ -1,0 +1,19 @@
+{
+  "requiredFiles": [
+    "app/navigation.cjs",
+    "tests/navigation.cjs",
+    "examples/navigation.cjs"
+  ],
+  "baselineGroups": [
+    "normal",
+    "state"
+  ],
+  "targetGroups": [
+    "normal",
+    "state",
+    "consumer",
+    "timeline",
+    "relocation",
+    "lifecycle"
+  ]
+}

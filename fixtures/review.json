@@ -1,0 +1,32 @@
+{
+  "documents": [
+    {
+      "name": "review.js",
+      "text": "function alpha() {\n  return 1;\n}\n\nfunction beta() {\n  return 2;\n}\n"
+    },
+    {
+      "name": "tests.js",
+      "text": "describe(\"alpha\", () => {\n  check(alpha(), 1);\n});\n"
+    }
+  ],
+  "diagnostics": [
+    {
+      "doc": 0,
+      "row": 0,
+      "column": 9,
+      "label": "alpha definition"
+    },
+    {
+      "doc": 0,
+      "row": 4,
+      "column": 9,
+      "label": "beta definition"
+    },
+    {
+      "doc": 1,
+      "row": 1,
+      "column": 2,
+      "label": "alpha check"
+    }
+  ]
+}
