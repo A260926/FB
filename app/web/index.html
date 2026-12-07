@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>固件接口内存布局比对</title>
+<style>
+  :root {
+    --bg:#0f1420; --panel:#171e2e; --panel2:#1e2740; --line:#2b3650;
+    --fg:#e6ebf5; --muted:#93a0b8; --accent:#5aa7ff; --warn:#ffb454;
+    --bad:#ff6b6b; --ok:#58d68d; --pad:#3a4561;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+    font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+  header { padding:14px 22px; border-bottom:1px solid var(--line); display:flex;
+    align-items:baseline; gap:16px; flex-wrap:wrap; background:var(--panel); }
+  header h1 { font-size:17px; margin:0; }
+  header .prov { color:var(--muted); font-size:12px; }
+  header a { color:var(--accent); font-size:12px; }
+  main { padding:18px 22px; display:grid; gap:18px; }
+  .controls, .panel { background:var(--panel); border:1px solid var(--line);
+    border-radius:10px; padding:14px 16px; }
+  .controls { display:flex; gap:18px; flex-wrap:wrap; align-items:flex-end; }
+  .ctrl { display:flex; flex-direction:column; gap:4px; }
+  .ctrl label { font-size:12px; color:var(--muted); }
+  select, input, textarea, button { background:var(--panel2); color:var(--fg);
+    border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:inherit; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#08111f; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:1000px){ .grid2 { grid-template-columns:1fr; } }
+  h2 { font-size:14px; margin:0 0 10px; color:var(--accent); }
+  h3 { font-size:13px; margin:14px 0 6px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:99px; font-size:11px; font-weight:600; }
+  .t-moved { background:#274472; color:#9cc7ff; }
+  .t-widened, .t-moved\+widened { background:#1e4d3a; color:#86e8b4; }
+  .t-narrowed, .t-moved\+narrowed { background:#4d3a1e; color:#ffcf8f; }
+  .t-added { background:#1e3a4d; color:#8fd3ff; }
+  .t-removed { background:#4d1e24; color:#ff9aa2; }
+  .t-unchanged { background:#2a3346; color:#aab6cc; }
+  .bytes { display:flex; flex-wrap:wrap; gap:3px; margin-top:6px; }
+  .byte { width:46px; border:1px solid var(--line); border-radius:5px; overflow:hidden;
+    background:var(--panel2); font-size:10px; text-align:center; }
+  .byte .idx { background:#101725; color:var(--muted); padding:1px 0; }
+  .byte .cell { padding:3px 1px; word-break:break-all; }
+  .pad-chip { display:inline-block; background:var(--pad); color:#c6d0e2; border-radius:4px;
+    padding:1px 6px; margin:2px 4px 2px 0; font-size:11px; font-variant-numeric:tabular-nums; }
+  .err { color:var(--bad); background:#3a1d22; border:1px solid #6e2b33; padding:9px 12px;
+    border-radius:8px; white-space:pre-wrap; font-size:12.5px; }
+  .ok-msg { color:var(--ok); font-size:12.5px; }
+  .muted { color:var(--muted); }
+  .hex { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px;
+    word-break:break-all; background:#101725; border:1px solid var(--line); border-radius:6px; padding:8px; }
+  .union-row { display:flex; gap:10px; align-items:center; margin:6px 0; flex-wrap:wrap; }
+  .union-row code { color:var(--warn); }
+  .fieldpath { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; }
+  .legend { display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; font-size:11px; color:var(--muted); }
+  .legend span { display:inline-flex; align-items:center; gap:5px; }
+  .swatch { width:11px; height:11px; border-radius:3px; display:inline-block; }
+  .note { font-size:11.5px; color:var(--muted); }
+  textarea { width:100%; min-height:64px; font-family:ui-monospace,Menlo,monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>固件接口内存布局比对</h1>
+  <span class="prov" id="prov"></span>
+  <a href="/input" target="_blank">只读原始输入 /input ↗</a>
+</header>
+<main>
+  <section class="controls">
+    <div class="ctrl"><label>结构类型 type</label><select id="typeSel"></select></div>
+    <div class="ctrl"><label>左侧版本 version</label><select id="verA"></select></div>
+    <div class="ctrl"><label>左侧 ABI</label><select id="abiA"></select></div>
+    <div class="ctrl"><label>右侧版本 version</label><select id="verB"></select></div>
+    <div class="ctrl"><label>右侧 ABI</label><select id="abiB"></select></div>
+    <button class="primary" id="runBtn">计算布局并比对</button>
+  </section>
+
+  <div class="grid2">
+    <section class="panel" id="panelA"><h2>左侧布局</h2><div id="viewA" class="muted">尚未计算</div></section>
+    <section class="panel" id="panelB"><h2>右侧布局</h2><div id="viewB" class="muted">尚未计算</div></section>
+  </div>
+
+  <section class="panel">
+    <h2>跨版本字段比对（稳定字段 ID 全路径）</h2>
+    <div id="diffView" class="muted">选择两个版本后点击计算。</div>
+  </section>
+
+  <section class="panel">
+    <h2>字节样例迁移</h2>
+    <p class="note">显式指定两侧 union 活动成员；仅迁移同路径且两侧均活动的标量字段。
+      新增字段与 padding 填 0；缩窄后装不下的数值会整体拒绝，不产生半成品。
+      指针仅按无符号数值搬运（扩宽补 0），不保证地址在其他进程可用。源样例始终只读保留。</p>
+    <div class="grid2">
+      <div>
+        <h3>源（左侧）union 活动成员</h3><div id="unionA"></div>
+      </div>
+      <div>
+        <h3>目标（右侧）union 活动成员</h3><div id="unionB"></div>
+      </div>
+    </div>
+    <div class="ctrl" style="max-width:420px;margin-top:8px">
+      <label>源字节样例 sourceHex（十六进制，长度须等于源 sizeof + k*尾步长）</label>
+      <textarea id="sourceHex" placeholder="例如 010203..."></textarea>
+    </div>
+    <div class="ctrl" style="max-width:160px;margin-top:8px">
+      <label>目标 flexible 尾元素数 tailCount（0..64）</label>
+      <input id="tailCount" type="number" min="0" max="64" value="0">
+    </div>
+    <div style="margin-top:10px"><button class="primary" id="migrateBtn">执行迁移</button></div>
+    <div id="migrateOut" style="margin-top:10px"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const api = async (path, body) => {
+  const res = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || (res.status + " " + res.statusText));
+  return data;
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const colors = ["#2c5d8f","#5d3f8f","#2f7d5b","#8f5a2c","#7d2f55","#356e7a","#6e6a35","#553070","#264d73","#7a3b3b"];
+let meta = null, lastA = null, lastB = null;
+
+// Resolve a named type from version-local defs or shared types.
+function resolveType(ver, name) {
+  return (meta.versions[ver] && meta.versions[ver][name]) || meta.types[name] || null;
+}
+// Walk a root type and collect every union container path -> member ids.
+function collectUnions(ver, rootName) {
+  const out = [];
+  const walk = (typeName, pathPrefix, depth) => {
+    if (depth > 16) return;
+    const td = resolveType(ver, typeName);
+    if (!td) return;
+    for (const f of td.fields || []) {
+      const p = pathPrefix ? pathPrefix + "." + f.id : f.id;
+      const child = resolveType(ver, f.type);
+      if (child && child.kind === "union") out.push({path:p, members:child.fields.map(x => x.id)});
+      if (child) walk(f.type, p, depth + 1);
+    }
+  };
+  walk(rootName, "", 0);
+  return out;
+}
+
+function fillSelect(sel, items, current) {
+  sel.innerHTML = "";
+  for (const it of items) {
+    const o = document.createElement("option");
+    o.value = it; o.textContent = it;
+    sel.appendChild(o);
+  }
+  if (current) sel.value = current;
+}
+
+async function init() {
+  meta = await (await fetch("/api/meta")).json();
+  $("prov").textContent = meta.provenance || "";
+  const abis = Object.keys(meta.abis);
+  const vers = Object.keys(meta.versions);
+  const rootTypes = new Set();
+  for (const v of vers) Object.keys(meta.versions[v]).forEach(t => rootTypes.add(t));
+  fillSelect($("typeSel"), [...rootTypes]);
+  fillSelect($("verA"), vers, vers[0]); fillSelect($("abiA"), abis, abis[0]);
+  fillSelect($("verB"), vers, vers[1] || vers[0]); fillSelect($("abiB"), abis, abis[1] || abis[0]);
+  $("runBtn").onclick = runAll;
+  $("migrateBtn").onclick = runMigrate;
+  await runAll();
+}
+
+function fieldColor(path) {
+  let h = 0;
+  for (let i = 0; i < path.length; i++) h = (h * 31 + path.charCodeAt(i)) >>> 0;
+  return colors[h % colors.length];
+}
+
+function renderLayout(el, ref, data) {
+  const paths = Object.keys(data.fields).sort();
+  const rows = paths.map(p => {
+    const f = data.fields[p];
+    const bit = f.bitOffset !== undefined && f.bitOffset !== null
+      ? `bit ${f.bitOffset}..${f.bitOffset + f.bitWidth - 1} (宽${f.bitWidth})` : "";
+    const stride = f.stride ? `stride=${f.stride}` : "";
+    return `<tr><td class="fieldpath">${esc(p)}</td><td>${esc(f.type)}<div class="muted">${esc(f.kind)}</div></td>
+      <td class="num">[${f.offset}, ${f.offset + f.size})</td><td class="num">${f.size}</td>
+      <td>${bit ? esc(bit) : ""} ${stride ? '<span class="muted">'+esc(stride)+"</span>" : ""}</td></tr>`;
+  }).join("");
+  const pads = (data.padding || []).map(r => `<span class="pad-chip">[${r[0]}, ${r[1]}) · ${r[1]-r[0]}B</span>`).join("") || '<span class="muted">无</span>';
+  // Byte map: label each byte with the shortest covering field path(s).
+  const size = Math.min(data.size, 256);
+  const byteCells = [];
+  for (let i = 0; i < size; i++) {
+    const covers = paths.filter(p => { const f = data.fields[p]; return f.size > 0 && i >= f.offset && i < f.offset + f.size; });
+    const isPad = (data.padding || []).some(r => i >= r[0] && i < r[1]);
+    const label = covers.length ? covers.map(p => p.split(".").pop()).join("/") : (isPad ? "pad" : "");
+    const color = covers.length ? fieldColor(covers[0]) : "var(--pad)";
+    byteCells.push(`<div class="byte"><div class="idx">${i}</div><div class="cell" style="background:${color}22;color:${color}">${esc(label)}</div></div>`);
+  }
+  el.innerHTML = `
+    <div><b>sizeof=${data.size}</b> · alignment=${data.align} ·
+      字节序 ${esc(data.byteOrder)} · 位编号 ${esc(data.bitOrder)}</div>
+    <h3>字段（${paths.length}）</h3>
+    <table><thead><tr><th>稳定 ID 路径</th><th>类型</th><th class="num">字节范围</th><th class="num">大小</th><th>位域 / 步长</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <h3>Padding</h3><div>${pads}</div>
+    <h3>字节地图（前 ${size} 字节）</h3><div class="bytes">${byteCells.join("")}</div>
+    <div class="legend"><span><i class="swatch" style="background:var(--pad)"></i>padding</span>
+      <span class="muted">同一字节出现多个标签 = 位域共用或 union 成员重叠</span></div>`;
+}
+
+function renderDiff(rep) {
+  const paths = Object.keys(rep.fields).sort();
+  const rows = paths.map(p => {
+    const e = rep.fields[p];
+    const loc = f => f ? `${f.offset}${f.bitOffset != null ? ":" + f.bitOffset : ""}/${f.size}${f.bitWidth != null ? "b" + f.bitWidth : ""}` : "—";
+    return `<tr><td class="fieldpath">${esc(p)}</td>
+      <td><span class="tag t-${esc(e.status)}">${esc(e.status)}</span></td>
+      <td class="num">${esc(loc(e.old))}</td><td class="num">${esc(loc(e.new))}</td></tr>`;
+  }).join("");
+  const grp = g => (g || []).map(arr => `<div>${arr.map(esc).join(" ⇄ ")}</div>`).join("") || '<span class="muted">无</span>';
+  $("diffView").innerHTML = `
+    <table><thead><tr><th>字段路径</th><th>状态</th><th class="num">旧 offset:bit/size</th><th class="num">新 offset:bit/size</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <h3>重叠组（共享源字节：位域共用 / union 覆盖）</h3>
+    <div class="grid2"><div><b>左侧</b>${grp(rep.overlap.old)}</div><div><b>右侧</b>${grp(rep.overlap.new)}</div></div>`;
+}
+
+function renderUnionSelects(elId, ver, typeName) {
+  const unions = collectUnions(ver, typeName);
+  const el = $(elId);
+  if (!unions.length) { el.innerHTML = '<p class="muted">该结构不含 union。</p>'; return; }
+  el.innerHTML = unions.map((u, i) => `<div class="union-row"><code>${esc(u.path)}</code>
+    <select data-path="${esc(u.path)}">${u.members.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("")}</select></div>`).join("");
+}
+function readUnionSelects(elId) {
+  const out = {};
+  $(elId).querySelectorAll("select").forEach(s => { out[s.dataset.path] = s.value; });
+  return out;
+}
+
+async function runAll() {
+  const type = $("typeSel").value;
+  const refA = {abi:$("abiA").value, version:$("verA").value, type};
+  const refB = {abi:$("abiB").value, version:$("verB").value, type};
+  $("runBtn").disabled = true;
+  try {
+    [lastA, lastB] = await Promise.all([api("/api/layout", refA), api("/api/layout", refB)]);
+    renderLayout($("viewA"), refA, lastA);
+    renderLayout($("viewB"), refB, lastB);
+    const diff = await api("/api/diff", {from:refA, to:refB});
+    renderDiff(diff);
+    renderUnionSelects("unionA", refA.version, type);
+    renderUnionSelects("unionB", refB.version, type);
+    $("migrateOut").innerHTML = '<span class="muted">填写源样例后执行迁移。</span>';
+  } catch (e) {
+    const html = `<div class="err">${esc(e.message)}</div>`;
+    $("viewA").innerHTML = html; $("viewB").innerHTML = html;
+    $("diffView").innerHTML = html;
+  } finally {
+    $("runBtn").disabled = false;
+  }
+}
+
+async function runMigrate() {
+  const type = $("typeSel").value;
+  const req = {
+    from: {abi:$("abiA").value, version:$("verA").value, type},
+    to:   {abi:$("abiB").value, version:$("verB").value, type},
+    sourceHex: $("sourceHex").value.trim(),
+    fromUnion: readUnionSelects("unionA"),
+    toUnion:   readUnionSelects("unionB"),
+    tailCount: parseInt($("tailCount").value, 10) || 0,
+  };
+  $("migrateBtn").disabled = true;
+  const sourceSnapshot = req.sourceHex; // 源样例只读保留
+  try {
+    const out = await api("/api/migrate", req);
+    $("migrateOut").innerHTML = `
+      <div class="ok-msg">迁移成功，已迁移 ${out.fields.length} 个标量路径（任何失败都会整体拒绝，无半成品）：</div>
+      <div class="fieldpath muted" style="margin:6px 0">${out.fields.map(esc).join(", ") || "（无同路径活动字段）"}</div>
+      <h3>目标字节 targetHex（padding 已清零）</h3><div class="hex">${esc(out.targetHex)}</div>
+      <h3>原始源样例（未改动）</h3><div class="hex">${esc(sourceSnapshot)}</div>`;
+  } catch (e) {
+    $("migrateOut").innerHTML = `<div class="err">迁移被整体拒绝：${esc(e.message)}</div>
+      <h3>原始源样例（未改动）</h3><div class="hex">${esc(sourceSnapshot)}</div>`;
+  } finally {
+    $("migrateBtn").disabled = false;
+  }
+}
+
+init().catch(e => { document.body.innerHTML = `<div class="err">初始化失败：${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>
