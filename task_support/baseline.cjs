@@ -1,0 +1,45 @@
+const assert=require('node:assert/strict');
+const {once}=require('node:events');
+const {duplexPair}=require('node:stream');
+module.exports=async({WebSocket,Receiver,Sender,PerMessageDeflate})=>{
+ const frame=(data,opcode=2,fin=true,rsv1=false)=>Buffer.concat(Sender.frame(Buffer.from(data),{
+  opcode,fin,rsv1,mask:true,readOnly:true,generateMask:b=>b.set([1,2,3,4])
+ }));
+ const payload=Buffer.from(Array.from({length:300},(_,i)=>i%251));
+ const r=new Receiver({isServer:true,binaryType:'nodebuffer'});let messages=0,pings=0,result;
+ r.on('message',(data,binary)=>{assert.equal(binary,true);messages++;result=data;});
+ r.on('ping',data=>{assert.equal(data.toString(),'hb');pings++;});
+ const f1=frame(payload.subarray(0,150),2,false);
+ r.write(f1.subarray(0,f1.length-7));assert.equal(messages,0);assert.ok(r._bufferedBytes>0);
+ r.write(f1.subarray(f1.length-7));assert.equal(messages,0);
+ r.write(frame('hb',9));assert.equal(pings,1);
+ const f2=frame(payload.subarray(150),0,true);
+ r.write(f2.subarray(0,1));r.write(f2.subarray(1,4));r.write(f2.subarray(4));
+ assert.equal(messages,1);assert.deepEqual(result,payload);
+ const sum=result.reduce((a,b)=>a+b,0);assert.equal(sum,32551);
+ console.log('fragmented masked bytes=300 checksum='+sum+' ping=1 messages=1');r.end();
+ const large=Buffer.alloc(131072,0x61),big=frame(large),r2=new Receiver({isServer:true,binaryType:'fragments'});
+ let early=0;r2.on('message',parts=>{early++;assert.equal(parts.length,1);assert.deepEqual(parts[0],large);});
+ r2.write(big.subarray(0,65536));assert.equal(early,0);assert.equal(r2._bufferedBytes,65522);
+ r2.write(big.subarray(65536));assert.equal(early,1);r2.end();
+ console.log('current fragments earlyMessages=0 bufferedPrefix=65522 finalBytes=131072');
+ const compressor=new PerMessageDeflate({},false,1048576),inflater=new PerMessageDeflate({},true,1048576);
+ compressor.params={};inflater.params={};
+ const raw=Buffer.from(Array.from({length:32768},(_,i)=>i%251));
+ const compressed=[];for(let i=0;i<2;i++)compressed.push(await new Promise((resolve,reject)=>compressor.compress(raw,true,(e,b)=>e?reject(e):resolve(b))));
+ assert.ok(compressed[1].length<compressed[0].length);
+ const r3=new Receiver({isServer:true,extensions:{[PerMessageDeflate.extensionName]:inflater},maxPayload:1048576});
+ let inflated=0,decoded=0;r3.on('message',data=>{assert.deepEqual(data,raw);inflated++;decoded+=data.length;});
+ for(const data of compressed)await new Promise((resolve,reject)=>r3.write(frame(data,2,true,true),e=>e?reject(e):resolve()));
+ assert.equal(inflated,2);assert.equal(decoded,65536);r3.end();compressor.cleanup();inflater.cleanup();
+ console.log('compressed messages=2 decodedBytes=65536 takeover=true');
+ const [a,b]=duplexPair();const server=new WebSocket(null,undefined,{autoPong:true}),client=new WebSocket(null,undefined,{autoPong:true});
+ client._isServer=false;server.on('error',()=>{});client.on('error',()=>{});
+ const options={allowSynchronousEvents:true,maxPayload:1048576};server.setSocket(a,Buffer.alloc(0),options);client.setSocket(b,Buffer.alloc(0),options);
+ let incoming=once(server,'message');client.send(Buffer.from([4,5,6]));let [data,binary]=await incoming;
+ assert.equal(binary,true);assert.equal(data.length,3);assert.equal(data.reduce((x,y)=>x+y,0),15);
+ incoming=once(client,'message');server.send('yes');[data,binary]=await incoming;assert.equal(binary,false);assert.equal(data.toString(),'yes');
+ client.binaryType='stream';assert.equal(client.binaryType,'nodebuffer');
+ const closed=[once(server,'close'),once(client,'close')];server.terminate();client.terminate();await Promise.all(closed);
+ console.log('websocket pair binaryBytes=3 sum=15 text=yes streamType=absent');console.log('BASELINE_PASS');
+};
