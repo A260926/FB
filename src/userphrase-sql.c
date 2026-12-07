@@ -335,6 +335,146 @@ void UserUpdatePhraseEnd(ChewingData *pgdata)
     sqlite3_exec(pgdata->static_data.db, "END", 0, 0, 0);
 }
 
+/*
+ * Confirmed-learning variant of UserUpdatePhrase().  The caller wraps all
+ * items of one receipt in a single transaction; this function only performs
+ * the read/compute/upsert of one item and reports failure so the caller can
+ * roll the whole group back.  The age used by UpdateFreq() is clamped to
+ * non-negative and the stored time never moves backwards.
+ */
+int UserUpdatePhraseAckItem(ChewingData *pgdata, const uint16_t phoneSeq[],
+                            const char wordSeq[], int ctx_lifetime)
+{
+    int ret;
+    int phone_len;
+    int word_len;
+
+    int orig_freq;
+    int max_freq;
+    int user_freq;
+    int orig_time;
+    int age;
+    int new_time;
+
+    assert(pgdata);
+    assert(phoneSeq);
+    assert(wordSeq);
+
+    phone_len = GetPhoneLen(phoneSeq);
+    word_len = ueStrLen(wordSeq);
+
+    if (phone_len != word_len) {
+        LOG_WARN("Ack update skipped: phoneSeq length %d != wordSeq length %d", phone_len, word_len);
+        return -1;
+    }
+    if (word_len > MAX_PHRASE_LEN || phone_len < 1) {
+        LOG_WARN("Ack update skipped: phrase length %d out of range", word_len);
+        return -1;
+    }
+
+    ret = UserBindPhone(pgdata, STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE, phoneSeq, phone_len);
+    if (ret != SQLITE_OK) {
+        return -1;
+    }
+
+    ret = sqlite3_bind_text(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE],
+                            BIND_USERPHRASE_PHRASE, wordSeq, -1, SQLITE_STATIC);
+    if (ret != SQLITE_OK) {
+        sqlite3_reset(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE]);
+        return -1;
+    }
+
+    ret = sqlite3_step(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE]);
+    if (ret == SQLITE_ROW) {
+        orig_freq = sqlite3_column_int(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE],
+                                       SQL_STMT_USERPHRASE[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE].column
+                                       [COLUMN_USERPHRASE_ORIG_FREQ]);
+
+        max_freq = LoadMaxFreq(pgdata, phoneSeq, phone_len);
+
+        user_freq = sqlite3_column_int(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE],
+                                       SQL_STMT_USERPHRASE[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE].column
+                                       [COLUMN_USERPHRASE_USER_FREQ]);
+
+        orig_time = sqlite3_column_int(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE],
+                                       SQL_STMT_USERPHRASE[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE].column
+                                       [COLUMN_USERPHRASE_TIME]);
+
+        age = ctx_lifetime - orig_time;
+        if (age < 0) {
+            age = 0;
+        }
+        user_freq = UpdateFreq(user_freq, max_freq, orig_freq, age);
+        new_time = ctx_lifetime > orig_time ? ctx_lifetime : orig_time;
+    } else if (ret == SQLITE_DONE) {
+        orig_freq = LoadOriginalFreq(pgdata, phoneSeq, wordSeq, word_len);
+        max_freq = LoadMaxFreq(pgdata, phoneSeq, phone_len);
+        user_freq = orig_freq;
+        new_time = ctx_lifetime;
+    } else {
+        LOG_ERROR("Ack select step returns %d", ret);
+        sqlite3_reset(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE]);
+        return -1;
+    }
+
+    ret = sqlite3_reset(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_SELECT_BY_PHONE_PHRASE]);
+    if (ret != SQLITE_OK) {
+        LOG_ERROR("sqlite3_reset(select) returns %d", ret);
+        return -1;
+    }
+
+    ret = sqlite3_bind_int(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT],
+                           BIND_USERPHRASE_TIME, new_time);
+    if (ret != SQLITE_OK) {
+        goto fail;
+    }
+    ret = sqlite3_bind_int(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT],
+                           BIND_USERPHRASE_USER_FREQ, user_freq);
+    if (ret != SQLITE_OK) {
+        goto fail;
+    }
+    ret = sqlite3_bind_int(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT],
+                           BIND_USERPHRASE_MAX_FREQ, max_freq);
+    if (ret != SQLITE_OK) {
+        goto fail;
+    }
+    ret = sqlite3_bind_int(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT],
+                           BIND_USERPHRASE_ORIG_FREQ, orig_freq);
+    if (ret != SQLITE_OK) {
+        goto fail;
+    }
+    ret = UserBindPhone(pgdata, STMT_USERPHRASE_UPSERT, phoneSeq, phone_len);
+    if (ret != SQLITE_OK) {
+        goto fail;
+    }
+    ret = sqlite3_bind_text(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT],
+                            BIND_USERPHRASE_PHRASE, wordSeq, -1, SQLITE_STATIC);
+    if (ret != SQLITE_OK) {
+        goto fail;
+    }
+
+    ret = sqlite3_step(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT]);
+    if (ret != SQLITE_DONE) {
+        LOG_ERROR("Ack upsert step returns %d: %s", ret, sqlite3_errmsg(pgdata->static_data.db));
+        sqlite3_reset(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT]);
+        return -1;
+    }
+
+    ret = sqlite3_reset(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT]);
+    if (ret != SQLITE_OK) {
+        LOG_ERROR("sqlite3_reset(upsert) returns %d", ret);
+        return -1;
+    }
+
+    LogUserPhrase(pgdata, phoneSeq, wordSeq, orig_freq, max_freq, user_freq, new_time);
+    return 0;
+
+fail:
+    LOG_ERROR("Ack bind returns %d", ret);
+    sqlite3_reset(pgdata->static_data.stmt_userphrase[STMT_USERPHRASE_UPSERT]);
+    return -1;
+}
+
 int UserRemovePhrase(ChewingData *pgdata, const uint16_t phoneSeq[], const char wordSeq[])
 {
     int ret;

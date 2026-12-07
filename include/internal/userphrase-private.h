@@ -67,6 +67,19 @@ void UserUpdatePhraseBegin(struct ChewingData *pgdata);
  */
 int UserUpdatePhrase(struct ChewingData *pgdata, const uint16_t phoneSeq[], const char wordSeq[]);
 
+/**
+ * @brief Apply one confirmed-learning item inside a caller-managed
+ *        transaction (the caller issues BEGIN/COMMIT/ROLLBACK).
+ *
+ * Uses the same frequency formula as UserUpdatePhrase(), but the age delta
+ * is clamped to max(0, ctx_lifetime - entry_time) and the written time is
+ * never earlier than the existing entry time.
+ *
+ * @return 0 on success, -1 on any bind/step/validation failure.
+ */
+int UserUpdatePhraseAckItem(struct ChewingData *pgdata, const uint16_t phoneSeq[],
+                            const char wordSeq[], int ctx_lifetime);
+
 void UserUpdatePhraseEnd(struct ChewingData *pgdata);
 int UserRemovePhrase(struct ChewingData *pgdata, const uint16_t phoneSeq[], const char wordSeq[]);
 

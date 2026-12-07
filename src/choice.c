@@ -28,6 +28,7 @@
 #include "userphrase-private.h"
 #include "choice-private.h"
 #include "bopomofo-private.h"
+#include "learning-ack-private.h"
 #include "private.h"
 
 static void ChangeSelectIntervalAndBreakpoint(ChewingData *pgdata, int from, int to, const char *str)
@@ -488,7 +489,15 @@ static void ChangeUserData(ChewingData *pgdata, int selectNo)
     len = ueStrLen(pgdata->choiceInfo.totalChoiceStr[selectNo]);
     memcpy(userPhoneSeq, &(pgdata->phoneSeq[PhoneSeqCursor(pgdata)]), len * sizeof(uint16_t));
     userPhoneSeq[len] = 0;
-    UserUpdatePhrase(pgdata, userPhoneSeq, pgdata->choiceInfo.totalChoiceStr[selectNo]);
+    /*
+     * Legacy behavior learns the chosen candidate immediately.  With
+     * host-confirmed learning the selection only edits the composition; the
+     * eventual commit receipt is learned only after the host acknowledges
+     * it (and cancelling/reselecting leaves no phrase behind).
+     */
+    if (!LearningAckIsEnabled(pgdata)) {
+        UserUpdatePhrase(pgdata, userPhoneSeq, pgdata->choiceInfo.totalChoiceStr[selectNo]);
+    }
 }
 
 /** @brief commit the selected phrase. */

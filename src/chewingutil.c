@@ -31,6 +31,7 @@
 #include "choice-private.h"
 #include "tree-private.h"
 #include "userphrase-private.h"
+#include "learning-ack-private.h"
 #include "private.h"
 
 #ifdef HAVE_ASPRINTF
@@ -524,6 +525,13 @@ int ReleaseChiSymbolBuf(ChewingData *pgdata, ChewingOutput *pgo)
          * And release from "chiSymbolBuf" && "phoneSeq"
          */
         WriteChiSymbolToCommitBuf(pgdata, pgo, throwEnd);
+        /*
+         * Record the confirmed-learning receipt for the released prefix
+         * before KillFromLeft() trims the evidence away.
+         */
+        if (LearningAckIsEnabled(pgdata)) {
+            LearningAckCaptureCommit(pgdata, throwEnd);
+        }
         KillFromLeft(pgdata, throwEnd);
     }
     return throwEnd;
@@ -567,7 +575,28 @@ static int ChewingIsBreakPoint(int cursor, ChewingData *pgdata)
     return 0;
 }
 
-void AutoLearnPhrase(ChewingData *pgdata)
+static void StoreLearnItem(LearnPhraseItem *items, int *nitems, int max_items,
+                           const uint16_t *phoneSeq, const char *wordSeq)
+{
+    if (*nitems >= max_items) {
+        return;
+    }
+    memcpy(items[*nitems].phoneSeq, phoneSeq, sizeof(items[*nitems].phoneSeq));
+    strncpy(items[*nitems].wordSeq, wordSeq, sizeof(items[*nitems].wordSeq) - 1);
+    items[*nitems].wordSeq[sizeof(items[*nitems].wordSeq) - 1] = '\0';
+    ++*nitems;
+}
+
+/*
+ * Derive the AutoLearn phrase items for the committed prefix
+ * preeditBuf[0 .. preedit_len).  The segmentation, break-word, stop-word and
+ * single-character joining rules are kept identical to AutoLearnPhrase();
+ * symbols occupy preedit slots but no phone slot and split the syllable
+ * sequence, so a partial output only ever uses the prefix evidence and never
+ * joins a leftover suffix.
+ */
+int BuildAutoLearnItems(ChewingData *pgdata, int preedit_len,
+                        LearnPhraseItem *items, int max_items)
 {
     uint16_t bufPhoneSeq[MAX_PHONE_SEQ_LEN + 1];
     char bufWordSeq[MAX_PHONE_SEQ_LEN * MAX_UTF8_SIZE + 1] = { 0 };
@@ -578,17 +607,38 @@ void AutoLearnPhrase(ChewingData *pgdata)
     int len;
     int prev_pos = 0;
     int pending_pos = 0;
+    int nitems_out = 0;
+    int limit;
+    int chi_count = 0;
 
     /*
      * FIXME: pgdata->preferInterval does not consider symbol, so we need to
      * do translate when using APIs that considering symbol.
      */
 
-    UserUpdatePhraseBegin(pgdata);
+    if (!pgdata || !items || max_items <= 0) {
+        return 0;
+    }
+
+    limit = (preedit_len > 0) ? preedit_len : pgdata->chiSymbolBufLen;
+    if (limit > pgdata->chiSymbolBufLen) {
+        limit = pgdata->chiSymbolBufLen;
+    }
+    for (i = 0; i < limit; ++i) {
+        if (ChewingIsChiAt(i, pgdata)) {
+            ++chi_count;
+        }
+    }
 
     for (i = 0; i < pgdata->nPrefer; i++) {
         from = pgdata->preferInterval[i].from;
         len = pgdata->preferInterval[i].to - from;
+
+        /* The interval starts at a syllable outside the committed prefix. */
+        if (from >= chi_count) {
+            break;
+        }
+
         fromPreeditBuf = toPreeditBufIndex(pgdata, from);
 
         LOG_VERBOSE("interval from = %d, fromPreeditBuf = %d, len = %d, pending_pos = %d", from, fromPreeditBuf, len,
@@ -600,7 +650,7 @@ void AutoLearnPhrase(ChewingData *pgdata)
              * connected to current phrase. We store it as
              * userphrase here.
              */
-            UserUpdatePhrase(pgdata, bufPhoneSeq, bufWordSeq);
+            StoreLearnItem(items, &nitems_out, max_items, bufPhoneSeq, bufWordSeq);
             prev_pos = 0;
             pending_pos = 0;
         }
@@ -625,21 +675,84 @@ void AutoLearnPhrase(ChewingData *pgdata)
                  * Clean pending phrase because we cannot join
                  * it with current phrase.
                  */
-                UserUpdatePhrase(pgdata, bufPhoneSeq, bufWordSeq);
+                StoreLearnItem(items, &nitems_out, max_items, bufPhoneSeq, bufWordSeq);
                 prev_pos = 0;
                 pending_pos = 0;
             }
             memcpy(bufPhoneSeq, &pgdata->phoneSeq[from], sizeof(uint16_t) * len);
             bufPhoneSeq[len] = (uint16_t) 0;
             copyStringFromPreeditBuf(pgdata, fromPreeditBuf, len, bufWordSeq, sizeof(bufWordSeq));
-            UserUpdatePhrase(pgdata, bufPhoneSeq, bufWordSeq);
+            StoreLearnItem(items, &nitems_out, max_items, bufPhoneSeq, bufWordSeq);
         }
     }
 
     if (pending_pos) {
-        UserUpdatePhrase(pgdata, bufPhoneSeq, bufWordSeq);
+        StoreLearnItem(items, &nitems_out, max_items, bufPhoneSeq, bufWordSeq);
     }
 
+    return nitems_out;
+}
+
+uint64_t LearningAckCaptureCommit(ChewingData *pgdata, int preedit_len)
+{
+    LearningAckRegistry *registry;
+    LearnPhraseItem derived[MAX_PHONE_SEQ_LEN + 1];
+    char text[MAX_PHONE_SEQ_LEN * MAX_UTF8_SIZE + 1];
+    int nderived;
+    int i;
+    char *pos;
+
+    if (!pgdata || !pgdata->learn || !pgdata->learn->enabled) {
+        return 0;
+    }
+    registry = pgdata->learn;
+
+    if (preedit_len <= 0 || preedit_len > pgdata->chiSymbolBufLen) {
+        preedit_len = pgdata->chiSymbolBufLen;
+    }
+    if (preedit_len <= 0) {
+        return 0;
+    }
+
+    /* Preserve the exact output fragment text before any cleanup/trim. */
+    pos = text;
+    text[0] = '\0';
+    for (i = 0; i < preedit_len; ++i) {
+        size_t n = strlen(pgdata->preeditBuf[i].char_);
+        if (pos + n + 1 > text + sizeof(text)) {
+            break;
+        }
+        memcpy(pos, pgdata->preeditBuf[i].char_, n);
+        pos += n;
+    }
+    *pos = '\0';
+    if (text[0] == '\0') {
+        return 0;
+    }
+
+    nderived = BuildAutoLearnItems(pgdata, preedit_len, derived, ARRAY_SIZE(derived));
+
+    return LearningAckAppendReceipt(registry, text, derived, nderived);
+}
+
+void AutoLearnPhrase(ChewingData *pgdata)
+{
+    LearnPhraseItem items[MAX_PHONE_SEQ_LEN + 1];
+    int nitems;
+    int i;
+
+    /*
+     * FIXME: pgdata->preferInterval does not consider symbol, so we need to
+     * do translate when using APIs that considering symbol.
+     */
+
+    nitems = BuildAutoLearnItems(pgdata, pgdata->chiSymbolBufLen,
+                                 items, ARRAY_SIZE(items));
+
+    UserUpdatePhraseBegin(pgdata);
+    for (i = 0; i < nitems; ++i) {
+        UserUpdatePhrase(pgdata, items[i].phoneSeq, items[i].wordSeq);
+    }
     UserUpdatePhraseEnd(pgdata);
 }
 

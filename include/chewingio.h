@@ -22,6 +22,8 @@
  *  \author libchewing Core Team
  */
 
+#include <stdint.h>
+
 #include "global.h"
 
 #define KEYSTROKE_IGNORE 1
@@ -546,6 +548,66 @@ CHEWING_API int chewing_commit_preedit_buf(ChewingContext *ctx);
 CHEWING_API int chewing_clean_preedit_buf(ChewingContext *ctx);
 
 CHEWING_API int chewing_clean_bopomofo_buf(ChewingContext *ctx);
+
+/*! \name Confirmed (host-acknowledged) learning
+ *
+ * By default libchewing learns immediately: choosing a candidate updates the
+ * user phrase frequency, and committing a buffer runs AutoLearnPhrase.
+ *
+ * When confirmed learning is enabled with chewing_set_learning_ack(), no
+ * frequency is written while the user is still composing, reselecting or
+ * editing.  Every real non-empty commit output is recorded as a receipt with
+ * a process-wide unique non-zero id (see chewing_commit_id()); the host later
+ * decides with chewing_ack_learning() whether that fragment was accepted by
+ * the editor.  Accepted receipts are learned in one short transaction;
+ * rejected receipts are discarded.  Receipts survive further input,
+ * reselecting, deletion, clearing and chewing_Reset(); they are released when
+ * the context is deleted without being learned.
+ */
+/*@{*/
+/**
+ * @brief Enable or disable host-confirmed learning.
+ *
+ * @param ctx Chewing IM context
+ * @param enabled 0 to keep the legacy immediate-learning behavior (default),
+ *                1 to record commit receipts and learn only on acknowledgement
+ * @return 0 on success; -1 for a null context, an invalid value (not 0/1), or
+ *         when the mode cannot be switched while composition text, an
+ *         unfinished syllable, an open candidate window or an unconsumed
+ *         commit is present.  Setting the mode to the current value always
+ *         succeeds and changes no state.
+ */
+CHEWING_API int chewing_set_learning_ack(ChewingContext *ctx, int enabled);
+
+/**
+ * @brief Get the receipt id of the latest commit output.
+ *
+ * The id is non-zero for every real non-empty commit produced while confirmed
+ * learning is enabled (including pure-symbol outputs, which carry no learning
+ * items).  Repeated reads for the same output return the same id; after the
+ * next input operation that produces no new output the value is 0.  Returns 0
+ * when confirmed learning is disabled, for a null context, or when there is no
+ * current commit.  Ids are unique across contexts within one process and are
+ * never reused; a receipt can only be acknowledged by its owning context.
+ */
+CHEWING_API uint64_t chewing_commit_id(const ChewingContext *ctx);
+
+/**
+ * @brief Acknowledge a previously recorded commit receipt.
+ *
+ * @param ctx Chewing IM context that owns the receipt
+ * @param id receipt id returned by chewing_commit_id() (or captured from the
+ *           host submission callback)
+ * @param accepted 1 to learn the receipt's items atomically, 0 to discard them
+ * @return 0 when the decision was applied (or the same decision is replayed
+ *         for an already decided receipt); -1 for a null context, an unknown
+ *         or foreign id, id 0, an invalid accepted value, a reverse decision
+ *         on a decided receipt, or a storage failure.  A failed accept keeps
+ *         the receipt pending so the same id can be retried (or changed to a
+ *         rejection).
+ */
+CHEWING_API int chewing_ack_learning(ChewingContext *ctx, uint64_t id, int accepted);
+/*@}*/
 
 CHEWING_API ChewingContext *chewing_new2(const char *syspath,
                                          const char *userpath,

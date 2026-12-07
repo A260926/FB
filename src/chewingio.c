@@ -42,6 +42,7 @@
 #include "plat_path.h"
 #include "chewing-private.h"
 #include "key2pho-private.h"
+#include "learning-ack-private.h"
 
 #if WITH_SQLITE3
 #    include "chewing-sql.h"
@@ -192,6 +193,12 @@ CHEWING_API ChewingContext *chewing_new2(const char *syspath,
 
     chewing_Reset(ctx);
 
+    /* Confirmed-learning receipt registry; starts disabled (legacy mode). */
+    pgdata->learn = LearningAckNew(ctx);
+    if (!pgdata->learn) {
+        goto error;
+    }
+
     if (syspath) {
         strncpy(search_path, syspath, sizeof(search_path) - 1);
     } else {
@@ -309,11 +316,17 @@ CHEWING_API int chewing_Reset(ChewingContext *ctx)
     static_data = pgdata->static_data;
     logger = pgdata->logger;
     loggerData = pgdata->loggerData;
-    memset(pgdata, 0, sizeof(ChewingData));
-    pgdata->config = old_config;
-    pgdata->static_data = static_data;
-    pgdata->logger = logger;
-    pgdata->loggerData = loggerData;
+    /* The confirmed-learning registry (mode + history receipts) survives
+     * Reset; Reset only clears the current editing state. */
+    {
+        struct LearningAckRegistry *learn = pgdata->learn;
+        memset(pgdata, 0, sizeof(ChewingData));
+        pgdata->config = old_config;
+        pgdata->static_data = static_data;
+        pgdata->logger = logger;
+        pgdata->loggerData = loggerData;
+        pgdata->learn = learn;
+    }
 
     /* bopomofoData */
     memset(&(pgdata->bopomofoData), 0, sizeof(BopomofoData));
@@ -394,6 +407,9 @@ CHEWING_API void chewing_delete(ChewingContext *ctx)
             TerminateUserphrase(ctx->data);
             TerminateTree(ctx->data);
             TerminateDict(ctx->data);
+            /* Pending/decided receipts are released without learning. */
+            LearningAckFree(ctx->data->learn);
+            ctx->data->learn = NULL;
             free(ctx->data);
         }
 
@@ -907,7 +923,13 @@ CHEWING_API int chewing_handle_Enter(ChewingContext *ctx)
     } else {
         keystrokeRtn = KEYSTROKE_COMMIT;
         WriteChiSymbolToCommitBuf(pgdata, pgo, nCommitStr);
-        AutoLearnPhrase(pgdata);
+        if (LearningAckIsEnabled(pgdata)) {
+            /* Keep the evidence for this exact output fragment; learning is
+             * deferred until the host acknowledges the receipt. */
+            LearningAckCaptureCommit(pgdata, nCommitStr);
+        } else {
+            AutoLearnPhrase(pgdata);
+        }
         CleanAllBuf(pgdata);
         pgo->commitBufLen = nCommitStr;
     }
@@ -1606,6 +1628,10 @@ CHEWING_API int chewing_handle_Default(ChewingContext *ctx, int key)
     else {
         DEBUG_OUT("\t\tQuick commit buf[0]=%c\n", pgdata->preeditBuf[0].char_);
         WriteChiSymbolToCommitBuf(pgdata, pgo, 1);
+        if (LearningAckIsEnabled(pgdata)) {
+            /* Directly output symbol/character: receipt with no learn items. */
+            LearningAckCaptureCommit(pgdata, 1);
+        }
         pgdata->chiSymbolBufLen = 0;
         pgdata->chiSymbolCursor = 0;
         keystrokeRtn = KEYSTROKE_COMMIT;
@@ -1762,6 +1788,9 @@ CHEWING_API int chewing_handle_Numlock(ChewingContext *ctx, int key)
             keystrokeRtn = KEYSTROKE_IGNORE;
         } else if (QuickCommit) {
             WriteChiSymbolToCommitBuf(pgdata, pgo, 1);
+            if (LearningAckIsEnabled(pgdata)) {
+                LearningAckCaptureCommit(pgdata, 1);
+            }
             pgdata->chiSymbolBufLen = 0;
             pgdata->chiSymbolCursor = 0;
             keystrokeRtn = KEYSTROKE_COMMIT;
@@ -2302,7 +2331,11 @@ CHEWING_API int chewing_commit_preedit_buf(ChewingContext *ctx)
         return -1;
 
     WriteChiSymbolToCommitBuf(pgdata, pgo, len);
-    AutoLearnPhrase(pgdata);
+    if (LearningAckIsEnabled(pgdata)) {
+        LearningAckCaptureCommit(pgdata, len);
+    } else {
+        AutoLearnPhrase(pgdata);
+    }
     CleanAllBuf(pgdata);
 
     MakeOutputWithRtn(pgo, pgdata, KEYSTROKE_COMMIT);

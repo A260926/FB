@@ -53,6 +53,8 @@ typedef SSIZE_T ssize_t;
 #define EASY_SYMBOL_KEY_TAB_LEN (36)
 #define AUX_PREFIX_LEN (3)
 
+struct LearningAckRegistry;
+
 /* For isSymbol */
 #define WORD_CHOICE            (0)
 #define SYMBOL_CATEGORY_CHOICE (1)
@@ -280,6 +282,8 @@ typedef struct ChewingData {
 #endif
 
     ChewingStaticData static_data;
+    /** Host-confirmed learning receipt registry; survives chewing_Reset. */
+    struct LearningAckRegistry *learn;
     void (*logger) (void *data, int level, const char *fmt, ...);
     void *loggerData;
 } ChewingData;
