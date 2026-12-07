@@ -1,0 +1,72 @@
+{
+  "snapshot": {
+    "revision": 1,
+    "at": 0,
+    "values": {
+      "temp": 16,
+      "brightness": 20
+    }
+  },
+  "rulesVersion": 1,
+  "rules": [
+    {
+      "id": "cold",
+      "priority": 10,
+      "all": [
+        {
+          "sensor": "temp",
+          "op": "lt",
+          "value": 18
+        }
+      ],
+      "actions": [
+        {
+          "device": "hvac",
+          "property": "heat",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "brighten",
+      "priority": 5,
+      "all": [
+        {
+          "sensor": "brightness",
+          "op": "lt",
+          "value": 30
+        }
+      ],
+      "actions": [
+        {
+          "device": "lamp",
+          "property": "level",
+          "value": 80
+        }
+      ]
+    }
+  ],
+  "devices": {
+    "hvac": {
+      "interlocks": [
+        [
+          "heat",
+          "cool"
+        ]
+      ]
+    },
+    "lamp": {
+      "interlocks": []
+    }
+  },
+  "overrides": [],
+  "current": {
+    "hvac": {
+      "heat": false,
+      "cool": false
+    },
+    "lamp": {
+      "level": 0
+    }
+  }
+}
