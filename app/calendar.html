@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日历收件箱 · calendar 模式</title>
+<style>
+:root{--ink:#1f2d3d;--muted:#66788a;--line:#d7e0e8;--bg:#f4f7fa;--card:#fff;--accent:#1769aa;--ok:#1b7f3b;--warn:#b3541e;--bad:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:#0f2f4d;color:#fff;padding:1.4rem 1.6rem}
+header h1{margin:0 0 .2rem;font-size:1.35rem}
+header p{margin:0;color:#c4d6e6;font-size:.92rem}
+main{max-width:1080px;margin:1.4rem auto;padding:0 1.2rem 3rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1.1rem 1.2rem;margin-bottom:1.3rem;box-shadow:0 1px 2px rgba(15,47,77,.05)}
+h2{font-size:1.05rem;margin:0 0 .8rem}
+label{display:block;font-weight:600;margin:.4rem 0 .35rem}
+textarea{width:100%;height:210px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;padding:.7rem;resize:vertical;background:#fbfdff}
+button{cursor:pointer;border:0;border-radius:8px;padding:.6rem 1.1rem;font-size:.95rem;font-weight:600;background:var(--accent);color:#fff}
+button.secondary{background:#e8eef4;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.55;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.7rem}
+#status{font-size:.9rem;font-weight:600}
+#status.ok{color:var(--ok)}#status.err{color:var(--bad)}
+.muted{color:var(--muted);font-size:.86rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:1rem}
+.event{border:1px solid var(--line);border-radius:10px;padding:1rem;background:#fcfdff;display:flex;flex-direction:column;gap:.55rem}
+.event h3{margin:0;font-size:1.05rem;color:#0f2f4d;word-break:break-word}
+.key{font-family:ui-monospace,Menlo,monospace;font-size:.8rem;background:#eef4f9;border:1px solid var(--line);border-radius:6px;padding:.35rem .5rem;word-break:break-all}
+.key b{color:var(--accent)}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:.15rem .7rem;font-size:.86rem}
+.meta dt{color:var(--muted)}
+.meta dd{margin:0;word-break:break-all}
+table.att{width:100%;border-collapse:collapse;font-size:.86rem}
+table.att th,table.att td{text-align:left;padding:.32rem .4rem;border-top:1px solid var(--line)}
+table.att th{color:var(--muted);font-weight:600}
+.badge{display:inline-block;padding:.1rem .55rem;border-radius:999px;font-size:.76rem;font-weight:700;letter-spacing:.02em}
+.b-NEEDS-ACTION{background:#eef1f4;color:#5b6b7c}
+.b-ACCEPTED{background:#e2f4e8;color:var(--ok)}
+.b-DECLINED{background:#fbe7e5;color:var(--bad)}
+.b-TENTATIVE{background:#fdf1dd;color:var(--warn)}
+.empty{border:1px dashed var(--line);border-radius:10px;padding:1.4rem;text-align:center;color:var(--muted)}
+pre.raw{white-space:pre-wrap;word-break:break-all;background:#0f2f4d;color:#dcebf7;border-radius:8px;padding:.9rem;font-size:.8rem;max-height:340px;overflow:auto;margin:0}
+input[type=file]{font-size:.9rem}
+#count{font-weight:700;color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>日历邀请收件箱 · calendar 模式</h1>
+  <p>按 UID + 原始 RECURRENCE-ID 合并乱序邮件，只显示当前仍有效的安排与每位参与者的回复。</p>
+</header>
+<main>
+  <section>
+    <h2>接收 ICS 信件</h2>
+    <label for="ics">粘贴整封 VCALENDAR（REQUEST / CANCEL / REPLY）</label>
+    <textarea id="ics" placeholder="BEGIN:VCALENDAR&#10;VERSION:2.0&#10;METHOD:REQUEST&#10;...&#10;END:VCALENDAR"></textarea>
+    <div class="row">
+      <button id="receive">接收信件</button>
+      <button id="reload" class="secondary">刷新事件</button>
+      <span id="status" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>当前有效事件 <span id="count"></span></h2>
+    <div id="events" class="cards"><div class="empty">加载中…</div></div>
+  </section>
+
+  <section>
+    <h2>状态导出与恢复</h2>
+    <p class="muted">导出包含系列下限、单次取消墓碑、组织者归属、组织者版本和各人回复时钟；上传导出的 JSON 可在新收件箱中重建同样的判断。</p>
+    <div class="row">
+      <button id="export">下载 /state 状态</button>
+      <input id="statefile" type="file" accept="application/json,.json">
+      <button id="upload" class="secondary">上传状态恢复</button>
+      <span id="stateStatus" role="status"></span>
+    </div>
+    <div class="row"><button id="showState" class="secondary">查看 /state 原始 JSON</button></div>
+    <pre id="stateRaw" class="raw" hidden></pre>
+  </section>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const status = $('status'), stateStatus = $('stateStatus');
+
+function setStatus(el, msg, kind) {
+  el.textContent = msg || '';
+  el.className = kind || '';
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+function fmtTime(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  return isNaN(d) ? esc(s) : d.toISOString().replace('T', ' ').replace('Z', ' UTC');
+}
+
+function attendeeTable(attendees) {
+  if (!attendees || attendees.length === 0) return '<p class="muted">无参与者</p>';
+  const rows = attendees.map((a) =>
+    `<tr><td>${esc(a.address)}</td><td><span class="badge b-${esc(a.partstat)}">${esc(a.partstat)}</span></td></tr>`).join('');
+  return `<table class="att"><thead><tr><th>参与者</th><th>回复状态</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+async function refreshEvents() {
+  const r = await fetch('/events');
+  if (!r.ok) throw new Error('GET /events failed: ' + r.status);
+  const rows = await r.json();
+  $('count').textContent = `（${rows.length} 场）`;
+  const box = $('events');
+  if (!Array.isArray(rows) || rows.length === 0) {
+    box.className = '';
+    box.innerHTML = '<div class="empty">当前没有仍有效的安排（可能已被取消或版本下限隐藏）。</div>';
+    return;
+  }
+  box.className = 'cards';
+  box.innerHTML = rows.map((e) => {
+    const key = e.recurrenceId
+      ? `<div class="key">原始发生键 RECURRENCE-ID：<b>${esc(e.recurrenceId)}</b></div>`
+      : `<div class="key">原始发生键 RECURRENCE-ID：<b>（空 · master）</b></div>`;
+    return `<article class="event">
+      <h3>${esc(e.summary || '（无标题）')}</h3>
+      <div class="key">UID：<b>${esc(e.uid)}</b></div>
+      ${key}
+      <dl class="meta">
+        <dt>组织者版本</dt><dd>SEQUENCE ${esc(e.sequence)} · DTSTAMP ${esc(e.stamp)}</dd>
+        <dt>组织者</dt><dd>${esc(e.organizer)}</dd>
+        <dt>开始</dt><dd>${fmtTime(e.start)}</dd>
+        <dt>结束</dt><dd>${fmtTime(e.end)}</dd>
+      </dl>
+      ${attendeeTable(e.attendees)}
+    </article>`;
+  }).join('');
+}
+
+$('receive').onclick = async () => {
+  const btn = $('receive');
+  btn.disabled = true;
+  setStatus(status, '接收中…', '');
+  try {
+    const r = await fetch('/receive', {
+      method: 'POST',
+      headers: {'Content-Type': 'text/calendar'},
+      body: $('ics').value,
+    });
+    if (!r.ok) throw new Error('信件被拒绝（400 非法或冲突，整封未生效）：' + await r.text());
+    setStatus(status, '已接收，状态已按版本规则合并。', 'ok');
+    await refreshEvents();
+  } catch (e) {
+    setStatus(status, String(e.message || e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('reload').onclick = () => refreshEvents().catch((e) => setStatus(status, String(e.message || e), 'err'));
+
+$('export').onclick = async () => {
+  setStatus(stateStatus, '导出中…', '');
+  try {
+    const r = await fetch('/state');
+    if (!r.ok) throw new Error('GET /state failed: ' + r.status);
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'calendar-inbox-state.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setStatus(stateStatus, '状态已下载。', 'ok');
+  } catch (e) {
+    setStatus(stateStatus, String(e.message || e), 'err');
+  }
+};
+
+$('showState').onclick = async () => {
+  const pre = $('stateRaw');
+  if (!pre.hidden) { pre.hidden = true; return; }
+  try {
+    const r = await fetch('/state');
+    pre.textContent = JSON.stringify(await r.json(), null, 2);
+    pre.hidden = false;
+  } catch (e) {
+    setStatus(stateStatus, String(e.message || e), 'err');
+  }
+};
+
+$('upload').onclick = async () => {
+  const f = $('statefile').files[0];
+  if (!f) { setStatus(stateStatus, '请先选择状态 JSON 文件。', 'err'); return; }
+  setStatus(stateStatus, '恢复中…', '');
+  try {
+    const body = await f.text();
+    const r = await fetch('/state', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body});
+    if (!r.ok) throw new Error('状态恢复被拒绝（400，旧状态不变）：' + await r.text());
+    setStatus(stateStatus, '状态已原子恢复。', 'ok');
+    $('stateRaw').hidden = true;
+    await refreshEvents();
+  } catch (e) {
+    setStatus(stateStatus, String(e.message || e), 'err');
+  }
+};
+
+refreshEvents().catch((e) => setStatus(status, String(e.message || e), 'err'));
+</script>
+</body>
+</html>

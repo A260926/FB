@@ -11,11 +11,22 @@ import (
 //go:embed index.html
 var page []byte
 
-// NewHandler creates an independent receipt inbox.
+// NewHandler creates an independent inbox for the given mode. Each returned
+// handler owns its own state; the "receipts" mode keeps its original
+// per-delivery behavior and the "calendar" mode merges deliveries into the
+// currently effective arrangements.
 func NewHandler(mode string) (http.Handler, error) {
-	if mode != "receipts" {
+	switch mode {
+	case "receipts":
+		return newReceiptsHandler(), nil
+	case "calendar":
+		return NewCalendarHandler(), nil
+	default:
 		return nil, fmt.Errorf("unsupported inbox mode %q", mode)
 	}
+}
+
+func newReceiptsHandler() http.Handler {
 	mux := http.NewServeMux()
 	var mu sync.Mutex
 	receipts := []Receipt{}
@@ -58,5 +69,5 @@ func NewHandler(mode string) (http.Handler, error) {
 		}
 		w.Write(body)
 	})
-	return mux, nil
+	return mux
 }
