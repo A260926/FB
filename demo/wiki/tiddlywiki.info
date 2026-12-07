@@ -1,0 +1,8 @@
+{
+  "description": "Recovery notebook",
+  "plugins": [
+    "tiddlywiki/browser-storage"
+  ],
+  "themes": [],
+  "languages": []
+}

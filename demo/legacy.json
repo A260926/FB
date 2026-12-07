@@ -1,0 +1,21 @@
+{
+  "Guide#v1": {
+    "title": "Guide#v1",
+    "text": "recovered guide"
+  },
+  "Draft of 'Plan'": {
+    "title": "Draft of 'Plan'",
+    "draft.of": "Plan",
+    "draft.title": "Plan final",
+    "text": "unfinished edit",
+    "tags": [
+      "work"
+    ],
+    "owner": "Ada"
+  },
+  "Gone": "",
+  "$:/StoryList": {
+    "title": "$:/StoryList",
+    "list": "[[Draft of 'Plan']] Guide#v1"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "entries": [
+    {"title": "Guide#v1", "fields": {"title": "Guide#v1", "text": "recovered guide"}},
+    {"title": "Gone", "fields": null},
+    {
+      "title": "Draft of 'Plan'",
+      "fields": {"title": "Draft of 'Plan'", "draft.of": "Plan", "draft.title": "Plan final", "text": "unfinished edit", "tags": "work", "owner": "Ada"},
+      "base": {"title": "Plan", "text": "original plan", "tags": "work", "owner": "Ada"}
+    }
+  ],
+  "story": ["Draft of 'Plan'", "Guide#v1"]
+}
