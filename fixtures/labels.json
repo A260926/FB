@@ -1,0 +1,65 @@
+{
+  "sheet": {
+    "id": "sheet-a",
+    "width": 100,
+    "height": 70,
+    "rows": 2,
+    "cols": 3,
+    "originX": 5,
+    "originY": 5,
+    "slotWidth": 25,
+    "slotHeight": 20,
+    "gapX": 5,
+    "gapY": 5,
+    "usedSlots": [
+      0,
+      3
+    ]
+  },
+  "labels": [
+    {
+      "id": "sample-a",
+      "text": "样品甲"
+    },
+    {
+      "id": "sample-b",
+      "text": "样品乙"
+    }
+  ],
+  "calibration": {
+    "logical": [
+      [
+        0,
+        0
+      ],
+      [
+        100,
+        0
+      ],
+      [
+        0,
+        70
+      ]
+    ],
+    "measured": [
+      [
+        0,
+        0
+      ],
+      [
+        100,
+        0
+      ],
+      [
+        0,
+        70
+      ]
+    ]
+  },
+  "printable": {
+    "x": 0,
+    "y": 0,
+    "width": 100,
+    "height": 70
+  }
+}
