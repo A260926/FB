@@ -1,4 +1,5 @@
 import { decode, extend, getfirstTextNode, isChromeAndroidBrowser, isNodeTag, isWithinNodeTag, injectAtCaret, getSetTagData, fixCaretBetweenTags, placeCaretAfterNode } from './helpers'
+import { handleCopyCut, handlePaste } from './structuredClipboard'
 import {ZERO_WIDTH_CHAR} from './constants'
 
 export function triggerChangeEvent(){
@@ -63,6 +64,8 @@ export default {
             click            : ['scope', _CB.onClickScope.bind(this)],
             dblclick         : _s.mode != 'select' && ['scope', _CB.onDoubleClickScope.bind(this)],
             paste            : ['input', _CB.onPaste.bind(this)],
+            copy             : _s.mode == 'mix' && ['input', _CB.onCopy.bind(this)],
+            cut              : _s.mode == 'mix' && ['input', _CB.onCut.bind(this)],
             drop             : ['input', _CB.onDrop.bind(this)],
             compositionstart : ['input', _CB.onCompositionStart.bind(this)],
             compositionend   : ['input', _CB.onCompositionEnd.bind(this)]
@@ -836,8 +839,26 @@ export default {
             }
         },
 
+        onCopy(e){
+            handleCopyCut(this, e, false)
+        },
+
+        onCut(e){
+            handleCopyCut(this, e, true)
+        },
+
         // special proccess is needed for pasted content in order to "clean" it
         onPaste(e){
+            // structured clipboard fragments take over before the plain-text path
+            var structuredResult = !this.settings.structuredClipboard
+                ? undefined
+                : handlePaste(this, e)
+
+            if( structuredResult !== undefined ){
+                e.preventDefault()
+                return structuredResult
+            }
+
             e.preventDefault()
 
             var tagsElems,
@@ -853,7 +874,9 @@ export default {
 
             // Get pasted data via clipboard API
             clipboardData = e.clipboardData || window.clipboardData
-            pastedText = clipboardData.getData('Text')
+            pastedText = _s.structuredClipboard
+                ? (clipboardData.getData('text/plain') || clipboardData.getData('Text'))
+                : clipboardData.getData('Text')
 
             _s.hooks.beforePaste(e, {tagify:this, pastedText, clipboardData})
                 .then(result => {

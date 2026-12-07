@@ -28,6 +28,7 @@ export default {
     },              // 1 or 2 clicks to edit a tag. false/null for not allowing editing
     transformTag        : ()=>{},         // Takes a tag input string as argument and returns a transformed value
     trim                : true,           // whether or not the value provided should be trimmed, before being added as a tag
+    structuredClipboard : false,          // mix-mode: copy/cut/paste tags between instances through a structured clipboard fragment (default off)
     a11y: {
         focusableTags: false,
         inputAriaLabel: "Tags input field",

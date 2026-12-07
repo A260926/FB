@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tagify · structured clipboard (mix mode)</title>
+<link rel="stylesheet" href="/dist/tagify.css">
+<style>
+  :root { color-scheme: light; }
+  body { font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; background: #f6f7f9; color: #1c2430; }
+  .page { max-width: 1080px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  p.lead { color: #4c5765; margin: 0 0 28px; max-width: 820px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .card { background: #fff; border: 1px solid #dfe3e8; border-radius: 10px; padding: 18px; }
+  .card .hint { font-size: 13px; color: #66717f; margin: 0 0 12px; }
+  .card textarea { width: 100%; box-sizing: border-box; min-height: 110px; }
+  .card .rules { font-size: 12px; color: #73808f; margin: 10px 0 0; }
+  .card .rules code { background: #f2f4f7; padding: 1px 5px; border-radius: 4px; }
+  label.field { display: block; font-weight: 600; margin: 14px 0 6px; font-size: 13px; }
+  .log { background: #101826; color: #cbe3ff; border-radius: 10px; padding: 14px 16px; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 300px; overflow: auto; white-space: pre-wrap; }
+  .tips { margin-top: 26px; }
+  .tips li { margin: 4px 0; }
+  .footer { margin-top: 34px; color: #7a8490; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Structured clipboard in mix mode</h1>
+  <p class="lead">
+    Select text and tags inside the <em>Source</em> field, then copy (<kbd>Ctrl/⌘+C</kbd>) or cut
+    (<kbd>Ctrl/⌘+X</kbd>) and paste (<kbd>Ctrl/⌘+V</kbd>) into either target. Tags travel as tags;
+    surrounding text and line breaks travel as plain text. Each target applies its own
+    <code>transformTag</code>, whitelist, validation, duplicate and <code>maxTags</code> rules.
+  </p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Source</h2>
+      <p class="hint">Select a range — an endpoint inside a tag pulls the whole tag in. Tags marked
+        <code>readonly</code> cannot be cut, but can still be copied.</p>
+      <label class="field" for="source">Emails</label>
+      <textarea id="source">Hello [[{"value":"Alice","label":"Alice Smith","team":"design"}]] and [[{"value":"Bob","label":"Bob Jones","team":"engineering"}]] [[{"value":"locked","label":"Locked","readonly":true}]] — line one
+second line with [[{"value":"Carol","label":"Carol King","team":"marketing"}]] here.</textarea>
+      <p class="rules">whitelist: Alice / Bob / Carol / locked · duplicates: on · no max</p>
+    </div>
+
+    <div class="card">
+      <h2>Target — capacity + duplicates</h2>
+      <p class="hint">Accepts at most 2 tags, rejects duplicates, and lowercases every incoming tag
+        through <code>transformTag</code>. A rejected tag falls back to its display text.</p>
+      <label class="field" for="targetStrict">Recipients</label>
+      <textarea id="targetStrict">[[{"value":"alice","label":"Alice Smith"}]] [[{"value":"bob","label":"Bob Jones"}]]</textarea>
+      <p class="rules">maxTags: 2 · duplicates: off · whitelist: alice / bob / carol · transformTag lowercases</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px">
+    <h2>Target — permissive</h2>
+    <p class="hint">Allows duplicates and unlimited tags; <code>validate</code> rejects tags whose team
+      is not “design”. Invalid tags become plain text instead of disappearing.</p>
+    <label class="field" for="targetLoose">Recipients</label>
+    <textarea id="targetLoose">[[{"value":"Carol","label":"Carol King","team":"marketing"}]] </textarea>
+    <p class="rules">duplicates: on · no maxTags · validate: team must be design</p>
+  </div>
+
+  <div class="card" style="margin-top:20px">
+    <h2>Clipboard &amp; instance events</h2>
+    <p class="hint">The log below shows the fragment written on copy/cut and the outcome of each
+      structured paste.</p>
+    <div id="log" class="log">Ready. Select content in Source, then copy or cut.</div>
+  </div>
+
+  <div class="tips">
+    <h2>Try it</h2>
+    <ul>
+      <li>Select <strong>“llo … and Bob”</strong> across a tag and paste into the strict target: the
+        text stays text, the tag stays a tag.</li>
+      <li>In Source, select the read-only <strong>Locked</strong> tag plus neighbours and press
+        <kbd>Ctrl/⌘+X</kbd> — the whole cut is left untouched and a notice is logged.</li>
+      <li>Copy <strong>Alice + Bob</strong> and paste into the strict target: duplicates / capacity
+        decide per part, rejected parts become their display text.</li>
+      <li>Replace a selected tag in the strict target with a new tag: the replaced tag frees its
+        slot first.</li>
+      <li>Select part of a tag and copy: the whole tag is copied, never a partial tag.</li>
+    </ul>
+  </div>
+
+  <p class="footer">switching <code>structuredClipboard</code> off keeps the original clipboard behavior.</p>
+</div>
+
+<script type="module">
+import Tagify from '/src/tagify.js';
+
+const common = { mode: 'mix', pattern: /@/, structuredClipboard: true, dropdown: { enabled: 99 } };
+const logEl = document.getElementById('log');
+const log = (tag, message) => {
+  logEl.textContent += `\n[${tag}] ${message}`;
+  logEl.scrollTop = logEl.scrollHeight;
+};
+
+const source = new Tagify(document.getElementById('source'), {
+  ...common,
+  duplicates: true,
+  whitelist: [
+    { value: 'Alice', label: 'Alice Smith', team: 'design' },
+    { value: 'Bob', label: 'Bob Jones', team: 'engineering' },
+    { value: 'Carol', label: 'Carol King', team: 'marketing' },
+    { value: 'locked', label: 'Locked', readonly: true },
+  ],
+});
+
+const strict = new Tagify(document.getElementById('targetStrict'), {
+  ...common,
+  maxTags: 2,
+  duplicates: false,
+  enforceWhitelist: true,
+  whitelist: [
+    { value: 'alice', label: 'Alice Smith' },
+    { value: 'bob', label: 'Bob Jones' },
+    { value: 'carol', label: 'Carol King' },
+  ],
+  transformTag(tagData) {
+    if (typeof tagData.value === 'string')
+      tagData.value = tagData.value.toLowerCase();
+  },
+});
+
+const loose = new Tagify(document.getElementById('targetLoose'), {
+  ...common,
+  duplicates: true,
+  whitelist: [
+    { value: 'Alice', label: 'Alice Smith', team: 'design' },
+    { value: 'Bob', label: 'Bob Jones', team: 'engineering' },
+    { value: 'Carol', label: 'Carol King', team: 'marketing' },
+  ],
+  validate(tagData) {
+    return !tagData.team || tagData.team === 'design' ? true : 'only design';
+  },
+});
+
+const MIME = 'application/x-tagify-fragment+json';
+
+// read the fragment right after Tagify's own handlers wrote it
+function inspectClipboard(type, event) {
+  const data = event.clipboardData;
+  if (!data) return;
+
+  const raw = data.getData(MIME);
+  const plain = data.getData('text/plain');
+
+  if (!raw) {
+    log(type, 'no structured fragment written (selection outside the editable root, or empty)');
+    return;
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    const summary = parsed.parts.map(part => part.type === 'tag'
+      ? `[tag ${part.data.value}]`
+      : JSON.stringify(part.text)
+    ).join(' ');
+    log(type, `plain=${JSON.stringify(plain)}\n  parts: ${summary}`);
+  }
+  catch (err) {
+    log(type, 'clipboard contained an unreadable fragment');
+  }
+}
+
+source.DOM.input.addEventListener('copy', event => inspectClipboard('copy', event));
+source.DOM.input.addEventListener('cut', event => {
+  inspectClipboard('cut', event);
+  const before = source.DOM.input.textContent;
+  // Tagify removes the range synchronously; detect the read-only guard afterwards
+  setTimeout(() => {
+    if (source.DOM.input.textContent === before)
+      log('cut', 'read-only tag in range → content kept untouched');
+  }, 0);
+});
+
+for (const [name, instance] of [['strict target', strict], ['permissive target', loose]]) {
+  instance.DOM.input.addEventListener('paste', event => {
+    const raw = event.clipboardData && event.clipboardData.getData(MIME);
+    if (!raw) {
+      log('paste', `${name}: no structured fragment → regular plain-text paste`);
+      return;
+    }
+    setTimeout(() => {
+      log('paste', `${name}: ${instance.value.length} tag(s): ${instance.value.map(tag => tag.value).join(', ') || '—'}`);
+    }, 0);
+  });
+}
+
+logEl.textContent = 'Ready. Select content in Source, then copy or cut.';
+window.demo = { source, strict, loose };
+</script>
+</body>
+</html>
