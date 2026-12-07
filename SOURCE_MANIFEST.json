@@ -1,0 +1,534 @@
+{
+  "upstream": {
+    "repo": "https://github.com/bbc/peaks.js",
+    "commit": "15af1586a96c39e7fe452c80c5cea019ea071c85",
+    "license": "LGPL-3.0",
+    "license_path": "COPYING"
+  },
+  "upstream_files": [
+    {
+      "path": ".gitattributes",
+      "sha256": "f03cd037553447060d5783748c1c4a13a5d78048ff333585be7b2afb93c5236a"
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.md",
+      "sha256": "f07fa44126aed07deb7018b74afc5864a744325fb3acc22ac14771283f31a531"
+    },
+    {
+      "path": ".github/workflows/node.js.yml",
+      "sha256": "10cb610cb31ee40ae1a2c4a201a972fc54c9f3fdec8db8f27aa19194a4e903a2"
+    },
+    {
+      "path": ".github/workflows/npm-publish.yml",
+      "sha256": "098fbb42ee34900dd14ea8ee38492dfb150bb6f712e4e35258f6b7ac6d382b64"
+    },
+    {
+      "path": ".gitignore",
+      "sha256": "ce49fbee868d830b4523072f5f8c2632b0228ea16b78a071ee9761abd623d187"
+    },
+    {
+      "path": ".npmignore",
+      "sha256": "dac50d664c70785780d387e30112dea34a8b24b4eadf6edb7399895dd42b5678"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "c738418357dfb800854caa44c3fe3c9542524a6aa524bfac6762bd9fb5bf696a"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "sha256": "ebcb306983aa9af7bc0daedb489aed67545abb0016a1c962e72280156871480b"
+    },
+    {
+      "path": "COPYING",
+      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+    },
+    {
+      "path": "README.md",
+      "sha256": "f70c470bdedfa0e04301ee13537836b8502725bb20f8e91d595ba5c970ccfd72"
+    },
+    {
+      "path": "babel.config.json",
+      "sha256": "0e5a171e19f59a9066f00bb2ecee736d8924f503c8cf198201fac5cec2cb8d3c"
+    },
+    {
+      "path": "demo/TOL_6min_720p_download.dat",
+      "sha256": "5076be013928bc47c7ced411387b1e2053c199b39d3051bc08b8c499a8f8df00"
+    },
+    {
+      "path": "demo/TOL_6min_720p_download.json",
+      "sha256": "930ddadbd733f5a2831161233df3ef658b956c94020368088057fe9ccd1111c1"
+    },
+    {
+      "path": "demo/TOL_6min_720p_download.mp3",
+      "sha256": "da81a1c72fda6ed85fbb28acb81876b58e8e87585eab97c7563627b68080117e"
+    },
+    {
+      "path": "demo/TOL_6min_720p_download.ogg",
+      "sha256": "2ace7d8b196213384beaa19c7fd700c2ba1e60171051263e186e4306dffeeb66"
+    },
+    {
+      "path": "demo/cue-events.html",
+      "sha256": "721398b9f763ea2b70ce3156e6bfb9beca7f286aa217c91daf26531e2f39d53e"
+    },
+    {
+      "path": "demo/custom-markers/babel.config.json",
+      "sha256": "0e5a171e19f59a9066f00bb2ecee736d8924f503c8cf198201fac5cec2cb8d3c"
+    },
+    {
+      "path": "demo/custom-markers/custom-point-marker.js",
+      "sha256": "2d396f022b89948b462799895b35b1f085f2e92ff704126d6ec27f656fe042af"
+    },
+    {
+      "path": "demo/custom-markers/custom-segment-marker.js",
+      "sha256": "6a00000b32bd7cbadf705655a3817e0b82aa9a667daf5dfae5e6e0f6d680f182"
+    },
+    {
+      "path": "demo/custom-markers/index.html",
+      "sha256": "012815996844d0c97b11ca94794996a5900829fa502592b44801007478ab5b9a"
+    },
+    {
+      "path": "demo/custom-markers/main.js",
+      "sha256": "5008cc78cec262ec9afebbcdfe04da14f83c0f84f032abfb9f2060e35b56ef9e"
+    },
+    {
+      "path": "demo/custom-markers/marker-factories.js",
+      "sha256": "11e176f4b979506b78fb078b095b1e2e62f19dca03ed145b55d9be7bc1cc91ef"
+    },
+    {
+      "path": "demo/custom-markers/rollup.config.mjs",
+      "sha256": "86ae12cbe732e811ac23ddbf560a545373dd9c58fc201382633e075d4d853651"
+    },
+    {
+      "path": "demo/custom-markers/segment-label-factory.js",
+      "sha256": "46f681ed0bea56cadd7c8630500c2daa2b1496f8e6485e64844d201e6316fc97"
+    },
+    {
+      "path": "demo/custom-markers/simple-point-marker.js",
+      "sha256": "4cc8b97aa357eeeb448c54213a93142724931f560898dafa4b18972d36cb24b9"
+    },
+    {
+      "path": "demo/external-player.html",
+      "sha256": "a8759d0394fa69ab7c0f0b079aa0cbff620d72e3e45cc66bc54e244bca10ad8b"
+    },
+    {
+      "path": "demo/favicon.ico",
+      "sha256": "9a380756a98ac79dbfb77c66f8012f4a437c3855301ec9e6f86d2b085152635d"
+    },
+    {
+      "path": "demo/index.html",
+      "sha256": "47a1eb34fa33fef9648f73c1bac4a747506677a4a324f1d7d9ede524c621d051"
+    },
+    {
+      "path": "demo/multi-channel.html",
+      "sha256": "5a7cd94c183d38f2dc0228f3593e315fb3f98fede22d230539aedf886dcfd381"
+    },
+    {
+      "path": "demo/overlay-segments.html",
+      "sha256": "d5144fce79c7ae5ceb5d7f541f29edf0d6944f5c22aba37a44d8b1f866ef5450"
+    },
+    {
+      "path": "demo/overview-waveform.html",
+      "sha256": "811dc5b6897951a47d39666f82b793958efbe710513e53089cda018d4ed2ba9f"
+    },
+    {
+      "path": "demo/scrollbar.html",
+      "sha256": "949c89802b73a71c31b780da4bd8a26a12b0030e9f69297b3b87075ca428201f"
+    },
+    {
+      "path": "demo/set-source.html",
+      "sha256": "6e88ba8e7e435075a6402e796a2f3162a54d29db9424bdcce46c43366fce1178"
+    },
+    {
+      "path": "demo/style.css",
+      "sha256": "503bd0e5fa7adb5fb09aabc7fad3225a99239fa8adac8577047e5a645022facf"
+    },
+    {
+      "path": "demo/webaudio.html",
+      "sha256": "6b3c2dd07de3baad753482c0c83502c54889f2d1969e6ed2abcc0782be025ac3"
+    },
+    {
+      "path": "demo/zoomable-waveform.html",
+      "sha256": "0a661477f82b77f8d892970fc0b74dcef33341a3f894a79ee65cbed5a554530c"
+    },
+    {
+      "path": "doc/API.md",
+      "sha256": "ff785f31bcd162b196d58e98ac1afcae870b471e7dfed93b7a9da46bc792bef5"
+    },
+    {
+      "path": "doc/customizing.md",
+      "sha256": "0df9cd4446cae5b4eec386f228d5beb0a3b243dfa07ba60557fb58bd5e45ead8"
+    },
+    {
+      "path": "doc/faq.md",
+      "sha256": "d02db1f90e6e541175f1d6b0da3259abe99a417d250ba77534c578548f7b0727"
+    },
+    {
+      "path": "doc/migration-guide.md",
+      "sha256": "94e2c83d62f1621768fc8f4eea6d7f852e718fecd8a919a781fb4d67319e7afb"
+    },
+    {
+      "path": "eslint.config.mjs",
+      "sha256": "524dc52de6cff3652bf1048b2be7ea7b4d7a1c6c677d9bf4cf841c1896e96869"
+    },
+    {
+      "path": "karma.conf.cjs",
+      "sha256": "24a9a568609861d15ee143ad8eae48d3304df43180e0797f430c6fcf5293924d"
+    },
+    {
+      "path": "package-lock.json",
+      "sha256": "7819351ec6ac4ef1c2fdc4cac634c990108a4ec92a6a52e16f568994ba0c8292"
+    },
+    {
+      "path": "package.json",
+      "sha256": "1ad889af203c36443bb94bb81024bb06cf1ab893cb3e6eb00cf7408571776847"
+    },
+    {
+      "path": "peaks-logo.svg",
+      "sha256": "0d62fbc94389f06361012d7d8f07ae9f3f8e002387d0738e881efe079c5ca8a4"
+    },
+    {
+      "path": "peaks.js.d.ts",
+      "sha256": "11aa776480fb2e733705a798261ff19c3744f3b1889bd59ea870e71dba3f3cd5"
+    },
+    {
+      "path": "peaks.png",
+      "sha256": "a585e7097982ec8f722e3ad40a93e6239dd83d0a87e32b01a1ceae20cf80e0c0"
+    },
+    {
+      "path": "rollup.config.mjs",
+      "sha256": "17d72edb5705bf124908e68d39579e9f0f37521a1e54a7f607ce1bcdc1a41efa"
+    },
+    {
+      "path": "src/cue-emitter.js",
+      "sha256": "50ca7875bafbd43dd9b6a5d04dcb84858f89ee52c3e3c866406dbc951e6131c3"
+    },
+    {
+      "path": "src/cue.js",
+      "sha256": "62bc4fb218f46e353f34ecfc9bc430a0f74f7c7df1e4a409150ebb634cdb3f1b"
+    },
+    {
+      "path": "src/default-point-marker.js",
+      "sha256": "c052f0333810a5a4309dee21f7420c7707969e48b3bb7b7b98add8c8b8063de0"
+    },
+    {
+      "path": "src/default-segment-marker.js",
+      "sha256": "f34b4390a2c9a5a16872a82481d4ac094b5d2350d4655c6cf7c142a4296fc4f6"
+    },
+    {
+      "path": "src/highlight-layer.js",
+      "sha256": "80f003b3e9ad73bcbe585a430ae6ac24fa70243ebb6e2e612c5ba37c714ca872"
+    },
+    {
+      "path": "src/insert-segment-mouse-drag-handler.js",
+      "sha256": "873ce0f1e5412c9e990d9d84d16c84b9ac5d7017f7b2b2ca9d4fc39a6a36a797"
+    },
+    {
+      "path": "src/keyboard-handler.js",
+      "sha256": "50f0a82cad0a90cf9e2cfddcf2562031e7f0c05b263b7f6ce7c9278d4ae4cc4f"
+    },
+    {
+      "path": "src/main.js",
+      "sha256": "0aa6d43ef8f4bb6706509ec56ebfbb6109d856a577744a393d41ee4c02f61efb"
+    },
+    {
+      "path": "src/marker-factories.js",
+      "sha256": "724fcd7f24f2429c4ec8e8cef2381f27b70c11d8ed5d87769029647c58c8c300"
+    },
+    {
+      "path": "src/mediaelement-player.js",
+      "sha256": "560d2521283ccaf704fd567e023c03e600d9cd7980578984e2e975af3839905a"
+    },
+    {
+      "path": "src/mouse-drag-handler.js",
+      "sha256": "398807c0c9d3984413287e84fdbd0c369222512a2b4755e89b2ce516436b2e7c"
+    },
+    {
+      "path": "src/overlay-segment-marker.js",
+      "sha256": "d26d01f224981f7e01ad2f314c528e49f9edb77cd59b255efe4532b03cbb5520"
+    },
+    {
+      "path": "src/player.js",
+      "sha256": "3100b4ff6df6133696930be26c224ceb5fffdd9c2bd2b8a9ad91b9bf5d4755b0"
+    },
+    {
+      "path": "src/playhead-layer.js",
+      "sha256": "d71df2ad1ff28f526c402e3e986cca218c194daecf57bd098854b06a0633e296"
+    },
+    {
+      "path": "src/point-marker.js",
+      "sha256": "a672ee1b657703e22b33c75c0d49bb6116ea7106d3bd2cff795455f54b02e283"
+    },
+    {
+      "path": "src/point.js",
+      "sha256": "d02be7296fedefad97bc2cef31355296fd390fb764593bf5313e4ef140c0c713"
+    },
+    {
+      "path": "src/points-layer.js",
+      "sha256": "67c883ced2505c2d18e14f846c85684a9bceab315f62f854edf0cd06404c8e70"
+    },
+    {
+      "path": "src/scroll-mouse-drag-handler.js",
+      "sha256": "bd8ccd8a4ab58ef49c72fd891c509567795a36abca253a0213f9ca0fcfd66387"
+    },
+    {
+      "path": "src/scrollbar.js",
+      "sha256": "4a2f6d5ceb1e603c732b83a0e36b43acbe3e0c7b12686bc05ca1a3a80abafb7a"
+    },
+    {
+      "path": "src/seek-mouse-drag-handler.js",
+      "sha256": "f83d50f5566f5706d9a09ad6733962a5379b1b1d5d8595c3524586877442a7d4"
+    },
+    {
+      "path": "src/segment-marker.js",
+      "sha256": "8e39f6018f0dd459c0ba81393231f7908e2c684d50efbef423549ac99a0051aa"
+    },
+    {
+      "path": "src/segment-shape.js",
+      "sha256": "40195ab8f6f795dea0a11ab81e5ae4e394aa429f257d4da36c228635e136ede8"
+    },
+    {
+      "path": "src/segment.js",
+      "sha256": "ead189af467f462f7c20da424fa4f717793fee9190368e247f4ac0fdb8865bcf"
+    },
+    {
+      "path": "src/segments-layer.js",
+      "sha256": "1acde1fb3194a33feb410b940bc6d3699f20b4a400c88b068b144517b1aa77be"
+    },
+    {
+      "path": "src/utils.js",
+      "sha256": "34438d63b72749c9a757cb4b5bff12c0c2a670f7c4119df1d888ca439e327718"
+    },
+    {
+      "path": "src/view-controller.js",
+      "sha256": "f2e171fadcf8ee1a1e1630707c5dd9a77ec514e013d237cb49630b399a736698"
+    },
+    {
+      "path": "src/waveform-axis.js",
+      "sha256": "44a510cc46bc0f4ed04bf5200192475653f80cbfe100e95fdb875abfc8bbad3d"
+    },
+    {
+      "path": "src/waveform-builder.js",
+      "sha256": "a63299bf6dd9c8d17c6c699d5a5e559b815fa3a817cf340e6628f395a610ade4"
+    },
+    {
+      "path": "src/waveform-overview.js",
+      "sha256": "08f0cd3c798bb91f0818d2319e993404e04225aed24436820fea1d5f51f6585d"
+    },
+    {
+      "path": "src/waveform-points.js",
+      "sha256": "8f6366661c14ddd0e09a02bc46a88c95c43eff1388a65e83e3df78ccb75c0c1f"
+    },
+    {
+      "path": "src/waveform-segments.js",
+      "sha256": "545bc6824176ff3bb8d8605448da907276e8d60dc49ca5aa29bb2785e8bda443"
+    },
+    {
+      "path": "src/waveform-shape.js",
+      "sha256": "aa8a1aaf5212d131cc5b8f6f009b7ebf7ccb152d5318e4f61d4486d7d4b0fcf2"
+    },
+    {
+      "path": "src/waveform-view.js",
+      "sha256": "b0ba08abe0e2baeaaa6ab49d7d1d68e297ed8777b460e4cc748b0c49ce31a7da"
+    },
+    {
+      "path": "src/waveform-zoomview.js",
+      "sha256": "f716cd178d8f2d5e6eb9778ef1af7e8be44af98d2db1e84ef2fd7e7d1951d831"
+    },
+    {
+      "path": "src/zoom-controller.js",
+      "sha256": "807e0a3072a4ce6f1e5889ed8c9f5bfbba7791135104382d5e2a924e09eb4b73"
+    },
+    {
+      "path": "test/api-player-spec.js",
+      "sha256": "0f5a3eeaf51eca5c77d3d1552ac514da1d6337137f19634cdb142bbf95aece05"
+    },
+    {
+      "path": "test/api-points-spec.js",
+      "sha256": "1f30bf2d76e799cfde97fb2783da872cf192b4452be785a23b1b183cb30b6b24"
+    },
+    {
+      "path": "test/api-segments-spec.js",
+      "sha256": "f56e6fd6a4f02e9162a89101c16562ab65d20df98059eef6a0c47d72ba315cb1"
+    },
+    {
+      "path": "test/api-spec.js",
+      "sha256": "a39f17bfce712277208255e4007c54c7423439211cf0bbc3a7b8503bdf3ff2ad"
+    },
+    {
+      "path": "test/api-view-spec.js",
+      "sha256": "8098dfef7d33b6e71f8249b4525037cbb20b6b8ec028b752e0402bdbf42b5121"
+    },
+    {
+      "path": "test/api-views-spec.js",
+      "sha256": "2aa50d5e41bcc555be65b4e34418bdc04a38920fd601fbe49dd4b7516d962ed4"
+    },
+    {
+      "path": "test/api-zoom-spec.js",
+      "sha256": "11e1f784ed6d6f897847fe70abccf9bea1ac41b048efbe8c2f0f4e37c3b5c3ab"
+    },
+    {
+      "path": "test/cue-emitter-spec.js",
+      "sha256": "ca2ea900e4e016a79f1647b9e227f0f3a41466ffa484974e03b80d1db8b7b9a2"
+    },
+    {
+      "path": "test/data/07023003-2channel.dat",
+      "sha256": "444fa1524d74447b6177e9bb54458679b1b486b05324a28b52b63df264adaed9"
+    },
+    {
+      "path": "test/data/07023003.mp3",
+      "sha256": "defdc41782416ea109b2b4b37306ee1644608f3f6636b8bb958ad15ad74f97c1"
+    },
+    {
+      "path": "test/data/STAT3S3.dat",
+      "sha256": "df909fb5df9fc88535ffa1f4d8d34c264ace42d769997ac0b124447edaed2c5a"
+    },
+    {
+      "path": "test/data/STAT3S3.mp3",
+      "sha256": "411f9c97ac0a4e3c92e91ee95b3a91f81bbf64f0ba4777e7c20ef1a862bf9ce8"
+    },
+    {
+      "path": "test/data/adpcm.wav",
+      "sha256": "50635bd71f0ab00a75ab03542b13595dfa5a46115c693a1c357dadd3b9d4c0e3"
+    },
+    {
+      "path": "test/data/sample.dat",
+      "sha256": "b721453e18132e281d0a577de0399fe80d4cda01dde4bc96a273d6dffba5ffa2"
+    },
+    {
+      "path": "test/data/sample.json",
+      "sha256": "bf9f1c36e890c7aeca3baaf0510220cfeccf4fc24a955f137bc373a4f4fc621f"
+    },
+    {
+      "path": "test/data/sample.mp3",
+      "sha256": "3a95003742d408b1ba378151379ba3d091a626d5ad4085bc71c001698ba3f0e0"
+    },
+    {
+      "path": "test/data/sample.ogg",
+      "sha256": "20f341614b0d9d79679c4f4b6ff3c9a61d429734799a1bc24d9ee44be9c43410"
+    },
+    {
+      "path": "test/data/sample_16bit.dat",
+      "sha256": "5bbca7c886b4e4f5cbeb9ccf81f18a4cb5ff3244a8fd06c0b83dfdc4a5c2002c"
+    },
+    {
+      "path": "test/helpers/input-controller.js",
+      "sha256": "3d53699bcf1c33fb2cb00f1519b98ad42e65575b0aada31c64d332e1175bdaf9"
+    },
+    {
+      "path": "test/helpers/utils.js",
+      "sha256": "d6f5108987c0b47bbda12fcc8559a639dc8f14643278c7ada6a2f22378d13fee"
+    },
+    {
+      "path": "test/keyboard-handler-spec.js",
+      "sha256": "2017e07b13dca2c893dd28043604e2a6c84c28ee54eb7cf50e7dd98a3c012fd5"
+    },
+    {
+      "path": "test/point-spec.js",
+      "sha256": "f52c9de6bf039d6eb964e49c9e1d1de2d34953b6a3bc83203c4cbbfcfe5cb0ed"
+    },
+    {
+      "path": "test/points-layer-spec.js",
+      "sha256": "075bf0ea5dbd51810e394a40314aa7cc8e48a36709e4afbb05afbc90d0649203"
+    },
+    {
+      "path": "test/scrollbar-spec.js",
+      "sha256": "96933babe261416e148a9663e4fc93caeb94b8ec228f1d7895c244e63ed02da2"
+    },
+    {
+      "path": "test/segment-shape-spec.js",
+      "sha256": "ac2929e2358a471564c77d883103ff64ecbdb58f0a07259a6eeef0d99b3ccb19"
+    },
+    {
+      "path": "test/segment-spec.js",
+      "sha256": "f7af270d53dd055d4b05cadeb8eec607af797998ed1226c1c070e9a6bab622ab"
+    },
+    {
+      "path": "test/segments-layer-spec.js",
+      "sha256": "e48624fc83bdb96b33f3b3c92690c2ada500c705afe5cb5ce145e9cba872b9d9"
+    },
+    {
+      "path": "test/setup.js",
+      "sha256": "0903e509b7faf0e687a5cff84ab24d85c1a512181f81e1a1a9cbe3cab5e1b565"
+    },
+    {
+      "path": "test/tests.js",
+      "sha256": "bcbd4c5b62af4c9ed290a691ff8d5ff233ff78576c595369414c67fc01a67718"
+    },
+    {
+      "path": "test/utils-spec.js",
+      "sha256": "702357594f348cde7a8bd9e3e4daf0cd34adf4d06325688a2d9f0558d42d077b"
+    },
+    {
+      "path": "test/waveform-builder-spec.js",
+      "sha256": "3f7ad11bfe09c351079b966cae0681a6aaedb413e898e6f664a6e9c7a2757069"
+    },
+    {
+      "path": "test/waveform-overview-spec.js",
+      "sha256": "553b4208a4cd1725e382463d5902acbae8844d4be6247f93a144fde7ea995817"
+    },
+    {
+      "path": "test/waveform-shape-spec.js",
+      "sha256": "b35f9eb426f3b3b6f168b03c702b78cecd5bb70ef186f9b1710b40799e47fc41"
+    },
+    {
+      "path": "test/waveform-view-spec.js",
+      "sha256": "f744faed0fab9b80c2c608cb249ce192616d21b7761e7a41f1ed9a73152c200d"
+    },
+    {
+      "path": "test/waveform-zoomview-spec.js",
+      "sha256": "887d3283a0b2c19fc1ae6a21822c64073d63cac1dd5fd88d16b59a05ed5b1dd1"
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "konva",
+      "version": "9.3.20",
+      "license": "MIT",
+      "url": "https://registry.npmjs.org/konva/-/konva-9.3.20.tgz",
+      "archive_sha256": "cb45f4f19e434ae02257f076f43fd301f7ab2f970543a2e7af6b207377c8efe8",
+      "lock_integrity_verified": true,
+      "packaging_only_download": true,
+      "path": "vendor/konva"
+    },
+    {
+      "name": "waveform-data",
+      "version": "4.5.1",
+      "license": "LGPL-3.0",
+      "url": "https://registry.npmjs.org/waveform-data/-/waveform-data-4.5.1.tgz",
+      "archive_sha256": "f69e2cef1820973d0a8de559e7a396a999b132edb0aac52ef8c6290feb9148ce",
+      "lock_integrity_verified": true,
+      "packaging_only_download": true,
+      "path": "vendor/waveform-data"
+    },
+    {
+      "name": "eventemitter3",
+      "version": "5.0.1",
+      "license": "MIT",
+      "url": "https://registry.npmjs.org/eventemitter3/-/eventemitter3-5.0.1.tgz",
+      "archive_sha256": "3188d3a05772c99cf0ccf44f6cd8530bcbaf02ce0addcc47c33f26daff0f952c",
+      "lock_integrity_verified": true,
+      "packaging_only_download": true,
+      "path": "vendor/eventemitter3"
+    },
+    {
+      "name": "esbuild-wasm",
+      "version": "0.24.2",
+      "license": "MIT",
+      "url": "https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.24.2.tgz",
+      "archive_sha256": "70b5ccffa490feb669025182622f90097193963094f55cf7dc4ea0de568d937e",
+      "lock_integrity_verified": false,
+      "packaging_only_download": true,
+      "path": "vendor/esbuild-wasm"
+    }
+  ],
+  "added_files": [
+    "support-tools/build.cjs",
+    "support-tools/baseline.cjs",
+    "support-tools/baseline-entry.mjs"
+  ],
+  "purpose": "Unmodified upstream plus fixed offline build dependencies and current-behavior baseline only; no stacked layout implementation.",
+  "generated_outputs": [
+    "demo/peaks.js",
+    ".baseline-support/production.cjs"
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "name": "peaks.js",
+  "version": "4.0.0-beta.2",
+  "description": "JavaScript UI component for displaying audio waveforms",
+  "main": "./dist/peaks.min.js",
+  "module": "./dist/peaks.esm.js",
+  "types": "./peaks.js.d.ts",
+  "files": [
+    "peaks.js.d.ts",
+    "dist/peaks.js",
+    "dist/peaks.js.map",
+    "dist/peaks.min.js",
+    "dist/peaks.min.js.map",
+    "dist/peaks.esm.js",
+    "dist/peaks.ext.js",
+    "dist/peaks.ext.js.map",
+    "dist/peaks.ext.min.js",
+    "dist/peaks.ext.min.js.map"
+  ],
+  "contributors": [
+    "Chris Finch (https://github.com/chrisfinch)",
+    "Thomas Parisot (https://github.com/oncletom)",
+    "Chris Needham (https://github.com/chrisn)"
+  ],
+  "keywords": [
+    "audio",
+    "visualisation",
+    "webaudio",
+    "browser",
+    "interactive",
+    "waveform"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git://github.com/bbc/peaks.js.git"
+  },
+  "license": "LGPL-3.0",
+  "engines": {
+    "node": ">= 20.0.0"
+  },
+  "browserslist": [
+    "last 2 versions",
+    "> 0.2%",
+    "not IE 11"
+  ],
+  "scripts": {
+    "prebuild": "npm run lint",
+    "build": "rollup -c",
+    "postbuild": "copyfiles --up 1 dist/peaks.js dist/peaks.js.map dist/peaks.min.js dist/peaks.min.js.map dist/peaks.esm.js dist/peaks.esm.js.map dist/peaks.ext.js dist/peaks.ext.js.map dist/peaks.ext.min.js dist/peaks.ext.min.js.map demo",
+    "doc": "jsdoc --private --destination docs --recurse src",
+    "lint": "eslint src/*.js test/*.js eslint.config.mjs karma.conf.cjs rollup.config.mjs",
+    "pretest": "npm run lint",
+    "test": "karma start karma.conf.cjs",
+    "test-watch": "npm test -- --auto-watch --no-single-run",
+    "build-demo": "cd demo/custom-markers && rollup -c",
+    "copy-demo-files": "copyfiles --up 1 test/data/sample.mp3 test/data/07023003.mp3 test/data/07023003-2channel.dat demo",
+    "prestart": "npm run build && npm run build-demo && npm run copy-demo-files",
+    "start": "serve --listen 8080 --no-clipboard --no-request-logging demo",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@babel/preset-env": "~7.27.1",
+    "@eslint/js": "~9.26.0",
+    "@eslint/migrate-config": "^1.5.0",
+    "@rollup/plugin-babel": "~6.0.4",
+    "@rollup/plugin-commonjs": "~28.0.3",
+    "@rollup/plugin-json": "~6.1.0",
+    "@rollup/plugin-node-resolve": "~16.0.1",
+    "@rollup/plugin-terser": "~0.4.4",
+    "@stylistic/eslint-plugin-js": "~4.2.0",
+    "babel-plugin-istanbul": "~7.0.0",
+    "chai": "~4.3.10",
+    "copyfiles": "~2.4.1",
+    "eslint": "~9.26.0",
+    "eslint-plugin-mocha": "~11.0.0",
+    "globals": "~16.0.0",
+    "jsdoc": "~4.0.3",
+    "karma": "~6.4.4",
+    "karma-chai-sinon": "~0.1.5",
+    "karma-chrome-launcher": "~3.2.0",
+    "karma-coverage": "~2.2.1",
+    "karma-firefox-launcher": "~2.1.3",
+    "karma-html2js-preprocessor": "~1.1.0",
+    "karma-mocha": "~2.0.1",
+    "karma-rollup-preprocessor": "~7.0.8",
+    "karma-safari-launcher": "~1.0.0",
+    "karma-spec-reporter": "~0.0.36",
+    "mocha": "~11.2.2",
+    "rollup": "~4.40.1",
+    "rollup-plugin-peer-deps-external": "~2.2.4",
+    "serve": "~14.2.3",
+    "sinon": "~20.0.0",
+    "sinon-chai": "~3.7.0",
+    "watchify": "~4.0.0"
+  },
+  "dependencies": {
+    "eventemitter3": "~5.0.1"
+  },
+  "peerDependencies": {
+    "konva": ">= 8.3.14 < 10",
+    "waveform-data": ">= 4.5.1 < 5"
+  }
+}
