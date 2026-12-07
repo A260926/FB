@@ -5,7 +5,7 @@ test -s public/index.html
 test -s src/core.mjs
 test -s test/task.test.mjs
 node contract-consumer.mjs
-log=$(mktemp)
+log=$(mktemp "${TMPDIR:-/tmp}/taskcheck.XXXXXX")
 trap 'rm -f "$log"' EXIT
 node --test test/task.test.mjs > "$log" 2>&1
 cat "$log"

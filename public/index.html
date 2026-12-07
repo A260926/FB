@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>富文本粘贴原型 · 来源协商与结构保留</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>富文本粘贴原型</h1>
+    <p class="sub">来源优先级：<code>application/x-local-fragment</code> → <code>text/html</code> → <code>text/plain</code>，每次退回都登记原因。脚本、事件属性与危险 URL 不进入文档。</p>
+  </header>
+
+  <main class="layout">
+    <section class="panel doc-panel">
+      <div class="panel-head">
+        <h2>目标文档 <span id="docVersion" class="badge">v-</span></h2>
+        <div class="actions">
+          <button id="btnLoadFixture" type="button">载入 fixture 剪贴板</button>
+          <button id="btnTableDemo" type="button">插入示例表格</button>
+          <button id="btnReload" type="button">从服务重载</button>
+          <button id="btnUndo" type="button">撤销上次粘贴</button>
+        </div>
+      </div>
+      <p class="hint">点击段落/列表项定位段落目标（可在段落内拖选文本）；在表格单元格上拖拽选择矩形目标。</p>
+      <div id="docView" class="doc-view" tabindex="0"></div>
+
+      <div class="target-box">
+        <h3>当前 target</h3>
+        <label>path <input id="targetPath" size="22" value="[0]" /></label>
+        <label>selection.start <input id="targetStart" size="10" value="0" /></label>
+        <label>selection.end <input id="targetEnd" size="10" value="0" /></label>
+        <label class="check"><input id="tableMode" type="checkbox" /> 表格矩形选区（start/end 为 [row,col]）</label>
+        <p id="targetKind" class="target-kind">目标类型：-</p>
+      </div>
+    </section>
+
+    <section class="panel side-panel">
+      <div class="panel-head"><h2>剪贴板三来源</h2></div>
+      <div class="sources">
+        <div class="source">
+          <h3>application/x-local-fragment <span id="tagFragment" class="src-tag"></span></h3>
+          <textarea id="srcFragment" rows="6" spellcheck="false" placeholder="（无）"></textarea>
+        </div>
+        <div class="source">
+          <h3>text/html <span id="tagHtml" class="src-tag"></span></h3>
+          <textarea id="srcHtml" rows="6" spellcheck="false" placeholder="（无）"></textarea>
+        </div>
+        <div class="source">
+          <h3>text/plain <span id="tagPlain" class="src-tag"></span></h3>
+          <textarea id="srcPlain" rows="4" spellcheck="false" placeholder="（无）"></textarea>
+        </div>
+      </div>
+      <div class="actions vertical">
+        <button id="btnReadClipboard" class="primary" type="button">异步读取系统剪贴板并粘贴</button>
+        <button id="btnPasteFixture" type="button">用上方来源执行粘贴（或直接在文档区 Ctrl/⌘+V）</button>
+      </div>
+
+      <div class="result-box">
+        <h3>本次协商结果</h3>
+        <p>采用来源：<span id="resultSource" class="badge">未粘贴</span></p>
+        <p id="resultError" class="error-line" hidden></p>
+        <ul id="warningList" class="warning-list"></ul>
+      </div>
+
+      <div class="history-box">
+        <h3>服务端粘贴历史（前后版本）</h3>
+        <ul id="historyList" class="history-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="snapshotDialog">
+    <form method="dialog">
+      <h3>版本快照对比</h3>
+      <pre id="snapshotContent"></pre>
+      <menu><button value="ok">关闭</button></menu>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
