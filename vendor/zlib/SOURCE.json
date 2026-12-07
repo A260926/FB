@@ -1,0 +1,175 @@
+{
+  "repo": "https://github.com/madler/zlib",
+  "commit": "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf",
+  "license": "Zlib",
+  "files": [
+    {
+      "path": "vendor/zlib/LICENSE",
+      "upstream_path": "LICENSE",
+      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+      "git_blob": "ab8ee6f71428c3e4646b12b64ad387cde33462e5"
+    },
+    {
+      "path": "vendor/zlib/README",
+      "upstream_path": "README",
+      "sha256": "d106dcdb2a0b3087cb3a2380b9f00a0bbadc7eb835cd80408f94a2d78d69727d",
+      "git_blob": "c5f917540b6fd2021bfa1bd16b52498a6ac3f69c"
+    },
+    {
+      "path": "vendor/zlib/adler32.c",
+      "upstream_path": "adler32.c",
+      "sha256": "9cd1443a24ff2a3053961695bd432035c58347386a420d3388232376ebabe211",
+      "git_blob": "04b81d29bad1691878648d7ae1680726abd905e4"
+    },
+    {
+      "path": "vendor/zlib/compress.c",
+      "upstream_path": "compress.c",
+      "sha256": "86f802c16a965e7a28737e3730b4e576c5ba40981753967e3e30916f4dc1b4b1",
+      "git_blob": "f43bacf7ab97073455a08bfed03408851682bf22"
+    },
+    {
+      "path": "vendor/zlib/crc32.c",
+      "upstream_path": "crc32.c",
+      "sha256": "8fd16f0a7714d51c89c2eb37eb98ec15e8a4dc57ba343e7b7398b19144039fda",
+      "git_blob": "6c38f5c04c6a87e711ecb50b668e17131fa8fae2"
+    },
+    {
+      "path": "vendor/zlib/crc32.h",
+      "upstream_path": "crc32.h",
+      "sha256": "9a2223575183ac2ee8a247f20bf3ac066e8bd0140369556bdbdffc777435749e",
+      "git_blob": "137df68d616c5ed38913579ba37b4e4c533fa903"
+    },
+    {
+      "path": "vendor/zlib/deflate.c",
+      "upstream_path": "deflate.c",
+      "sha256": "3b956337350f94c34987750f785587ef33d9c89ceaebb7c2afb189c956360cbe",
+      "git_blob": "012ea8148e8d21cf515a9ff47d4af719d049b276"
+    },
+    {
+      "path": "vendor/zlib/deflate.h",
+      "upstream_path": "deflate.h",
+      "sha256": "48baf016326d8d5e3e32ac8153cc7e22f854b8e6834830b167b998a7fb1e7989",
+      "git_blob": "300c6ada62b82e4984dd59a931c694db8636bd8f"
+    },
+    {
+      "path": "vendor/zlib/gzclose.c",
+      "upstream_path": "gzclose.c",
+      "sha256": "35ea6e991a63095f797d8c4cc25817fac7a7155c2ba7dcdbbf648f7871c7ea40",
+      "git_blob": "48d6a86f04b6ea57f7158c19694023a9948438da"
+    },
+    {
+      "path": "vendor/zlib/gzguts.h",
+      "upstream_path": "gzguts.h",
+      "sha256": "716fa648aca1bb06c219d7b97ad4846d8479206143bc39557bfd8283f5783e04",
+      "git_blob": "eba72085bb756bc4fac374c59e8f5fdd1e660eab"
+    },
+    {
+      "path": "vendor/zlib/gzlib.c",
+      "upstream_path": "gzlib.c",
+      "sha256": "042c2be8ec67ad525a2812e508de7381c6766dde903acf5ae6ac4fa6b541946d",
+      "git_blob": "983153cc8e4965072ec32bbfbc5512fce1d31f9d"
+    },
+    {
+      "path": "vendor/zlib/gzread.c",
+      "upstream_path": "gzread.c",
+      "sha256": "72e481aca07b0b85a9783237b85dc67ff3a4c1d19878d0cec69f58d38634867b",
+      "git_blob": "4168cbc88752e139155e4b039511a2fb643c61fd"
+    },
+    {
+      "path": "vendor/zlib/gzwrite.c",
+      "upstream_path": "gzwrite.c",
+      "sha256": "469b1e58932ea11bdda2a153f6655f7b3c13254240fae157181b49ed1bc93b47",
+      "git_blob": "435b4621b5349f2a98b92cff5fe7d9f6cd7ced59"
+    },
+    {
+      "path": "vendor/zlib/infback.c",
+      "upstream_path": "infback.c",
+      "sha256": "62df9a6dd3eef126f1d81d0ad7a534504610dec44482b0a472b61c93cbab6554",
+      "git_blob": "e7b25b307a3072e0259b02de2dc5e8ac94a68fac"
+    },
+    {
+      "path": "vendor/zlib/inffast.c",
+      "upstream_path": "inffast.c",
+      "sha256": "e6ef64ce5dc0a4cd5c7ad08ceeb2b2a698b8447f6bd156057caeb2edab68c0cb",
+      "git_blob": "9354676e786ee7a6a31668adf9d25c712d57e657"
+    },
+    {
+      "path": "vendor/zlib/inffast.h",
+      "upstream_path": "inffast.h",
+      "sha256": "05cc5dc9ff1da7b8b52a4bd8bda0d8a5c236a2f39efe84b941516ea13857e6c5",
+      "git_blob": "49c6d156c5c652dbd9e2e6aff90e20eb279a2b37"
+    },
+    {
+      "path": "vendor/zlib/inffixed.h",
+      "upstream_path": "inffixed.h",
+      "sha256": "237ba710f090e432b62ebf963bee8b302867e9691406b2d3f8ee89ee7bfef9b0",
+      "git_blob": "d6283277694802ce7938f537f12990d6eead4924"
+    },
+    {
+      "path": "vendor/zlib/inflate.c",
+      "upstream_path": "inflate.c",
+      "sha256": "34c998ce0037c0537c04b03b276f680b945f9b2c9d1e01b287605bd6879f7fd2",
+      "git_blob": "94ecff015a9be7d28d19ba7b2547e2563a1680c5"
+    },
+    {
+      "path": "vendor/zlib/inflate.h",
+      "upstream_path": "inflate.h",
+      "sha256": "e8d4a51b07694bf48cb91979c19974cf6a5ab0b8a09d26ec0d14df349230673e",
+      "git_blob": "f127b6b1fa5f7d0266e3b502701948dfd3c6abc8"
+    },
+    {
+      "path": "vendor/zlib/inftrees.c",
+      "upstream_path": "inftrees.c",
+      "sha256": "5d4f335221d2dc76f17abd2577d92c2d7baf68fa6d7f23373b360830493d1563",
+      "git_blob": "98cfe164458c40c1d6dd3867039fda7105edafed"
+    },
+    {
+      "path": "vendor/zlib/inftrees.h",
+      "upstream_path": "inftrees.h",
+      "sha256": "0a0fcaf2ae2fae57426bdc06637270e9bba974f35202cadbdba479d946e6409d",
+      "git_blob": "396f74b5da798ab1daf8039d748c5334735fed58"
+    },
+    {
+      "path": "vendor/zlib/trees.c",
+      "upstream_path": "trees.c",
+      "sha256": "f63c68c16c05fcd196050529d1a0e7657960e4136b9987d90a6ac3e58a964b0f",
+      "git_blob": "6a523ef34e3cf29f5dd01b787660ab48bd6f697d"
+    },
+    {
+      "path": "vendor/zlib/trees.h",
+      "upstream_path": "trees.h",
+      "sha256": "bb0a9d3ca88ee00c81adb7c636e73b97085f6ef1b52d6d58edbe2b6dc3adeb4d",
+      "git_blob": "d35639d82a27807e49ea35c334f8bbcf64720f82"
+    },
+    {
+      "path": "vendor/zlib/uncompr.c",
+      "upstream_path": "uncompr.c",
+      "sha256": "04dca5e31b3b8a17d1806426f66f0c539f4184d657e149d40be07070c6227b52",
+      "git_blob": "5e256663b4511cdbfa52487f8f54e3c8de013119"
+    },
+    {
+      "path": "vendor/zlib/zconf.h",
+      "upstream_path": "zconf.h",
+      "sha256": "f5134250a67d57459234b63858f0d9d3ef8dcc48e9e1028d3f4fdcf6eae677ae",
+      "git_blob": "62adc8d8431f2f9149ae0b1583915e21a28dd8b5"
+    },
+    {
+      "path": "vendor/zlib/zlib.h",
+      "upstream_path": "zlib.h",
+      "sha256": "8a5579af72ea4f427ff00a4150f0ccb3fc5c1e4379f726e101133b1ab9fc600c",
+      "git_blob": "8d4b932eaf6a0fbb8133b3ab49ba5ef587059fa0"
+    },
+    {
+      "path": "vendor/zlib/zutil.c",
+      "upstream_path": "zutil.c",
+      "sha256": "8ced40d8c88588811edd2bdb35b7439983d5e1f8e9e32b8a3b244731f3c317b7",
+      "git_blob": "b1c5d2d3c6daf5a4b7a337dafe3e862ca177b41c"
+    },
+    {
+      "path": "vendor/zlib/zutil.h",
+      "upstream_path": "zutil.h",
+      "sha256": "dddb2dc7a1dc339ecf2c8e089b366f08bb731c0839c7110240d17ce731bb4fea",
+      "git_blob": "48dd7febae65eeeaad7794f0a9317bcd054c107f"
+    }
+  ]
+}

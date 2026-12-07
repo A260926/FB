@@ -1,0 +1,4 @@
+OpenEXR v2.5.8, https://github.com/AcademySoftwareFoundation/openexr, commit 918b8f543e81b5a1e1aca494ab7352ca280afc9e, BSD-3-Clause.
+The original IlmBase and OpenEXR C/C++ production libraries and their original CMake configuration are unchanged. Optional test corpora, viewers, utilities, documentation and Python bindings are omitted; their build options are disabled by task_support. The top-level upstream CMakeLists.txt remains unchanged.
+Zlib 1.3.1 is vendored from https://github.com/madler/zlib at 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf. Its original sources and LICENSE are unchanged; vendor/zlib/SOURCE.json binds each Git object and SHA256. The package finder only binds this real compiled target.
+The added task_support files build the real libraries and exercise existing deep-image storage, file roundtrips and ordinary compositing. They implement no sample reduction or continuous-error algorithm.
