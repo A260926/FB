@@ -1,0 +1,23 @@
+{
+  "scope": "Unmodified upstream production sources and tests; only module closure and an existing-behavior baseline program are added. No requested feature or future target test is implemented.",
+  "upstream": {
+    "repository": "https://github.com/cenkalti/rpc2",
+    "commit": "52600314eb830524cc8b2191a3b7b493bd5b3cc4",
+    "license": "MIT"
+  },
+  "dependency": {
+    "module": "github.com/cenkalti/hub",
+    "version": "v1.0.2",
+    "license": "MIT",
+    "source": "https://github.com/cenkalti/hub",
+    "checksums": [
+      "github.com/cenkalti/hub v1.0.2 h1:Nqv9TNaA9boeO2wQFW8o87BY3zKthtnzXmWGmJqhAV8=",
+      "github.com/cenkalti/hub v1.0.2/go.mod h1:8LAFAZcCasb83vfxatMUnZHRoQcffho2ELpHb+kaTJU="
+    ]
+  },
+  "added_support": [
+    "cmd/baseline/main.go",
+    "SOURCE_PROVENANCE.json"
+  ],
+  "excluded_upstream": "CI and repository metadata only; all root Go sources, tests and README/LICENSE are retained; rpc2 also retains all jsonrpc Go files."
+}
