@@ -1,0 +1,3 @@
+This is the unchanged go-mail/mail message-composition and Sender-adapter subset, with MIT license. SMTP dialer/auth transport and Go 1.4 compatibility are outside this subset.
+
+Run `sh tools/check.sh` with Go 1.23+ installed. It uses only the standard library, disables module downloads and creates a temporary build cache. Existing upstream message/send tests are retained; existing_behavior_test.go observes current MIME output using net/mail and mime/multipart. The current baseline does not implement branch-local MIME resources. Add target regression tests to the same package when developing the requested feature.
