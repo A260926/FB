@@ -188,6 +188,72 @@ go func() {
 
 ```
 
+### Cookie Transactions
+
+A login flow usually spans several redirect hops: the first hop sets a
+session cookie and the next hop consumes it. By default every hop writes to the
+shared cookie jar immediately. `OPT_COOKIE_TRANSACTION` groups all cookies of
+one request chain into an atomic operation instead:
+
+```go
+client := httpclient.NewHttpClient()
+
+res, err := client.
+    WithOption(httpclient.OPT_COOKIE_TRANSACTION, true).
+    WithCookie(&http.Cookie{
+        Name:  "uid",
+        Value: "123",
+        Path:  "/",
+    }).
+    Post("http://example.com/login", map[string]string{
+        "user": "alice",
+    })
+if err != nil {
+    // nothing was published
+}
+```
+
+While the chain runs, `WithCookie` and each hop's `Set-Cookie` only modify a
+private snapshot. Later redirect hops can read those cookies, but
+`client.Cookies` and `client.CookieValues` do not show them yet.
+
+The snapshot's write set is published as one operation **before `Do` returns
+to the caller**, so a successful transaction is visible immediately after the
+call, without waiting for the final response body to be read. Publication only
+happens when all of the following hold:
+
+- the final response status is 200-299,
+- sending completed without an error (redirect policy rejections, network
+  failures and hook errors all count as failures), and
+- the request context is still valid at commit time.
+
+Otherwise the private changes are discarded. The response and error values are
+returned exactly as before, and cancellation errors still unwrap to
+`context.Canceled` or `context.DeadlineExceeded` via `errors.Is`. A cancellation
+that happens after a successful commit does not roll back published cookies.
+
+Transactions compose with the shared jar:
+
+- Concurrent requests keep running in parallel. The client and jar locks are
+  never held while talking to the network, running redirect callbacks or the
+  before-request hook.
+- A transaction starts from the committed state captured before its first send.
+  It does not observe cookies that other requests publish later mid-chain.
+- On commit only the transaction's own writes (received `Set-Cookie` values and
+  `WithCookie` values) are merged. Distinct cookies from two successful
+  transactions both survive; when two transactions write the same cookie
+  identity the one that commits later wins. A failed transaction never
+  overwrites a committed success, even if it finishes last.
+- `MaxAge` is a relative lifetime measured from when the cookie was received.
+  Snapshot copies, commits and jar replays never renew it.
+- Requests without the option keep updating the shared jar immediately, and
+  those updates are never wiped by an older transaction snapshot.
+
+The option only supports the client's built in default jar. If the jar is
+disabled with `OPT_COOKIEJAR: false`, a custom `http.CookieJar` is configured,
+or `OPT_COOKIEJAR` is overridden in the same `Begin` chain, `Do` returns a
+clear error before sending anything.
+
 ### Error Checking
 
 You can use `httpclient.IsTimeoutError` to check for timeout error:
@@ -215,6 +281,7 @@ Available options as below:
 - `OPT_TIMEOUT`: The maximum number of seconds or interval (with time.Duration) to allow httpclient functions to execute.
 - `OPT_TIMEOUT_MS`: The maximum number of milliseconds to allow httpclient functions to execute.
 - `OPT_COOKIEJAR`: Set to `true` to enable the default cookiejar, or you can set to a `http.CookieJar` instance to use a customized jar. Default to `true`.
+- `OPT_COOKIE_TRANSACTION`: Set to `true` to treat the cookies of one request chain (including every redirect hop) as a single operation. See [Cookie Transactions](#cookie-transactions). Default to `false`.
 - `OPT_INTERFACE`: TODO
 - `OPT_PROXY`: Proxy host and port(127.0.0.1:1080).
 - `OPT_REFERER`: The `Referer` header of the request.

@@ -1,5 +1,11 @@
 ## Changelog
 
+### v0.7.2
+
+Add `OPT_COOKIE_TRANSACTION` to group the cookies of one request chain
+(including redirect hops) into an atomic snapshot that is published before the
+final response body is read.
+
 ### v0.6.4 (2020-01-03)
 
 Support context(cancel)

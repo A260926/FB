@@ -19,7 +19,6 @@ import (
 
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httputil"
 	"net/url"
 
@@ -34,7 +33,7 @@ import (
 // Constants definations
 // CURL options, see https://github.com/bagder/curl/blob/169fedbdce93ecf14befb6e0e1ce6a2d480252a3/packages/OS400/curl.inc.in
 const (
-	VERSION   = "0.7.1"
+	VERSION   = "0.7.2"
 	USERAGENT = "go-httpclient v" + VERSION
 )
 
@@ -68,6 +67,8 @@ const (
 	OPT_CONTEXT
 
 	OPT_BEFORE_REQUEST_FUNC
+
+	OPT_COOKIE_TRANSACTION
 )
 
 // String map of options
@@ -91,16 +92,18 @@ var CONST = map[string]int{
 	"OPT_UNSAFE_TLS":          OPT_UNSAFE_TLS,
 	"OPT_CONTEXT":             OPT_CONTEXT,
 	"OPT_BEFORE_REQUEST_FUNC": OPT_BEFORE_REQUEST_FUNC,
+	"OPT_COOKIE_TRANSACTION":  OPT_COOKIE_TRANSACTION,
 }
 
 // Default options for any clients.
 var defaultOptions = map[int]interface{}{
-	OPT_FOLLOWLOCATION: true,
-	OPT_MAXREDIRS:      10,
-	OPT_AUTOREFERER:    true,
-	OPT_USERAGENT:      USERAGENT,
-	OPT_COOKIEJAR:      true,
-	OPT_DEBUG:          false,
+	OPT_FOLLOWLOCATION:     true,
+	OPT_MAXREDIRS:          10,
+	OPT_AUTOREFERER:        true,
+	OPT_USERAGENT:          USERAGENT,
+	OPT_COOKIEJAR:          true,
+	OPT_DEBUG:              false,
+	OPT_COOKIE_TRANSACTION: false,
 }
 
 // These options affect transport, transport may not be reused if you change any
@@ -391,17 +394,13 @@ func prepareRedirect(options map[int]interface{}) (func(req *http.Request, via [
 // Prepare a cookie jar.
 func prepareJar(options map[int]interface{}) (http.CookieJar, error) {
 	var jar http.CookieJar
-	var err error
 	if optCookieJar_, ok := options[OPT_COOKIEJAR]; ok {
 		// is bool
 		if optCookieJar, ok := optCookieJar_.(bool); ok {
 			// default jar
 			if optCookieJar {
 				// TODO: PublicSuffixList
-				jar, err = cookiejar.New(nil)
-				if err != nil {
-					return nil, err
-				}
+				jar = newManagedJar()
 			}
 		} else if optCookieJar, ok := optCookieJar_.(http.CookieJar); ok {
 			jar = optCookieJar
@@ -580,6 +579,21 @@ func (this *HttpClient) Do(method string, url string, headers map[string]string,
 	var jar http.CookieJar
 	var err error
 
+	// Validate the cookie transaction before the client jar is prepared or
+	// replaced, so an invalid configuration leaves no state behind.
+	transaction, err := cookieTransactionEnabled(options)
+	if err != nil {
+		this.reset()
+		return nil, err
+	}
+
+	if transaction {
+		if err := validateCookieTransaction(options, this.oneTimeOptions, this.jar); err != nil {
+			this.reset()
+			return nil, err
+		}
+	}
+
 	// transport
 	if this.transport == nil || !this.reuseTransport {
 		transport, err = prepareTransport(options)
@@ -638,7 +652,21 @@ func (this *HttpClient) Do(method string, url string, headers map[string]string,
 		}
 	}
 
-	if jar != nil {
+	var snapshot *cookieSnapshot
+	if transaction {
+		shared, ok := jar.(*managedJar)
+		if !ok {
+			this.reset()
+			return nil, fmt.Errorf("OPT_COOKIE_TRANSACTION requires the built in " +
+				"cookie jar, only the built in default jar")
+		}
+		// Snapshot the committed state before anything is sent. The snapshot
+		// starts with the request's WithCookie values and then follows every
+		// hop privately.
+		snapshot = shared.beginTransaction()
+		snapshot.SetCookies(req.URL, cookies)
+		jar = snapshot
+	} else if jar != nil {
 		jar.SetCookies(req.URL, cookies)
 	} else {
 		for _, cookie := range cookies {
@@ -670,7 +698,25 @@ func (this *HttpClient) Do(method string, url string, headers map[string]string,
 		}
 	}
 
+	// The transaction must keep using its private snapshot even if a hook
+	// touched the client, and commit is judged against the context actually
+	// used for the send.
+	if snapshot != nil {
+		c.Jar = snapshot
+	}
+	ctx := req.Context()
+
 	res, err := c.Do(req)
+
+	if snapshot != nil {
+		// Publish before returning to the caller, not when the final body is
+		// read. Only a complete 200-299 response that arrived without a
+		// transport error while the request context was still alive commits.
+		if err == nil && res != nil && res.StatusCode >= 200 && res.StatusCode <= 299 &&
+			ctx.Err() == nil {
+			snapshot.commit()
+		}
+	}
 
 	return &Response{res}, err
 }
