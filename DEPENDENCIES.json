@@ -1,0 +1,26 @@
+{
+  "name": "typescript",
+  "version": "5.7.3",
+  "source": "https://registry.npmjs.org/typescript/-/typescript-5.7.3.tgz",
+  "archive_sha256": "80cfca1254bab8e81d639178e42d6406d856fba6e34cad60d1ab50ee6e5f7ebb",
+  "role": "build-only transpileModule compiler, no downloaded runtime packages",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "vendor/typescript/LICENSE.txt",
+      "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47"
+    },
+    {
+      "path": "vendor/typescript/ThirdPartyNoticeText.txt",
+      "sha256": "1af3c68039c57e539422da82a4faada506ce6d0ea6f90e0b699d02dbcdb7a90c"
+    },
+    {
+      "path": "vendor/typescript/package.json",
+      "sha256": "1e03325943793f3bf11667b94fca412fe5ba617c85b84c16f0474933da156baa"
+    },
+    {
+      "path": "vendor/typescript/typescript.js",
+      "sha256": "0fba5508ecbe50cd00a45f132a76582fb22a4ec55769fd3d794fd0e026f9fb67"
+    }
+  ]
+}

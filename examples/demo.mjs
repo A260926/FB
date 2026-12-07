@@ -1,0 +1,14 @@
+import {Wunderbaum} from '../src/wunderbaum.js';
+const source=await(await fetch('/examples/nodes.json')).json();
+window.tree=new Wunderbaum({element:document.querySelector('#tree'),source,checkbox:true,debugLevel:0,columns:[{id:'*',title:'Design notes'}]});
+window.other=new Wunderbaum({element:document.querySelector('#other'),source:structuredClone(source),checkbox:true,debugLevel:0,columns:[{id:'*',title:'Second tree'}]});
+await Promise.all([tree.ready,other.ready]);
+window.settle=async()=>{tree.updatePendingModifications();other.updatePendingModifications();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));};
+window.snapshot=()=>{const id=tree.element.getAttribute('aria-activedescendant');const row=id&&document.getElementById(id);return {focus:tree.focusNode?.key,active:tree.activeNode?.key,selected:tree.getSelectedNodes().map(n=>n.key),descendant:id,descendantExists:!!row,descendantText:row?.textContent,rows:tree.element.querySelectorAll('.wb-row').length,scrollTop:tree.element.scrollTop,domFocus:document.activeElement.id};};
+document.querySelector('#focus-leaf').onclick=async()=>{tree.findKey('leaf-2').setFocus();tree.setFocus();await settle();};
+document.querySelector('#collapse').onclick=async()=>{await tree.findKey('branch').setExpanded(false);await settle();};
+document.querySelector('#expand').onclick=async()=>{await tree.findKey('branch').setExpanded(true);await settle();};
+document.querySelector('#scroll').onclick=async()=>{tree.element.scrollTop=2200;await settle();};
+document.querySelector('#top').onclick=async()=>{tree.element.scrollTop=0;await settle();};
+setInterval(()=>document.querySelector('#status').textContent=JSON.stringify(snapshot(),null,2),150);
+window.demoReady=true;
