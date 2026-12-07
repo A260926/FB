@@ -69,6 +69,14 @@ export type Instance = Elements &
     selectedDates: Date[];
     _initialDate: Date;
 
+    // Native form reset support (respectFormReset)
+    /** Cloned date snapshot captured once when initialization finished. */
+    _formResetSnapshot?: Date[];
+    /** Calendar view (year/month) at the time the snapshot was captured. */
+    _formResetView?: { year: number; month: number };
+    /** Plugins participating in form reset restoration (e.g. rangePlugin). */
+    _formResetParticipants?: FormResetParticipant[];
+
     // State
     config: ParsedOptions;
     loadedPlugins: string[];
@@ -170,3 +178,23 @@ export interface FlatpickrFn {
 }
 
 export type DayElement = HTMLSpanElement & { dateObj: Date; $i: number };
+
+/**
+ * Plugin-side participant for the opt-in `respectFormReset` behavior.
+ * Plugins (e.g. rangePlugin) register one so a native form reset can restore
+ * their extra inputs and private caches together with the core picker.
+ */
+export interface FormResetParticipant {
+  /**
+   * Extra form-associated inputs owned by the participant, besides the
+   * original flatpickr input. All of them must belong to the same non-null
+   * form as the original input for the reset pair to be restored.
+   */
+  getPeerInputs?: () => HTMLInputElement[];
+
+  /**
+   * Silently apply the validated snapshot dates to the participant's own
+   * inputs and internal caches/timers. Must not fire change/input events.
+   */
+  restoreReset?: (dates: Date[]) => void;
+}

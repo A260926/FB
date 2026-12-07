@@ -1,4 +1,9 @@
-import { Instance, FlatpickrFn, DayElement } from "./types/instance";
+import {
+  Instance,
+  FlatpickrFn,
+  DayElement,
+  FormResetParticipant,
+} from "./types/instance";
 import {
   Options,
   ParsedOptions,
@@ -56,6 +61,10 @@ function FlatpickrInstance(
   self._handlers = [];
   self.pluginElements = [];
   self.loadedPlugins = [];
+  self._formResetParticipants = [];
+  // Bumped whenever the instance is destroyed so an already scheduled
+  // form-reset restoration can tell it is stale.
+  let formResetGeneration = 0;
   self._bind = bind;
   self._setHoursFromDate = setHoursFromDate;
   self._positionCalendar = positionCalendar;
@@ -129,6 +138,8 @@ function FlatpickrInstance(
     }
 
     triggerEvent("onReady");
+
+    if (self.config.respectFormReset === true) setupFormReset();
   }
 
   function getClosestActiveElement() {
@@ -1372,6 +1383,9 @@ function FlatpickrInstance(
   }
 
   function destroy() {
+    // Invalidate any form-reset restoration scheduled before destruction.
+    formResetGeneration += 1;
+
     if (self.config !== undefined) triggerEvent("onDestroy");
 
     for (let i = self._handlers.length; i--; ) {
@@ -1446,6 +1460,142 @@ function FlatpickrInstance(
         delete self[k as keyof Instance];
       } catch (_) {}
     });
+  }
+
+  /**
+   * Captures the initial date snapshot and subscribes to native form resets.
+   * Runs once after every onReady hook (rangePlugin settles its second input
+   * during onReady), so the snapshot represents the fully initialized state.
+   * It is never updated by later setDate calls, calendar selections or input
+   * editing.
+   */
+  function setupFormReset() {
+    self._formResetSnapshot = self.selectedDates.map(
+      (dateObj) => new Date(dateObj.getTime())
+    );
+    self._formResetView = {
+      year: self.currentYear,
+      month: self.currentMonth,
+    };
+
+    // Delegated at document capture level. Ownership is always resolved from
+    // the original input's live `form` property, which covers the `form`
+    // attribute pointing at an external form as well as moving the control
+    // into another form after initialization.
+    bind(window.document, "reset", onFormResetEvent, { capture: true });
+  }
+
+  function onFormResetEvent(event: Event) {
+    if (self.config === undefined || self.config.respectFormReset !== true)
+      return;
+
+    const resetForm = event.target as HTMLFormElement | null;
+    // `self.input` is the original form-associated field the instance was
+    // created on (it stays the raw submit field when altInput is enabled).
+    const ownerForm = self.input ? self.input.form : null;
+
+    // Fast filter; cancellation and ownership are re-checked when the
+    // deferred restoration actually runs.
+    if (!resetForm || resetForm !== ownerForm) return;
+
+    const generation = formResetGeneration;
+    const resetEvent = event;
+
+    // Defer to a microtask: by then every reset listener has run, so the
+    // event's final canceled state is known, and the browser's default
+    // reset action has already restored the controls' default values.
+    Promise.resolve().then(() => {
+      if (generation !== formResetGeneration || self.config === undefined)
+        return;
+
+      // The reset was canceled by the final listener result: leave values,
+      // selection and open state untouched.
+      if (resetEvent.defaultPrevented) return;
+
+      // Re-resolve ownership live; the input may have been moved (or the
+      // instance destroyed) between the event and this restoration.
+      const formAtRestore = self.input ? self.input.form : null;
+      if (!formAtRestore || formAtRestore !== resetForm) return;
+
+      // rangePlugin endpoints only respond as a pair when every peer input
+      // belongs to the same non-null form as the original input.
+      for (const participant of self._formResetParticipants ?? []) {
+        const peerInputs = participant.getPeerInputs
+          ? participant.getPeerInputs()
+          : [];
+        for (const peerInput of peerInputs) {
+          if (!peerInput.form || peerInput.form !== formAtRestore) return;
+        }
+      }
+
+      restoreFormResetSnapshot();
+    });
+  }
+
+  /**
+   * Silently restores the immutable initialization snapshot, re-validating
+   * it against the current minDate/maxDate and enable/disable rules.
+   */
+  function restoreFormResetSnapshot() {
+    const snapshot = self._formResetSnapshot || [];
+
+    let restored: Date[] = [];
+    if (snapshot.length > 0) {
+      // Re-judge every snapshot date against the current constraints. For a
+      // range the pair is all-or-nothing: if either endpoint is no longer
+      // selectable the whole pair is cleared. One endpoint is never filtered
+      // out and promoted to the new start date.
+      const snapshotStillValid = snapshot.every((dateObj) => {
+        try {
+          return isEnabled(dateObj, true);
+        } catch (_) {
+          return false;
+        }
+      });
+
+      if (snapshotStillValid) {
+        restored = snapshot.map((dateObj) => new Date(dateObj.getTime()));
+      }
+    }
+
+    self.selectedDates = restored;
+    self.latestSelectedDateObj =
+      restored.length > 0 ? restored[restored.length - 1] : undefined;
+    self.selectedDateElem = undefined;
+
+    if (self._formResetView) {
+      self.currentYear = self._formResetView.year;
+      self.currentMonth = self._formResetView.month;
+    } else if (restored.length > 0) {
+      self.currentYear = restored[0].getFullYear();
+      self.currentMonth = restored[0].getMonth();
+    }
+
+    // Sync the core-managed fields (original submit input and altInput
+    // display field) without firing onValueUpdate, onChange or native
+    // input/change events.
+    updateValue(false);
+
+    // Let plugins sync their own inputs and private caches/timers
+    // (rangePlugin's second endpoint and its dual-end cache).
+    const participants: FormResetParticipant[] =
+      self._formResetParticipants || [];
+    for (const participant of participants) {
+      if (typeof participant.restoreReset === "function") {
+        try {
+          participant.restoreReset(restored);
+        } catch (e) {
+          self.config.errorHandler(e as Error);
+        }
+      }
+    }
+
+    // Rebuild the calendar so selection and range highlights match the
+    // restored snapshot, dropping any transient hover candidates.
+    self.redraw();
+
+    // A successful reset closes the calendar without moving focus.
+    if (self.isOpen) self.close();
   }
 
   function isCalendarElem(elem: HTMLElement) {
@@ -2006,6 +2156,7 @@ function FlatpickrInstance(
       "static",
       "enableSeconds",
       "disableMobile",
+      "respectFormReset",
     ];
 
     const userConfig = {

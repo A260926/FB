@@ -266,6 +266,17 @@ Use it along with "enableTime" to create a time picker. */
 
   /* See https://chmln.github.io/flatpickr/examples/#flatpickr-external-elements */
   wrap: boolean;
+
+  /*
+    When enabled, a native form reset that is not canceled restores the
+    dates captured when the instance finished initializing, instead of only
+    letting the browser clear the input text. The snapshot is taken once and
+    is not updated by later setDate calls, calendar selections or manual
+    input edits. Applies to single-date pickers and to range selections
+    created with rangePlugin (enableTime: false). Defaults to false, keeping
+    the native reset behavior.
+  */
+  respectFormReset: boolean;
 }
 
 export type Options = Partial<BaseOptions>;
@@ -339,6 +350,7 @@ export interface ParsedOptions {
   time_24hr: boolean;
   weekNumbers: boolean;
   wrap: boolean;
+  respectFormReset: boolean;
 }
 
 export const defaults: ParsedOptions = {
@@ -421,4 +433,5 @@ export const defaults: ParsedOptions = {
   time_24hr: false,
   weekNumbers: false,
   wrap: false,
+  respectFormReset: false,
 };

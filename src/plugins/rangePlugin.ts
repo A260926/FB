@@ -16,7 +16,20 @@ function rangePlugin(config: Config = {}): Plugin {
     let dateFormat = "",
       secondInput: HTMLInputElement,
       _secondInputFocused: boolean,
-      _prevDates: Date[];
+      _prevDates: Date[],
+      _focusTimer: ReturnType<typeof setTimeout> | undefined,
+      _clearTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearPendingTimers = () => {
+      if (_focusTimer !== undefined) {
+        clearTimeout(_focusTimer);
+        _focusTimer = undefined;
+      }
+      if (_clearTimer !== undefined) {
+        clearTimeout(_clearTimer);
+        _clearTimer = undefined;
+      }
+    };
 
     const createSecondInput = () => {
       if (config.input) {
@@ -128,6 +141,26 @@ function rangePlugin(config: Config = {}): Plugin {
         fp.setDate(fp.selectedDates, false);
         plugin.onValueUpdate(fp.selectedDates);
         fp.loadedPlugins.push("range");
+
+        // Cooperate with the core `respectFormReset` restoration: expose the
+        // second endpoint for joint form ownership checks and reset the
+        // plugin's dual-end cache, focus flag and pending timers together
+        // with the inputs.
+        fp._formResetParticipants?.push({
+          getPeerInputs: () => (secondInput ? [secondInput] : []),
+          restoreReset: (dates: Date[]) => {
+            clearPendingTimers();
+            _secondInputFocused = false;
+            _prevDates = [...dates];
+
+            if (!secondInput) return;
+
+            [
+              fp._input.value = "",
+              secondInput.value = "",
+            ] = dates.map((d) => fp.formatDate(d, dateFormat));
+          },
+        });
       },
 
       onPreCalendarPosition() {
@@ -141,7 +174,8 @@ function rangePlugin(config: Config = {}): Plugin {
 
       onChange() {
         if (!fp.selectedDates.length) {
-          setTimeout(() => {
+          _clearTimer = setTimeout(() => {
+            _clearTimer = undefined;
             if (fp.selectedDates.length) return;
 
             secondInput.value = "";
@@ -150,13 +184,15 @@ function rangePlugin(config: Config = {}): Plugin {
         }
 
         if (_secondInputFocused) {
-          setTimeout(() => {
+          _focusTimer = setTimeout(() => {
+            _focusTimer = undefined;
             secondInput.focus();
           }, 0);
         }
       },
 
       onDestroy() {
+        clearPendingTimers();
         if (!config.input)
           secondInput.parentNode &&
             secondInput.parentNode.removeChild(secondInput);

@@ -56,6 +56,48 @@ See also:
 * [vue-flatpickr component](https://github.com/ankurk91/vue-flatpickr-component)
 * [lit-flatpickr component](https://github.com/Matsuuu/lit-flatpickr)
 
+## Form reset integration (`respectFormReset`)
+
+By default Flatpickr does not react to a native form reset: the browser restores the input's default text, while `selectedDates`, `latestSelectedDateObj` and the calendar keep the current selection. Set the opt-in `respectFormReset: true` option to restore the date snapshot captured when the instance finished initializing whenever a native form reset completes without being canceled.
+
+```js
+const fp = flatpickr('#date', {
+  respectFormReset: true,
+  dateFormat: 'Y-m-d',
+  defaultDate: '2024-01-10',
+});
+
+// After the user picks another date (via setDate, a calendar click or
+// typed input), a reset restores 2024-01-10 everywhere:
+document.querySelector('form').reset();
+```
+
+It supports single-date pickers and date ranges created with the `rangePlugin` (with `enableTime: false`). For a range, the original submit input, the `altInput` display field (when `altInput` is used) and the range plugin's second input are all restored to the same initial pair, along with `selectedDates`, `latestSelectedDateObj`, the range highlights and the calendar's next-open position:
+
+```js
+flatpickr('#range-start', {
+  respectFormReset: true,
+  dateFormat: 'Y-m-d',
+  defaultDate: ['2024-01-10', '2024-01-20'],
+  plugins: [rangePlugin({ input: '#range-end' })],
+});
+```
+
+Semantics:
+
+- **Init snapshot is fixed.** The snapshot is taken once after initialization (including plugin `onReady` work). Later `setDate` calls, mouse selection and manual input edits never replace it; an empty initial value restores to empty.
+- **Rules are re-checked on restore.** The snapshot is re-validated against the current `minDate`/`maxDate` and `enable`/`disable` rules. For a range the pair is all-or-nothing: if either default endpoint is no longer selectable the whole pair is cleared — a surviving endpoint is never filtered out and promoted to a new start date.
+- **Silent restoration.** No `onChange` hook and no native `input`/`change` events are emitted. Transient range hover candidates and the range plugin's dual-end cache, focus flag and pending focus/clear timers are reset. The calendar is closed and focus is not moved.
+- **Cancellation is honored by the event's final result.** If any `reset` listener calls `preventDefault()`, the value, selection and open state stay exactly as they were. A `<button type="reset">` and a programmatic `form.reset()` behave identically.
+- **Ownership follows the live original input.** Ownership is resolved from the original input's live `input.form`, so both the `form` attribute referencing an external form and moving the control into another form are supported. The two `rangePlugin` endpoints respond to a reset only when they belong to the same non-null form; if their ownership differs, the pair is not reset. A move or destroy happening after the reset event but before the deferred restore cannot make the old form or a destroyed instance write state back.
+- **Default behavior is unchanged.** `respectFormReset` defaults to `false`; instances with the option off and other forms keep the native behavior.
+
+The feature is covered by `support/reset.test.js`, which exercises real DOM `reset` events and the browser default action, dual-end and `altInput` fields, invalidated default dates, cancellation, moving nodes and destruction:
+
+```sh
+node support/run.mjs support/reset.test.js
+```
+
 ## Supporting flatpickr
 
 flatpickr will never change its license, pester users for donations, or engage in other user-hostile behavior.
