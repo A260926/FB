@@ -1,0 +1,1 @@
+{"name":"preact-layout-workspace","private":true,"type":"module","scripts":{"baseline":"node --import ./task_support/register.mjs task_support/baseline.mjs","contracts":"node task_support/run-target.mjs"}}

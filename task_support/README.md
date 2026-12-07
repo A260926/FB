@@ -1,0 +1,4 @@
+The source loader resolves upstream extensionless imports without transpiling production files.
+`node --import ./task_support/register.mjs task_support/baseline.mjs` runs the starting renderer.
+Add `test/selector-contracts.mjs`, exporting a default array of four objects with names `selection`, `mixed`, `switching`, `errors`. Each object has `async run(assert)` and uses the supplied Node strict assertion facade. The runner requires each group to execute assertions, forbids skip/todo groups, and requires normal completion; missing files and early process exit fail. Run `node task_support/run-target.mjs`.
+`dom.mjs` models DOM identity, tree mutations and attributes. It does not model layout, native focus navigation or paint. Tests may use it to read text/identity and record callback order; it is not a browser screenshot.
