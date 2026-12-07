@@ -1,1 +1,76 @@
-<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><title>合同修订审阅编辑器</title><main><h1>合同修订审阅编辑器</h1><pre id="project"></pre><p>只读输入起点，编辑功能尚未实现。</p></main><script type="module" src="/app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>合同修订审阅编辑器</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <span class="brand">合同修订审阅</span>
+  <span id="project-id" class="muted"></span>
+  <div class="toolbar">
+    <button id="undo" data-action="undo" title="撤销（Ctrl+Z）">撤销</button>
+    <button id="redo" data-action="redo" title="重做（Ctrl+Shift+Z）">重做</button>
+    <input id="import-file" type="file" accept="application/json,.json" hidden>
+    <button id="import-button" data-action="import">导入项目 JSON</button>
+    <button id="export-project" data-action="export-project">导出项目</button>
+    <button id="export-final" data-action="export-final">导出最终文本</button>
+  </div>
+</header>
+
+<div id="error" class="error" role="alert" hidden></div>
+<div id="notice" class="notice" role="status" hidden></div>
+
+<main class="layout">
+  <section class="pane text-pane" aria-label="正文">
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-view="original">原始文本</button>
+      <button class="tab active" role="tab" data-view="final">最终文本</button>
+      <button class="tab" role="tab" data-view="review">审阅视图</button>
+    </nav>
+    <p class="hint" id="selection-hint">点击原子开始选择，Shift+点击扩展范围。选中的基线原子可用于提出替换或添加批注。</p>
+    <div id="text" class="text" aria-live="polite"></div>
+    <div class="selection-info" id="selection-info" hidden>
+      <span id="selection-label"></span>
+      <button data-action="clear-selection" id="clear-selection">清除选择</button>
+    </div>
+    <form id="proposal-form" class="editor-form" hidden>
+      <h3>提出替换</h3>
+      <label>作者 <input id="proposal-author" required autocomplete="off" placeholder="例如 Lin"></label>
+      <label>新文本 <input id="proposal-text" required autocomplete="off" placeholder="替换选中范围的新内容"></label>
+      <div class="form-actions">
+        <button type="submit">提交提案</button>
+        <button type="button" data-action="cancel-proposal">取消</button>
+      </div>
+    </form>
+    <form id="comment-form" class="editor-form" hidden>
+      <h3>添加批注</h3>
+      <label>批注 <textarea id="comment-text" required rows="2" placeholder="批注内容"></textarea></label>
+      <div class="form-actions">
+        <button type="submit">添加批注</button>
+        <button type="button" data-action="cancel-comment">取消</button>
+      </div>
+    </form>
+    <div class="selection-actions" id="selection-actions" hidden>
+      <button data-action="start-proposal">用所选范围提出替换</button>
+      <button data-action="start-comment">用所选范围添加批注</button>
+    </div>
+  </section>
+
+  <section class="pane list-pane" aria-label="修订列表与批注">
+    <h2>修订提案</h2>
+    <ul id="proposals" class="proposal-list"></ul>
+    <h2>批注</h2>
+    <ul id="comments" class="comment-list"></ul>
+  </section>
+</main>
+
+<footer>
+  <span class="muted">快捷键：↑/↓ 选择提案，A 接受，R 拒绝，Enter 定位正文；Ctrl+Z 撤销，Ctrl+Shift+Z / Ctrl+Y 重做。</span>
+</footer>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
