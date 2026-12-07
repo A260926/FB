@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>双开关分组扫描输入 · 原型</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>双开关分组扫描输入</h1>
+      <p class="subtitle">只能操作两个开关时：<strong>选择</strong>确认高亮项（进组 / 提交短语），<strong>返回</strong>回到父组。所有鼠标与键盘操作走同一个事件入口，由 Node 服务端的同一套状态机处理。</p>
+    </div>
+    <div class="session-meta" id="session-meta" aria-live="polite">正在建立会话…</div>
+  </header>
+
+  <main class="layout">
+    <!-- 当前层级与扫描 -->
+    <section class="panel scan-panel" aria-labelledby="level-title">
+      <h2 id="level-title">当前层级与扫描</h2>
+      <nav class="breadcrumb" id="breadcrumb" aria-label="当前层级路径"></nav>
+
+      <div class="status-line" id="status-line" role="status" aria-live="polite">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">初始化中…</span>
+      </div>
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+
+      <ul class="item-list" id="item-list" role="list" aria-label="当前层级候选项"></ul>
+
+      <div class="waiting-banner" id="waiting-banner" hidden>
+        <strong>⏸ 当前分组没有可用项，扫描已停止。</strong>
+        <span>请在下方「动态 enabled」中启用至少一个项；恢复后会从首个可用项重新开始，停用期间的扫描不会补发。</span>
+      </div>
+    </section>
+
+    <!-- 已输入文本与历史 -->
+    <section class="panel output-panel" aria-labelledby="output-title">
+      <div class="panel-head">
+        <h2 id="output-title">已输入文本</h2>
+        <button type="button" class="btn btn-undo" id="undo-btn" disabled>↶ 撤销最近一次（U）</button>
+      </div>
+      <div class="output-text" id="output-text" aria-live="polite">（暂无已提交短语）</div>
+
+      <h3 class="subhead">可撤销的提交历史</h3>
+      <ol class="history-list" id="history-list">
+        <li class="empty-hint">还没有提交。进入分组并选择叶子后，短语会出现在这里。</li>
+      </ol>
+    </section>
+
+    <!-- 两个开关 -->
+    <section class="panel switches-panel" aria-labelledby="switches-title">
+      <h2 id="switches-title">两个开关</h2>
+      <div class="switch-row">
+        <button type="button" class="switch switch-select" id="switch-select" data-switch="select" aria-pressed="false">
+          <span class="switch-key">SELECT</span>
+          <span class="switch-label">选择当前项</span>
+          <span class="switch-hint">鼠标按下 / 松开 · 键盘 Space、Enter、→</span>
+          <span class="switch-state" id="select-state">未按住</span>
+        </button>
+        <button type="button" class="switch switch-back" id="switch-back" data-switch="back" aria-pressed="false">
+          <span class="switch-key">BACK</span>
+          <span class="switch-label">返回父组</span>
+          <span class="switch-hint">鼠标按下 / 松开 · 键盘 ←、Esc、K</span>
+          <span class="switch-state" id="back-state">未按住</span>
+        </button>
+      </div>
+      <p class="rule-note">
+        按下边沿只动作一次，按住不连发；每个开关去抖间隔（<span id="debounce-note">40ms</span>）从上次<strong>被接受</strong>的 press 计时，
+        release 只解除按住、不重置计时；间隔已到但没有 release 也不能再次触发。根层按返回不会清空已输入文本。
+      </p>
+    </section>
+
+    <!-- 原因日志 -->
+    <section class="panel reason-panel" aria-labelledby="reason-title">
+      <h2 id="reason-title">本次高亮变化与提交的原因</h2>
+      <div class="latest-reason" id="latest-reason">等待事件…</div>
+      <ul class="reason-log" id="reason-log" aria-live="polite"></ul>
+    </section>
+
+    <!-- 动态 enabled 控制 -->
+    <section class="panel enable-panel" aria-labelledby="enable-title">
+      <div class="panel-head">
+        <h2 id="enable-title">动态 enabled（模拟外部开关）</h2>
+        <button type="button" class="btn btn-danger" id="reset-btn">重置会话</button>
+      </div>
+      <p class="muted">这些按钮同样通过唯一事件入口发送 <code>enable</code> 事件。可尝试：禁用当前高亮项观察「从原位置向后找下一个可用项」；把当前组的可用项全部禁用观察暂停，再启用观察恢复。</p>
+      <ul class="enable-list" id="enable-list"></ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>本地运行 · 仅 Node 内置模块与浏览器原生能力 · 状态机 <code>src/core.mjs</code>（浏览器与服务端同一份）</span>
+    <span id="clock-note"></span>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

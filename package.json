@@ -1,0 +1,15 @@
+{
+  "name": "two-switch-scanner-prototype",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "双开关分组扫描输入原型：src/core.mjs 状态机 + server.mjs 本地服务 + public 页面",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/task.test.mjs",
+    "check": "sh taskcheck.sh"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
