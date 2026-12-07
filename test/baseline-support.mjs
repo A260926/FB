@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {parseHTML} from './support-tools/linkedom.mjs';
+const {window, document} = parseHTML('<!doctype html><html><body></body></html>');
+for (const name of ['document','HTMLElement','HTMLInputElement','Element','Node','DocumentFragment','ShadowRoot','EventTarget','Event','CustomEvent']) globalThis[name] = window[name];
+globalThis.window = new window.EventTarget();
+globalThis.window.document = document;
+globalThis.window.getComputedStyle = () => ({direction:'ltr', overflow:'visible', position:'static'});
+const {default: DateRangePicker} = await import('../js/DateRangePicker.js');
+function create(options={}) {
+  const el=document.createElement('div'); el.innerHTML='<input><input>'; document.body.append(el);
+  const range=new DateRangePicker(el,{format:'yyyy-mm-dd',defaultViewDate:new Date(2024,1,17),...options});
+  return range;
+}
+let range=create();
+range.setDates('2024-02-17','2024-05-09');
+assert.deepEqual(range.getDates('yyyy-mm-dd'),['2024-02-17','2024-05-09']);
+assert.deepEqual(range.inputs.map(el=>el.value),['2024-02-17','2024-05-09']);
+range.datepickers[0].setDate('2024-06-20');
+assert.deepEqual(range.getDates('yyyy-mm-dd'),['2024-05-09','2024-06-20']);
+assert(range.datepickers.every(dp=>dp.picker.element.querySelectorAll('.datepicker-cell').length>20));
+console.log('DAY_RANGE_AND_SWAP_OK',JSON.stringify(range.getDates('yyyy-mm-dd')));
+range.destroy();
+range=create({pickLevel:1});
+range.setDates('2024-02-17','2024-05-09');
+assert.deepEqual(range.getDates('yyyy-mm-dd'),['2024-02-01','2024-05-31']);
+console.log('MONTH_BOUNDARIES_OK',JSON.stringify(range.getDates('yyyy-mm-dd')));
+range.setOptions({pickLevel:0});
+assert.deepEqual(range.getDates('yyyy-mm-dd'),['2024-02-01','2024-05-31']);
+console.log('EXISTING_PRECISION_LOSS',JSON.stringify(range.getDates('yyyy-mm-dd')));
+range.destroy();
+range=create({pickLevel:2,allowOneSidedRange:true});
+range.setDates('2024-02-17',undefined);
+assert.deepEqual(range.getDates('yyyy-mm-dd'),['2024-01-01',undefined]);
+range.setDates('2024-02-17','2025-05-09');
+assert.deepEqual(range.getDates('yyyy-mm-dd'),['2024-01-01','2025-12-31']);
+console.log('YEAR_AND_ONE_SIDED_OK');
+range.destroy();
+console.log('CHECK_BASELINE_OK');
