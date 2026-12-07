@@ -3012,6 +3012,15 @@ public:
   void set_ipv6_v6only(bool on);
   void set_socket_options(SocketOptions socket_options);
 
+  // Opt-in interleaved connection race. Disabled by default, which keeps the
+  // original serial address walk. `stagger` is the interval between staggered
+  // launches while a candidate is still waiting (default 250ms); at most two
+  // sockets wait at once and immediate failures refill a slot right away.
+  void set_interleaved_connect(
+      bool enabled,
+      std::chrono::milliseconds stagger = std::chrono::milliseconds(250));
+  void set_connect_stagger_interval(std::chrono::milliseconds interval);
+
   void set_connection_timeout(time_t sec, time_t usec = 0);
   template <class Rep, class Period>
   void
@@ -3183,6 +3192,13 @@ protected:
   bool tcp_nodelay_ = CPPHTTPLIB_TCP_NODELAY;
   bool ipv6_v6only_ = CPPHTTPLIB_IPV6_V6ONLY;
   SocketOptions socket_options_ = nullptr;
+
+  // Opt-in interleaved connection racing. When false (the default) the
+  // original serial address walk is used. The stagger is the minimum gap
+  // between staggered launches while a slot is still waiting; immediate
+  // failures refill a slot right away.
+  bool interleaved_connect_ = false;
+  std::chrono::milliseconds connect_stagger_interval_{250};
 
   bool compress_ = false;
   bool decompress_ = true;
@@ -3455,6 +3471,18 @@ public:
   void set_address_family(int family);
   void set_tcp_nodelay(bool on);
   void set_socket_options(SocketOptions socket_options);
+
+  // Opt-in interleaved (Happy Eyeballs style) connection racing. The default
+  // is the original serial connection behavior. Rules: resolved addresses are
+  // interleaved across families starting with the first candidate's family,
+  // the first candidate connects immediately, staggered launches follow every
+  // `stagger` (default 250ms) while waiting, at most two sockets wait at once,
+  // immediate failures refill immediately, and one shared connection timeout
+  // bounds the whole round.
+  void set_interleaved_connect(
+      bool enabled,
+      std::chrono::milliseconds stagger = std::chrono::milliseconds(250));
+  void set_connect_stagger_interval(std::chrono::milliseconds interval);
 
   void set_connection_timeout(time_t sec, time_t usec = 0);
   template <class Rep, class Period>
@@ -7249,6 +7277,267 @@ wait_until_socket_is_ready(socket_t sock, time_t sec, time_t usec,
   return res >= 0 && !error ? Error::Success : Error::Connection;
 }
 
+// ---------------------------------------------------------------------------
+// Interleaved connection racing (opt-in Happy Eyeballs style connect)
+// ---------------------------------------------------------------------------
+
+// At most this many candidate sockets may have a connect in progress at the
+// same time. The family alternation spreads attempts across routes, but the
+// round never keeps more than two waiting sockets.
+constexpr size_t CONNECT_RACE_MAX_IN_FLIGHT = 2;
+
+// Waits are sliced at this granularity so ClientImpl::stop(), which only sets
+// an atomic flag, is observed promptly even while the round is parked in
+// poll(). Mirrors the slice used by select_until().
+constexpr auto CONNECT_RACE_INTERRUPT_SLICE =
+    std::chrono::milliseconds(100);
+
+// Order resolved addresses for one interleaved round. The relative order of
+// candidates inside each address family is preserved; the family of the first
+// candidate leads and IPv6/IPv4 then alternate (e.g. a resolver list of
+// [v6, v6, v4, v4] is scheduled [v6#0, v4#0, v6#1, v4#1]). Candidates that
+// are neither IPv4 nor IPv6 keep their original order at the tail.
+inline std::vector<size_t>
+interleave_connect_order(const std::vector<int> &families) {
+  std::vector<size_t> order;
+  order.reserve(families.size());
+  if (families.empty()) { return order; }
+
+  const int lead = families.front();
+  if (lead != AF_INET && lead != AF_INET6) {
+    for (size_t i = 0; i < families.size(); ++i) { order.push_back(i); }
+    return order;
+  }
+  const int other = (lead == AF_INET6) ? AF_INET : AF_INET6;
+
+  std::vector<size_t> lead_queue;
+  std::vector<size_t> other_queue;
+  for (size_t i = 0; i < families.size(); ++i) {
+    if (families[i] == lead) {
+      lead_queue.push_back(i);
+    } else if (families[i] == other) {
+      other_queue.push_back(i);
+    }
+  }
+
+  size_t li = 0;
+  size_t oi = 0;
+  bool take_lead = true; // The first candidate's family starts the alternation.
+  while (li < lead_queue.size() || oi < other_queue.size()) {
+    if (take_lead) {
+      if (li < lead_queue.size()) {
+        order.push_back(lead_queue[li++]);
+      } else if (oi < other_queue.size()) {
+        order.push_back(other_queue[oi++]);
+      }
+      take_lead = false;
+    } else {
+      if (oi < other_queue.size()) {
+        order.push_back(other_queue[oi++]);
+      } else if (li < lead_queue.size()) {
+        order.push_back(lead_queue[li++]);
+      }
+      take_lead = true;
+    }
+  }
+
+  for (size_t i = 0; i < families.size(); ++i) {
+    if (families[i] != lead && families[i] != other) {
+      order.push_back(i);
+    }
+  }
+  return order;
+}
+
+// One launch attempt. `id >= 0` tracks a live attempt the scheduler polls;
+// `id < 0` means the candidate failed synchronously (socket creation, option
+// setup, interface bind or an immediate connect error) and the environment has
+// already released its resources.
+struct ConnectRaceLaunch {
+  int id = -1;
+  Error error = Error::Success;
+};
+
+// Outcome of a race round. On success winner_id names the attempt whose socket
+// the environment must hand to the caller; the scheduler has already closed
+// every other attempt. On failure all attempts have been closed and `error`
+// carries the existing client Error path code.
+struct ConnectRaceRound {
+  bool won = false;
+  int winner_id = -1;
+  Error error = Error::Unknown;
+};
+
+// Drives one interleaved connect round against a pluggable environment. The
+// production environment is SocketConnectRaceEnv (real sockets + poll +
+// SO_ERROR); tests supply a scripted environment with a virtual clock to
+// verify the schedule deterministically.
+//
+// The whole round shares `deadline` (computed when resolution results became
+// available), so no candidate gets a fresh full timeout. The first entry of
+// `order` launches immediately; later staggered launches are spaced by
+// `stagger` while a slot is free and the previous launch is still waiting.
+// A failure releases its slot and the next candidate launches right away,
+// without waiting out another interval.
+template <typename RaceEnv>
+inline ConnectRaceRound run_connect_race(
+    RaceEnv &env, const std::vector<size_t> &order,
+    std::chrono::steady_clock::time_point deadline,
+    std::chrono::milliseconds stagger,
+    size_t max_in_flight = CONNECT_RACE_MAX_IN_FLIGHT) {
+  ConnectRaceRound round;
+  if (order.empty()) {
+    round.error = Error::Connection;
+    return round;
+  }
+
+  struct ActiveAttempt {
+    int id;
+    size_t rank; // Position in the schedule (launch sequence).
+  };
+  std::vector<ActiveAttempt> active;
+  active.reserve(max_in_flight);
+
+  // The first launch is due immediately; subsequent staggered launches are
+  // due one `stagger` after the previous launch.
+  const auto round_start = env.now();
+  auto next_stagger_at = round_start;
+  size_t order_cursor = 0;
+  size_t launch_rank = 0;
+  // Slots freed by completed failures (or by synchronous launch failures) that
+  // must be refilled immediately instead of at the next stagger tick.
+  size_t refill_tokens = 0;
+  Error last_error = Error::Connection;
+
+  auto close_all_active = [&]() {
+    for (const auto &attempt : active) { env.close(attempt.id); }
+    active.clear();
+  };
+
+  auto rank_of = [&](int id) -> size_t {
+    for (const auto &attempt : active) {
+      if (attempt.id == id) { return attempt.rank; }
+    }
+    return static_cast<size_t>(-1);
+  };
+
+  while (true) {
+    if (env.interrupted()) {
+      close_all_active();
+      round.error = Error::Canceled;
+      return round;
+    }
+
+    const auto now = env.now();
+    if (now >= deadline) {
+      close_all_active();
+      round.error = Error::ConnectionTimeout;
+      return round;
+    }
+
+    // Launch phase: fill free slots with due candidates.
+    while (active.size() < max_in_flight && order_cursor < order.size()) {
+      const auto t = env.now();
+      const bool stagger_due = (t >= next_stagger_at);
+      if (!stagger_due && refill_tokens == 0) { break; }
+      if (!stagger_due && refill_tokens > 0) { --refill_tokens; }
+
+      const size_t candidate_index = order[order_cursor++];
+      auto launched = env.launch(candidate_index);
+      if (launched.id < 0) {
+        // Synchronous failure: no slot was consumed. Keep the refill chain
+        // going so a run of refused candidates does not cost an interval each.
+        last_error = launched.error;
+        ++refill_tokens;
+        continue;
+      }
+
+      active.push_back(ActiveAttempt{launched.id, launch_rank++});
+      // Reset the cadence after every launch, refill or staggered alike.
+      next_stagger_at = env.now() + stagger;
+    }
+
+    if (active.empty() && order_cursor >= order.size()) {
+      // Every candidate ended in a synchronous launch failure.
+      round.error = (last_error == Error::Success ||
+                     last_error == Error::Unknown)
+                        ? Error::Connection
+                        : last_error;
+      return round;
+    }
+
+    // Park until the next stagger tick (only while a slot can take a new
+    // candidate), the shared deadline, or the interrupt slice.
+    long long wait_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
+                                                               env.now())
+            .count();
+    if (wait_ms < 0) { wait_ms = 0; }
+    if (order_cursor < order.size() && active.size() < max_in_flight) {
+      auto until_stagger =
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              next_stagger_at - env.now())
+              .count();
+      if (until_stagger < 0) { until_stagger = 0; }
+      wait_ms = (std::min)(wait_ms, until_stagger);
+    }
+    wait_ms = (std::min)(wait_ms,
+                         static_cast<long long>(
+                             CONNECT_RACE_INTERRUPT_SLICE.count()));
+    if (wait_ms <= 0) { wait_ms = 0; }
+
+    std::vector<int> ready =
+        env.wait_ready(std::chrono::milliseconds(wait_ms));
+
+    if (env.interrupted()) {
+      close_all_active();
+      round.error = Error::Canceled;
+      return round;
+    }
+
+    // Several attempts may become writable in one poll batch. Verify SO_ERROR
+    // for each and process the earliest scheduled success first, so the winner
+    // is deterministic.
+    std::sort(ready.begin(), ready.end(),
+              [&](int a, int b) { return rank_of(a) < rank_of(b); });
+
+    int winner_id = -1;
+    for (int id : ready) {
+      const Error connect_error = env.check_ready(id);
+      if (connect_error == Error::Success) {
+        winner_id = id;
+        break;
+      }
+      env.close(id);
+      for (auto it = active.begin(); it != active.end(); ++it) {
+        if (it->id == id) {
+          active.erase(it);
+          break;
+        }
+      }
+      last_error = connect_error;
+      ++refill_tokens;
+    }
+
+    if (winner_id >= 0) {
+      // One winner only: close every other attempt, including other sockets
+      // that also passed SO_ERROR in this same round.
+      for (const auto &attempt : active) {
+        if (attempt.id != winner_id) { env.close(attempt.id); }
+      }
+      active.erase(std::remove_if(active.begin(), active.end(),
+                                  [&](const ActiveAttempt &attempt) {
+                                    return attempt.id != winner_id;
+                                  }),
+                   active.end());
+      round.won = true;
+      round.winner_id = winner_id;
+      round.error = Error::Success;
+      return round;
+    }
+  }
+}
+
 inline bool is_socket_alive(socket_t sock) {
   const auto val = detail::select_read(sock, 0, 0);
   if (val == 0) {
@@ -8459,6 +8748,308 @@ create_client_socket(const std::string &host, const std::string &ip, int port,
     if (error == Error::Success) { error = Error::Connection; }
   }
 
+  return sock;
+}
+
+// Real-socket environment for run_connect_race(). Every candidate goes through
+// the same socket setup as the serial create_client_socket() path: close-on-
+// exec, TCP_NODELAY, IPV6_V6ONLY, the user socket_options callback, interface
+// binding and a non-blocking connect whose completion is verified with
+// SO_ERROR.
+class SocketConnectRaceEnv {
+public:
+  struct Candidate {
+    int family = AF_UNSPEC;
+    int socktype = SOCK_STREAM;
+    int protocol = IPPROTO_IP;
+    struct sockaddr_storage addr {};
+    socklen_t addrlen = 0;
+  };
+
+  struct Attempt {
+    socket_t sock = INVALID_SOCKET;
+    size_t candidate = 0;
+  };
+
+  SocketConnectRaceEnv(const std::vector<Candidate> &candidates,
+                       bool tcp_nodelay, bool ipv6_v6only,
+                       SocketOptions socket_options,
+                       const std::string &intf,
+                       const std::function<bool()> &interrupted,
+                       Error &error)
+      : candidates_(candidates), tcp_nodelay_(tcp_nodelay),
+        ipv6_v6only_(ipv6_v6only), socket_options_(std::move(socket_options)),
+        intf_(intf), interrupted_(interrupted), error_(error) {}
+
+  ~SocketConnectRaceEnv() {
+    for (auto &attempt : attempts_) {
+      if (attempt.sock != INVALID_SOCKET) { close_socket(attempt.sock); }
+    }
+  }
+
+  SocketConnectRaceEnv(const SocketConnectRaceEnv &) = delete;
+  SocketConnectRaceEnv &operator=(const SocketConnectRaceEnv &) = delete;
+
+  std::chrono::steady_clock::time_point now() const {
+    return std::chrono::steady_clock::now();
+  }
+
+  bool interrupted() const { return interrupted_ && interrupted_(); }
+
+  ConnectRaceLaunch launch(size_t candidate_index) {
+    const Candidate &candidate = candidates_[candidate_index];
+
+    socket_t sock = INVALID_SOCKET;
+#ifdef _WIN32
+    sock = WSASocketW(candidate.family, candidate.socktype,
+                      candidate.protocol, nullptr, 0,
+                      WSA_FLAG_NO_HANDLE_INHERIT | WSA_FLAG_OVERLAPPED);
+    if (sock == INVALID_SOCKET) {
+      sock = socket(candidate.family, candidate.socktype, candidate.protocol);
+    }
+#else
+#ifdef SOCK_CLOEXEC
+    sock = ::socket(candidate.family, candidate.socktype | SOCK_CLOEXEC,
+                    candidate.protocol);
+#else
+    sock = ::socket(candidate.family, candidate.socktype,
+                    candidate.protocol);
+#endif
+#endif
+    if (sock == INVALID_SOCKET) { return ConnectRaceLaunch{-1, Error::Connection}; }
+
+#if !defined _WIN32 && !defined SOCK_CLOEXEC
+    if (fcntl(sock, F_SETFD, FD_CLOEXEC) == -1) {
+      close_socket(sock);
+      return ConnectRaceLaunch{-1, Error::Connection};
+    }
+#endif
+
+    if (tcp_nodelay_) { set_socket_opt(sock, IPPROTO_TCP, TCP_NODELAY, 1); }
+
+    if (candidate.family == AF_INET6) {
+      set_socket_opt(sock, IPPROTO_IPV6, IPV6_V6ONLY,
+                     ipv6_v6only_ ? 1 : 0);
+    }
+
+    if (socket_options_) { socket_options_(sock); }
+
+    if (!intf_.empty()) {
+#ifdef USE_IF2IP
+      auto ip_from_if = if2ip(candidate.family, intf_);
+      if (ip_from_if.empty()) { ip_from_if = intf_; }
+      if (!bind_ip_address(sock, ip_from_if)) {
+        close_socket(sock);
+        error_ = Error::BindIPAddress;
+        return ConnectRaceLaunch{-1, Error::BindIPAddress};
+      }
+#endif
+    }
+
+    set_nonblocking(sock, true);
+
+    auto ret = ::connect(
+        sock, reinterpret_cast<const sockaddr *>(&candidate.addr),
+        candidate.addrlen);
+    if (ret < 0 && is_connection_error()) {
+      // A synchronous hard failure (e.g. ECONNREFUSED): release the socket and
+      // let the scheduler refill the slot immediately.
+      close_socket(sock);
+      return ConnectRaceLaunch{-1, Error::Connection};
+    }
+    // ret == 0 is an immediate establishment; it is checked through SO_ERROR
+    // together with every other ready attempt. ret < 0 with EINPROGRESS (or
+    // WSAEWOULDBLOCK) is the normal in-progress case.
+
+    const int id = static_cast<int>(attempts_.size());
+    attempts_.push_back(Attempt{sock, candidate_index});
+    return ConnectRaceLaunch{id, Error::Success};
+  }
+
+  std::vector<int> wait_ready(std::chrono::milliseconds timeout) {
+    std::vector<pollfd> fds;
+    std::vector<int> ids;
+    for (int id = 0; id < static_cast<int>(attempts_.size()); ++id) {
+      if (attempts_[id].sock == INVALID_SOCKET) { continue; }
+      pollfd pfd{};
+      pfd.fd = attempts_[id].sock;
+      pfd.events = POLLIN | POLLOUT;
+      pfd.revents = 0;
+      fds.push_back(pfd);
+      ids.push_back(id);
+    }
+    if (fds.empty()) { return {}; }
+
+    const int ms = static_cast<int>(
+        (std::max<long long>)(0, timeout.count()));
+    auto n = handle_EINTR([&]() {
+      return poll_wrapper(fds.data(), static_cast<nfds_t>(fds.size()), ms);
+    });
+
+    std::vector<int> ready;
+    if (n > 0) {
+      for (size_t i = 0; i < fds.size(); ++i) {
+        if (fds[i].revents & (POLLIN | POLLOUT | POLLERR | POLLHUP)) {
+          ready.push_back(ids[i]);
+        }
+      }
+    }
+    return ready;
+  }
+
+  Error check_ready(int id) {
+    if (id < 0 || id >= static_cast<int>(attempts_.size()) ||
+        attempts_[id].sock == INVALID_SOCKET) {
+      return Error::Connection;
+    }
+    auto so_error = 0;
+    socklen_t len = sizeof(so_error);
+    if (getsockopt(attempts_[id].sock, SOL_SOCKET, SO_ERROR,
+                   reinterpret_cast<char *>(&so_error),
+                   &len) == 0 &&
+        so_error == 0) {
+      return Error::Success;
+    }
+    return Error::Connection;
+  }
+
+  void close(int id) {
+    if (id < 0 || id >= static_cast<int>(attempts_.size())) { return; }
+    if (attempts_[id].sock != INVALID_SOCKET) {
+      close_socket(attempts_[id].sock);
+      attempts_[id].sock = INVALID_SOCKET;
+    }
+  }
+
+  // Transfers the winner socket to the caller; the environment no longer
+  // closes it in its destructor.
+  socket_t take_winner(int id) {
+    socket_t sock = attempts_[id].sock;
+    attempts_[id].sock = INVALID_SOCKET;
+    return sock;
+  }
+
+  // Read-only view of every launched attempt (closed entries keep
+  // sock == INVALID_SOCKET), used by tests to verify descriptor reclamation.
+  const std::vector<Attempt> &attempts() const { return attempts_; }
+
+private:
+  std::vector<Attempt> attempts_;
+  const std::vector<Candidate> &candidates_;
+  bool tcp_nodelay_;
+  bool ipv6_v6only_;
+  SocketOptions socket_options_;
+  std::string intf_;
+  std::function<bool()> interrupted_;
+  Error &error_;
+};
+
+// Resolve the TCP endpoint exactly as create_client_socket() does, then run
+// the interleaved race over the whole addrinfo list. The single
+// connection_timeout covers the round from the moment resolution results are
+// available. On success the winner is switched back to blocking mode and gets
+// the same SO_RCVTIMEO/SO_SNDTIMEO values as the serial path.
+inline socket_t
+create_client_socket_racing(const std::string &host, const std::string &ip,
+                            int port, int address_family, bool tcp_nodelay,
+                            bool ipv6_v6only, SocketOptions socket_options,
+                            time_t connection_timeout_sec,
+                            time_t connection_timeout_usec,
+                            time_t read_timeout_sec,
+                            time_t read_timeout_usec,
+                            time_t write_timeout_sec,
+                            time_t write_timeout_usec,
+                            const std::string &intf,
+                            std::chrono::milliseconds stagger, Error &error,
+                            const std::function<bool()> &interrupted) {
+  struct addrinfo hints;
+  struct addrinfo *result = nullptr;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_protocol = IPPROTO_IP;
+
+  const char *node = nullptr;
+  if (!ip.empty()) {
+    node = ip.c_str();
+    // A mapped IP literal keeps the AI_NUMERICHOST path used by create_socket.
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_flags = AI_NUMERICHOST;
+  } else {
+    if (!host.empty()) { node = host.c_str(); }
+    hints.ai_family = address_family;
+    hints.ai_flags = 0; // create_client_socket passes socket_flags = 0.
+  }
+
+  const auto service = std::to_string(port);
+  if (getaddrinfo_with_timeout(node, service.c_str(), &hints, &result,
+                               connection_timeout_sec)) {
+#if defined __linux__ && !defined __ANDROID__
+    res_init();
+#endif
+    error = Error::Connection;
+    return INVALID_SOCKET;
+  }
+  auto free_result = detail::scope_exit([&] { freeaddrinfo(result); });
+
+  std::vector<SocketConnectRaceEnv::Candidate> candidates;
+  std::vector<int> families;
+  for (auto rp = result; rp != nullptr; rp = rp->ai_next) {
+    if (rp->ai_addr == nullptr || rp->ai_addrlen <= 0 ||
+        static_cast<size_t>(rp->ai_addrlen) >
+            sizeof(SocketConnectRaceEnv::Candidate::addr)) {
+      continue;
+    }
+    SocketConnectRaceEnv::Candidate candidate;
+    candidate.family = rp->ai_family;
+    candidate.socktype = rp->ai_socktype != 0 ? rp->ai_socktype : SOCK_STREAM;
+    candidate.protocol = rp->ai_protocol != 0 ? rp->ai_protocol : IPPROTO_IP;
+    std::memcpy(&candidate.addr, rp->ai_addr,
+                static_cast<size_t>(rp->ai_addrlen));
+    candidate.addrlen = static_cast<socklen_t>(rp->ai_addrlen);
+    candidates.push_back(candidate);
+    families.push_back(candidate.family);
+  }
+
+  if (candidates.empty()) {
+    error = Error::Connection;
+    return INVALID_SOCKET;
+  }
+
+  const std::vector<size_t> order = interleave_connect_order(families);
+
+  // Shared deadline: timing starts now, when the resolution results are usable.
+  auto deadline = std::chrono::steady_clock::time_point::max();
+  if (connection_timeout_sec >= 0) {
+    deadline = std::chrono::steady_clock::now() +
+               std::chrono::seconds(connection_timeout_sec) +
+               std::chrono::microseconds(connection_timeout_usec);
+  }
+
+  SocketConnectRaceEnv env(candidates, tcp_nodelay, ipv6_v6only,
+                           std::move(socket_options), intf, interrupted, error);
+  const ConnectRaceRound round =
+      run_connect_race(env, order, deadline, stagger,
+                        CONNECT_RACE_MAX_IN_FLIGHT);
+
+  if (!round.won) {
+    error = round.error;
+    if (error == Error::Success || error == Error::Unknown) {
+      error = Error::Connection;
+    }
+    return INVALID_SOCKET;
+  }
+
+  socket_t sock = env.take_winner(round.winner_id);
+
+  // The winner enters the existing HTTP send path exactly as a serial
+  // connection does: blocking socket plus the caller's read/write timeouts.
+  set_nonblocking(sock, false);
+  set_socket_opt_time(sock, SOL_SOCKET, SO_RCVTIMEO, read_timeout_sec,
+                      read_timeout_usec);
+  set_socket_opt_time(sock, SOL_SOCKET, SO_SNDTIMEO, write_timeout_sec,
+                      write_timeout_usec);
+
+  error = Error::Success;
   return sock;
 }
 
@@ -16876,7 +17467,25 @@ ClientImpl::is_proxy_enabled_for_host(const std::string &host) const {
 }
 
 inline socket_t ClientImpl::create_client_socket(Error &error) const {
+  // The interleaved race is opt-in and only for TCP endpoints. AF_UNIX keeps
+  // the original create_socket() path (its single socket path cannot be
+  // raced across address families).
+  const bool use_connect_race =
+      interleaved_connect_ && address_family_ != AF_UNIX;
+  const auto stagger = connect_stagger_interval_;
+  const auto interrupted = stop_interrupt();
+
   if (is_proxy_enabled_for_host(host_)) {
+    if (use_connect_race) {
+      // The TCP endpoint here is the HTTP proxy; once connected the existing
+      // proxy request flow (absolute-form request for plain HTTP) runs unchanged.
+      return detail::create_client_socket_racing(
+          proxy_host_, std::string(), proxy_port_, address_family_,
+          tcp_nodelay_, ipv6_v6only_, socket_options_,
+          connection_timeout_sec_, connection_timeout_usec_,
+          read_timeout_sec_, read_timeout_usec_, write_timeout_sec_,
+          write_timeout_usec_, interface_, stagger, error, interrupted);
+    }
     return detail::create_client_socket(
         proxy_host_, std::string(), proxy_port_, address_family_, tcp_nodelay_,
         ipv6_v6only_, socket_options_, connection_timeout_sec_,
@@ -16889,6 +17498,15 @@ inline socket_t ClientImpl::create_client_socket(Error &error) const {
   std::string connect_host;
   std::string ip;
   detail::apply_addr_map(addr_map_, host_, connect_host, ip);
+
+  if (use_connect_race) {
+    return detail::create_client_socket_racing(
+        connect_host, ip, port_, address_family_, tcp_nodelay_,
+        ipv6_v6only_, socket_options_, connection_timeout_sec_,
+        connection_timeout_usec_, read_timeout_sec_, read_timeout_usec_,
+        write_timeout_sec_, write_timeout_usec_, interface_, stagger, error,
+        interrupted);
+  }
 
   return detail::create_client_socket(
       connect_host, ip, port_, address_family_, tcp_nodelay_, ipv6_v6only_,
@@ -17900,6 +18518,10 @@ inline void ClientImpl::setup_redirect_client(ClientType &client) {
   client.set_ipv6_v6only(ipv6_v6only_);
   if (socket_options_) { client.set_socket_options(socket_options_); }
   if (!interface_.empty()) { client.set_interface(interface_); }
+  // The interleaved connect choice and its stagger must survive a cross-host
+  // redirect so the new client races the new endpoint the same way.
+  client.set_interleaved_connect(interleaved_connect_,
+                                 connect_stagger_interval_);
 
   // Copy logging and headers. Not the error logger: a failure comes back to
   // this client's send(), which reports it with the caller's request.
@@ -19448,6 +20070,20 @@ inline void ClientImpl::set_socket_options(SocketOptions socket_options) {
   socket_options_ = std::move(socket_options);
 }
 
+inline void ClientImpl::set_interleaved_connect(
+    bool enabled, std::chrono::milliseconds stagger) {
+  interleaved_connect_ = enabled;
+  // A non-positive interval would make every launch immediate; keep the
+  // configured value only for meaningful gaps, while still allowing zero to
+  // mean "launch refills as fast as slots allow" via set_connect_stagger_interval.
+  if (stagger.count() >= 0) { connect_stagger_interval_ = stagger; }
+}
+
+inline void ClientImpl::set_connect_stagger_interval(
+    std::chrono::milliseconds interval) {
+  if (interval.count() >= 0) { connect_stagger_interval_ = interval; }
+}
+
 inline void ClientImpl::set_compress(bool on) { compress_ = on; }
 
 inline void ClientImpl::set_decompress(bool on) { decompress_ = on; }
@@ -20165,6 +20801,16 @@ inline void Client::set_tcp_nodelay(bool on) { cli_->set_tcp_nodelay(on); }
 
 inline void Client::set_socket_options(SocketOptions socket_options) {
   cli_->set_socket_options(std::move(socket_options));
+}
+
+inline void Client::set_interleaved_connect(
+    bool enabled, std::chrono::milliseconds stagger) {
+  cli_->set_interleaved_connect(enabled, stagger);
+}
+
+inline void Client::set_connect_stagger_interval(
+    std::chrono::milliseconds interval) {
+  cli_->set_connect_stagger_interval(interval);
 }
 
 inline void Client::set_connection_timeout(time_t sec, time_t usec) {

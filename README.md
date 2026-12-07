@@ -1518,6 +1518,59 @@ cli.set_interface("eth0"); // Interface name, IP address or host name
 
 The same method is available on `httplib::ws::WebSocketClient`.
 
+### Interleaved connection race (dual-stack happy eyeballs)
+
+By default the client walks the resolved address list serially, exactly as
+before. For a dual-stack host where one address family's route may be slow
+(or black-holed), you can opt into an interleaved connection race:
+
+```cpp
+httplib::Client cli("asset.internal", 8080);
+
+// Enable the race; the stagger is the gap between staggered launches while a
+// candidate is still waiting. It defaults to 250ms.
+cli.set_interleaved_connect(true, std::chrono::milliseconds(250));
+// Adjust only the interval later if needed:
+cli.set_connect_stagger_interval(std::chrono::milliseconds(100));
+
+cli.set_connection_timeout(std::chrono::seconds(2)); // one shared budget
+auto res = cli.Get("/health");
+```
+
+When enabled, the resolved addresses keep their order inside each address
+family and are scheduled alternately across IPv6 and IPv4, starting with the
+family of the first resolved candidate. The first candidate connects
+immediately; while it is still waiting, the next candidate is started every
+`stagger` interval. At most two sockets have a connect in progress at once. A
+candidate that fails immediately releases its slot and the next candidate
+starts right away, without waiting out another interval.
+
+All attempts share the single `connection_timeout`: the deadline starts when
+the resolution results become available, so no candidate gets a fresh full
+timeout. Every writable socket is checked with `SO_ERROR`; only the first
+genuinely successful connection enters the normal HTTP send path. If several
+sockets succeed in the same round, exactly one is kept (the earliest
+scheduled candidate) and all the others are closed. Exhausting the deadline,
+an overall failure or `Client::stop()` ends the round and closes every
+undelivered socket, returning through the usual `Error` path
+(`Error::ConnectionTimeout`, `Error::Canceled` or `Error::Connection`).
+
+The race uses the same socket setup as the serial path, so an explicit
+`set_address_family()`, a `set_direct_hostname_addr_map()` numeric mapping,
+`set_interface()`, `set_socket_options()`, `set_tcp_nodelay()` and the
+winner's read/write timeouts all apply. It works for both direct connections
+and the TCP endpoint of a plain-HTTP proxy (after the race connects to the
+proxy, the ordinary absolute-form proxy request flow runs unchanged). A
+cross-host redirect creates a new client that inherits the setting. Reused
+keep-alive connections are not resolved or raced again, and `AF_UNIX` clients
+keep the original single-socket path. The feature is plain-HTTP only here;
+no TLS library or DNS implementation is added or changed.
+
+A runnable example is in `examples/connect_race_example.cpp`, and the
+deterministic scheduling, socket-ownership and real-HTTP coverage lives in
+`tests/connect_race_test.cpp` (built and run by
+`sh task_support/run.sh target`).
+
 ### Override the connection target for a hostname
 
 `set_direct_hostname_addr_map` redirects where the socket connects, without
