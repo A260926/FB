@@ -1,8 +1,6 @@
 package gotaskflow
 
-var builder = flowBuilder{}
-
-type flowBuilder struct{}
+import "sync"
 
 // Condition Wrapper
 type Condition struct {
@@ -16,17 +14,65 @@ type Static struct {
 }
 
 // Subflow Wrapper
+//
+// The instantiate callback expands the subflow definition lazily. It is
+// guaranteed to run at most once per definition, even when several runs hit a
+// cold subflow at the same time. Runs that arrive later either observe a fully
+// expanded definition or the recorded panic from the single expansion attempt;
+// they never execute against a partially built subgraph.
 type Subflow struct {
 	handle func(sf *Subflow)
 	g      *eGraph
+
+	mu           sync.Mutex
+	expanded     bool
+	expansionErr interface{}
 }
 
-// Push pushs all tasks into subflow
+// Push pushs all tasks into subflow. It is only meant to be called from the
+// instantiate callback while the definition is being expanded.
 func (sf *Subflow) push(tasks ...*Task) {
 	for _, task := range tasks {
 		sf.g.push(task.node)
 	}
 }
+
+// isInstantiated reports whether the subflow definition has been expanded.
+func (sf *Subflow) isInstantiated() bool {
+	sf.mu.Lock()
+	defer sf.mu.Unlock()
+	return sf.expanded
+}
+
+// ensureInstantiated runs the instantiate callback exactly once. If the
+// callback panics the panic value is remembered and replayed to every caller,
+// so no run can ever use a half-expanded definition.
+func (sf *Subflow) ensureInstantiated() {
+	sf.mu.Lock()
+	defer sf.mu.Unlock()
+
+	if sf.expanded {
+		if sf.expansionErr != nil {
+			panic(sf.expansionErr)
+		}
+		return
+	}
+
+	sf.expanded = true
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				sf.expansionErr = r
+				panic(r)
+			}
+		}()
+		sf.handle(sf)
+	}()
+}
+
+var builder = flowBuilder{}
+
+type flowBuilder struct{}
 
 func (tf *flowBuilder) NewStatic(name string, f func()) *innerNode {
 	node := newNode(name)

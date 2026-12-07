@@ -2,8 +2,6 @@ package gotaskflow
 
 import (
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -22,50 +20,16 @@ const (
 	nodeCondition nodeType = "condition" // static
 )
 
+// innerNode is the immutable definition of a task. All mutable execution
+// state lives in execNode (one per run), so the same definition can be
+// executed concurrently by any number of runs.
 type innerNode struct {
-	name        string
-	successors  []*innerNode
-	dependents  []*innerNode
-	Typ         nodeType
-	ptr         interface{}
-	mu          *sync.Mutex
-	state       atomic.Int32
-	joinCounter atomic.Int32
-	g           *eGraph
-	priority    TaskPriority
-}
-
-func (n *innerNode) recyclable() bool {
-	return n.joinCounter.Load() == 0
-}
-
-func (n *innerNode) ref() {
-	n.joinCounter.Add(1)
-}
-
-func (n *innerNode) deref() {
-	n.joinCounter.Add(-1)
-}
-
-func (n *innerNode) setup() {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.state.Store(kNodeStateIdle)
-	for _, dep := range n.dependents {
-		if dep.Typ == nodeCondition {
-			continue
-		}
-
-		n.ref()
-	}
-}
-func (n *innerNode) drop() {
-	// release every deps
-	for _, node := range n.successors {
-		if n.Typ != nodeCondition {
-			node.deref()
-		}
-	}
+	name       string
+	successors []*innerNode
+	dependents []*innerNode
+	Typ        nodeType
+	ptr        interface{}
+	priority   TaskPriority
 }
 
 // precede sets a dependency: V depends on N, N must complete before V.
@@ -89,12 +53,9 @@ func newNode(name string) *innerNode {
 		name = "N_" + strconv.Itoa(time.Now().Nanosecond())
 	}
 	return &innerNode{
-		name:        name,
-		state:       atomic.Int32{},
-		successors:  make([]*innerNode, 0),
-		dependents:  make([]*innerNode, 0),
-		mu:          &sync.Mutex{},
-		priority:    NORMAL,
-		joinCounter: atomic.Int32{},
+		name:       name,
+		successors: make([]*innerNode, 0),
+		dependents: make([]*innerNode, 0),
+		priority:   NORMAL,
 	}
 }

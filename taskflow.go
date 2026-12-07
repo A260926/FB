@@ -2,18 +2,18 @@ package gotaskflow
 
 import (
 	"io"
+	"sync/atomic"
 )
 
 // TaskFlow represents a series of tasks
 type TaskFlow struct {
 	graph  *eGraph
-	frozen bool
+	frozen atomic.Bool
 }
 
 // Reset resets taskflow
 func (tf *TaskFlow) Reset() {
-	// tf.graph.reset()
-	tf.frozen = false
+	tf.frozen.Store(false)
 }
 
 // NewTaskFlow returns a taskflow struct
@@ -25,7 +25,7 @@ func NewTaskFlow(name string) *TaskFlow {
 
 // Push pushs all task into taskflow
 func (tf *TaskFlow) push(tasks ...*Task) {
-	if tf.frozen {
+	if tf.frozen.Load() {
 		panic("Taskflow is frozen, cannot new tasks")
 	}
 

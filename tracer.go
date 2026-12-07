@@ -74,6 +74,29 @@ func (t *tracer) AddEvent(s *span) {
 	t.events = append(t.events, ev)
 }
 
+// merge appends the events of another tracer into this one. It is only used by
+// the legacy Executor.Trace view, which aggregates runs started through Run.
+func (t *tracer) merge(other *tracer) {
+	if other == nil {
+		return
+	}
+	other.mu.Lock()
+	defer other.mu.Unlock()
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, ev := range other.events {
+		ev.Tid = t.tidGen.Add(1)
+		ev.Ts += other.start.Sub(t.start).Microseconds()
+		copyArgs := make(map[string]string, len(ev.Args))
+		for k, v := range ev.Args {
+			copyArgs[k] = v
+		}
+		ev.Args = copyArgs
+		t.events = append(t.events, ev)
+	}
+}
+
 func (t *tracer) draw(w io.Writer) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()

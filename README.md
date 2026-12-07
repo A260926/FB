@@ -253,9 +253,56 @@ executor := gtf.NewExecutor(1000,
 | `WithProfiler()` | Enable flamegraph profiling. Required before calling `executor.Profile()`. |
 | `WithTracer()` | Enable Chrome Trace recording. Required before calling `executor.Trace()`. |
 
+## Concurrent Runs of One TaskFlow
+
+A `TaskFlow` is a shared, immutable definition. `Executor.Start` begins one
+independent run of that definition and returns a handle immediately, so a
+server can reuse the same flow for overlapping requests:
+
+```go
+executor := gtf.NewExecutor(8, gtf.WithTracer(), gtf.WithProfiler())
+
+h1 := executor.Start(tf) // returns quickly; run 1 starts
+h2 := executor.Start(tf) // run 2 overlaps run 1
+
+go func() { _ = h1.Wait() }() // waits only for run 1
+_ = h2.Wait()                // a slower run 1 does not block run 2
+
+h1.Trace(os.Stdout)   // only run 1's events
+h2.Profile(os.Stdout) // only run 2's profile
+```
+
+Each run owns its dependency counters, node states, condition selections,
+failure state and trace/profile data; only the definition and the executor's
+concurrency budget are shared. Handles are independent: `Wait` returns when
+that run's callbacks have exited, even if another run is still parked inside a
+task.
+
+If a task panics, `Wait` returns an error naming the task and the panic value,
+stops dispatching further tasks of that run only, and waits for already-started
+callbacks to exit. Other runs are unaffected:
+
+```go
+if err := h1.Wait(); err != nil {
+    log.Printf("run failed: %v", err) // e.g. task "boom" panicked: kaboom
+}
+```
+
+`Trace` and `Profile` on a handle return that run's observations. After the run
+has finished their output is stable; while it is still running, other handles
+never append to it. The legacy `executor.Run(tf).Wait()` form keeps working and
+is equivalent to `executor.Start(tf).Wait()` with per-run state; `Trace` and
+`Profile` on the executor itself aggregate all runs started through `Run`.
+
+Subflow instantiation stays lazy and is guaranteed at most once per definition:
+when several runs hit a cold subflow concurrently, exactly one executes the
+`instantiate` callback and every run sees the fully expanded subgraph. User
+callbacks that capture external variables remain the caller's responsibility to
+synchronise.
+
 ## Error Handling in go-taskflow
 
-In Go, `errors` are values, and it is the user's responsibility to handle them appropriately. Only unrecovered `panic` events are managed by the framework. If a `panic` occurs, the entire parent graph is canceled, leaving the remaining tasks incomplete. This behavior may evolve in the future. If you have suggestions, feel free to share them.
+In Go, `errors` are values, and it is the user's responsibility to handle them appropriately. Only unrecovered `panic` events are managed by the framework. With `Executor.Start`, a panic cancels the run that owns the panicking task and surfaces through that run's `RunHandle.Wait`; sibling runs keep going. The legacy `Run` path cancels the affected graph and its parent graph, leaving the remaining tasks incomplete. This behavior may evolve in the future. If you have suggestions, feel free to share them.
 
 To prevent interruptions caused by `panic`, you can handle them manually when registering tasks:
 
