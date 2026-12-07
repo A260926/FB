@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>本地接缝配准工作台 · Seam Registration</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="34" height="34"><path d="M3 22 L12 10 L20 20 L29 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="3" cy="22" r="2.6" fill="currentColor"/><circle cx="29" cy="8" r="2.6" fill="currentColor"/></svg>
+      </span>
+      <div>
+        <h1>本地接缝配准工作台</h1>
+        <p class="subtitle">两条边界并排 · 缺口按稳定 id 配对 · 吃势比例约束分配（Node + SVG + 原生 ESM，无第三方库）</p>
+      </div>
+    </div>
+    <div class="toolbar">
+      <label class="dir-pick">配对方向
+        <select id="direction-select" title="direction：same 时 A 距离递增对应 B 递增；reverse 时对应 B 递减">
+          <option value="reverse">reverse 反向</option>
+          <option value="same">same 同向</option>
+        </select>
+      </label>
+      <button id="btn-apply" class="btn primary" type="button" disabled>应用候选</button>
+      <button id="btn-discard" class="btn" type="button" disabled>放弃候选</button>
+      <button id="btn-undo" class="btn" type="button" disabled title="Ctrl/Cmd+Z">撤销</button>
+      <button id="btn-redo" class="btn" type="button" disabled title="Ctrl/Cmd+Shift+Z">重做</button>
+      <button id="btn-reload" class="btn ghost" type="button">重载服务版本</button>
+    </div>
+  </header>
+
+  <div id="status-banner" class="banner banner-info" role="status" aria-live="polite">正在载入服务端保存的接缝版本…</div>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="panels">
+        <article class="edge-card" id="card-a">
+          <header class="card-head">
+            <h2><span class="dot dot-a"></span>A 边 · 长度基准（不伸缩）</h2>
+            <span id="meta-a" class="edge-meta"></span>
+          </header>
+          <div class="svg-wrap">
+            <svg id="svg-a" class="edge-svg" role="img" aria-label="A 边折线与缺口"></svg>
+          </div>
+          <div class="readout" id="readout-a">在 A 折线上移动指针选择位置</div>
+        </article>
+
+        <article class="edge-card" id="card-b">
+          <header class="card-head">
+            <h2><span class="dot dot-b"></span>B 边 · 细分段分配吃势</h2>
+            <span id="meta-b" class="edge-meta"></span>
+          </header>
+          <div class="svg-wrap">
+            <svg id="svg-b" class="edge-svg" role="img" aria-label="B 边折线、细分段与缺口"></svg>
+          </div>
+          <div class="readout" id="readout-b">对侧对应位置将同步高亮</div>
+        </article>
+      </div>
+
+      <div class="howto">
+        <strong>操作说明</strong>
+        <ul>
+          <li>在任一折线上<b>移动指针</b>即可按弧长联动高亮另一侧对应位置；<b>点击</b>钉住选择，点击空白处取消。</li>
+          <li>拖动折线的<b>方形顶点</b>修改轮廓；缺口 <code>distance</code> 保持原数值，越界会在右侧给出具体位置并要求显式重新绑定，系统不做最近点猜测。</li>
+          <li>拖动<b>菱形缺口</b>到对侧缺口上即可建立/改配（也可用右侧下拉框精确编辑）；重复配对、交叉、越界、零长段都会报错。</li>
+          <li>在右侧表格编辑每段 <code>minRatio / maxRatio / preferredRatio / weight</code>；所有修改先成为<b>候选</b>，求解有效后点「应用候选」才进入当前版本，并自动保存到 Node 服务。</li>
+          <li>候选非法时工作台保留上次成功方案及其版本号，但不会把旧映射画到新轮廓上；「放弃候选」或「撤销」恢复。</li>
+        </ul>
+      </div>
+    </section>
+
+    <aside class="side-panel">
+      <section class="panel" id="errors-panel">
+        <h3>校验 / 求解结果 <span id="error-badge" class="badge"></span></h3>
+        <div id="error-list" class="error-list"><p class="muted">尚未计算。</p></div>
+      </section>
+
+      <section class="panel">
+        <h3>缺口 distance 与配对 <span class="count" id="match-count"></span></h3>
+        <div id="notch-editor" class="notch-editor"></div>
+        <div id="match-list" class="match-list"></div>
+      </section>
+
+      <section class="panel">
+        <h3>B 细分段允许比例</h3>
+        <div class="table-wrap">
+          <table id="segment-table">
+            <thead>
+              <tr>
+                <th>#</th><th>from→to</th><th>原长</th>
+                <th>min</th><th>max</th><th>pref</th><th>w</th>
+                <th>求解 ratio / 新长</th>
+              </tr>
+            </thead>
+            <tbody id="segment-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>服务端接缝版本</h3>
+        <div id="version-list" class="version-list"><p class="muted">加载中…</p></div>
+      </section>
+    </aside>
+  </main>
+
+  <svg id="drag-layer" class="drag-layer" aria-hidden="true"></svg>
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
