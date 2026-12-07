@@ -1,0 +1,8 @@
+{
+  "name": "canvas-text-editor-seed",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "baseline": "node --test test/baseline.test.cjs"
+  }
+}
