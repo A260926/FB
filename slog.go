@@ -10,21 +10,35 @@ import (
 // as the underlying log backend. This allows code that uses the standard
 // library's slog package to route log output through zerolog.
 type SlogHandler struct {
-	logger Logger
-	prefix string // group prefix for nested groups
-	attrs  []slogAttr
+	logger    Logger
+	prefix    string        // dot-joined group prefix for SlogGroupDot mode
+	groupPath []string      // group name stack for SlogGroupNested mode
+	groupMode SlogGroupMode // group encoding mode (defaults to SlogGroupDot)
+	attrs     []slogAttr
 }
 
 type slogAttr struct {
-	attr   slog.Attr
-	prefix string
+	attr      slog.Attr
+	prefix    string   // captured dot prefix at binding time (dot mode)
+	groupPath []string // captured group path at binding time (nested mode)
 }
 
 // NewSlogHandler creates a new slog.Handler that writes log records to the
 // given zerolog.Logger. The handler maps slog levels to zerolog levels and
 // converts slog attributes to zerolog fields.
-func NewSlogHandler(logger Logger) *SlogHandler {
-	return &SlogHandler{logger: logger}
+//
+// By default groups are flattened into dot-joined keys (the historical
+// behavior). Pass SlogStructuredGroups (or another SlogHandlerOption) to
+// encode WithGroup/slog.Group values as real nested objects in both the
+// JSON and binary_log (CBOR) builds.
+func NewSlogHandler(logger Logger, opts ...SlogHandlerOption) *SlogHandler {
+	h := &SlogHandler{logger: logger, groupMode: SlogGroupDot}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+	return h
 }
 
 // Enabled reports whether the handler handles records at the given level.
@@ -55,16 +69,26 @@ func (h *SlogHandler) Handle(ctx context.Context, record slog.Record) error {
 		event = event.Ctx(ctx)
 	}
 
-	// Add pre-attached attrs from WithAttrs
-	for _, a := range h.attrs {
-		event = appendSlogAttr(event, a.attr, a.prefix)
-	}
+	// Resolve and emit attributes. The level gate above (WithLevel
+	// returning nil for disabled/filtered levels) guarantees that a
+	// disabled record never reaches attribute processing, so its
+	// LogValuer values are not evaluated.
+	if h.groupMode == SlogGroupNested {
+		h.appendSlogAttrsNested(event, record)
+	} else {
+		// Add pre-attached attrs from WithAttrs (already resolved at
+		// binding time) with the prefix captured when they were bound.
+		for _, a := range h.attrs {
+			event = appendSlogAttr(event, a.attr, a.prefix)
+		}
 
-	// Add attrs from the record itself
-	record.Attrs(func(a slog.Attr) bool {
-		event = appendSlogAttr(event, a, h.prefix)
-		return true
-	})
+		// Add attrs from the record itself; their LogValuer values are
+		// resolved here, at Handle time.
+		record.Attrs(func(a slog.Attr) bool {
+			event = appendSlogAttr(event, a, h.prefix)
+			return true
+		})
+	}
 
 	// Add timestamp from the slog record, but only if the logger doesn't
 	// already have a timestampHook (added via .With().Timestamp()) to
@@ -90,24 +114,41 @@ func (h *SlogHandler) hasTimestampHook() bool {
 
 // WithAttrs returns a new Handler with the given attributes pre-attached.
 // These attributes will be included in every subsequent log record.
+//
+// Per the slog contract, LogValuer values among the bound attributes are
+// resolved once, at binding time (including LogValuers nested inside
+// group values). The resolved form is reused by every record handled by
+// the returned handler; only attributes carried by each Record are
+// resolved when Handle runs.
 func (h *SlogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	if len(attrs) == 0 {
 		return h
 	}
 	h2 := h.clone()
 	for _, attr := range attrs {
-		h2.attrs = append(h2.attrs, slogAttr{attr: attr, prefix: h.prefix})
+		attr = resolveSlogAttrDeep(attr)
+		h2.attrs = append(h2.attrs, slogAttr{
+			attr:      attr,
+			prefix:    h.prefix,
+			groupPath: cloneStringSlice(h.groupPath),
+		})
 	}
 	return h2
 }
 
 // WithGroup returns a new Handler with the given group name. All subsequent
 // attributes will be nested under this group name in the output.
+//
+// In SlogGroupDot mode the group path is encoded as dot-joined keys (the
+// historical behavior). In SlogGroupNested mode it becomes a real nested
+// object. An empty name is a no-op and returns the receiver, matching the
+// slog Handler contract.
 func (h *SlogHandler) WithGroup(name string) slog.Handler {
 	if name == "" {
 		return h
 	}
 	h2 := h.clone()
+	h2.groupPath = appendString(h2.groupPath, name)
 	if h2.prefix != "" {
 		h2.prefix = h2.prefix + "." + name
 	} else {
@@ -118,14 +159,52 @@ func (h *SlogHandler) WithGroup(name string) slog.Handler {
 
 func (h *SlogHandler) clone() *SlogHandler {
 	h2 := &SlogHandler{
-		logger: h.logger,
-		prefix: h.prefix,
+		logger:    h.logger,
+		prefix:    h.prefix,
+		groupMode: h.groupMode,
+		groupPath: cloneStringSlice(h.groupPath),
 	}
 	if len(h.attrs) > 0 {
 		h2.attrs = make([]slogAttr, len(h.attrs))
 		copy(h2.attrs, h.attrs)
 	}
 	return h2
+}
+
+// cloneStringSlice returns an independent copy of s (nil stays nil).
+func cloneStringSlice(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	out := make([]string, len(s))
+	copy(out, s)
+	return out
+}
+
+// appendString returns a new slice with v appended to s without
+// aliasing the backing array of s.
+func appendString(s []string, v string) []string {
+	out := make([]string, len(s)+1)
+	copy(out, s)
+	out[len(s)] = v
+	return out
+}
+
+// resolveSlogAttrDeep resolves any LogValuer chain in attr and, for group
+// values, recursively resolves the group's child attributes. It is used
+// when attributes are bound via WithAttrs so that evaluation happens at
+// binding time.
+func resolveSlogAttrDeep(attr slog.Attr) slog.Attr {
+	attr.Value = attr.Value.Resolve()
+	if attr.Value.Kind() == slog.KindGroup {
+		groupAttrs := attr.Value.Group()
+		resolved := make([]slog.Attr, len(groupAttrs))
+		for i, ga := range groupAttrs {
+			resolved[i] = resolveSlogAttrDeep(ga)
+		}
+		attr.Value = slog.GroupValue(resolved...)
+	}
+	return attr
 }
 
 // slogToZerologLevel maps slog levels to zerolog levels.
@@ -211,9 +290,14 @@ func appendSlogAttr(event *Event, attr slog.Attr, prefix string) *Event {
 		return event
 	}
 
-	key := joinPrefix(prefix, attr.Key)
-	val := attr.Value
+	return appendSlogValue(event, joinPrefix(prefix, attr.Key), attr.Value)
+}
 
+// appendSlogValue appends a resolved slog.Value under key to the event,
+// handling type-specific encoding to avoid reflection where possible.
+// It is shared by the dot-joined and nested-group paths so both encoders
+// (JSON and CBOR) receive identical typed fields.
+func appendSlogValue(event *Event, key string, val slog.Value) *Event {
 	switch val.Kind() {
 	case slog.KindString:
 		event = event.Str(key, val.String())

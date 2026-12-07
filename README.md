@@ -745,6 +745,27 @@ func main() {
 
 The handler supports all `slog` features including `WithAttrs`, `WithGroup`, nested groups, and `LogValuer` resolution. slog levels are mapped to zerolog levels (e.g. `slog.LevelDebug` to `zerolog.DebugLevel`).
 
+### Structured groups (nested objects)
+
+By default `WithGroup("request")` flattens the group path into dot-joined keys (`request.id`), preserving the historical output. Pass the `SlogStructuredGroups` option to encode groups as genuine nested objects through the same Event/encoder channel, so the JSON and `binary_log` (CBOR) builds produce the same object tree:
+
+```go
+zl := zerolog.New(os.Stdout)
+handler := zerolog.NewSlogHandler(zl, zerolog.SlogStructuredGroups())
+logger := slog.New(handler)
+
+requestLogger := logger.WithGroup("request")
+requestLogger.Info("handled",
+    "id", "req-1",          // -> "request": {"id": "req-1", ...}
+    "trace.id", "tr-1",     // dotted key stays a literal key inside request
+    slog.Group("device", "os", "darwin"), // -> "request": {"device": {...}}
+)
+// JSON:
+// {"level":"info","request":{"id":"req-1","trace.id":"tr-1","device":{"os":"darwin"}},...,"message":"handled"}
+```
+
+Attribute keys containing dots are never split into paths in this mode; empty groups are omitted and empty-name groups (`slog.Group("", ...)`) are expanded into the current object. `WithAttrs`-bound `LogValuer` values are resolved at binding time, while record `LogValuer` values are resolved when `Handle` runs; disabled records never evaluate their values. A runnable HTTP middleware example is available at [`examples/sloghttp`](examples/sloghttp/main.go) (standard library only, no external logging system).
+
 ## Related Projects
 
 - [grpc-zerolog](https://github.com/cheapRoc/grpc-zerolog): Implementation of `grpclog.LoggerV2` interface using `zerolog`
