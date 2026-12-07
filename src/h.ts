@@ -1,3 +1,4 @@
+import { SVG_NS, applyNamespace } from "./ns";
 import { vnode, VNode, VNodeData } from "./vnode";
 import * as is from "./is";
 
@@ -13,22 +14,20 @@ export type VNodeChildElement =
 export type ArrayOrElement<T> = T | T[];
 export type VNodeChildren = ArrayOrElement<VNodeChildElement>;
 
+/**
+ * Re-resolves an already-built vnode subtree against the namespace context it
+ * is placed in. Child vnodes are often built before their parent is known
+ * (e.g. `h("g", ...)` handed to `h("svg", ...)`); `h` records the namespaces
+ * it inferred so they can be re-evaluated here, while caller-supplied
+ * `data.ns` values always win.
+ */
 export function addNS(
   data: any,
   children: Array<VNode | string> | undefined,
-  sel: string | undefined
+  sel: string | undefined,
+  inheritedNs: string | undefined = SVG_NS
 ): void {
-  data.ns = "http://www.w3.org/2000/svg";
-  if (sel !== "foreignObject" && children !== undefined) {
-    for (let i = 0; i < children.length; ++i) {
-      const child = children[i];
-      if (typeof child === "string") continue;
-      const childData = child.data;
-      if (childData !== undefined) {
-        addNS(childData, child.children as VNodes, child.sel);
-      }
-    }
-  }
+  applyNamespace(data, children, sel, inheritedNs);
 }
 
 export function h(sel: string): VNode;
@@ -78,12 +77,10 @@ export function h(sel: any, b?: any, c?: any): VNode {
         );
     }
   }
-  if (
-    sel.startsWith("svg") &&
-    (sel.length === 3 || sel[3] === "." || sel[3] === "#")
-  ) {
-    addNS(data, children, sel);
-  }
+  // Explicit `data.ns` wins for this node; otherwise an inherited foreign
+  // namespace is kept, and a plain HTML context can start SVG or MathML.
+  // Descendants are resolved from the resulting context.
+  applyNamespace(data, children, sel, undefined);
   return vnode(sel, data, children, text, undefined);
 }
 

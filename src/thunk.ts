@@ -1,5 +1,6 @@
 import { VNode, VNodeData } from "./vnode";
-import { h, addNS } from "./h";
+import { h } from "./h";
+import { applyNamespace } from "./ns";
 
 export interface ThunkData extends VNodeData {
   fn: () => VNode;
@@ -23,7 +24,7 @@ function copyToThunk(vnode: VNode, thunk: VNode): void {
   thunk.children = vnode.children;
   thunk.text = vnode.text;
   thunk.elm = vnode.elm;
-  if (ns) addNS(thunk.data, thunk.children, thunk.sel);
+  if (ns) applyNamespace(thunk.data, thunk.children, thunk.sel, ns);
 }
 
 function init(thunk: VNode): void {

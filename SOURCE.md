@@ -1,6 +1,7 @@
 Snabbdom: https://github.com/snabbdom/snabbdom
 Commit: 178b299c6078cc4963f8cbe70f13fe3841cdd537
-License: MIT (LICENSE). All src files are unmodified.
+License: MIT (LICENSE). Sources are upstream with local mixed-namespace
+changes in `h.ts`, `init.ts`, `thunk.ts`, `tovnode.ts` and the new `ns.ts`.
 TypeScript compiler dependency: https://registry.npmjs.org/typescript/-/typescript-5.9.2.tgz
 Version 5.9.2, Apache-2.0, license in vendor/typescript/LICENSE.txt.
 Archive SHA256: 67a3bc82e822b8f45f653a80fc3a9730d23214d36c83ba85dd7f5abebee82062

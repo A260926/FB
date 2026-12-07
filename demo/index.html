@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Snabbdom 公式编辑演示 · MathML / HTML / SVG</title>
+  <style>
+    :root {
+      --ink: #18222c;
+      --muted: #5c6b7a;
+      --line: #d7dee6;
+      --paper: #ffffff;
+      --soft: #f4f7fa;
+      --mathml: #6a4fd8;
+      --html: #1f7a4d;
+      --svg: #c2581a;
+      --danger: #b23a3a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 8% 0%, #eef3ff 0, transparent 32rem),
+        radial-gradient(circle at 96% 10%, #fdf0e6 0, transparent 30rem),
+        #fbfcfd;
+      min-height: 100vh;
+    }
+    .page { max-width: 1080px; margin: 0 auto; padding: 32px 24px 64px; }
+    h1 { font-size: 1.45rem; margin: 0 0 4px; letter-spacing: .01em; }
+    .sub { color: var(--muted); font-size: .9rem; margin: 0 0 24px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(31, 45, 61, .06);
+      overflow: hidden;
+    }
+    .card-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      padding: 14px 18px; border-bottom: 1px solid var(--line);
+      background: var(--soft);
+    }
+    .card-head h2 { font-size: .95rem; margin: 0; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .hint { color: var(--muted); font-size: .78rem; font-family: ui-sans-serif, system-ui, sans-serif; }
+    #board { padding: 26px 22px; min-height: 150px; }
+    .formula-row { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+    #math-host { flex: 1 1 320px; min-width: 260px; }
+    #math-host math { font-size: 2.1rem; display: block; }
+    #math-host [data-term] {
+      cursor: pointer;
+      padding: 0 .12em;
+      border-radius: 6px;
+      transition: background .15s, color .15s;
+    }
+    #math-host [data-term]:hover { background: #efeafd; }
+    #math-host [data-term].flash { background: #ffe7c7; }
+    aside.caption { flex: 0 1 260px; min-width: 220px; }
+    aside.caption .eyebrow {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: .7rem; letter-spacing: .12em; text-transform: uppercase;
+      color: var(--muted); margin-bottom: 6px;
+    }
+    aside.caption h3 { font-size: 1.05rem; margin: 0 0 6px; }
+    aside.caption p { margin: 0 0 10px; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+    aside.caption .pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    aside.caption .pill {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: .72rem; border: 1px solid var(--line); border-radius: 999px;
+      padding: 2px 9px; cursor: pointer; background: #fff; color: var(--muted);
+      transition: background .15s, color .15s, border-color .15s;
+    }
+    aside.caption .pill:hover { border-color: #b8c4d2; color: var(--ink); }
+    aside.caption .pill.flash { background: #ffe7c7; border-color: #e3b273; color: var(--ink); }
+    figure.thumb { margin: 12px 0 0; width: 132px; }
+    figure.thumb svg { width: 132px; height: 78px; display: block; }
+    figure.thumb figcaption {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: .7rem; color: var(--muted); margin-top: 4px;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .66rem; letter-spacing: .02em;
+      padding: 2px 7px; border-radius: 999px; border: 1px solid currentColor;
+    }
+    .badge.mathml { color: var(--mathml); background: #f2effc; }
+    .badge.html { color: var(--html); background: #eaf5ee; }
+    .badge.svg { color: var(--svg); background: #fbeee5; }
+    .badge.other { color: var(--muted); background: var(--soft); }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 18px;
+      border-top: 1px solid var(--line); background: var(--soft);
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+    .controls label { font-size: .78rem; color: var(--muted); align-self: center; }
+    select, button {
+      font: inherit; font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: .8rem; border-radius: 8px; border: 1px solid var(--line);
+      background: #fff; color: var(--ink); padding: 6px 10px; cursor: pointer;
+    }
+    button:hover { border-color: #b8c4d2; }
+    button.primary { background: #efeafd; border-color: #cfc4f6; }
+    button.ghost { background: transparent; }
+    .inspector { padding: 12px 16px 18px; }
+    .inspector h3 {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: .78rem; letter-spacing: .08em; text-transform: uppercase;
+      color: var(--muted); margin: 14px 0 8px;
+    }
+    .node-table { width: 100%; border-collapse: collapse; font-family: ui-monospace, monospace; font-size: .72rem; }
+    .node-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+    .node-table td { padding: 4px 6px; border-bottom: 1px dashed #e8edf2; }
+    .node-table .same { color: var(--html); }
+    .node-table .new { color: var(--danger); }
+    .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .stat {
+      background: var(--soft); border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px 12px; font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+    .stat b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+    .stat span { color: var(--muted); font-size: .72rem; }
+    .eventlog {
+      height: 170px; overflow: auto; background: #101820; color: #cfe0ee;
+      border-radius: 10px; padding: 10px 12px;
+      font-family: ui-monospace, monospace; font-size: .72rem; line-height: 1.55;
+    }
+    .eventlog .line { white-space: nowrap; }
+    .eventlog .kind-create { color: #8fd6a8; }
+    .eventlog .kind-destroy { color: #f1a3a3; }
+    .eventlog .kind-reorder { color: #f7d58b; }
+    .eventlog .kind-click { color: #9ccfff; }
+    .eventlog .muted { color: #6d829a; }
+    .legend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-family: ui-sans-serif, system-ui, sans-serif; font-size: .72rem; color: var(--muted); }
+    .legend .badge { font-size: .62rem; }
+    .note { margin-top: 10px; color: var(--muted); font-size: .8rem; font-family: ui-sans-serif, system-ui, sans-serif; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <h1>公式编辑 · 命名空间实时检查</h1>
+    <p class="sub">
+      同一棵视图反复 patch：MathML 公式、内嵌 HTML 说明与 SVG 小图。切换
+      <code>annotation-xml</code> 的 encoding，观察 key / 标签 / 文字都不变时节点如何重建，
+      以及未变命名空间的兄弟节点如何保留。
+    </p>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-head">
+          <h2>渲染视图</h2>
+          <span class="hint" id="view-status">MathML 根 · annotation encoding: application/x-tex</span>
+        </div>
+        <div id="board"></div>
+        <div class="controls">
+          <label for="encoding">annotation encoding</label>
+          <select id="encoding">
+            <option value="application/x-tex">application/x-tex （MathML 孩子）</option>
+            <option value="text/html">text/html （HTML 孩子）</option>
+            <option value="application/xhtml+xml">application/xhtml+xml （HTML 孩子）</option>
+            <option value="text/plain">text/plain （其他值，MathML）</option>
+            <option value="TEXT/HTML">TEXT/HTML （大写，仍按 HTML）</option>
+          </select>
+          <button id="reorder" class="primary">重排 b,d,a,c</button>
+          <button id="rotate">轮转 a→c</button>
+          <button id="add">添加节点 e</button>
+          <button id="remove">移除 d</button>
+          <button id="takeover" class="ghost">接管已有混合 DOM</button>
+        </div>
+      </section>
+
+      <aside class="card">
+        <div class="card-head"><h2>检查器</h2><span class="hint">真实 namespaceURI / 身份 / 钩子</span></div>
+        <div class="inspector">
+          <div class="stats">
+            <div class="stat"><b id="stat-create">0</b><span>create</span></div>
+            <div class="stat"><b id="stat-insert">0</b><span>insert</span></div>
+            <div class="stat"><b id="stat-destroy">0</b><span>destroy</span></div>
+            <div class="stat"><b id="stat-remove">0</b><span>remove</span></div>
+            <div class="stat"><b id="stat-clicks">0</b><span>click（监听器）</span></div>
+            <div class="stat"><b id="stat-rebuilds">0</b><span>重建（key 保留但命名空间变化）</span></div>
+          </div>
+
+          <h3>MathML 公式节点</h3>
+          <table class="node-table" id="term-table"></table>
+
+          <h3>annotation-xml 孩子</h3>
+          <table class="node-table" id="note-table"></table>
+
+          <h3>HTML / SVG 说明</h3>
+          <table class="node-table" id="aside-table"></table>
+
+          <h3>事件日志</h3>
+          <div class="eventlog" id="eventlog"></div>
+
+          <div class="legend">
+            <span class="badge mathml">MathML</span>
+            <span class="badge html">HTML</span>
+            <span class="badge svg">SVG</span>
+            <span class="badge other">其他</span>
+          </div>
+          <p class="note">
+            说明：<strong>同一行</strong> 记录该 key 的节点是否沿用上一棵视图的 DOM 节点。
+            切换编码时，annotation 里的 keyed 节点从 MathML 变成 HTML（或相反），必须得到新节点；
+            公式里的 MathML 兄弟节点应保持原节点与监听器。重排 b,d,a,c 会移动列表中间的 key。
+          </p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="snabbdom.js"></script>
+  <script>
+    (function () {
+      var Snabbdom = window.Snabbdom;
+      var h = Snabbdom.h;
+      var init = Snabbdom.init;
+      var toVNode = Snabbdom.toVNode;
+      var propsModule = Snabbdom.propsModule;
+      var attributesModule = Snabbdom.attributesModule;
+      var eventListenersModule = Snabbdom.eventListenersModule;
+      var classModule = Snabbdom.classModule;
+      var styleModule = Snabbdom.styleModule;
+
+      var HTML_NS = "http://www.w3.org/1999/xhtml";
+      var SVG_NS = "http://www.w3.org/2000/svg";
+      var MATHML_NS = "http://www.w3.org/1998/Math/MathML";
+
+      var state = {
+        encoding: "application/x-tex",
+        terms: ["a", "b", "c", "d"],
+        notes: ["n1", "n2"],
+        clicks: 0,
+        life: {},
+        previousElms: {},
+        justRebuilt: {},
+        flashKeys: {},
+        log: []
+      };
+
+      function bump(key, hook) {
+        var life = (state.life[key] = state.life[key] || {
+          create: 0, insert: 0, destroy: 0, remove: 0
+        });
+        life[hook]++;
+        if (hook === "destroy" || hook === "remove") state.flashKeys[key] = true;
+      }
+
+      function log(kind, text) {
+        state.log.unshift({ kind: kind, text: text });
+        state.log = state.log.slice(0, 26);
+      }
+
+      function keyOfTerm(term) {
+        return "term:" + term;
+      }
+      function keyOfNote(note) {
+        return "note:" + note;
+      }
+
+      function formulaNodeFor(term) {
+        var value = term.toUpperCase();
+        var styleAttrs = { "data-term": term };
+        return h("mi", {
+          key: keyOfTerm(term),
+          attrs: styleAttrs,
+          on: {
+            click: function () {
+              state.clicks++;
+              state.flashKeys[keyOfTerm(term)] = true;
+              log("click", "click " + keyOfTerm(term) + " · 监听器命中一次");
+              render({ keepFlash: true });
+            }
+          },
+          hook: {
+            create: function () { bump(keyOfTerm(term), "create"); log("create", "create " + keyOfTerm(term)); },
+            insert: function () { bump(keyOfTerm(term), "insert"); log("insert", "insert " + keyOfTerm(term)); },
+            destroy: function () { bump(keyOfTerm(term), "destroy"); log("destroy", "destroy " + keyOfTerm(term)); },
+            remove: function (vnode, rm) {
+              bump(keyOfTerm(term), "remove");
+              log("remove", "remove " + keyOfTerm(term));
+              rm();
+            }
+          }
+        }, value);
+      }
+
+      function annotationItemFor(note) {
+        var label = note === "n1" ? "说明 A" : "说明 B";
+        return h("a", {
+          key: keyOfNote(note),
+          attrs: { "data-note": note },
+          on: {
+            click: function () {
+              state.clicks++;
+              state.flashKeys[keyOfNote(note)] = true;
+              log("click", "click " + keyOfNote(note) + " · 监听器命中一次");
+              render({ keepFlash: true });
+            }
+          },
+          hook: {
+            create: function () { bump(keyOfNote(note), "create"); log("create", "create " + keyOfNote(note)); },
+            insert: function () { bump(keyOfNote(note), "insert"); log("insert", "insert " + keyOfNote(note)); },
+            destroy: function () { bump(keyOfNote(note), "destroy"); log("destroy", "destroy " + keyOfNote(note)); },
+            remove: function (vnode, rm) {
+              bump(keyOfNote(note), "remove");
+              log("remove", "remove " + keyOfNote(note));
+              rm();
+            }
+          }
+        }, label);
+      }
+
+      function captionItems() {
+        return state.terms.map(function (term) {
+          return h("span", {
+            key: "cap:" + term,
+            attrs: { "data-cap": term, title: "HTML 说明中的 " + term },
+            class: { pill: true }
+          }, term.toUpperCase());
+        });
+      }
+
+      function view() {
+        return h("div#formula-view", [
+          h("div.formula-row", [
+            h("div#math-host", [
+              h("math", { attrs: { display: "block" } }, [
+                h("mrow", { key: "mrow" }, state.terms.map(formulaNodeFor)),
+                h("annotation-xml", {
+                  key: "annotation",
+                  attrs: { encoding: state.encoding }
+                }, [
+                  h("div", { key: "note-wrap" }, state.notes.map(annotationItemFor))
+                ])
+              ])
+            ]),
+            h("aside.caption", [
+              h("div.eyebrow", "HTML 说明 · 与公式同 patch"),
+              h("h3", "积分换元公式"),
+              h("p", "公式主体在 MathML；这段说明文字来自普通 HTML，右侧小图来自 SVG，两者都稳定保留自己的命名空间与节点。"),
+              h("div.pill-row", captionItems()),
+              h("figure.thumb", [
+                h("svg", {
+                  attrs: {
+                    viewBox: "0 0 132 78",
+                    role: "img",
+                    "aria-label": "SVG 小图：坐标轴与曲线"
+                  }
+                }, [
+                  h("rect", { attrs: { x: 1, y: 1, width: 130, height: 76, rx: 8, fill: "#fbf7f1", stroke: "#e7d8c5" } }),
+                  h("line", { attrs: { x1: 14, y1: 62, x2: 116, y2: 62, stroke: "#b9ab9a", "stroke-width": 1 } }),
+                  h("line", { attrs: { x1: 20, y1: 14, x2: 20, y2: 62, stroke: "#b9ab9a", "stroke-width": 1 } }),
+                  h("path", { attrs: { d: "M 20 58 C 42 10, 76 74, 112 20", fill: "none", stroke: "#c2581a", "stroke-width": 2.4 } }),
+                  h("circle", { attrs: { cx: 112, cy: 20, r: 3.4, fill: "#c2581a" } }),
+                  h("foreignObject", { attrs: { x: 28, y: 4, width: 80, height: 18 } }, [
+                    h("div", {
+                      attrs: {
+                        xmlns: HTML_NS,
+                        style: "font: 700 10px ui-sans-serif, system-ui, sans-serif; color: #7d6a57;"
+                      }
+                    }, "y = f(x)")
+                  ])
+                ]),
+                h("figcaption", "SVG 小图（内部 foreignObject 回到 HTML）")
+              ])
+            ])
+          ])
+        ]);
+      }
+
+      var patch = init([
+        propsModule, attributesModule, eventListenersModule, classModule, styleModule
+      ]);
+
+      var mount = document.querySelector("#board");
+      mount.appendChild(document.createElement("div"));
+      var current = patch(mount.firstChild, view());
+
+      function snapshot(vnode) {
+        var elms = {};
+        (function walk(node) {
+          if (!node || typeof node !== "object") return;
+          if (node.key !== undefined && node.elm) elms[node.key] = node.elm;
+          if (node.children) node.children.forEach(walk);
+        })(vnode);
+        return elms;
+      }
+
+      function badgeFor(ns) {
+        var label = ns === MATHML_NS ? "MathML" : ns === HTML_NS ? "HTML" : ns === SVG_NS ? "SVG" : "其他";
+        var cls = ns === MATHML_NS ? "mathml" : ns === HTML_NS ? "html" : ns === SVG_NS ? "svg" : "other";
+        return '<span class="badge ' + cls + '">' + label + "</span>";
+      }
+
+      function termTable() {
+        var rows = state.terms.map(function (term) {
+          var key = keyOfTerm(term);
+          var elm = currentElms[key];
+          var previous = state.previousElms[key];
+          var same = elm && previous ? elm === previous : false;
+          var rowClass = state.flashKeys[key] ? "row flash" : "";
+          return "<tr data-key=\"" + key + "\"><td>" + term + "</td><td>" +
+            (elm ? badgeFor(elm.namespaceURI) : "—") +
+            "</td><td>" + (same ? '<span class="same">沿用</span>' : '<span class="new">新节点</span>') +
+            "</td></tr>";
+        });
+        document.querySelector("#term-table").innerHTML =
+          "<tr><th>key</th><th>namespace</th><th>身份</th></tr>" + rows.join("");
+      }
+
+      function noteTable() {
+        var rows = state.notes.map(function (note) {
+          var key = keyOfNote(note);
+          var elm = currentElms[key];
+          var previous = state.previousElms[key];
+          var same = elm && previous ? elm === previous : false;
+          return "<tr><td>" + note + "</td><td>" + (elm ? badgeFor(elm.namespaceURI) : "—") +
+            "</td><td>" + (same ? '<span class="same">沿用</span>' : '<span class="new">新节点</span>') + "</td></tr>";
+        });
+        document.querySelector("#note-table").innerHTML =
+          "<tr><th>key</th><th>namespace</th><th>身份</th></tr>" + rows.join("");
+      }
+
+      function asideTable() {
+        var aside = current ? current.elm.querySelector("aside.caption") : null;
+        var pill = aside ? aside.querySelector(".pill") : null;
+        var svg = aside ? aside.querySelector("svg") : null;
+        var label = aside ? aside.querySelector(".eyebrow") : null;
+        var foreignChild = svg ? svg.querySelector("foreignObject > div") : null;
+        var rows = [
+          ["aside", label],
+          ["pill", pill],
+          ["svg", svg],
+          ["foreignObject>div", foreignChild]
+        ].map(function (pair) {
+          return "<tr><td>" + pair[0] + "</td><td>" + (pair[1] ? badgeFor(pair[1].namespaceURI) : "—") + "</td></tr>";
+        });
+        document.querySelector("#aside-table").innerHTML =
+          "<tr><th>节点</th><th>namespace</th></tr>" + rows.join("");
+      }
+
+      function renderStats() {
+        var sums = { create: 0, insert: 0, destroy: 0, remove: 0 };
+        Object.keys(state.life).forEach(function (key) {
+          var life = state.life[key];
+          sums.create += life.create;
+          sums.insert += life.insert;
+          sums.destroy += life.destroy;
+          sums.remove += life.remove;
+        });
+        Object.keys(sums).forEach(function (name) {
+          document.querySelector("#stat-" + name).textContent = sums[name];
+        });
+        document.querySelector("#stat-clicks").textContent = state.clicks;
+        document.querySelector("#stat-rebuilds").textContent = Object.keys(state.justRebuilt).length;
+      }
+
+      function renderLog() {
+        var log = document.querySelector("#eventlog");
+        log.innerHTML = state.log.map(function (entry) {
+          return '<div class="line kind-' + entry.kind + '">' + entry.text + "</div>";
+        }).join("") + '<div class="line muted">等待下一次 patch…</div>';
+      }
+
+      var currentElms = {};
+
+      function render(options) {
+        options = options || {};
+        var next = view();
+        state.previousElms = currentElms;
+        state.flashKeys = options.keepFlash ? state.flashKeys : {};
+        var before = {};
+        for (var key in state.life) before[key] = state.life[key].create;
+        current = patch(current, next);
+        currentElms = snapshot(current);
+        state.justRebuilt = {};
+        Object.keys(currentElms).forEach(function (key) {
+          var previous = state.previousElms[key];
+          if (previous && previous !== currentElms[key]) {
+            state.justRebuilt[key] = true;
+            state.flashKeys[key] = true;
+          }
+          if (previous && previous !== currentElms[key]) {
+            log("reorder", key + " 命名空间变化，节点重建");
+          }
+        });
+        document.querySelector("#view-status").textContent =
+          "MathML 根 · annotation encoding: " + state.encoding;
+        termTable();
+        noteTable();
+        asideTable();
+        renderStats();
+        renderLog();
+      }
+
+      document.querySelector("#encoding").addEventListener("change", function (event) {
+        var previous = state.encoding;
+        state.encoding = event.target.value;
+        log("reorder", "encoding: " + previous + " → " + state.encoding);
+        render();
+      });
+
+      document.querySelector("#reorder").addEventListener("click", function () {
+        var order = ["b", "d", "a", "c"];
+        state.terms = order.filter(function (term) { return state.terms.indexOf(term) !== -1; });
+        log("reorder", "重排 → b,d,a,c（列表中间 key 移动）");
+        render({ keepFlash: true });
+      });
+
+      document.querySelector("#rotate").addEventListener("click", function () {
+        state.terms = state.terms.slice(1).concat(state.terms.slice(0, 1));
+        log("reorder", "轮转 → " + state.terms.join(","));
+        render({ keepFlash: true });
+      });
+
+      document.querySelector("#add").addEventListener("click", function () {
+        if (state.terms.indexOf("e") === -1) state.terms = state.terms.concat("e");
+        log("create", "添加节点 e");
+        render({ keepFlash: true });
+      });
+
+      document.querySelector("#remove").addEventListener("click", function () {
+        state.terms = state.terms.filter(function (term) { return term !== "d"; });
+        log("destroy", "移除节点 d");
+        render({ keepFlash: true });
+      });
+
+      document.querySelector("#takeover").addEventListener("click", function () {
+        // Take over the live, already-rendered DOM (MathML formula, HTML
+        // caption and SVG figure) and patch the same view over it. The
+        // takeover must keep the real namespaceURI and case-sensitive names,
+        // so this first update preserves the elements that did not change.
+        log("reorder", "toVNode 接管当前混合 DOM，再按同一视图 patch");
+        state.previousElms = currentElms;
+        var imported = toVNode(current.elm);
+        current = patch(imported, view());
+        var elms = snapshot(current);
+        state.justRebuilt = {};
+        Object.keys(elms).forEach(function (key) {
+          if (state.previousElms[key] && state.previousElms[key] !== elms[key]) {
+            state.justRebuilt[key] = true;
+          }
+        });
+        currentElms = elms;
+        termTable();
+        noteTable();
+        asideTable();
+        renderStats();
+        renderLog();
+        document.querySelector("#view-status").textContent =
+          "toVNode 接管 · 保留真实 namespaceURI 与 SVG 大小写名字";
+      });
+
+      // Hide the demo host already used by toVNode and re-render normally.
+      log("create", "初始视图：MathML + HTML + SVG 同 patch");
+      render();
+    })();
+  </script>
+</body>
+</html>

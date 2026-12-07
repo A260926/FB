@@ -2,21 +2,28 @@ import { Module } from "./modules/module";
 import { Key, vnode, VNode } from "./vnode";
 import * as is from "./is";
 import { htmlDomApi, DOMAPI } from "./htmldomapi";
+import { HTML_NS, isHtmlNamespace } from "./ns";
 
 type VNodeQueue = VNode[];
 
 const emptyNode = vnode("", {}, [], undefined, undefined);
 
+/**
+ * Namespaces are part of a vnode's identity: an element with the same key,
+ * selector and text but a different namespace cannot be patched in place.
+ */
 function sameVnode(vnode1: VNode, vnode2: VNode): boolean {
   const isSameKey = vnode1.key === vnode2.key;
   const isSameIs = vnode1.data?.is === vnode2.data?.is;
   const isSameSel = vnode1.sel === vnode2.sel;
+  const isSameNs =
+    (vnode1.data?.ns ?? HTML_NS) === (vnode2.data?.ns ?? HTML_NS);
   const isSameTextOrFragment =
     !vnode1.sel && vnode1.sel === vnode2.sel
       ? typeof vnode1.text === typeof vnode2.text
       : true;
 
-  return isSameSel && isSameKey && isSameIs && isSameTextOrFragment;
+  return isSameSel && isSameKey && isSameIs && isSameNs && isSameTextOrFragment;
 }
 
 /**
@@ -112,13 +119,17 @@ export function init(
     const classes = elm.getAttribute("class");
 
     const c = classes ? "." + classes.split(" ").join(".") : "";
-    return vnode(
-      api.tagName(elm).toLowerCase() + id + c,
-      {},
-      [],
-      undefined,
-      elm
-    );
+    // Preserve namespaces and case-sensitive names (e.g. `linearGradient`)
+    // from the element being taken over, instead of guessing from HTML.
+    const namespaceURI = elm.namespaceURI;
+    const tagName = isHtmlNamespace(namespaceURI)
+      ? api.tagName(elm).toLowerCase()
+      : (elm as any).localName ?? elm.tagName;
+    const data: any = {};
+    if (namespaceURI != null && namespaceURI !== HTML_NS) {
+      data.ns = namespaceURI;
+    }
+    return vnode(tagName + id + c, data, [], undefined, elm);
   }
 
   function emptyDocumentFragmentAt(frag: DocumentFragment) {
@@ -357,7 +368,9 @@ export function init(
           // Neither of the new endpoints are new vnodes, so we make progress by
           // moving `newStartVnode` into position
           elmToMove = oldCh[idxInOld];
-          if (elmToMove.sel !== newStartVnode.sel) {
+          if (!sameVnode(elmToMove, newStartVnode)) {
+            // Same key but not patchable (e.g. the namespace changed): build
+            // the new node and retire the old one.
             api.insertBefore(
               parentElm,
               createElm(newStartVnode, insertedVnodeQueue),
