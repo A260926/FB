@@ -52,6 +52,10 @@ const (
 	// ErrAmbiguous is a generalized delivery error for the SendError type that is
 	// returned if the exact reason for the delivery failure is ambiguous
 	ErrAmbiguous
+
+	// ErrSMTPContext is returned if the delivery was interrupted by the given
+	// context.Context (e.g. it was cancelled while waiting for the server)
+	ErrSMTPContext
 )
 
 // SendError is an error wrapper for delivery errors of the Msg
@@ -67,7 +71,7 @@ type SendErrReason int
 
 // Error implements the error interface for the SendError type
 func (e *SendError) Error() string {
-	if e.Reason > 10 {
+	if e.Reason > 11 {
 		return "unknown reason"
 	}
 
@@ -100,6 +104,13 @@ func (e *SendError) Is(errType error) bool {
 	var t *SendError
 	if errors.As(errType, &t) && t != nil {
 		return e.Reason == t.Reason && e.isTemp == t.isTemp
+	}
+	// A SendError caused by a context cancellation can be identified with the
+	// context's error (context.Canceled or context.DeadlineExceeded).
+	for i := range e.errlist {
+		if errors.Is(e.errlist[i], errType) {
+			return true
+		}
 	}
 	return false
 }
@@ -137,6 +148,8 @@ func (r SendErrReason) String() string {
 		return ErrServerNoUnencoded.Error()
 	case ErrAmbiguous:
 		return "ambiguous reason, check Msg.SendError for message specific reasons"
+	case ErrSMTPContext:
+		return "context cancelled during message delivery"
 	}
 	return "unknown reason"
 }

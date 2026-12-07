@@ -12,6 +12,8 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wneessen/go-mail/log"
@@ -87,6 +89,11 @@ type DialContextFunc func(ctx context.Context, network, address string) (net.Con
 
 // Client is the SMTP client struct
 type Client struct {
+	// sendQueue is a one-slot semaphore that serializes Send/SendContext calls
+	// in the order they acquire the session
+	sendQueue     chan struct{}
+	sendQueueOnce sync.Once
+
 	// connection is the net.Conn that the smtp.Client is based on
 	connection net.Conn
 
@@ -589,6 +596,10 @@ func (c *Client) setDefaultHelo() error {
 
 // DialWithContext establishes a connection to the SMTP server with a given context.Context
 func (c *Client) DialWithContext(dialCtx context.Context) error {
+	// The context deadline is the earlier of the caller's deadline and the
+	// configured connTimeout. context.WithDeadline never extends a parent
+	// deadline, so the dial function cannot be given more time than the
+	// caller allowed.
 	ctx, cancel := context.WithDeadline(dialCtx, time.Now().Add(c.connTimeout))
 	defer cancel()
 
@@ -611,6 +622,37 @@ func (c *Client) DialWithContext(dialCtx context.Context) error {
 	if err != nil {
 		return err
 	}
+	deadline := time.Now().Add(c.connTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := c.connection.SetDeadline(deadline); err != nil {
+		_ = c.connection.Close()
+		return err
+	}
+
+	// Cancellation of the given context must interrupt the handshake as well;
+	// closing the connection is the only portable way to unblock its reads.
+	dialDone := make(chan struct{})
+	defer close(dialDone)
+	dialConn := c.connection
+	var handshakeOK int32
+	go func() {
+		select {
+		case <-dialCtx.Done():
+			if atomic.LoadInt32(&handshakeOK) == 0 {
+				_ = dialConn.Close()
+			}
+		case <-dialDone:
+		}
+	}()
+
+	// discardConn drops a connection that could not be fully established.
+	discardConn := func() {
+		_ = c.connection.Close()
+		c.connection = nil
+		c.smtpClient = nil
+	}
 
 	client, err := smtp.NewClient(c.connection, c.host)
 	if err != nil {
@@ -621,24 +663,55 @@ func (c *Client) DialWithContext(dialCtx context.Context) error {
 	}
 	c.smtpClient = client
 
-	if c.logger != nil {
-		c.smtpClient.SetLogger(c.logger)
-	}
-	if c.useDebugLog {
-		c.smtpClient.SetDebugLog(true)
-	}
-	if err = c.smtpClient.Hello(c.helo); err != nil {
-		return err
-	}
-
-	if err = c.tls(); err != nil {
-		return err
+	// failHandshake reports a failed handshake. A cancellation drops the
+	// connection; complete server rejections keep it for later cleanup.
+	failHandshake := func(handshakeErr error) error {
+		if ctx.Err() != nil {
+			discardConn()
+			return ctx.Err()
+		}
+		return handshakeErr
 	}
 
-	if err = c.auth(); err != nil {
-		return err
-	}
+	// The handshake is part of the dial process and must observe the context.
+	// A cancellation during the handshake abandons the connection.
+	handshakeErr := func() error {
+		deadline := time.Now().Add(c.connTimeout)
+		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+			deadline = d
+		}
+		_ = c.connection.SetDeadline(deadline)
 
+		if c.logger != nil {
+			c.smtpClient.SetLogger(c.logger)
+		}
+		if c.useDebugLog {
+			c.smtpClient.SetDebugLog(true)
+		}
+		if err := c.smtpClient.Hello(c.helo); err != nil {
+			return failHandshake(err)
+		}
+
+		if err := c.tls(); err != nil {
+			return failHandshake(err)
+		}
+
+		if err := c.authWithContext(ctx); err != nil {
+			return failHandshake(err)
+		}
+		return nil
+	}()
+	if handshakeErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return handshakeErr
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		discardConn()
+		return ctxErr
+	}
+	atomic.StoreInt32(&handshakeOK, 1)
 	return nil
 }
 
@@ -674,12 +747,20 @@ func (c *Client) DialAndSend(messages ...*Msg) error {
 }
 
 // DialAndSendWithContext establishes a connection to the SMTP server with a
-// custom context and sends the mail
+// custom context and sends the mail. The context is used for the whole
+// handshake as well as for sending the messages.
 func (c *Client) DialAndSendWithContext(ctx context.Context, messages ...*Msg) error {
 	if err := c.DialWithContext(ctx); err != nil {
 		return fmt.Errorf("dial failed: %w", err)
 	}
-	if err := c.Send(messages...); err != nil {
+	if err := c.sendMessages(ctx, messages...); err != nil {
+		// A cancelled send has already abandoned its connection in the send
+		// session. Only try to quit the connection if it is still usable.
+		if ctx.Err() == nil && c.connection != nil {
+			if closeErr := c.Close(); closeErr != nil {
+				return fmt.Errorf("send failed: %w, failed to close connection: %v", err, closeErr)
+			}
+		}
 		return fmt.Errorf("send failed: %w", err)
 	}
 	if err := c.Close(); err != nil {
@@ -691,17 +772,31 @@ func (c *Client) DialAndSendWithContext(ctx context.Context, messages ...*Msg) e
 // checkConn makes sure that a required server connection is available and extends the
 // connection deadline
 func (c *Client) checkConn() error {
+	return c.checkConnWithContext(context.Background())
+}
+
+// checkConnWithContext makes sure that a required server connection is available and
+// extends the connection deadline. The deadline is derived from the given context and
+// the configured connTimeout, whichever expires first.
+func (c *Client) checkConnWithContext(ctx context.Context) error {
 	if c.connection == nil {
 		return ErrNoActiveConnection
 	}
 
 	if !c.noNoop {
 		if err := c.smtpClient.Noop(); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return ErrNoActiveConnection
 		}
 	}
 
-	if err := c.connection.SetDeadline(time.Now().Add(c.connTimeout)); err != nil {
+	deadline := time.Now().Add(c.connTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := c.connection.SetDeadline(deadline); err != nil {
 		return ErrDeadlineExtendFailed
 	}
 	return nil
@@ -745,7 +840,13 @@ func (c *Client) tls() error {
 
 // auth will try to perform SMTP AUTH if requested
 func (c *Client) auth() error {
-	if err := c.checkConn(); err != nil {
+	return c.authWithContext(context.Background())
+}
+
+// authWithContext will try to perform SMTP AUTH if requested, using the given
+// context for the connection deadline
+func (c *Client) authWithContext(ctx context.Context) error {
+	if err := c.checkConnWithContext(ctx); err != nil {
 		return fmt.Errorf("failed to authenticate: %w", err)
 	}
 	if c.smtpAuth == nil && c.smtpAuthType != "" {

@@ -45,6 +45,7 @@ Some of the features of this library:
 * [X] RFC5322 compliant mail address validation
 * [X] Support for common mail header field generation (Message-ID, Date, Bulk-Precedence, Priority, etc.)
 * [X] Reusing the same SMTP connection to send multiple mails
+* [X] Context-aware sending with `SendContext` and `DialAndSendWithContext` (cancellable while waiting for the server, serialized per `Client`)
 * [X] Support for attachments and inline embeds (from file system, `io.Reader` or `embed.FS`)
 * [X] Support for different encodings
 * [X] Middleware support for 3rd-party libraries to alter mail messages
@@ -65,6 +66,25 @@ standard in a MUA.
 ## Documentation
 We aim for good GoDoc documenation in our library which gives you a full API reference. We also provide a more in-depth 
 documentation website at [go-mail.dev](https://go-mail.dev)
+
+## Delivery semantics and cancellation
+
+`Msg.IsDelivered` only reports that the SMTP server has accepted the message. It does not mean that the message
+has been placed in the recipient's mailbox: the server may still reject or bounce it later. A message is only marked as
+delivered after the client received a positive reply to the end of the DATA phase.
+
+Sending is not retried automatically. If the final confirmation is lost (for example because the connection breaks
+or the context is cancelled while waiting for it), the message is reported as failed and is **not** resent automatically.
+Because the client cannot tell whether the server accepted the message in that moment, it does not guess and returns an
+error instead. Callers that need guarantees should check `Msg.IsDelivered` and retry deliberately, keeping in mind that
+the previous attempt might have been accepted.
+
+`Client.SendContext` and `Client.DialAndSendWithContext` accept a `context.Context`. A cancellation interrupts waiting
+for SMTP replies and blocked network reads and writes. Sends on the same `Client` are serialized in the order they acquire
+the session; a caller that is still waiting for its turn can be cancelled by its own context without affecting the
+active send. After a normal send the connection stays reusable. After a cancelled send the connection is abandoned, so
+the next send requires a fresh `DialWithContext` (or `DialAndSendWithContext`). A cancellation never triggers an automatic
+retry or a partial delivery to only some recipients.
 
 ## Compatibility
 
