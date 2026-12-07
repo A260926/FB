@@ -2491,3 +2491,428 @@ int ov_time_seek_lap(OggVorbis_File *vf,double pos){
 int ov_time_seek_page_lap(OggVorbis_File *vf,double pos){
   return _ov_d_seek_lap(vf,pos,ov_time_seek_page);
 }
+
+/* ov_pcm_cut: lossless cutting of a PCM interval out of a seekable
+   OggVorbis file.  No packet is decoded or re-encoded; the original
+   Vorbis header and audio packet payloads are copied byte-for-byte and
+   only the surrounding Ogg framing is regenerated. */
+
+/* One deep-copied source audio packet plus the framing facts the cut
+   logic needs. */
+typedef struct {
+  unsigned char *packet;
+  long           bytes;
+  long           blocksize;   /* vorbis block size of this packet */
+  ogg_int64_t    granulepos;  /* source granulepos, -1 if unset */
+  int            e_o_s;       /* source EOS flag */
+} ov_cut_packet;
+
+/* Save/restore the parts of the OggVorbis_File cursor that scanning the
+   source pages disturbs (the sync state and the raw offset).  The decode
+   machine, stream state and PCM cursor are never touched. */
+typedef struct {
+  ogg_sync_state oy;
+  ogg_int64_t    offset;
+} ov_cut_cursor;
+
+static int ov_cut_cursor_save(OggVorbis_File *vf,ov_cut_cursor *save){
+  save->offset=vf->offset;
+  save->oy=vf->oy;
+  save->oy.data=NULL;
+  if(vf->oy.data && vf->oy.storage>0){
+    save->oy.data=_ogg_malloc(vf->oy.storage);
+    if(!save->oy.data)return OV_EFAULT;
+    memcpy(save->oy.data,vf->oy.data,vf->oy.fill);
+  }
+  return 0;
+}
+
+static void ov_cut_cursor_restore(OggVorbis_File *vf,ov_cut_cursor *save){
+  ogg_sync_clear(&vf->oy);
+  vf->oy=save->oy;
+  vf->offset=save->offset;
+}
+
+/* Write every page currently flushable from os through write_func. */
+static int ov_cut_write_pages(ogg_stream_state *os,ogg_page *og,
+                              ov_pcm_cut_write_func write_func,
+                              void *datasource){
+  while(ogg_stream_flush(os,og)){
+    if(write_func(og->header,1,(size_t)og->header_len,datasource)!=
+       (size_t)og->header_len)
+      return OV_EREAD;
+    if(write_func(og->body,1,(size_t)og->body_len,datasource)!=
+       (size_t)og->body_len)
+      return OV_EREAD;
+  }
+  return 0;
+}
+
+/* Scan every audio packet of the single source logical stream from the
+   data offset up to (and including) the EOS packet.  Packets are copied
+   verbatim; page sequence gaps, foreign serial numbers and non-audio
+   packets interleaved with audio are rejected. */
+static int ov_cut_fetch_audio(OggVorbis_File *vf,long serialno,
+                              ov_cut_packet **packets_out,long *count_out,
+                              ogg_int64_t *eosgran_out){
+  ov_cut_packet *packets=NULL;
+  long count=0,storage=0;
+  long expected_pageno=-1;
+  int got_eos=0;
+  ogg_int64_t eosgran=-1;
+  ogg_stream_state scan;
+  ogg_page og;
+  ogg_packet op;
+  int ret;
+
+  ret=_seek_helper(vf,vf->dataoffsets[0]);
+  if(ret)return ret;
+
+  if(ogg_stream_init(&scan,serialno))return OV_EFAULT;
+  /* the audio pages do not begin at page sequence zero; reset the page
+     counter to -1 so libogg does not report a synthetic hole when the
+     first audio page arrives (real gaps are caught below instead) */
+  ogg_stream_reset(&scan);
+
+  while(!got_eos){
+    ogg_int64_t page_ret=_get_next_page(vf,&og,-1);
+    long pageno;
+    int r;
+
+    if(page_ret==OV_EOF)break;
+    if(page_ret<0){ret=OV_EREAD;goto fail;}
+
+    /* a single Vorbis logical stream: any other serial number means a
+       chained link or multiplexed content, both out of scope */
+    if(ogg_page_serialno(&og)!=serialno){ret=OV_EBADLINK;goto fail;}
+
+    pageno=ogg_page_pageno(&og);
+    if(expected_pageno!=-1 && pageno!=expected_pageno){
+      ret=OV_EBADLINK; /* missing page (hole) */
+      goto fail;
+    }
+    expected_pageno=pageno+1;
+
+    if(ogg_stream_pagein(&scan,&og)<0){ret=OV_EBADLINK;goto fail;}
+
+    while(1){
+      long blocksize;
+
+      r=ogg_stream_packetout(&scan,&op);
+      if(r==0)break;
+      if(r<0){ret=OV_EBADLINK;goto fail;} /* hole reported by libogg */
+
+      blocksize=vorbis_packet_blocksize(vf->vi,&op);
+      if(blocksize<0){
+        /* starting at the data offset, every packet must be audio; a
+           header or otherwise undecodable packet here is corruption */
+        ret=OV_EINVAL;
+        goto fail;
+      }
+
+      if(count==storage){
+        long new_storage=storage?storage*2:16;
+        ov_cut_packet *grown=
+          _ogg_realloc(packets,new_storage*sizeof(*packets));
+        if(!grown){ret=OV_EFAULT;goto fail;}
+        packets=grown;
+        storage=new_storage;
+      }
+
+      packets[count].packet=_ogg_malloc(op.bytes?op.bytes:1);
+      if(!packets[count].packet){ret=OV_EFAULT;goto fail;}
+      memcpy(packets[count].packet,op.packet,op.bytes);
+      packets[count].bytes=op.bytes;
+      packets[count].blocksize=blocksize;
+      packets[count].granulepos=op.granulepos;
+      packets[count].e_o_s=op.e_o_s;
+      count++;
+
+      if(op.e_o_s){
+        got_eos=1;
+        eosgran=op.granulepos;
+        break;
+      }
+    }
+  }
+
+  if(!got_eos || eosgran<0 || count==0){ret=OV_EBADLINK;goto fail;}
+
+  ogg_stream_clear(&scan);
+  *packets_out=packets;
+  *count_out=count;
+  *eosgran_out=eosgran;
+  return 0;
+
+ fail:
+  ogg_stream_clear(&scan);
+  while(count--)_ogg_free(packets[count].packet);
+  _ogg_free(packets);
+  return ret;
+}
+
+/* Read the three Vorbis header packets from the start of the source and
+   submit them, unchanged, to the output stream.  Each extracted packet is
+   forwarded immediately: the packet's bytes point into the local stream
+   state's body buffer, which a later ogg_stream_pagein() would compact and
+   overwrite. */
+static int ov_cut_copy_headers(OggVorbis_File *vf,long srcserialno,
+                               ogg_stream_state *out,ogg_page *og,
+                               ov_pcm_cut_write_func write_func,
+                               void *datasource){
+  ogg_sync_state hsync;
+  ogg_stream_state hstream;
+  int got=0;
+  int ret;
+
+  ogg_sync_init(&hsync);
+  if(ogg_stream_init(&hstream,srcserialno)){
+    ogg_sync_clear(&hsync);
+    return OV_EFAULT;
+  }
+
+  ret=_seek_helper(vf,0);
+  if(ret)goto done;
+
+  while(got<3){
+    ogg_page page;
+    char *buffer;
+    long bytes;
+
+    buffer=ogg_sync_buffer(&hsync,READSIZE);
+    if(!buffer){ret=OV_EFAULT;goto done;}
+    bytes=(long)vf->callbacks.read_func(buffer,1,READSIZE,vf->datasource);
+    if(bytes<=0){ret=OV_EBADHEADER;goto done;}
+    ogg_sync_wrote(&hsync,bytes);
+
+    while(ogg_sync_pageout(&hsync,&page)>0){
+      ogg_packet op;
+
+      if(ogg_page_serialno(&page)!=srcserialno){
+        ret=OV_EBADLINK;
+        goto done;
+      }
+      if(ogg_stream_pagein(&hstream,&page)<0){
+        ret=OV_EBADHEADER;
+        goto done;
+      }
+      while(got<3){
+        int r=ogg_stream_packetout(&hstream,&op);
+        if(r==0)break;
+        if(r<0){ret=OV_EBADHEADER;goto done;}
+        if(got==0 && !op.b_o_s){ret=OV_EBADHEADER;goto done;}
+        /* packetin copies the payload into the output stream state */
+        if(ogg_stream_packetin(out,&op)){ret=OV_EFAULT;goto done;}
+        got++;
+      }
+    }
+
+    /* keep the header pages ahead of, and separate from, the audio */
+    ret=ov_cut_write_pages(out,og,write_func,datasource);
+    if(ret)goto done;
+  }
+
+ done:
+  ogg_stream_clear(&hstream);
+  ogg_sync_clear(&hsync);
+  return ret;
+}
+
+int ov_pcm_cut(OggVorbis_File *vf,ogg_int64_t start,ogg_int64_t end,
+               long serialno,ov_pcm_cut_write_func write_func,
+               void *datasource){
+  ov_cut_cursor cursor;
+  ov_cut_packet *packets=NULL;
+  ogg_int64_t *ends=NULL;
+  long count=0;
+  long i,first,last,warm,sounding,emit_first;
+  long srcserialno;
+  ogg_int64_t total,eosgran,head_granule,end_granule;
+  ogg_stream_state out;
+  ogg_page out_page;
+  int ret;
+
+  if(!vf || !write_func)return OV_EINVAL;
+  if(vf->ready_state<OPENED)return OV_EINVAL;
+  if(!vf->seekable)return OV_ENOSEEK;
+  if(vf->links!=1)return OV_EBADLINK;
+  if(!vf->callbacks.read_func || !vf->callbacks.seek_func ||
+     !vf->callbacks.tell_func)
+    return OV_EINVAL;
+  if(start<0 || end<0 || start>=end)return OV_EINVAL;
+
+  total=ov_pcm_total(vf,-1);
+  if(total<0)return OV_EBADLINK;
+  if(end>total)return OV_EINVAL;
+
+  srcserialno=vf->serialnos[0];
+
+  ret=ov_cut_cursor_save(vf,&cursor);
+  if(ret)return ret;
+
+  ret=ov_cut_fetch_audio(vf,srcserialno,&packets,&count,&eosgran);
+  if(ret)goto restore;
+
+  /* scope: source audio begins at sample zero; EOS marker is the trusted
+     total length (it may already trim the tail of the final packet) */
+  if(vf->pcmlengths[0]!=0 || eosgran!=total){ret=OV_EBADLINK;goto free_packets;}
+
+  ends=_ogg_malloc(count*sizeof(*ends));
+  if(!ends){ret=OV_EFAULT;goto free_packets;}
+
+  /* ends[i] is the exclusive source-sample position of the contribution
+     of packet i.  The contribution of a packet is determined by the
+     block sizes of the packet and its predecessor; the first packet
+     contributes half of its own block. */
+  ends[0]=packets[0].blocksize/4;
+  for(i=1;i<count;i++)
+    ends[i]=ends[i-1]+(packets[i-1].blocksize+packets[i].blocksize)/4;
+
+  if(ends[count-1]<eosgran){ret=OV_EBADLINK;goto free_ends;}
+
+  /* first packet whose contribution contains sample 'start' */
+  sounding=0;
+  while(sounding<count && ends[sounding]<=start)sounding++;
+  if(sounding==count){ret=OV_EINVAL;goto free_ends;}
+
+  /* first packet whose contribution reaches sample 'end' */
+  last=0;
+  while(last<count && ends[last]<end)last++;
+  if(last==count){ret=OV_EINVAL;goto free_ends;}
+
+  warm=sounding-1; /* overlap pre-roll packet, or -1 when start==0 */
+
+  if(warm<0 && start!=0){
+    /* no predecessor packet exists to provide the overlap pre-roll, so
+       the head trim cannot be expressed */
+    ret=OV_EINVAL;
+    goto free_ends;
+  }
+  if(warm>=0 && end<=ends[warm]){
+    /* both ends fall inside the single pre-roll contribution; head and
+       tail cannot be expressed with this packet range */
+    ret=OV_EINVAL;
+    goto free_ends;
+  }
+  if(warm>=0 && last==sounding && start>ends[warm]){
+    /* only two packets are retained and both ends lie inside the
+       sounding packet's contribution; the EOS packet alone cannot also
+       carry the head trim */
+    ret=OV_EINVAL;
+    goto free_ends;
+  }
+
+  first=(warm>=0?warm:0);
+
+  if(warm>=0){
+    long smallblock=vorbis_info_blocksize(vf->vi,0);
+    long head_skip=start-ends[warm]; /* samples dropped from the head */
+
+    /* The single-packet pre-roll head trim is only representable when the
+       pre-roll packet and the first sounding packet are both ordinary short
+       blocks.  A long block at either position changes the decoder's window
+       centering so no granule trim reproduces the exact samples. */
+    if(packets[warm].blocksize!=smallblock ||
+       packets[sounding].blocksize!=smallblock){
+      ret=OV_EINVAL;
+      goto free_ends;
+    }
+    /* Marker on the second retained packet (the first sounding packet).
+       Its first block hands the decoder half of its own block; trimming
+       head_skip samples leaves bs[sounding]/4-head_skip audible samples
+       presented up to the marker. */
+    head_granule=packets[sounding].blocksize/4-head_skip;
+    if(head_granule<0){
+      /* the head trim reaches past the first half of the sounding block,
+         which a single pre-roll packet cannot express */
+      ret=OV_EINVAL;
+      goto free_ends;
+    }
+    /* The pre-roll shifts the decoder's internal window, so the EOS tail
+       trim can only remove a full pre-roll half-block worth of samples. */
+    if(end>ends[last]-packets[warm].blocksize/4){
+      ret=OV_EINVAL;
+      goto free_ends;
+    }
+    end_granule=end-start;
+    /* the output must extend beyond the samples already presented up to
+       the head-marker packet, otherwise the EOS marker would trim the
+       whole stream */
+    if(end_granule<=head_granule){
+      ret=OV_EINVAL;
+      goto free_ends;
+    }
+  }else{
+    long smallhalf=vorbis_info_blocksize(vf->vi,0)/4;
+    /* start==0: no head trim and no head marker; the fresh decoder's EOS
+       marker directly states the output length.  The tail trim can only
+       remove the trailing short half-block of the final packet, so it
+       cannot reach into the last small-half of its contribution. */
+    if(end>ends[last]-smallhalf){
+      ret=OV_EINVAL;
+      goto free_ends;
+    }
+    head_granule=-1;
+    end_granule=end;
+  }
+  if(end_granule<=0){ret=OV_EINVAL;goto free_ends;}
+
+  /* Packet that closes the first non-EOS audio page.  Normally this is the
+     second retained packet (sounding), so the first page holds two complete
+     packets.  With only two retained packets the EOS packet is the second
+     one, so the head marker rides the pre-roll packet's own page instead.
+     A start==0 cut has no head marker but still ends its first page after
+     the second packet.  A lone retained packet is an EOS-only tail cut. */
+  if(warm<0)
+    emit_first=(last>=1?1:0);
+  else if(last==sounding)
+    emit_first=first;
+  else
+    emit_first=sounding;
+
+  if(ogg_stream_init(&out,serialno)){ret=OV_EFAULT;goto free_ends;}
+
+  ret=ov_cut_copy_headers(vf,srcserialno,&out,&out_page,
+                          write_func,datasource);
+  if(ret)goto clear_out;
+
+  for(i=first;i<=last;i++){
+    ogg_packet op;
+    memset(&op,0,sizeof(op));
+    op.packet=packets[i].packet;
+    op.bytes=packets[i].bytes;
+    op.b_o_s=0;
+    op.e_o_s=(i==last);
+
+    if(i==last){
+      op.granulepos=end_granule;
+    }else if(warm>=0 && i==emit_first){
+      op.granulepos=head_granule;
+    }else{
+      op.granulepos=-1;
+    }
+
+    if(ogg_stream_packetin(&out,&op)){ret=OV_EFAULT;goto clear_out;}
+
+    /* The first audio page closes as soon as the second complete packet
+       ends (emit_first); from then on every packet closes its own page.
+       Packets wider than a page are continued by libogg.  The two-packet
+       boundary layout flushes after the pre-roll packet so the head marker
+       never shares the EOS page. */
+    if(i==last || i>=emit_first){
+      ret=ov_cut_write_pages(&out,&out_page,write_func,datasource);
+      if(ret)goto clear_out;
+    }
+  }
+
+ clear_out:
+  ogg_stream_clear(&out);
+ free_ends:
+  _ogg_free(ends);
+ free_packets:
+  for(i=0;i<count;i++)_ogg_free(packets[i].packet);
+  _ogg_free(packets);
+ restore:
+  ov_cut_cursor_restore(vf,&cursor);
+  return ret;
+}

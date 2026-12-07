@@ -42,6 +42,14 @@ typedef struct {
   long   (*tell_func)  (void *datasource);
 } ov_callbacks;
 
+/* Write callback used by ov_pcm_cut().  It follows the fwrite() calling
+ * convention: it must write exactly nmemb items of size bytes from ptr and
+ * return nmemb.  A return value smaller than nmemb signals a write failure;
+ * ov_pcm_cut() then stops and returns OV_EREAD.  Bytes already written before
+ * the failure are left in place. */
+typedef size_t (*ov_pcm_cut_write_func)(const void *ptr, size_t size,
+                                        size_t nmemb, void *datasource);
+
 #ifndef OV_EXCLUDE_STATIC_CALLBACKS
 
 /* a few sets of convenient callbacks, especially for use under
@@ -193,6 +201,68 @@ extern long ov_read_filter(OggVorbis_File *vf,char *buffer,int length,
 extern long ov_read(OggVorbis_File *vf,char *buffer,int length,
                     int bigendianp,int word,int sgned,int *bitstream);
 extern int ov_crosslap(OggVorbis_File *vf1,OggVorbis_File *vf2);
+
+/* ov_pcm_cut() copies a PCM interval of an already opened, seekable
+ * OggVorbis file into a standalone, independently playable Ogg Vorbis
+ * stream delivered through write_func, without decoding and re-encoding.
+ *
+ * The three Vorbis header packets and every retained audio packet are
+ * reused byte-for-byte; only the Ogg page layout, page sequence numbers,
+ * serial number, CRC values and granule positions are regenerated.  No
+ * silence packets are synthesized and the sample rate is not changed.
+ *
+ * Parameters:
+ *   vf          An opened, seekable OggVorbis_File containing exactly one
+ *               Vorbis logical stream with no lost pages.  The handle stays
+ *               owned by the caller and remains usable afterwards; in
+ *               particular ov_pcm_seek() can be used to continue reading.
+ *   start       First audible sample of the half-open interval [start,end),
+ *               counted per channel from sample zero of the source.
+ *   end         Sample one past the last audible sample, counted per
+ *               channel.  start and end are PCM positions, not packet or
+ *               page boundaries.
+ *   serialno    Serial number to use for the freshly written Ogg logical
+ *               stream.
+ *   write_func  Called, fwrite()-style, for every byte of output.  It must
+ *               return the nmemb argument on success; a smaller value
+ *               aborts the operation.
+ *   datasource  User pointer passed unchanged to write_func.
+ *
+ * One packet immediately preceding the first packet that covers start is
+ * retained as overlap pre-roll, together with the original packets from the
+ * one first covering start up to and including the one first covering end.
+ * The pre-roll and the head-trim granule position on the first non-EOS
+ * audio page discard everything before start; the EOS granule position
+ * trims the tail at end.  Packet contributions depend on the block sizes
+ * of two adjacent packets, so packets are never treated as fixed-duration
+ * frames.
+ *
+ * With only one pre-roll packet, some intervals cannot be represented by
+ * granule trims at all and ov_pcm_cut() then fails with OV_EINVAL without
+ * writing anything: when start lies inside the first packet's contribution
+ * (no pre-roll packet exists), when start and end both fall inside the
+ * pre-roll packet's contribution, when the pre-roll packet or the first
+ * sounding packet is a long block, when the head trim would reach past the
+ * first half of the first sounding block, or when the requested tail trim
+ * is smaller than the pre-roll half-block (or, for a start==0 cut, the
+ * trailing short half-block).  A start exactly on a packet contribution
+ * boundary (start==0 included) is always representable as a tail-only cut
+ * as long as enough trailing samples remain.
+ *
+ * Return values:
+ *   0            success
+ *   OV_EINVAL    bad argument: empty or out-of-range interval, or an
+ *                interval not representable by granule trims with the
+ *                single-packet pre-roll, or a malformed audio packet
+ *   OV_ENOSEEK   the source is not seekable
+ *   OV_EBADLINK  the source is not a single contiguous Vorbis logical
+ *                stream (multiple logical streams, a hole/missing page, ...)
+ *   OV_EREAD     a source read or a write_func callback failed
+ *   OV_EFAULT    internal allocation/state failure
+ */
+extern int ov_pcm_cut(OggVorbis_File *vf,ogg_int64_t start,ogg_int64_t end,
+                      long serialno,ov_pcm_cut_write_func write_func,
+                      void *datasource);
 
 extern int ov_halfrate(OggVorbis_File *vf,int flag);
 extern int ov_halfrate_p(OggVorbis_File *vf);

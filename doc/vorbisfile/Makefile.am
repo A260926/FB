@@ -10,6 +10,7 @@ doc_DATA = OggVorbis_File.html callbacks.html chaining_example_c.html\
 	ov_fopen.html\
 	ov_info.html ov_open.html ov_open_callbacks.html ov_pcm_seek.html\
 	ov_pcm_seek_lap.html ov_pcm_seek_page.html ov_pcm_seek_page_lap.html\
+	ov_pcm_cut.html \
 	ov_pcm_tell.html ov_pcm_total.html ov_raw_seek.html\
 	ov_raw_seek_lap.html ov_raw_tell.html ov_raw_total.html ov_read.html\
 	ov_read_float.html ov_read_filter.html\

@@ -1,0 +1,132 @@
+<html>
+
+<head>
+<title>libvorbisfile - function - ov_pcm_cut.html</title>
+<link rel=stylesheet href="style.css" type="text/css">
+</head>
+
+<body bgcolor=white text=black "link=#5555ff" "alink=#5555ff" "vlink=#5555ff">
+<table border=0 width=100%>
+<tr>
+<td><p class=tiny>libvorbisfile documentation</p></td>
+<td align=right><p class=tiny>vorbisfile version 1.3.2 - 20101101</p></td>
+</tr>
+</table>
+
+<h1>ov_pcm_cut</h1>
+
+<p><i>declared in "vorbis/vorbisfile.h";</i></p>
+
+<p>
+Losslessly cuts a PCM sample interval out of an already opened, seekable
+OggVorbis file and writes it as a standalone, independently playable Ogg
+Vorbis stream. No packet is decoded or re-encoded; the three Vorbis header
+packets and every retained audio packet are copied byte-for-byte and only
+the Ogg page layout, page sequence numbers, serial number, CRC values and
+granule positions are regenerated.
+</p>
+
+<table border=0 color=black cellspacing=0 cellpadding=7>
+<tr bgcolor=#cccccc>
+	<td>
+<pre><b>typedef size_t (*ov_pcm_cut_write_func)(const void *ptr, size_t size,
+                                        size_t nmemb, void *datasource);
+
+int ov_pcm_cut(<a href="OggVorbis_File.html">OggVorbis_File</a> *vf, <a href="../libvorbis/return.html">ogg_int64_t</a> start,
+               <a href="../libvorbis/return.html">ogg_int64_t</a> end, long serialno,
+               ov_pcm_cut_write_func write_func, void *datasource);</b></pre>
+	</td>
+</tr>
+</table>
+
+<h3>Parameters</h3>
+<dl>
+<dt><i>vf</i></dt>
+<dd>An opened, seekable <a href="OggVorbis_File.html">OggVorbis_File</a>
+containing exactly one Vorbis logical stream with no lost pages. The handle
+stays owned by the caller and remains usable after the call; in particular
+<a href="ov_pcm_seek.html">ov_pcm_seek</a> can be used to continue
+reading.</dd>
+
+<dt><i>start</i></dt>
+<dd>First audible sample of the half-open interval
+[<tt>start</tt>,<tt>end</tt>), counted per channel from sample zero of the
+source.</dd>
+
+<dt><i>end</i></dt>
+<dd>Sample one past the last audible sample, counted per channel.
+<tt>start</tt> and <tt>end</tt> are PCM positions, not packet or page
+boundaries.</dd>
+
+<dt><i>serialno</i></dt>
+<dd>Serial number to use for the freshly written Ogg logical stream.</dd>
+
+<dt><i>write_func</i></dt>
+<dd>fwrite()-style callback used for every output byte. It must write exactly
+<tt>nmemb</tt> items of <tt>size</tt> bytes and return <tt>nmemb</tt>; a
+smaller return value signals a write failure and aborts the operation.</dd>
+
+<dt><i>datasource</i></dt>
+<dd>User pointer passed unchanged to <tt>write_func</tt>.</dd>
+</dl>
+
+<h3>Description</h3>
+<p>
+One packet immediately preceding the first packet that covers
+<tt>start</tt> is retained as overlap pre-roll, together with the original
+packets from the one first covering <tt>start</tt> up to and including the
+one first covering <tt>end</tt>. The pre-roll and the head-trim granule
+position on the first non-EOS audio page discard everything before
+<tt>start</tt>; the EOS granule position trims the tail at <tt>end</tt>.
+A packet's contribution depends on the block sizes of two adjacent
+packets, so packets are never treated as fixed-duration frames. No silence
+packets are synthesized and the sample rate is not changed.
+</p>
+
+<p>
+With a single pre-roll packet, some intervals cannot be represented by
+granule trims at all; the call then fails with
+<a href="../libvorbis/return.html">OV_EINVAL</a> before writing anything.
+This happens when <tt>start</tt> lies inside the first packet's
+contribution, when both ends fall inside the pre-roll packet's
+contribution, when the pre-roll or first sounding packet is a long block,
+when the head trim would reach past the first half of the first sounding
+block, or when the requested tail trim is smaller than the half-block that
+the EOS marker has to remove. A <tt>start</tt> exactly on a packet
+contribution boundary (including <tt>start==0</tt>) is representable as a
+tail-only cut as long as enough trailing samples remain.
+</p>
+
+<h3>Return Values</h3>
+<blockquote>
+<dl>
+<dt>0</dt><dd>success</dd>
+<dt><a href="../libvorbis/return.html">OV_EINVAL</a></dt>
+<dd>empty or out-of-range interval, an interval not representable by
+granule trims with the single-packet pre-roll, or a malformed audio
+packet</dd>
+<dt><a href="../libvorbis/return.html">OV_ENOSEEK</a></dt>
+<dd>the source is not seekable</dd>
+<dt><a href="../libvorbis/return.html">OV_EBADLINK</a></dt>
+<dd>the source is not a single contiguous Vorbis logical stream (multiple
+logical streams, a hole or missing page, ...)</dd>
+<dt><a href="../libvorbis/return.html">OV_EREAD</a></dt>
+<dd>a source read or a <tt>write_func</tt> callback failed. Bytes already
+written before the failure are left in place.</dd>
+<dt><a href="../libvorbis/return.html">OV_EFAULT</a></dt>
+<dd>internal allocation or state failure</dd>
+</dl>
+</blockquote>
+
+<br><br>
+<hr noshade>
+<table border=0 width=100%>
+<tr valign=top>
+<td><p class=tiny>copyright &copy; 2010 Xiph.Org</p></td>
+<td align=right><p class=tiny><a href="http://www.xiph.org/ogg/">Ogg Container Format</a><br><a href="http://www.xiph.org/vorbis/">Vorbis Audio Encoding</a></p></td>
+</tr>
+</table>
+
+</body>
+
+</html>

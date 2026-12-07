@@ -5,3 +5,7 @@ add_test(NAME vorbis_test COMMAND vorbis_test)
 add_executable(test_codebook test_codebook.c)
 target_link_libraries(test_codebook PRIVATE vorbis Ogg::ogg $<$<BOOL:${HAVE_LIBM}>:m>)
 add_test(NAME test_codebook COMMAND test_codebook)
+
+add_executable(pcm_cut_test pcm_cut_test.c)
+target_link_libraries(pcm_cut_test PRIVATE vorbisfile vorbis Ogg::ogg $<$<BOOL:${HAVE_LIBM}>:m>)
+add_test(NAME pcm_cut COMMAND pcm_cut_test)
