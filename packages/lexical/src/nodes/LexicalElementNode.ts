@@ -30,6 +30,10 @@ import {
 } from '../LexicalConstants';
 import {LexicalNode} from '../LexicalNode';
 import {
+  $applyNodeMoveSelection,
+  NodeMoveSelectionCapture,
+} from '../LexicalMoveSelection';
+import {
   $getSelection,
   $internalMakeRangeSelection,
   $isRangeSelection,
@@ -634,6 +638,16 @@ export class ElementNode extends LexicalNode {
       String(deleteCount),
       String(oldSize),
     );
+    // Freeze the move and the selection against the call-start tree, before
+    // any child is unlinked or inserted. The whole inserted array shares one
+    // insertion opening; only already-attached members count as moves.
+    const moveCapture = new NodeMoveSelectionCapture();
+    const initialSelection = $getSelection();
+    if ($isRangeSelection(initialSelection)) {
+      moveCapture.captureSelection(initialSelection);
+    }
+    moveCapture.recordSplice(this, start, deleteCount, nodesToInsert);
+    const isNodeMove = moveCapture.descriptions.length > 0;
     const writableSelfKey = writableSelf.__key;
     const nodesToInsertKeys = [];
     const nodesToRemoveKeys = [];
@@ -752,6 +766,13 @@ export class ElementNode extends LexicalNode {
           this.remove();
         }
       }
+    }
+
+    // Unified node-move selection contract. Endpoints were frozen against the
+    // call-start tree, so this is independent of the deletion adjustment above
+    // and of the intermediate offsets produced while relinking children.
+    if (isNodeMove) {
+      $applyNodeMoveSelection(moveCapture);
     }
 
     return writableSelf;

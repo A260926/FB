@@ -48,6 +48,10 @@ import {
   internalMarkNodeAsDirty,
   removeFromParent,
 } from './LexicalUtils';
+import {
+  $applyNodeMoveSelection,
+  NodeMoveSelectionCapture,
+} from './LexicalMoveSelection';
 
 export type NodeMap = Map<NodeKey, LexicalNode>;
 
@@ -996,30 +1000,23 @@ export class LexicalNode {
   insertAfter(nodeToInsert: LexicalNode, restoreSelection = true): LexicalNode {
     errorOnReadOnly();
     errorOnInsertTextNodeOnRoot(this, nodeToInsert);
+    // Capture the move against the call-start tree, before any relinking.
+    // Brand-new (unattached) nodes produce no description and keep the
+    // legacy insertion behavior.
+    const moveCapture = new NodeMoveSelectionCapture();
+    const selection = $getSelection();
+    if ($isRangeSelection(selection)) {
+      moveCapture.captureSelection(selection);
+    }
+    const targetParent = this.getParentOrThrow();
+    const targetIndex = this.getIndexWithinParent() + 1;
+    if (!nodeToInsert.is(this)) {
+      moveCapture.add(nodeToInsert, targetParent, targetIndex);
+    }
+    const isNodeMove = moveCapture.descriptions.length > 0;
     const writableSelf = this.getWritable();
     const writableNodeToInsert = nodeToInsert.getWritable();
-    const oldParent = writableNodeToInsert.getParent();
-    const selection = $getSelection();
-    let elementAnchorSelectionOnNode = false;
-    let elementFocusSelectionOnNode = false;
-    if (oldParent !== null) {
-      // TODO: this is O(n), can we improve?
-      const oldIndex = nodeToInsert.getIndexWithinParent();
-      removeFromParent(writableNodeToInsert);
-      if ($isRangeSelection(selection)) {
-        const oldParentKey = oldParent.__key;
-        const anchor = selection.anchor;
-        const focus = selection.focus;
-        elementAnchorSelectionOnNode =
-          anchor.type === 'element' &&
-          anchor.key === oldParentKey &&
-          anchor.offset === oldIndex + 1;
-        elementFocusSelectionOnNode =
-          focus.type === 'element' &&
-          focus.key === oldParentKey &&
-          focus.offset === oldIndex + 1;
-      }
-    }
+    removeFromParent(writableNodeToInsert);
     const nextSibling = this.getNextSibling();
     const writableParent = this.getParentOrThrow().getWritable();
     const insertKey = writableNodeToInsert.__key;
@@ -1036,18 +1033,15 @@ export class LexicalNode {
     writableNodeToInsert.__prev = writableSelf.__key;
     writableNodeToInsert.__parent = writableSelf.__parent;
     if (restoreSelection && $isRangeSelection(selection)) {
-      const index = this.getIndexWithinParent();
-      $updateElementSelectionOnCreateDeleteNode(
-        selection,
-        writableParent,
-        index + 1,
-      );
-      const writableParentKey = writableParent.__key;
-      if (elementAnchorSelectionOnNode) {
-        selection.anchor.set(writableParentKey, index + 2, 'element');
-      }
-      if (elementFocusSelectionOnNode) {
-        selection.focus.set(writableParentKey, index + 2, 'element');
+      if (isNodeMove) {
+        $applyNodeMoveSelection(moveCapture);
+      } else {
+        const index = this.getIndexWithinParent();
+        $updateElementSelectionOnCreateDeleteNode(
+          selection,
+          writableParent,
+          index + 1,
+        );
       }
     }
     return nodeToInsert;
@@ -1066,6 +1060,18 @@ export class LexicalNode {
   ): LexicalNode {
     errorOnReadOnly();
     errorOnInsertTextNodeOnRoot(this, nodeToInsert);
+    // Capture the move against the call-start tree, before any relinking.
+    const moveCapture = new NodeMoveSelectionCapture();
+    const selection = $getSelection();
+    if ($isRangeSelection(selection)) {
+      moveCapture.captureSelection(selection);
+    }
+    const targetParent = this.getParentOrThrow();
+    const targetIndex = this.getIndexWithinParent();
+    if (!nodeToInsert.is(this)) {
+      moveCapture.add(nodeToInsert, targetParent, targetIndex);
+    }
+    const isNodeMove = moveCapture.descriptions.length > 0;
     const writableSelf = this.getWritable();
     const writableNodeToInsert = nodeToInsert.getWritable();
     const insertKey = writableNodeToInsert.__key;
@@ -1086,10 +1092,13 @@ export class LexicalNode {
     writableNodeToInsert.__prev = prevKey;
     writableNodeToInsert.__next = writableSelf.__key;
     writableNodeToInsert.__parent = writableSelf.__parent;
-    const selection = $getSelection();
     if (restoreSelection && $isRangeSelection(selection)) {
-      const parent = this.getParentOrThrow();
-      $updateElementSelectionOnCreateDeleteNode(selection, parent, index);
+      if (isNodeMove) {
+        $applyNodeMoveSelection(moveCapture);
+      } else {
+        const parent = this.getParentOrThrow();
+        $updateElementSelectionOnCreateDeleteNode(selection, parent, index);
+      }
     }
     return nodeToInsert;
   }
