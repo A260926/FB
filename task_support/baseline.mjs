@@ -1,0 +1,7 @@
+import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {setupDOM,rectangle} from './dom.mjs';
+const env=setupDOM(),require=createRequire(import.meta.url),slider=require('../.task-build/cjs/nouislider.js');
+const target=document.createElement('div');target.style.width='200px';document.body.append(target);const api=slider.create(target,{start:[50,150,250],range:{min:[0,1],'50%':[100,10],max:300},connect:true,behaviour:'drag-all',animate:false});
+const base=target.querySelector('.noUi-base');base.getBoundingClientRect=()=>rectangle(0,0,200,20);target.getBoundingClientRect=()=>rectangle(0,0,200,20);
+assert.deepEqual(api.get(true),[50,150,250]);api.setHandle(0,60);assert.deepEqual(api.get(true),[60,150,250]);api.reset();assert.deepEqual(api.get(true),[50,150,250]);assert.equal(target.querySelectorAll('[role="slider"]').length,3);console.log('BASELINE_NORMAL create setHandle reset and three accessible handles');
+const connect=target.querySelector('.noUi-connect');connect.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,buttons:1,clientX:100,clientY:10}));document.documentElement.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,buttons:1,clientX:120,clientY:10}));document.documentElement.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,buttons:0,clientX:120,clientY:10}));
+assert.deepEqual(api.get(true),[70,190,290]);assert.equal(api.get(true)[1]-api.get(true)[0],120);console.log('BASELINE_GAP drag-all moves values to 70,190,290 and changes first gap 100->120');api.destroy();env.close();
