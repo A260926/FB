@@ -45,6 +45,7 @@ const padutils = require('./pad_utils').padutils;
 const colorutils = require('./colorutils').colorutils;
 const randomString = require('./pad_utils').randomString;
 const socketio = require('./socketio');
+const {createSessionRenewal} = require('./pad_session_renewal');
 
 const hooks = require('./pluginfw/hooks');
 
@@ -226,6 +227,10 @@ const handshake = async () => {
     reconnectionDelayMax: 5000,
   });
 
+  // Owns the requestId/Promise bookkeeping for pad.renewSession(). The socket is recreated on
+  // reconnect, so the helper accesses it through the closure variable instead of a fixed reference.
+  pad._sessionRenewal = createSessionRenewal(() => socket);
+
   socket.once('connect', () => {
     sendClientReady(false);
   });
@@ -248,6 +253,12 @@ const handshake = async () => {
   };
 
   socket.on('disconnect', (reason) => {
+    // A renewal result arriving after the connection went away must not restore editing state, so
+    // settle every outstanding renewal Promise as failed.
+    if (pad._sessionRenewal != null) {
+      pad._sessionRenewal.failAll(new Error('pad.renewSession(): disconnected before the server ' +
+                                            'answered'));
+    }
     // The socket.io client will automatically try to reconnect for all reasons other than "io
     // server disconnect".
     if (reason !== 'io server disconnect') return;
@@ -278,6 +289,8 @@ const handshake = async () => {
   });
 
   socket.on('message', (obj) => {
+    // Renewal replies carry their own requestId; they must never reach the collab client queue.
+    if (pad._sessionRenewal != null && pad._sessionRenewal.handleMessage(obj)) return;
     // the access was not granted, give the user a message
     if (obj.accessStatus) {
       if (obj.accessStatus === 'deny') {
@@ -373,6 +386,26 @@ const pad = {
   userList: () => paduserlist.users(),
   sendClientMessage: (msg) => {
     pad.collabClient.sendClientMessage(msg);
+  },
+
+  /**
+   * Re-reads the sessionID cookie and asks the server to renew the connection's HTTP API session
+   * credentials without leaving and re-joining the pad.
+   *
+   * The embedding site updates the sessionID cookie (using the same comma-separated format, which
+   * may temporarily contain both old and new session IDs) and then awaits this method. It resolves
+   * when the server has swapped the credentials for the same author; it rejects if no still-valid
+   * session for that author remains, if a database read fails, if a newer renewal supersedes this
+   * one, or if the connection is lost. It never sends CLIENT_READY, never creates an author, and
+   * never re-joins the room.
+   *
+   * @return {Promise<object>} Resolves with the SESSION_RENEW_RESULT grant.
+   */
+  renewSession: () => {
+    if (pad._sessionRenewal == null) {
+      return Promise.reject(new Error('pad.renewSession(): pad is not connected'));
+    }
+    return pad._sessionRenewal.renewSession();
   },
 
   init() {

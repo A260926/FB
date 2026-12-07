@@ -79,6 +79,12 @@ exports.socketio = () => {
  *       - readOnlyPadId: The read-only ID of the pad.
  *       - readonly: Whether the client has read-only access (true) or read/write access (false).
  *       - rev: The last revision that was sent to the client.
+ *   - sessionRenewal: While a SESSION_RENEW request is in flight this holds
+ *       {generation, requestId}. Each new SESSION_RENEW on the connection increments the
+ *       generation, so a late result for an older request can be detected and ignored. It is
+ *       removed again once the most recent request has been answered.
+ *   - sessionRenewalGeneration: Monotonic counter backing sessionRenewal.generation; it is not
+ *       reset between requests so generations never wrap.
  */
 const sessioninfos = {};
 exports.sessioninfos = sessioninfos;
@@ -263,6 +269,11 @@ exports.handleMessage = async (socket, message) => {
     throw new Error(`pre-CLIENT_READY message from IP ${ip}: ${msg}`);
   }
 
+  if (message.type === 'SESSION_RENEW') {
+    await handleSessionRenew(socket, message, thisSession);
+    return;
+  }
+
   const {session: {user} = {}} = socket.client.request;
   const {accessStatus, authorID} =
       await securityManager.checkAccess(auth.padID, auth.sessionID, auth.token, user);
@@ -367,6 +378,77 @@ exports.handleMessage = async (socket, message) => {
     }
   } catch (err) {
     throw addContextToError(err, `${type}: `);
+  }
+};
+
+
+/**
+ * Handles a SESSION_RENEW message.
+ *
+ * The embedding site updates the sessionID cookie (possibly keeping old and new sessions side by
+ * side in the same comma-separated cookie), then the client asks the server to re-check the
+ * credentials without leaving and re-joining the pad. No author is created, no CLIENT_READY is
+ * sent, and no USER_NEWINFO/room join is broadcast: only the stored credentials are swapped.
+ *
+ * Concurrency rules:
+ *   - Each request gets a monotonically increasing generation. A newer SESSION_RENEW supersedes
+ *     an older one; a late result for the older request must never replace the credentials and no
+ *     result message is sent for it.
+ *   - If the socket disconnects (or is kicked as a duplicate) while the checks are running, the
+ *     late result cannot restore any editing state.
+ *   - On failure the existing credentials are left untouched. If they have expired, subsequent
+ *     write messages keep being denied -- keeping the connection open does not extend access.
+ *   - A database read failure is reported as an explicit error rather than treated as an expired
+ *     session.
+ *
+ * @param socket the socket.io Socket object for the client.
+ * @param message the SESSION_RENEW message from the client.
+ * @param thisSession the entry of sessioninfos for this socket.
+ */
+const handleSessionRenew = async (socket, message, thisSession) => {
+  const {requestId, sessionID: newSessionCookie} = message;
+  if (requestId == null) throw new Error('SESSION_RENEW is missing requestId');
+
+  // A separate, never-reset counter guarantees the generation never wraps back to an older value,
+  // even after a previous renewal clears thisSession.sessionRenewal.
+  const generation = (thisSession.sessionRenewalGeneration || 0) + 1;
+  thisSession.sessionRenewalGeneration = generation;
+  thisSession.sessionRenewal = {generation, requestId};
+
+  const isCurrent = () => sessioninfos[socket.id] === thisSession &&
+      thisSession.sessionRenewal != null &&
+      thisSession.sessionRenewal.generation === generation;
+
+  const sendResult = (result) => {
+    if (!isCurrent()) return; // Superseded by a newer request or the socket went away.
+    thisSession.sessionRenewal = null;
+    socket.json.send({type: 'SESSION_RENEW_RESULT', requestId, ...result});
+  };
+
+  try {
+    const {session: {user} = {}} = socket.client.request;
+    const {accessStatus, authorID, sessionID} = await securityManager.checkSessionRenewal(
+        thisSession.auth.padID, newSessionCookie, thisSession.auth.token, user,
+        thisSession.author);
+    if (!isCurrent()) return;
+    if (accessStatus !== 'grant') {
+      // Keep the old credentials: a failed renewal must not change the author or extend access.
+      sendResult({accessStatus: 'deny', reason: 'noValidSession'});
+      return;
+    }
+    assert.equal(authorID, thisSession.author);
+    // Every check passed, so swap the credentials as a single step. The connection's effective
+    // credential becomes the selected session ID (not the whole comma-separated cookie): later
+    // messages then re-check exactly that session, so they can never silently switch to another
+    // author that might appear earlier in the cookie, and an expired selected session simply
+    // causes the writes to be denied.
+    thisSession.auth.sessionID = sessionID;
+    sendResult({accessStatus: 'grant', sessionID});
+  } catch (err) {
+    messageLogger.error(
+        `SESSION_RENEW (requestId ${requestId}) from socket ${socket.id} failed: ` +
+        `${err.stack || err}`);
+    sendResult({accessStatus: 'deny', reason: 'error'});
   }
 };
 

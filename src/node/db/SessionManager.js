@@ -21,11 +21,103 @@
  */
 
 const CustomError = require('../utils/customError');
-const promises = require('../utils/promises');
 const randomString = require('../utils/randomstring');
 const db = require('./DB');
 const groupManager = require('./GroupManager');
 const authorManager = require('./AuthorManager');
+
+/**
+ * Parses the sessionID cookie into an ordered list of unique session IDs.
+ *
+ * The accepted cookie format is unchanged: the value may be wrapped in double quotes (see the
+ * note below) and the session IDs are separated by commas. Duplicate IDs are kept only once, at
+ * the position of their first occurrence, so the order of the candidates is deterministic.
+ *
+ * Sometimes, RFC 6265-compliant web servers may send back a cookie whose value is enclosed in
+ * double quotes, such as:
+ *
+ *   Set-Cookie: sessionCookie="s.37cf5299fbf981e14121fba3a588c02b,
+ *   s.2b21517bf50729d8130ab85736a11346"; Version=1; Path=/; Domain=localhost; Discard
+ *
+ * The double quotes at the start and the end of the header value are just delimiters, so they
+ * are stripped here rather than treated as part of a session ID. Fixes #3819.
+ *
+ * @param {String} sessionCookie The raw sessionID cookie value.
+ * @return {String[]} The session IDs in cookie order, without duplicates.
+ */
+exports.parseSessionCookie = (sessionCookie) => {
+  if (!sessionCookie) return [];
+  const seen = new Set();
+  const sessionIDs = [];
+  for (const id of sessionCookie.replace(/^"|"$/g, '').split(',')) {
+    // A malformed cookie may contain empty entries; ignore them. Repeated IDs are only considered
+    // at the position where they first appear.
+    if (id === '' || seen.has(id)) continue;
+    seen.add(id);
+    sessionIDs.push(id);
+  }
+  return sessionIDs;
+};
+
+/**
+ * Looks up every session ID found in the cookie in parallel and returns the lookup results in the
+ * same order as the IDs appear in the cookie -- never in the order in which the database requests
+ * happen to finish.
+ *
+ * Each returned entry describes one candidate:
+ *   - {sessionID, status: 'valid', info}: The session exists, is bound to `groupID`, and has not
+ *     expired.
+ *   - {sessionID, status: 'invalid', info}: The session exists but is expired or bound to another
+ *     group.
+ *   - {sessionID, status: 'missing'}: No session with that ID exists.
+ *   - {sessionID, status: 'error', error}: The database read failed. A missing session and a read
+ *     failure are intentionally different statuses so callers can fail instead of treating the
+ *     candidate as merely expired.
+ *
+ * Expiry is judged against the server's current whole second: a session whose `validUntil` equals
+ * the current second has already expired.
+ *
+ * @param {String} groupID The group the sessions must be bound to.
+ * @param {String} sessionCookie The raw sessionID cookie value.
+ * @return {Promise<Array>} Candidates ordered like the IDs in the cookie.
+ */
+exports.getSessionCandidates = async (groupID, sessionCookie) => {
+  const sessionIDs = exports.parseSessionCookie(sessionCookie);
+  const now = Math.floor(Date.now() / 1000);
+  return await Promise.all(sessionIDs.map(async (sessionID) => {
+    try {
+      const info = await exports.getSessionInfo(sessionID);
+      const valid = info.groupID === groupID && now < info.validUntil;
+      return {sessionID, status: valid ? 'valid' : 'invalid', info};
+    } catch (err) {
+      if (err.message === 'sessionID does not exist') {
+        console.debug(`SessionManager: no session exists with ID ${sessionID}`);
+        return {sessionID, status: 'missing'};
+      }
+      return {sessionID, status: 'error', error: err};
+    }
+  }));
+};
+
+/**
+ * Finds the first valid session candidate bound to the given group.
+ *
+ * A failed database read is not treated like an expired session: if any candidate lookup failed,
+ * the error for the first such candidate (in cookie order) is thrown so the caller can report an
+ * explicit failure instead of silently skipping it.
+ *
+ * @param {Array} candidates Output of getSessionCandidates().
+ * @return {Object|null} The first valid candidate, or null if there is none.
+ */
+const firstValidCandidate = (candidates) => {
+  for (const candidate of candidates) {
+    if (candidate.status === 'error') throw candidate.error;
+  }
+  for (const candidate of candidates) {
+    if (candidate.status === 'valid') return candidate;
+  }
+  return null;
+};
 
 /**
  * Finds the author ID for a session with matching ID and group.
@@ -38,47 +130,36 @@ const authorManager = require('./AuthorManager');
  */
 exports.findAuthorID = async (groupID, sessionCookie) => {
   if (!sessionCookie) return undefined;
-  /*
-   * Sometimes, RFC 6265-compliant web servers may send back a cookie whose
-   * value is enclosed in double quotes, such as:
-   *
-   *   Set-Cookie: sessionCookie="s.37cf5299fbf981e14121fba3a588c02b,
-   * s.2b21517bf50729d8130ab85736a11346"; Version=1; Path=/; Domain=localhost; Discard
-   *
-   * Where the double quotes at the start and the end of the header value are
-   * just delimiters. This is perfectly legal: Etherpad parsing logic should
-   * cope with that, and remove the quotes early in the request phase.
-   *
-   * Somehow, this does not happen, and in such cases the actual value that
-   * sessionCookie ends up having is:
-   *
-   *     sessionCookie = '"s.37cf5299fbf981e14121fba3a588c02b,s.2b21517bf50729d8130ab85736a11346"'
-   *
-   * As quick measure, let's strip the double quotes (when present).
-   * Note that here we are being minimal, limiting ourselves to just removing
-   * quotes at the start and the end of the string.
-   *
-   * Fixes #3819.
-   * Also, see #3820.
-   */
-  const sessionIDs = sessionCookie.replace(/^"|"$/g, '').split(',');
-  const sessionInfoPromises = sessionIDs.map(async (id) => {
-    try {
-      return await exports.getSessionInfo(id);
-    } catch (err) {
-      if (err.message === 'sessionID does not exist') {
-        console.debug(`SessionManager getAuthorID: no session exists with ID ${id}`);
-      } else {
-        throw err;
-      }
+  const candidates = await exports.getSessionCandidates(groupID, sessionCookie);
+  const candidate = firstValidCandidate(candidates);
+  return candidate == null ? undefined : candidate.info.authorID;
+};
+
+/**
+ * Finds a still-valid session for an already joined connection.
+ *
+ * Unlike findAuthorID(), which is used when first joining a pad and may pick any author, this only
+ * accepts sessions bound to the connection's existing author. Candidates belonging to another
+ * author are skipped, so renewing credentials can never reattribute the user's existing changes
+ * to somebody else. The first still-valid same-author candidate in cookie order wins. A database
+ * read failure on any candidate makes the whole renewal fail rather than being skipped.
+ *
+ * @param {String} groupID The group the pad belongs to.
+ * @param {String} sessionCookie The renewed, raw sessionID cookie value.
+ * @param {String} authorID The connection's existing author ID.
+ * @return {Promise<String|undefined>} The selected session ID, or undefined if none is valid.
+ */
+exports.findRenewalSessionID = async (groupID, sessionCookie, authorID) => {
+  const candidates = await exports.getSessionCandidates(groupID, sessionCookie);
+  for (const candidate of candidates) {
+    if (candidate.status === 'error') throw candidate.error;
+  }
+  for (const candidate of candidates) {
+    if (candidate.status === 'valid' && candidate.info.authorID === authorID) {
+      return candidate.sessionID;
     }
-    return undefined;
-  });
-  const now = Math.floor(Date.now() / 1000);
-  const isMatch = (si) => (si != null && si.groupID === groupID && now < si.validUntil);
-  const sessionInfo = await promises.firstSatisfies(sessionInfoPromises, isMatch);
-  if (sessionInfo == null) return undefined;
-  return sessionInfo.authorID;
+  }
+  return undefined;
 };
 
 /**

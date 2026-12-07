@@ -215,6 +215,36 @@ playing!
 
 ![Skin Variant](doc/images/etherpad_skin_variants.gif "Skin variants")
 
+### Renewing HTTP API sessions on an embedded pad
+
+Sites that embed an Etherpad pad and authorize access through the HTTP API keep
+the group session IDs in the `sessionID` cookie. The cookie may contain several
+comma-separated session IDs and, while it is being renewed, both the old and
+the new session ID may be present at the same time. When the embedding site
+creates a new session (for example through `createAuthor` + `createSession`)
+and updates the `sessionID` cookie, it does not need to reload the pad or make
+the user leave and re-join. After the new cookie value is in place, call
+`pad.renewSession()` on the loaded pad:
+
+```js
+// The embedding site has just written the renewed sessionID cookie (the value
+// may be a comma-separated list such as "s.old,s.new", optionally quoted).
+await pad.renewSession();
+```
+
+`pad.renewSession()` returns a Promise. It re-reads the `sessionID` cookie,
+sends a `SESSION_RENEW` message over the existing connection and resolves once
+the server has swapped the connection's credentials for the **same author**;
+no new author is created, no `CLIENT_READY` is sent and no extra room join is
+broadcast. The session candidates are evaluated in cookie order (not in the
+order the database happens to answer), and sessions belonging to another author
+are skipped so existing edits are never re-attributed. The Promise rejects when
+no still-valid session for the original author remains, when a database read
+fails, when a newer `renewSession()` call supersedes this one, or when the
+connection is lost; in those cases the previous credentials are left untouched
+and, if they have expired, writes continue to be refused. Ordinary token-based
+pads and read-only links are unaffected and keep working as before.
+
 ## Helpful resources
 
 The [wiki](https://github.com/ether/etherpad-lite/wiki) is your one-stop

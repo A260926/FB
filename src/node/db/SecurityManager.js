@@ -55,7 +55,39 @@ const DENY = Object.freeze({accessStatus: 'deny'});
  * @param {Object} userSettings
  * @return {DENY|{accessStatus: String, authorID: String}}
  */
-exports.checkAccess = async (padID, sessionCookie, token, userSettings) => {
+const checkAccess = (...args) => checkAccessInternal(...args, null);
+exports.checkAccess = checkAccess;
+
+/**
+ * Checks whether an already joined connection may replace its HTTP API session credentials.
+ *
+ * This runs the same authentication, authorization, private group pad and read-only checks as
+ * checkAccess(), with two additional rules needed for SESSION_RENEW:
+ *   - The new cookie must contain a still-valid session for the pad's group bound to
+ *     `expectedAuthorID`. Sessions of other authors are skipped; renewing must never reattribute
+ *     the user's existing changes to another author.
+ *   - A valid session is mandatory: unlike checkAccess(), there is no token-based fallback. A
+ *     missing or expired session therefore denies access rather than creating another author.
+ *
+ * Database read errors are not swallowed here: they propagate so that the caller can distinguish
+ * "no usable session" from "could not verify the sessions". On success the returned grant includes
+ * the selected session ID so the caller can atomically replace the connection's credentials.
+ *
+ * @param {String} padID The pad ID the connection is already using (may be a read-only ID).
+ * @param {String} sessionCookie The freshly read sessionID cookie.
+ * @param {String} token The connection's existing author token.
+ * @param {Object} userSettings The settings.users[username] object (or an authn plugin equivalent).
+ * @param {String} expectedAuthorID The author ID the connection must keep using.
+ * @return {Promise<DENY|{accessStatus: String, authorID: String, sessionID: String}>}
+ */
+exports.checkSessionRenewal =
+    async (padID, sessionCookie, token, userSettings, expectedAuthorID) => {
+      if (expectedAuthorID == null) return DENY;
+      return await checkAccessInternal(padID, sessionCookie, token, userSettings, expectedAuthorID);
+    };
+
+const checkAccessInternal = async (padID, sessionCookie, token, userSettings, expectedAuthorID) => {
+  const renewal = expectedAuthorID != null;
   if (!padID) {
     authLogger.debug('access denied: missing padID');
     return DENY;
@@ -107,21 +139,41 @@ exports.checkAccess = async (padID, sessionCookie, token, userSettings) => {
     return DENY;
   }
 
-  const sessionAuthorID = await sessionManager.findAuthorID(padID.split('$')[0], sessionCookie);
-  if (settings.requireSession && !sessionAuthorID) {
-    authLogger.debug('access denied: HTTP API session is required');
-    return DENY;
+  const groupID = padID.split('$')[0];
+  let grant;
+  let sessionAuthorID = null;
+  if (renewal) {
+    // Only a still-valid session bound to the original author may replace the credentials. Read
+    // errors propagate (they are not converted into a "session missing" denial), and there is no
+    // token fallback: a new author must never be created during renewal.
+    const sessionID =
+        await sessionManager.findRenewalSessionID(groupID, sessionCookie, expectedAuthorID);
+    if (sessionID == null) {
+      authLogger.debug('session renewal denied: no valid session for the original author');
+      return DENY;
+    }
+    sessionAuthorID = expectedAuthorID;
+    grant = {
+      accessStatus: 'grant',
+      authorID: expectedAuthorID,
+      sessionID,
+    };
+  } else {
+    sessionAuthorID = await sessionManager.findAuthorID(groupID, sessionCookie);
+    if (settings.requireSession && !sessionAuthorID) {
+      authLogger.debug('access denied: HTTP API session is required');
+      return DENY;
+    }
+    if (!sessionAuthorID && token != null && !padutils.isValidAuthorToken(token)) {
+      // The author token should be kept secret, so do not log it.
+      authLogger.debug('access denied: invalid author token');
+      return DENY;
+    }
+    grant = {
+      accessStatus: 'grant',
+      authorID: sessionAuthorID || await authorManager.getAuthorId(token, userSettings),
+    };
   }
-  if (!sessionAuthorID && token != null && !padutils.isValidAuthorToken(token)) {
-    // The author token should be kept secret, so do not log it.
-    authLogger.debug('access denied: invalid author token');
-    return DENY;
-  }
-
-  const grant = {
-    accessStatus: 'grant',
-    authorID: sessionAuthorID || await authorManager.getAuthorId(token, userSettings),
-  };
 
   if (!padID.includes('$')) {
     // Only group pads can be private, so there is nothing more to check for this non-group pad.
@@ -133,8 +185,10 @@ exports.checkAccess = async (padID, sessionCookie, token, userSettings) => {
       authLogger.debug('access denied: must have an HTTP API session to create a group pad');
       return DENY;
     }
-    // Creating a group pad, so there is no public status to check.
-    return grant;
+    if (!renewal) {
+      // Creating a group pad, so there is no public status to check.
+      return grant;
+    }
   }
 
   const pad = await padManager.getPad(padID);

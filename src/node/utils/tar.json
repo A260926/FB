@@ -28,6 +28,7 @@
   , "skin_variants.js"
   , "socketio.js"
   , "colorutils.js"
+  , "pad_session_renewal.js"
   ]
 , "timeslider.js": [
     "timeslider.js"
