@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Form print workspace</title><main id="form"></main><button id="legacy">Print current form</button><pre id="events"></pre><script type="module">
+import printJS from '/task_support/entry.js';
+form.innerHTML=await(await fetch('/fixtures/form.html')).text();
+legacy.onclick=()=>printJS({printable:document.querySelector('#editor'),type:'html',scanStyles:false,style:'thead{display:table-header-group}'});
+window.printJS=printJS;
+</script>
