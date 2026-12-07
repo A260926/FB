@@ -1,0 +1,1 @@
+{"name":"calendar-elapsed-axis-seed","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","baseline":"node scripts/build.mjs && node scripts/baseline.mjs"}}

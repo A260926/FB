@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "@profoundlogic/hogan": "^3.0.4",
+    "diff": "^9.0.0",
+    "esbuild-wasm": "^0.25.12",
+    "jsdom": "^22.1.0",
+    "luxon": "^3.7.2",
+    "preact": "^10.12.1"
+  }
+}
