@@ -1,0 +1,94 @@
+[
+  {
+    "name": "prosemirror-changeset",
+    "version": "2.4.0",
+    "gitHead": "86bf993f8f8c552a4dc96e3a6dfced4c5a014135",
+    "tarball": "https://registry.npmjs.org/prosemirror-changeset/-/prosemirror-changeset-2.4.0.tgz",
+    "integrity": "sha512-LvqH2v7Q2SF6yxatuPP2e8vSUKS/L+xAU7dPDC4RMyHMhZoGDfBC74mYuyYF4gLqOEG758wajtyhNnsTkuhvng==",
+    "archive_sha256": "b0f1f7ec3fbfc6cac6fd5dba5661f0d5df62b19717194434b2b85653917343c6",
+    "license": "MIT",
+    "dependencies": {
+      "prosemirror-transform": "^1.0.0"
+    },
+    "compatibility_change": "dist/index.js bare dependency imports rewritten to vendor-relative ESM paths only",
+    "original_entry_sha256": "7cb05bb7c9ab3cb038b2b787e9ab75725efbfd10c399c47e8bcd9ecd2bcd9d3d",
+    "delivered_entry_sha256": "7cb05bb7c9ab3cb038b2b787e9ab75725efbfd10c399c47e8bcd9ecd2bcd9d3d"
+  },
+  {
+    "name": "prosemirror-transform",
+    "version": "1.12.7",
+    "gitHead": "fe4882e9aca29ae9a9841cb747624cf12c4da719",
+    "tarball": "https://registry.npmjs.org/prosemirror-transform/-/prosemirror-transform-1.12.7.tgz",
+    "integrity": "sha512-/e87cbxcM5WJOJrL1IrM9gJqO3EK8LdQoPvs+r4ss1lRO5t5QeqkU0SlmDvcitCSDUbm8s/MxbBB6ds4pY6Xlg==",
+    "archive_sha256": "f8ee05332904aed3f30d34b1f828617d95bcc45a98ff7471b3896ecd3c531aff",
+    "license": "MIT",
+    "dependencies": {
+      "prosemirror-model": "^1.21.0"
+    },
+    "compatibility_change": "dist/index.js bare dependency imports rewritten to vendor-relative ESM paths only",
+    "original_entry_sha256": "e25069f82a07382da33d01619f88ec07b37ccdca1bb3df4920a8c04309d136e7",
+    "delivered_entry_sha256": "2215cbec2986495f1b511c8f7d3023a5705cc768e11df9e1b491674c07209317"
+  },
+  {
+    "name": "prosemirror-model",
+    "version": "1.25.13",
+    "gitHead": "819b9869b1a1257182c9bbdbf908b4e782ae98b7",
+    "tarball": "https://registry.npmjs.org/prosemirror-model/-/prosemirror-model-1.25.13.tgz",
+    "integrity": "sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==",
+    "archive_sha256": "d7cb62718cc012c2eeda679512d3f409220ab15a782fe8a61bd08c010e015a0f",
+    "license": "MIT",
+    "dependencies": {
+      "orderedmap": "^2.0.0"
+    },
+    "compatibility_change": "dist/index.js bare dependency imports rewritten to vendor-relative ESM paths only",
+    "original_entry_sha256": "ccf4899df18ecf346b1281d39fa8ed295470fa67bec9d87b909755d724094722",
+    "delivered_entry_sha256": "792b274ebcd2a728cae927b7d5623db9b28e1cce53734149e779aae0f8a60ae5"
+  },
+  {
+    "name": "prosemirror-state",
+    "version": "1.4.4",
+    "gitHead": "d6fdcd19c4f7f68206b0a8d49649860365672585",
+    "tarball": "https://registry.npmjs.org/prosemirror-state/-/prosemirror-state-1.4.4.tgz",
+    "integrity": "sha512-6jiYHH2CIGbCfnxdHbXZ12gySFY/fz/ulZE333G6bPqIZ4F+TXo9ifiR86nAHpWnfoNjOb3o5ESi7J8Uz1jXHw==",
+    "archive_sha256": "ad3eb60bd6db8e74b2576dc0b7c2800d6def362e0e990c9fb108fc4b724ee651",
+    "license": "MIT",
+    "dependencies": {
+      "prosemirror-model": "^1.0.0",
+      "prosemirror-transform": "^1.0.0",
+      "prosemirror-view": "^1.27.0"
+    },
+    "compatibility_change": "dist/index.js bare dependency imports rewritten to vendor-relative ESM paths only",
+    "original_entry_sha256": "d4bd4e98520abd0bb0150436d84a3832d856aa59636ea23a59409d35929730a3",
+    "delivered_entry_sha256": "4e5d7918a20adca4a1b5ec18dc4906d87daa9ab7e2e67d76c07b88f21fc3e89f"
+  },
+  {
+    "name": "prosemirror-view",
+    "version": "1.44.0",
+    "gitHead": "05a7c5f094c9a4c7f1be6ec51521f80aef4186b7",
+    "tarball": "https://registry.npmjs.org/prosemirror-view/-/prosemirror-view-1.44.0.tgz",
+    "integrity": "sha512-Ga7889C0DYI1AI0zzgXBNVElPRLh6B2+K87XLjza90Bm/02XyEGXUr0gnla+Oefv7krvo3VIUDwM+YHKU9xGxg==",
+    "archive_sha256": "1ca9ae90f4c955877e127e9eb724dadac9d2eca277d41ed088e5a2ddccb9425c",
+    "license": "MIT",
+    "dependencies": {
+      "prosemirror-model": "^1.25.12",
+      "prosemirror-state": "^1.0.0",
+      "prosemirror-transform": "^1.1.0"
+    },
+    "compatibility_change": "dist/index.js bare dependency imports rewritten to vendor-relative ESM paths only",
+    "original_entry_sha256": "51bfc649440ace619691f81c7590910665ea8915fb4eb05b796669cf8bd277b5",
+    "delivered_entry_sha256": "85e900b085921ae97fd45051dc0052ac6934a74e84b6790661a5d57bcc3cec3c"
+  },
+  {
+    "name": "orderedmap",
+    "version": "2.1.1",
+    "gitHead": "6a30ebbbecd30fed8bda884c7acf4ca9c6a02405",
+    "tarball": "https://registry.npmjs.org/orderedmap/-/orderedmap-2.1.1.tgz",
+    "integrity": "sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==",
+    "archive_sha256": "9ad98abe6ac4156daef2232d7c1d2c8b3681545604c54f7f3754e791f12c168d",
+    "license": "MIT",
+    "dependencies": {},
+    "compatibility_change": "dist/index.js bare dependency imports rewritten to vendor-relative ESM paths only",
+    "original_entry_sha256": "c7cbbd34481992a8cf81dfa8951567ad5a586ab3f69511c92bedbe2241fb8969",
+    "delivered_entry_sha256": "c7cbbd34481992a8cf81dfa8951567ad5a586ab3f69511c92bedbe2241fb8969"
+  }
+]

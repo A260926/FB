@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {schema} from '../app/schema.mjs';
+import {Transform,ChangeSet} from '../app/deps.mjs';
+import {ReviewStore} from '../app/review-store.mjs';
+const fixture=JSON.parse(readFileSync(new URL('../fixtures/document.json',import.meta.url)));
+test('production store tracks authors and two coordinate spaces',()=>{
+  const doc=schema.nodeFromJSON(fixture),store=new ReviewStore(doc);
+  const old=store.snapshot();
+  store.apply(new Transform(doc).insert(1,schema.text('新增')),'alice');
+  let s=store.snapshot();
+  assert.equal(s.revision,1);assert.equal(s.baseDoc,doc);assert.equal(s.doc.textContent.startsWith('新增'),true);
+  assert.deepEqual(s.changes.changes.map(c=>[c.fromA,c.toA,c.fromB,c.toB]),[[1,1,1,3]]);
+  assert.equal(s.changes.changes[0].inserted[0].data,'alice');
+  store.apply(new Transform(s.doc).delete(7,9),'bob');s=store.snapshot();
+  assert.equal(s.changes.changes.length,2);assert.equal(s.changes.changes[1].deleted[0].data,'bob');
+  assert.equal(old.revision,0);assert.equal(old.changes.changes.length,0);
+  assert.equal(s.doc.firstChild.lastChild.attrs.id,'release');
+  console.log('production revision=2 pending=2 authors=alice,bob');
+});
+test('fixed changeset cancels text edits and splits structural wrapping',()=>{
+  const doc=schema.node('doc',null,[schema.node('paragraph',null,schema.text('alpha'))]);
+  const tr=new Transform(doc).insert(2,schema.text('XX')).delete(2,4);
+  assert.equal(ChangeSet.create(doc).addSteps(tr.doc,tr.mapping.maps,'alice').changes.length,0);
+  const wrap=new Transform(doc);wrap.wrap(doc.resolve(1).blockRange(),[{type:schema.nodes.blockquote}]);
+  const set=ChangeSet.create(doc).addSteps(wrap.doc,wrap.mapping.maps,'bob');
+  assert.deepEqual(set.changes.map(c=>[c.fromA,c.toA,c.fromB,c.toB]),[[0,0,0,1],[7,7,8,9]]);
+  assert.equal(set.startDoc.eq(doc),true);
+  console.log('upstream wrap_hunks=2 inverse_text_pending=0');
+});

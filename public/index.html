@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>文稿审阅台</title>
+<link rel="stylesheet" href="/public/style.css">
+<main id="desk"><h1>文稿审阅台</h1><div class="toolbar">
+<label>作者 <select id="author"><option>alice</option><option>bob</option></select></label>
+<button id="insert">文首插入</button><button id="delete">删除一段文字</button><button id="wrap">首段设为引用</button>
+<span>修订 <output id="revision">0</output></span></div>
+<div class="columns"><section><h2>基稿</h2><div id="base"></div></section>
+<section><h2>工作稿</h2><div id="editor"></div></section></div>
+<h2>待处理变更</h2><ol id="changes"></ol><p id="error" role="status"></p></main>
+<script type="module">
+import {schema} from '/app/schema.mjs';
+import {mountEditor} from '/app/editor.mjs';
+const fixture=await (await fetch('/fixtures/document.json')).json();
+window.desk=mountEditor(document.querySelector('#desk'),schema.nodeFromJSON(fixture));
+window.ready=true;
+</script></html>
