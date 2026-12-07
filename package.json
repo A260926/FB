@@ -1,0 +1,9 @@
+{
+  "name": "directory-view-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "baseline": "node tools/run.mjs baseline",
+    "target": "node tools/run.mjs target"
+  }
+}
