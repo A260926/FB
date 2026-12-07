@@ -2,6 +2,7 @@
 
 var Vnode = require("./vnode")
 var delayedRemoval = require("./delayedRemoval")
+var pendingRemovals = require("./pendingRemovals")
 var domFor = require("./domFor")
 var cachedAttrsIsStaticMap = require("./cachedAttrsIsStaticMap")
 
@@ -70,7 +71,9 @@ module.exports = function() {
 				default: createElement(parent, vnode, hooks, ns, nextSibling)
 			}
 		}
-		else createComponent(parent, vnode, hooks, ns, nextSibling)
+		else if (!tryRecoverPending(parent, vnode, hooks, nextSibling, ns)) {
+			createComponent(parent, vnode, hooks, ns, nextSibling)
+		}
 	}
 	function createText(parent, vnode, nextSibling) {
 		vnode.dom = getDocument(parent).createTextNode(vnode.children)
@@ -571,20 +574,162 @@ module.exports = function() {
 			if (vnode != null) removeNode(parent, vnode)
 		}
 	}
-	function tryBlockRemove(parent, vnode, source, counter) {
+
+	// `onbeforeremove` return-value convention:
+	//   - null/undefined  -> the vnode is removed right away.
+	//   - Promise/thenable -> the original delayed removal: the DOM stays until
+	//     it settles, and the departure cannot be revoked.
+	//   - {finished: Promise, cancel: Function} -> an explicit cancellable
+	//     departure. Only this shape (and only on a keyed component) is
+	//     reclaimable: while `finished` is pending, recreating the same key
+	//     with the same component type under the same DOM parent calls
+	//     `cancel` once and restores the live instance/DOM, updating it with
+	//     the new attrs. The old `finished` then becomes inert on both
+	//     fulfillment and rejection. Both the component-state hook and the
+	//     attrs hook still participate: every descriptor's `cancel` is called
+	//     and every `finished` gates the normal completion.
+	function isCancellable(result) {
+		return result != null && typeof result === "object" &&
+			typeof result.then !== "function" &&
+			result.finished != null && typeof result.cancel === "function"
+	}
+
+	function getPending(parent, vnode) {
+		if (vnode.key == null || typeof vnode.tag === "string") return null
+		var byKey = pendingRemovals.get(parent)
+		var entry = byKey == null ? null : byKey[vnode.key]
+		return entry != null && entry.vnode.tag === vnode.tag ? entry : null
+	}
+
+	// Reclaim a component vnode that is still inside an explicit, cancellable
+	// departure. Returns true when `vnode` took over the exiting instance.
+	// The match is scoped to the same DOM parent, key and component type, so a
+	// vnode from another container (or of another type) can never borrow it.
+	function tryRecoverPending(parent, vnode, hooks, nextSibling, ns) {
+		var entry = getPending(parent, vnode)
+		if (entry == null) return false
+		var old = entry.vnode
+		unregisterPending(parent, entry)
+		var generation = entry.generation
+		entry.cancelled = true
+		for (var i = 0; i < entry.cancels.length; i++) entry.cancels[i]()
+		// Detach the departure bookkeeping from the reclaimed DOM so the late
+		// `finished` resolution below cannot reach these nodes, and so a
+		// neighbouring component still exiting keeps its own set intact.
+		for (var dom of domFor(old)) {
+			if (delayedRemoval.get(dom) === generation) delayedRemoval["delete"](dom)
+		}
+		recoverComponent(parent, old, vnode, hooks, nextSibling, ns)
+		return true
+	}
+
+	function unregisterPending(parent, entry) {
+		var byKey = pendingRemovals.get(parent)
+		if (byKey == null) return
+		delete byKey[entry.key]
+		for (var k in byKey) return
+		pendingRemovals["delete"](parent)
+	}
+
+	function registerPending(parent, vnode, entry) {
+		var byKey = pendingRemovals.get(parent)
+		if (byKey == null) {
+			byKey = Object.create(null)
+			pendingRemovals.set(parent, byKey)
+		}
+		byKey[vnode.key] = entry
+	}
+
+	// Adopt the exiting vnode's state, instance and whole DOM group, then run
+	// the normal component update against the new attrs.
+	function recoverComponent(parent, old, vnode, hooks, nextSibling, ns) {
+		vnode.state = old.state
+		vnode.events = old.events
+		vnode.instance = Vnode.normalize(callHook.call(vnode.state.view, vnode))
+		if (vnode.instance === vnode) throw Error("A view cannot return the vnode it received as argument")
+		updateLifecycle(vnode.state, vnode, hooks)
+		if (vnode.attrs != null) updateLifecycle(vnode.attrs, vnode, hooks)
+		if (vnode.instance != null) {
+			if (old.instance == null) createNode(parent, vnode.instance, hooks, ns, nextSibling)
+			else updateNode(parent, old.instance, vnode.instance, hooks, nextSibling, ns)
+			vnode.dom = vnode.instance.dom
+			vnode.domSize = vnode.instance.domSize
+		}
+		else {
+			if (old.instance != null) removeNode(parent, old.instance)
+			vnode.domSize = 0
+		}
+		// The component may render a fragment spanning several roots: relocate
+		// the entire group to the position the new list assigns to this key,
+		// including any nodes a still-exiting neighbour left behind.
+		moveDOM(parent, vnode, nextSibling)
+	}
+
+	function tryBlockRemove(parent, vnode, source, counter, ctx) {
 		var original = vnode.state
 		var result = callHook.call(source.onbeforeremove, vnode)
 		if (result == null) return
 
+		// Only an explicit descriptor on a keyed component can be reclaimed.
+		if (isCancellable(result) && vnode.key != null && typeof vnode.tag !== "string") {
+			// The entry is created once per vnode and shared by every
+			// participating hook (component state and attrs): each contributes
+			// its own `cancel` and its own `finished`, and both still gate
+			// completion.
+			var entry = ctx.entry
+			if (entry == null) {
+				entry = ctx.entry = {
+					vnode: vnode,
+					key: vnode.key,
+					generation: currentRender,
+					cancels: [],
+					counter: counter,
+					cancelled: false,
+					done: false,
+				}
+				registerPending(parent, vnode, entry)
+				for (var dom of domFor(vnode)) delayedRemoval.set(dom, entry.generation)
+			}
+			entry.cancels.push(result.cancel)
+			counter.v++
+			// Settle on both fulfillment and rejection: an obsolete `finished`
+			// must be inert after recovery even when the exit animation failed,
+			// while a real state-mutation error from checkState still throws.
+			var settlePending = function () {
+				checkState(vnode, original)
+				finishPending(parent, entry)
+			}
+			Promise.resolve(result.finished).then(settlePending, settlePending)
+			return
+		}
+
+		// A plain promise/thenable, or a descriptor that cannot be reclaimed,
+		// keeps the original, non-revocable delayed-removal semantics and
+		// disqualifies the whole vnode from being reclaimed.
+		ctx.revocable = false
+		var done = isCancellable(result) ? result.finished : result
 		var generation = currentRender
 		for (var dom of domFor(vnode)) delayedRemoval.set(dom, generation)
 		counter.v++
 
-		Promise.resolve(result).finally(function () {
+		Promise.resolve(done).finally(function () {
 			checkState(vnode, original)
 			tryResumeRemove(parent, vnode, counter)
 		})
 	}
+
+	// Resolution of a cancellable departure. After a recovery this is a no-op
+	// whether `finished` fulfilled or rejected: the reclaimed instance keeps
+	// living and must never receive `onremove` or lose its DOM here.
+	function finishPending(parent, entry) {
+		if (entry.cancelled) return
+		if (!entry.done) {
+			entry.done = true
+			unregisterPending(parent, entry)
+		}
+		tryResumeRemove(parent, entry.vnode, entry.counter)
+	}
+
 	function tryResumeRemove(parent, vnode, counter) {
 		if (--counter.v === 0) {
 			onremove(vnode)
@@ -593,8 +738,17 @@ module.exports = function() {
 	}
 	function removeNode(parent, vnode) {
 		var counter = {v: 1}
-		if (typeof vnode.tag !== "string" && typeof vnode.state.onbeforeremove === "function") tryBlockRemove(parent, vnode, vnode.state, counter)
-		if (vnode.attrs && typeof vnode.attrs.onbeforeremove === "function") tryBlockRemove(parent, vnode, vnode.attrs, counter)
+		// Shared context for the vnode's onbeforeremove hooks. A cancellable
+		// departure stays reclaimable only while every participating hook
+		// (component state and attrs) returned an explicit descriptor.
+		var ctx = {entry: null, revocable: true}
+		if (typeof vnode.tag !== "string" && typeof vnode.state.onbeforeremove === "function") {
+			tryBlockRemove(parent, vnode, vnode.state, counter, ctx)
+		}
+		if (vnode.attrs && typeof vnode.attrs.onbeforeremove === "function") {
+			tryBlockRemove(parent, vnode, vnode.attrs, counter, ctx)
+		}
+		if (ctx.entry != null && !ctx.revocable) unregisterPending(parent, ctx.entry)
 		tryResumeRemove(parent, vnode, counter)
 	}
 	function removeDOM(parent, vnode) {
