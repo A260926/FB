@@ -1,0 +1,5 @@
+!vendor/
+!vendor/typescript/
+!vendor/typescript/**
+!vendor/node_modules/
+!vendor/node_modules/**
