@@ -1,4 +1,6 @@
 import {NormalizedHotkeyString, eventToHotkeyString, normalizeHotkey} from './hotkey.js'
+import {keyOwnersEqual, resolveKeyOwner} from './input-context.js'
+import type {KeyOwner} from './input-context.js'
 
 interface SequenceTrackerOptions {
   onReset?: () => void
@@ -18,6 +20,7 @@ export class SequenceTracker {
   static readonly CHORD_TIMEOUT = 1500
 
   private _path: readonly NormalizedHotkeyString[] = []
+  private _owner: KeyOwner | null = null
   private timer: number | null = null
   private onReset
 
@@ -33,7 +36,25 @@ export class SequenceTracker {
     return this._path.join(SEQUENCE_DELIMITER) as NormalizedSequenceString
   }
 
+  /**
+   * Attribution owner of the prefix currently accumulated. `null` after a reset
+   * or timeout. A prefix is owned by the real input node and root tree of its
+   * first key; non-input keys share the global owner.
+   */
+  get owner(): KeyOwner | null {
+    return this._owner
+  }
+
   registerKeypress(event: KeyboardEvent): void {
+    const owner = resolveKeyOwner(event)
+    if (this._owner !== null && !keyOwnersEqual(this._owner, owner)) {
+      // The next key belongs to another real input/root or to the non-input
+      // area: discard the previous prefix so this key starts a fresh sequence on
+      // its own attribution. Callers do not need to pass context or reset.
+      this.killTimer()
+      this._path = []
+    }
+    this._owner = owner
     this._path = [...this._path, eventToHotkeyString(event)]
     this.startTimer()
   }
@@ -41,6 +62,7 @@ export class SequenceTracker {
   reset(): void {
     this.killTimer()
     this._path = []
+    this._owner = null
     this.onReset?.()
   }
 

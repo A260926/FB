@@ -1,5 +1,7 @@
-固定生产源码来自 github/hotkey，src、LICENSE、README.md 原样保留。原 README 的 npm/vitest 开发流程不属于这里的离线入口。
+固定生产源码来自 github/hotkey，src、LICENSE、README.md 原样保留上游结构；本次在 `src/index.ts`、`src/sequence.ts` 上扩展了同一 Document 内多层开放 ShadowRoot 与 slot 的输入归属识别，新增内部模块 `src/input-context.ts`（不新增人工注册编辑区的接口，`install(element, hotkey?)` / `uninstall(element)` 签名不变）。原 README 的 npm/vitest 开发流程不属于这里的离线入口。
 
-现有功能检查：`node support/dom-baseline.mjs`，Node >=20；happy-dom 20.0.11 与依赖、TypeScript 5.6.3 已固定随 vendor 提供，不执行 npm install。基线覆盖真实 DOM 实现上的键盘事件冒泡、输入保护、scope动作、sequence、取消和卸载；不声明它证明浏览器原生影子树重定向或焦点行为。
+现有功能检查：`node support/dom-baseline.mjs`，Node >=20；happy-dom 20.0.11 与依赖、TypeScript 5.6.3 已固定随 vendor 提供，不执行 npm install。基线覆盖真实 DOM 实现上的键盘事件冒泡、输入保护、scope 动作、sequence、取消、卸载、1500ms 超时，以及 happy-dom 可表达的开放影子根 / slot / composedPath / contenteditable 归属与跨输入、跨根前缀丢弃。
 
-真实浏览器检查：`node support/run.mjs`，需要已安装的 Chrome/Chromium，可设置 CHROME_BIN；`node support/run.mjs --serve` 在 127.0.0.1:4173 提供包含开放影子根和slot的演示页。support/browser-case.js 为可扩展的浏览器用例入口，support/demo.js 只配置原有API，不实现新路由功能。
+真实浏览器检查：`node support/run.mjs`，需要已安装的 Chrome/Chromium，可设置 CHROME_BIN；`node support/run.mjs --serve` 在 127.0.0.1:4173 提供包含嵌套开放影子根、slot、contenteditable 岛和按键提示的演示页（本地端口绑定受沙箱限制时需在自己的终端运行）。`support/browser-case.js` 为可扩展的浏览器用例入口，由 run.mjs 用随目录提供的 TypeScript 转译器把 `src` 打成 bundle 后在真实 Chrome 中执行；全部断言写入 `#results`，末行 `BASELINE PASS assertions=N`，出现 `FAIL` 即非零退出。`support/demo.js` 只配置原有 API 与导出的 `SequenceTracker` 按键提示，不实现路由逻辑。
+
+browser-case 覆盖：普通单文档回归（全局 Control+J、scope textarea、`g i` 序列、取消、卸载）；Document / Shadow A / Shadow A 内层嵌套 / Shadow B 四个同具 `id="editor"` 与 `data-hotkey-scope="editor"` 按钮的组件在 Control+K 与 `g i` 下的树根隔离；投影进 slot 的 light DOM textarea（getRootNode 仍为 Document）匹配 Document 按钮；contenteditable 后代 span 以最近显式可编辑宿主 id 为 scope；无 id 可编辑宿主不触发全局动作且不吞键；最近显式 `contenteditable="false"` 岛按非输入区域处理（Control+Q 不触发祖先 scope，Control+J 与全局 `g h` 序列仍可用）；A 根 `g` 后切到 B 根 `i` 不拼成 `g i`，导出的 SequenceTracker 在切换后只保留新键；新输入内完整 `g i` 正常触发本根按钮；同一 textarea 跨根移动后旧前缀丢弃、新根内重新序列命中 B 按钮；逗号别名 `q,w`；卸载全部绑定后重放按键无旧动作；并校验真实 click、focus（含 ShadowRoot.activeElement）、`defaultPrevented`、`hotkey-fire` 的 cancelable 与完整 detail.path，以及 `composedPath()` 的真实首节点和跨根路径。

@@ -1,4 +1,46 @@
-<!doctype html><meta charset="utf-8"><title>hotkey browser checks</title>
-<style>body{font:16px system-ui;margin:2em}textarea{display:block;margin:6px}pre{white-space:pre-wrap}#demo{display:flex;gap:20px}section{padding:8px;border:1px solid #ccc}</style>
-<h1>Hotkey 组件编辑区</h1><p>Control+J 为全局动作，Control+K 和 g i 为每个 editor 的局部动作。观察各组件日志与焦点。</p><main id="fixture"></main><pre id="results">RUNNING</pre><div id="demo"></div><pre id="actions"></pre>
-<script src="bundle.js"></script><script src="browser-case.js"></script><script src="demo.js"></script>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>hotkey 组件编辑区 · Shadow DOM 归属检查</title>
+<style>
+  body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:2em;color:#1f2328}
+  h1{font-size:20px;margin:0 0 4px}
+  p.lead{max-width:980px;color:#57606a;margin:0 0 12px}
+  textarea{display:block;margin:6px 0;padding:6px;border:1px solid #afb8c1;border-radius:6px;min-width:220px;font:inherit}
+  textarea:focus{outline:2px solid #0969da;outline-offset:1px;border-color:#0969da}
+  button{font:inherit;padding:4px 10px;margin:2px 4px 2px 0;border:1px solid #afb8c1;border-radius:6px;background:#f6f8fa;cursor:pointer}
+  button:hover{background:#eaeef2}
+  pre{white-space:pre-wrap;word-break:break-all}
+  #results{background:#0d1117;color:#7ee787;padding:10px 12px;border-radius:8px;font-size:12px;max-height:340px;overflow:auto}
+  #hint{position:sticky;top:0;z-index:5;background:#fff8c5;border:1px solid #d4a72c;border-radius:8px;padding:8px 12px;margin:10px 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+  #demo{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+  section.comp{padding:10px 12px;border:1px solid #d0d7de;border-radius:10px;background:#fff;min-width:250px;box-shadow:0 1px 2px rgba(31,35,40,.06)}
+  section.comp h2{font-size:14px;margin:0 0 6px;color:#0969da}
+  .row{display:flex;flex-wrap:wrap}
+  .nested-host{margin-top:8px;padding-top:8px;border-top:1px dashed #d0d7de}
+  .rich{border:1px solid #afb8c1;border-radius:6px;padding:8px;margin:6px 0;min-height:44px;background:#f6f8fa}
+  .island{display:inline-block;background:#ffebe9;border:1px dashed #cf222e;border-radius:6px;padding:2px 8px;margin-left:8px;cursor:default}
+  #actions{background:#f6f8fa;border:1px solid #d0d7de;border-radius:8px;padding:10px;margin-top:12px;max-height:260px;overflow:auto;font-size:12px}
+  .note{color:#57606a;font-size:12px}
+</style>
+<h1>Hotkey 编辑区：认识真正的输入位置（开放 ShadowRoot / slot / contenteditable）</h1>
+<p class="lead">
+  每个组件都有 <code>id="editor"</code> 的 textarea 和 <code>data-hotkey-scope="editor"</code> 的按钮：
+  在某个 editor 中按 <b>Control+K</b> 或序列 <b>g i</b>，只有<b>同一 getRootNode() 树根</b>里的同名按钮响应。
+  投影到 slot 的 light DOM 输入仍属于 Document；<code>contenteditable=false</code> 岛是普通非输入区域，共用全局 <b>Control+J</b> 与全局序列。
+  多段序列按开始时的真实输入节点和树根归属，跨输入/跨根会丢弃旧前缀。
+</p>
+<div id="hint">按键提示：等待按键…</div>
+<div class="toolbar">
+  <button id="global-j-demo" type="button">全局 Control+J（Document 非输入动作）</button>
+  <button id="move-editor-demo" type="button">把 Shadow A 外层的 editor 跨根移动到 Shadow B</button>
+  <span class="note">也可以直接点按钮观察 click 日志；在输入框里按键观察焦点、defaultPrevented 与归属。</span>
+</div>
+<main id="fixture"></main>
+<pre id="results">RUNNING</pre>
+<div id="demo"></div>
+<pre id="actions"></pre>
+<script src="bundle.js"></script>
+<script src="browser-case.js"></script>
+<script src="demo.js"></script>
