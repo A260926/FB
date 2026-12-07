@@ -231,6 +231,18 @@ vpx_codec_err_t vpx_codec_decode(vpx_codec_ctx_t *ctx, const uint8_t *data,
  * vpx_codec_decode call, and remains valid until the next call to
  * vpx_codec_decode.
  *
+ * For VP9, when the decoder has been put into batch output mode with the
+ * #VP9D_SET_BATCH_OUTPUT control, the list contains every visible frame
+ * decoded from the bits passed to the current vpx_codec_decode call, in
+ * display order (the order of the actual display events in the subframes,
+ * not an order derived from timestamps). Hidden frames that only refresh
+ * reference slots are not output, but a later show_existing_frame in the same
+ * batch reflects the refreshed reference and repeating a reference yields a
+ * separate list entry each time. Each entry has its own #vpx_image_t
+ * descriptor and keeps its frame buffer owned by the decoder until the next
+ * vpx_codec_decode call or vpx_codec_destroy(). When batch output is off
+ * (the default), at most the last visible frame is returned, as before.
+ *
  * \param[in]     ctx      Pointer to this instance's context
  * \param[in,out] iter     Iterator storage, initialized to NULL
  *

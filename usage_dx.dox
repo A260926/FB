@@ -47,6 +47,39 @@
     images have been returned. This process may result in zero, one, or many
     frames that are ready for display, depending on the codec.
 
+    \section usage_batch_output VP9 Batch Output
+    A VP9 packet may be an indexed superframe carrying up to eight subframes,
+    which can include hidden pictures that only refresh reference slots and
+    show_existing_frame subframes that display an already decoded reference.
+    By default the VP9 decoder hands out at most the last visible picture of
+    such a packet. Applications that need every visible picture of a packet
+    can enable batch output before decoding starts:
+
+    \code
+    vpx_codec_control(&codec, VP9D_SET_BATCH_OUTPUT, 1);
+    \endcode
+
+    The control accepts 0 (off, the default) or 1 and must be set before the
+    first vpx_codec_decode() call; once decoding has started the mode is
+    latched and further attempts to change it return #VPX_CODEC_INVALID_PARAM.
+    Batch output supports a single spatial layer and cannot be combined with
+    #VP9_DECODE_SVC_SPATIAL_LAYER.
+
+    When enabled, each vpx_codec_decode() call produces the list of visible
+    pictures contained in the packet, in display order. Hidden subframes take
+    no output slot, but the references they refresh are visible to later
+    show_existing_frame subframes. Repeating the same reference produces a
+    separate list entry each time. Every entry has its own #vpx_image_t
+    descriptor whose size, strides, <code>user_priv</code> and
+    <code>fb_priv</code> match the picture it describes. The images and their
+    pixels remain valid until the next vpx_codec_decode() call or until the
+    decoder is destroyed; the decoder keeps the underlying frame buffers
+    referenced for that interval, and external frame buffer callbacks are not
+    invoked for them until that interval ends. A decode call that fails part
+    way through a batch does not hand out a partial list.
+
+    \ref samples
+
 
     \section usage_postproc Postprocessing
     Postprocessing is a process that is applied after a frame is decoded to

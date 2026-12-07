@@ -32,6 +32,24 @@ extern "C" {
 #define DQCOEFFS_PER_SB_LOG2 12
 #define PARTITIONS_PER_SB 85
 
+// The largest number of subframes a single indexed VP9 superframe can carry.
+// When batch output is enabled this is also the maximum number of visible
+// frames a single decode call can produce.
+#define VP9_MAX_BATCH_SUBFRAMES 8
+
+// One visible frame produced by a decode call while batch output is enabled.
+// The YV12 buffer description is a snapshot taken at decode time so that later
+// subframes which refresh reference slots or change the frame size cannot alter
+// an already queued picture. A decoder reference is held on |fb_idx| until the
+// next decode call (or decoder destruction) so the pixels stay alive without
+// copying them to another frame-sized buffer.
+typedef struct VP9BatchOutputFrame {
+  YV12_BUFFER_CONFIG sd;
+  int fb_idx;
+  void *user_priv;
+  void *fb_priv;
+} VP9BatchOutputFrame;
+
 typedef enum JobType { PARSE_JOB, RECON_JOB, LPF_JOB } JobType;
 
 typedef struct ThreadData {
@@ -125,10 +143,26 @@ typedef struct VP9Decoder {
   int row_mt;
   int lpf_mt_opt;
   RowMTWorkerData *row_mt_worker_data;
+
+  // Batch output: when enabled, visible frames decoded by the current
+  // vpx_codec_decode() call are queued here for vpx_codec_get_frame().
+  int batch_output;
+  int batch_frame_count;
+  int batch_frame_overflow;
+  void *batch_user_priv;
+  VP9BatchOutputFrame batch_frames[VP9_MAX_BATCH_SUBFRAMES];
 } VP9Decoder;
 
 int vp9_receive_compressed_data(struct VP9Decoder *pbi, size_t size,
                                 const uint8_t **psource);
+
+// Releases the decoder references held for queued batch output frames and
+// clears the queue. Safe to call with an empty queue.
+void vp9_batch_output_release(struct VP9Decoder *pbi);
+
+// Holds back the visible frame that was just decoded, if batch output is
+// enabled. Returns 0 on success, or -1 if the queue is full.
+int vp9_batch_output_add(struct VP9Decoder *pbi);
 
 int vp9_get_raw_frame(struct VP9Decoder *pbi, YV12_BUFFER_CONFIG *sd,
                       vp9_ppflags_t *flags);

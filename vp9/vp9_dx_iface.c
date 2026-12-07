@@ -58,6 +58,7 @@ static vpx_codec_err_t decoder_init(vpx_codec_ctx_t *ctx,
 static vpx_codec_err_t decoder_destroy(vpx_codec_alg_priv_t *ctx) {
   if (ctx->pbi != NULL) {
     vp9_decoder_remove(ctx->pbi);
+    ctx->pbi = NULL;
   }
 
   if (ctx->buffer_pool) {
@@ -345,7 +346,16 @@ static vpx_codec_err_t decoder_decode(vpx_codec_alg_priv_t *ctx,
   uint32_t frame_sizes[8];
   int frame_count;
 
+  // A new decode call invalidates everything handed out for the previous
+  // batch, whether or not the caller finished iterating over it. Release the
+  // output holds before the decoder reuses the frame buffers. An empty flush
+  // does the same and never replays frames that were already delivered.
+  if (ctx->pbi != NULL) vp9_batch_output_release(ctx->pbi);
+  ctx->batch_image_count = 0;
+
   if (data == NULL && data_sz == 0) {
+    // Flushing the encoder does not replay frames that were already handed
+    // out; it only marks the decoder as flushed for legacy callers.
     ctx->flushed = 1;
     return VPX_CODEC_OK;
   }
@@ -357,14 +367,22 @@ static vpx_codec_err_t decoder_decode(vpx_codec_alg_priv_t *ctx,
   if (ctx->pbi == NULL) {
     res = init_decoder(ctx);
     if (res != VPX_CODEC_OK) return res;
+    // Latch the batch output mode. VP9D_SET_BATCH_OUTPUT is only accepted
+    // before this point, so the value can no longer change.
+    ctx->pbi->batch_output = ctx->batch_output;
   }
 
   res = vp9_parse_superframe_index(data, data_sz, frame_sizes, &frame_count,
                                    ctx->decrypt_cb, ctx->decrypt_state);
-  if (res != VPX_CODEC_OK) return res;
+  if (res != VPX_CODEC_OK) {
+    vp9_batch_output_release(ctx->pbi);
+    return res;
+  }
 
   if (ctx->svc_decoding && ctx->svc_spatial_layer < frame_count - 1)
     frame_count = ctx->svc_spatial_layer + 1;
+
+  ctx->pbi->batch_user_priv = user_priv;
 
   // Decode in serial mode.
   if (frame_count > 0) {
@@ -376,11 +394,19 @@ static vpx_codec_err_t decoder_decode(vpx_codec_alg_priv_t *ctx,
       const uint32_t frame_size = frame_sizes[i];
       if (data_start < data || frame_size > (uint32_t)(data_end - data_start)) {
         set_error_detail(ctx, "Invalid frame size in index");
+        vp9_batch_output_release(ctx->pbi);
         return VPX_CODEC_CORRUPT_FRAME;
       }
 
       res = decode_one(ctx, &data_start_copy, frame_size, user_priv);
-      if (res != VPX_CODEC_OK) return res;
+      if (res != VPX_CODEC_OK) {
+        // A failed subframe delivers no partial list: drop every picture
+        // queued for this batch. Reference state recovery still follows the
+        // decoder's normal error handling; already decoded subframes are not
+        // rolled back.
+        vp9_batch_output_release(ctx->pbi);
+        return res;
+      }
 
       data_start += frame_size;
     }
@@ -389,7 +415,10 @@ static vpx_codec_err_t decoder_decode(vpx_codec_alg_priv_t *ctx,
     while (data_start < data_end) {
       const uint32_t frame_size = (uint32_t)(data_end - data_start);
       res = decode_one(ctx, &data_start, frame_size, user_priv);
-      if (res != VPX_CODEC_OK) return res;
+      if (res != VPX_CODEC_OK) {
+        vp9_batch_output_release(ctx->pbi);
+        return res;
+      }
 
       // Account for suboptimal termination by the encoder.
       while (data_start < data_end) {
@@ -401,6 +430,26 @@ static vpx_codec_err_t decoder_decode(vpx_codec_alg_priv_t *ctx,
     }
   }
 
+  if (ctx->pbi->batch_output && ctx->pbi->batch_frame_overflow) {
+    vp9_batch_output_release(ctx->pbi);
+    set_error_detail(ctx, "Batch output frame overflow");
+    return VPX_CODEC_ERROR;
+  }
+
+  // Build the image descriptors for this batch once the whole batch has
+  // decoded successfully. They are kept on the decoder context and valid until
+  // the next decode call or destruction.
+  if (ctx->pbi->batch_output) {
+    int i;
+    for (i = 0; i < ctx->pbi->batch_frame_count; ++i) {
+      const VP9BatchOutputFrame *const out = &ctx->pbi->batch_frames[i];
+      vpx_image_t *const img = &ctx->batch_images[i];
+      yuvconfig2image(img, &out->sd, out->user_priv);
+      img->fb_priv = out->fb_priv;
+    }
+    ctx->batch_image_count = ctx->pbi->batch_frame_count;
+  }
+
   return res;
 }
 
@@ -408,10 +457,17 @@ static vpx_image_t *decoder_get_frame(vpx_codec_alg_priv_t *ctx,
                                       vpx_codec_iter_t *iter) {
   vpx_image_t *img = NULL;
 
-  // Legacy parameter carried over from VP8. Has no effect for VP9 since we
-  // always return only 1 frame per decode call.
-  (void)iter;
+  if (ctx->batch_output) {
+    // In batch mode the iterator is an index into the list of images
+    // produced by the current decode call, in display order.
+    intptr_t index = (intptr_t)*iter;
+    if (index < 0 || index >= ctx->batch_image_count) return NULL;
+    *iter = (vpx_codec_iter_t)(index + 1);
+    return &ctx->batch_images[index];
+  }
 
+  // Legacy mode: the iterator is ignored and only the last visible frame
+  // decoded by the current call is returned, if any.
   if (ctx->pbi != NULL) {
     YV12_BUFFER_CONFIG sd;
     vp9_ppflags_t flags = { 0, 0, 0 };
@@ -674,12 +730,37 @@ static vpx_codec_err_t ctrl_set_skip_loop_filter(vpx_codec_alg_priv_t *ctx,
 
 static vpx_codec_err_t ctrl_set_spatial_layer_svc(vpx_codec_alg_priv_t *ctx,
                                                   va_list args) {
+  const int spatial_layer = va_arg(args, int);
+
+  // Batch output and SVC layer selection are mutually exclusive. The check
+  // happens before any state is changed so the legacy SVC control keeps
+  // working exactly as before when batch output is off.
+  if (ctx->batch_output) return VPX_CODEC_INVALID_PARAM;
+
   ctx->svc_decoding = 1;
-  ctx->svc_spatial_layer = va_arg(args, int);
+  ctx->svc_spatial_layer = spatial_layer;
   if (ctx->svc_spatial_layer < 0)
     return VPX_CODEC_INVALID_PARAM;
   else
     return VPX_CODEC_OK;
+}
+
+static vpx_codec_err_t ctrl_set_batch_output(vpx_codec_alg_priv_t *ctx,
+                                             va_list args) {
+  const int enable = va_arg(args, int);
+
+  if (enable != 0 && enable != 1) return VPX_CODEC_INVALID_PARAM;
+
+  // The mode must be chosen before the first decode call. Once the decoder
+  // has been initialized the choice is latched and cannot be changed.
+  if (ctx->pbi != NULL) return VPX_CODEC_INVALID_PARAM;
+
+  // Batch output only supports a single spatial layer. SVC decoding may have
+  // been enabled earlier through VP9_DECODE_SVC_SPATIAL_LAYER.
+  if (enable && ctx->svc_decoding) return VPX_CODEC_INVALID_PARAM;
+
+  ctx->batch_output = enable;
+  return VPX_CODEC_OK;
 }
 
 static vpx_codec_err_t ctrl_set_row_mt(vpx_codec_alg_priv_t *ctx,
@@ -709,6 +790,7 @@ static vpx_codec_ctrl_fn_map_t decoder_ctrl_maps[] = {
   { VP9_DECODE_SVC_SPATIAL_LAYER, ctrl_set_spatial_layer_svc },
   { VP9D_SET_ROW_MT, ctrl_set_row_mt },
   { VP9D_SET_LOOP_FILTER_OPT, ctrl_enable_lpf_opt },
+  { VP9D_SET_BATCH_OUTPUT, ctrl_set_batch_output },
 
   // Getters
   { VPXD_GET_LAST_QUANTIZER, ctrl_get_quantizer },

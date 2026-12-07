@@ -47,6 +47,17 @@ struct vpx_codec_alg_priv {
   int svc_spatial_layer;
   int row_mt;
   int lpf_opt;
+
+  // Batch output (VP9D_SET_BATCH_OUTPUT). |batch_output| is the requested
+  // mode; it is latched into the decoder on the first decode and may not be
+  // changed afterwards. Once enabled, every visible frame decoded by a
+  // vpx_codec_decode() call is returned through vpx_codec_get_frame() in
+  // display order. The image descriptors are owned by the decoder context and
+  // point at reference frame buffers whose references are held until the next
+  // decode call or decoder destruction.
+  int batch_output;
+  int batch_image_count;
+  vpx_image_t batch_images[VP9_MAX_BATCH_SUBFRAMES];
 };
 
 #endif  // VPX_VP9_VP9_DX_IFACE_H_

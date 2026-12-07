@@ -6,7 +6,7 @@ if [[ $mode == target ]]; then test -s test/vp9_batch_output_test.c; fi
 bash task_support/build.sh
 if [[ $mode == target ]]; then
   cc -std=c99 -I. -I.task-build task_support/driver.c test/vp9_batch_output_test.c .task-build/libvpx.a -lm -lpthread -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/batch_target.XXXXXX" 2>/dev/null || mktemp)
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

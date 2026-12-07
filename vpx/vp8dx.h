@@ -163,6 +163,28 @@ enum vp8_dec_control_id {
    */
   VP9D_SET_LOOP_FILTER_OPT,
 
+  /*!\brief Codec control function to enable batch output of all visible
+   * frames decoded from a single VP9 superframe.
+   *
+   * 0 : off (default), vpx_codec_get_frame() returns the last visible frame
+   *     produced by vpx_codec_decode(), as before.
+   * 1 : on, the list of frames returned by vpx_codec_get_frame() contains
+   *     every visible frame of the batch, in display order.
+   *
+   * This control must be set before the first call to vpx_codec_decode() on
+   * the decoder instance. Once decoding has started the mode is fixed and
+   * attempting to change it returns #VPX_CODEC_INVALID_PARAM. Only a single
+   * spatial layer is supported; combining this with
+   * #VP9_DECODE_SVC_SPATIAL_LAYER is rejected.
+   *
+   * When enabled, the images and their pixels stay valid until the next
+   * vpx_codec_decode() call or until the decoder is destroyed, and the
+   * decoder keeps its frame buffer references for them until that point.
+   *
+   * Supported in codecs: VP9
+   */
+  VP9D_SET_BATCH_OUTPUT,
+
   VP8_DECODER_CTRL_ID_MAX
 };
 
@@ -222,6 +244,8 @@ VPX_CTRL_USE_TYPE(VP9D_SET_ROW_MT, int)
 #define VPX_CTRL_VP9_DECODE_SET_ROW_MT
 VPX_CTRL_USE_TYPE(VP9D_SET_LOOP_FILTER_OPT, int)
 #define VPX_CTRL_VP9_SET_LOOP_FILTER_OPT
+VPX_CTRL_USE_TYPE(VP9D_SET_BATCH_OUTPUT, int)
+#define VPX_CTRL_VP9D_SET_BATCH_OUTPUT
 
 /*!\endcond */
 /*! @} - end defgroup vp8_decoder */

@@ -228,6 +228,11 @@ void vp9_decoder_remove(VP9Decoder *pbi) {
 
   if (!pbi) return;
 
+  // Release any references still held for unretrieved batch output frames
+  // before the frame buffer pool is torn down, so external frame buffers go
+  // back to the application through its release callback.
+  vp9_batch_output_release(pbi);
+
   vpx_get_worker_interface()->end(&pbi->lf_worker);
   vpx_free(pbi->lf_worker.data1);
 
@@ -338,6 +343,59 @@ vpx_codec_err_t vp9_set_reference_dec(VP9_COMMON *cm,
   }
 
   return cm->error.error_code;
+}
+
+void vp9_batch_output_release(VP9Decoder *pbi) {
+  int i;
+
+  // The buffer pool may not exist yet when this runs from the decoder-create
+  // error path, but then there is never anything queued either.
+  if (pbi->batch_frame_count > 0) {
+    BufferPool *const pool = pbi->common.buffer_pool;
+    RefCntBuffer *const frame_bufs = pool->frame_bufs;
+    for (i = 0; i < pbi->batch_frame_count; ++i) {
+      // Drop the reference the output queue was holding for this picture.
+      // decrease_ref_count() returns the buffer to the pool / calls the
+      // application release callback once nothing references it any more.
+      decrease_ref_count(pbi->batch_frames[i].fb_idx, frame_bufs, pool);
+    }
+  }
+  pbi->batch_frame_count = 0;
+  pbi->batch_frame_overflow = 0;
+  pbi->batch_user_priv = NULL;
+}
+
+int vp9_batch_output_add(VP9Decoder *pbi) {
+  VP9_COMMON *const cm = &pbi->common;
+  BufferPool *const pool = cm->buffer_pool;
+  RefCntBuffer *const frame_bufs = pool->frame_bufs;
+  VP9BatchOutputFrame *out;
+  YV12_BUFFER_CONFIG *const shown = cm->frame_to_show;
+
+  if (!pbi->batch_output) return 0;
+  // Hidden frames never reach this point: they do not produce a display
+  // event and therefore take no output slot.
+  if (!cm->show_frame || shown == NULL) return 0;
+
+  if (pbi->batch_frame_count >= VP9_MAX_BATCH_SUBFRAMES) {
+    // An indexed batch has at most eight subframes, so this is defensive:
+    // remember the overflow and fail the whole batch rather than hand out a
+    // partial list.
+    pbi->batch_frame_overflow = 1;
+    return -1;
+  }
+
+  out = &pbi->batch_frames[pbi->batch_frame_count];
+  out->sd = *shown;
+  out->fb_idx = cm->new_fb_idx;
+  out->user_priv = pbi->batch_user_priv;
+  out->fb_priv = frame_bufs[cm->new_fb_idx].raw_frame_buffer.priv;
+
+  // Hold a decoder reference so the pixels survive later subframes of this
+  // batch refreshing the reference slots, resizing, or being displayed again.
+  ++frame_bufs[cm->new_fb_idx].ref_count;
+  ++pbi->batch_frame_count;
+  return 0;
 }
 
 /* If any buffer updating is signaled it should be done here. */
@@ -489,6 +547,23 @@ int vp9_receive_compressed_data(VP9Decoder *pbi, size_t size,
   }
 
   if (cm->show_frame) cm->cur_show_frame_fb_idx = cm->new_fb_idx;
+
+  // Queue this subframe's visible picture for batch output before any later
+  // subframe can refresh or resize the reference buffer it points to. Note
+  // that cm->frame_to_show == get_frame_new_buffer(cm) as set by
+  // swap_frame_buffers(), and for show_existing_frame it is the shown
+  // reference, which is also what cm->new_fb_idx now refers to.
+  if (pbi->batch_output && cm->show_frame) {
+    if (vp9_batch_output_add(pbi)) {
+      // The queue is full (only possible for an unindexed concatenation of
+      // more subframes than an indexed superframe can hold). Fail the whole
+      // batch instead of handing out a truncated list.
+      vpx_clear_system_state();
+      cm->error.setjmp = 0;
+      cm->error.error_code = VPX_CODEC_CORRUPT_FRAME;
+      return -1;
+    }
+  }
 
   // Update progress in frame parallel decode.
   cm->last_width = cm->width;
