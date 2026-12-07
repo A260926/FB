@@ -1,0 +1,11 @@
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const mode=process.argv[2]||'target';
+if(!['target','baseline'].includes(mode))throw new Error('expected target or baseline');
+const child=spawnSync(process.execPath,['task_support/'+mode+'.mjs'],{cwd:root,encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
+process.stdout.write(child.stdout||'');process.stderr.write(child.stderr||'');
+if(child.error)console.error(child.error.message);
+const marker=mode==='target'?'TARGET_PASS':'BASELINE_PASS';
+if(child.status!==0||!(child.stdout||'').includes(marker))process.exit(1);
