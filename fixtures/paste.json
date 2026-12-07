@@ -1,0 +1,40 @@
+{
+  "document": {
+    "type": "doc",
+    "version": 1,
+    "children": [
+      {
+        "type": "paragraph",
+        "children": [
+          {
+            "type": "text",
+            "text": "起点",
+            "marks": []
+          }
+        ]
+      }
+    ]
+  },
+  "target": {
+    "path": [
+      0
+    ],
+    "selection": {
+      "start": 2,
+      "end": 2
+    },
+    "version": 1
+  },
+  "clipboard": {
+    "fragment": {
+      "version": 999,
+      "nodes": []
+    },
+    "html": "<p>A &amp; B</p><p><strong>C</strong></p>",
+    "plain": "A & B\nC"
+  },
+  "tableExample": {
+    "html": "<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>",
+    "plain": "A\tB\nC\tD"
+  }
+}
