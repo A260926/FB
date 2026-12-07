@@ -1,0 +1,58 @@
+{
+  "serviceDayStartMinute": 240,
+  "dailyCap": 500,
+  "products": [
+    {
+      "id": "single",
+      "systems": [
+        "bus"
+      ],
+      "price": 220,
+      "maxRides": 1,
+      "windowMinutes": 0,
+      "capEligible": true
+    },
+    {
+      "id": "transfer",
+      "systems": [
+        "bus"
+      ],
+      "price": 300,
+      "maxRides": 2,
+      "windowMinutes": 60,
+      "capEligible": true
+    },
+    {
+      "id": "express",
+      "systems": [
+        "express"
+      ],
+      "price": 450,
+      "maxRides": 1,
+      "windowMinutes": 0,
+      "capEligible": false
+    }
+  ],
+  "rides": [
+    {
+      "id": "r1",
+      "minute": 480,
+      "system": "bus"
+    },
+    {
+      "id": "r2",
+      "minute": 510,
+      "system": "bus"
+    },
+    {
+      "id": "r3",
+      "minute": 600,
+      "system": "bus"
+    },
+    {
+      "id": "r4",
+      "minute": 650,
+      "system": "express"
+    }
+  ]
+}
