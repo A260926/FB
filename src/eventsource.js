@@ -674,6 +674,7 @@
   var CONNECTING = 0;
   var OPEN = 1;
   var CLOSED = 2;
+  var SUSPENDED = -2;
 
   var AFTER_CR = -1;
   var FIELD_START = 0;
@@ -735,6 +736,27 @@
 
   function start(es, url, options) {
     url = String(url);
+
+    // Validated before any transport or timer is created below.
+    var suspendReasons = Object.create(null);
+    var suspendReasonCount = 0;
+    var configuredReasons = options.suspendReasons;
+    if (configuredReasons !== undefined) {
+      if (!Array.isArray(configuredReasons)) {
+        throw new TypeError("options.suspendReasons must be an array of non-empty strings");
+      }
+      for (var i = 0; i < configuredReasons.length; i += 1) {
+        var configuredReason = configuredReasons[i];
+        if (typeof configuredReason !== "string" || configuredReason.length === 0) {
+          throw new TypeError("options.suspendReasons must be an array of non-empty strings");
+        }
+        if (!Object.prototype.hasOwnProperty.call(suspendReasons, configuredReason)) {
+          suspendReasons[configuredReason] = true;
+          suspendReasonCount += 1;
+        }
+      }
+    }
+
     var withCredentials = Boolean(options.withCredentials);
     var lastEventIdQueryParameterName = options.lastEventIdQueryParameterName || "lastEventId";
 
@@ -752,6 +774,10 @@
     var abortController = undefined;
     var timeout = 0;
     var currentState = WAITING;
+    var epoch = 0;
+    var retryAt = 0;
+    var resumeImmediately = true;
+    var resumeDelay = 0;
     var dataBuffer = "";
     var lastEventIdBuffer = "";
     var eventTypeBuffer = "";
@@ -760,6 +786,75 @@
     var state = FIELD_START;
     var fieldStart = 0;
     var valueStart = 0;
+
+    // Callbacks handed to a transport are valid only for their own connection
+    // epoch: a revoked transport must stay silent even if it fires after resume.
+    var guardCallback = function (callback, callbackEpoch) {
+      return function () {
+        if (callbackEpoch === epoch) {
+          callback.apply(null, arguments);
+        }
+      };
+    };
+
+    var enterSuspended = function () {
+      resumeImmediately = currentState !== WAITING;
+      if (currentState === WAITING) {
+        // freeze the remaining reconnect delay; suspended time must not consume it
+        resumeDelay = Math.max(retryAt - Date.now(), 0);
+      }
+      epoch += 1; // invalidate the current transport's callbacks
+      currentState = SUSPENDED; // a finish triggered synchronously by abort() must not schedule a retry
+      if (abortController != undefined) {
+        abortController.abort();
+        abortController = undefined;
+      }
+      if (timeout !== 0) {
+        clearTimeout(timeout);
+        timeout = 0;
+      }
+      es.readyState = CONNECTING;
+    };
+
+    var exitSuspended = function () {
+      currentState = WAITING;
+      if (resumeImmediately) {
+        onTimeout();
+      } else {
+        retryAt = Date.now() + resumeDelay;
+        timeout = setTimeout(function () {
+          onTimeout();
+        }, resumeDelay);
+      }
+    };
+
+    var suspend = function (reason) {
+      if (typeof reason !== "string" || reason.length === 0) {
+        throw new TypeError("suspend reason must be a non-empty string");
+      }
+      if (Object.prototype.hasOwnProperty.call(suspendReasons, reason)) {
+        return;
+      }
+      suspendReasons[reason] = true;
+      suspendReasonCount += 1;
+      if (suspendReasonCount === 1 && currentState !== CLOSED) {
+        enterSuspended();
+      }
+    };
+
+    var resume = function (reason) {
+      if (typeof reason !== "string" || reason.length === 0) {
+        throw new TypeError("resume reason must be a non-empty string");
+      }
+      if (!Object.prototype.hasOwnProperty.call(suspendReasons, reason)) {
+        return;
+      }
+      delete suspendReasons[reason];
+      suspendReasonCount -= 1;
+      if (suspendReasonCount === 0 && currentState === SUSPENDED) {
+        exitSuspended();
+      }
+    };
 
     var onStart = function (status, statusText, contentType, headers) {
       if (currentState === CONNECTING) {
@@ -800,6 +895,7 @@
 
     var onProgress = function (textChunk) {
       if (currentState === OPEN) {
+        var entryEpoch = epoch;
         var n = -1;
         for (var i = 0; i < textChunk.length; i += 1) {
           var c = textChunk.charCodeAt(i);
@@ -866,7 +962,9 @@
                   } else if (eventTypeBuffer === "error") {
                     fire(es, es.onerror, event);
                   }
-                  if (currentState === CLOSED) {
+                  if (currentState === CLOSED || epoch !== entryEpoch) {
+                    // closed, or the connection was switched (suspend/resume) from inside a
+                    // listener: the rest of this chunk belongs to the revoked connection
                     return;
                   }
                 }
@@ -903,6 +1001,7 @@
         timeout = setTimeout(function () {
           onTimeout();
         }, retry);
+        retryAt = Date.now() + retry;
         retry = clampDuration(Math.min(initialRetry * 16, retry * 2));
 
         es.readyState = CONNECTING;
@@ -931,6 +1030,9 @@
     var onTimeout = function () {
       timeout = 0;
 
+      if (currentState === SUSPENDED) {
+        return;
+      }
       if (currentState !== WAITING) {
         if (!wasActivity && abortController != undefined) {
           onFinish(new Error("No activity within " + heartbeatTimeout + " milliseconds." + " " + (currentState === CONNECTING ? "No response received." : textLength + " chars received.") + " " + "Reconnecting."));
@@ -989,7 +1091,16 @@
         }
       }
       try {
-        abortController = transport.open(xhr, onStart, onProgress, onFinish, requestURL, withCredentials, requestHeaders);
+        epoch += 1;
+        var connectionEpoch = epoch;
+        var controller = transport.open(xhr, guardCallback(onStart, connectionEpoch), guardCallback(onProgress, connectionEpoch), guardCallback(onFinish, connectionEpoch), requestURL, withCredentials, requestHeaders);
+        if (epoch === connectionEpoch && currentState !== CLOSED) {
+          abortController = controller;
+        } else if (controller != undefined) {
+          // A synchronous Transport#open callback suspended, closed or replaced this
+          // connection reentrantly: revoke it without touching the current connection.
+          controller.abort();
+        }
       } catch (error) {
         close();
         throw error;
@@ -1001,8 +1112,17 @@
     es.withCredentials = withCredentials;
     es.headers = headers;
     es._close = close;
+    es._suspend = suspend;
+    es._resume = resume;
 
-    onTimeout();
+    if (suspendReasonCount === 0) {
+      onTimeout();
+    } else {
+      // created with initial suspend reasons: stay CONNECTING without opening
+      // a connection or scheduling any timer
+      currentState = SUSPENDED;
+      resumeImmediately = true;
+    }
   }
 
   EventSourcePolyfill.prototype = Object.create(EventTarget.prototype);
@@ -1011,6 +1131,12 @@
   EventSourcePolyfill.prototype.CLOSED = CLOSED;
   EventSourcePolyfill.prototype.close = function () {
     this._close();
+  };
+  EventSourcePolyfill.prototype.suspend = function (reason) {
+    this._suspend(reason === undefined ? "manual" : reason);
+  };
+  EventSourcePolyfill.prototype.resume = function (reason) {
+    this._resume(reason === undefined ? "manual" : reason);
   };
 
   EventSourcePolyfill.CONNECTING = CONNECTING;
