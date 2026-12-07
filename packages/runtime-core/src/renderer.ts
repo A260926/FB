@@ -1089,6 +1089,21 @@ function baseCreateRenderer(
     slotScopeIds: string[] | null,
     optimized: boolean,
   ) => {
+    // A cached keyed Fragment panel is restored through the KeepAlive
+    // activate hook, which moves the persisted range and patches the fresh
+    // vnode onto it - mirroring the COMPONENT_KEPT_ALIVE branch in
+    // processComponent.
+    if (n1 == null && n2.shapeFlag & ShapeFlags.COMPONENT_KEPT_ALIVE) {
+      ;(parentComponent!.ctx as KeepAliveContext).activate(
+        n2,
+        container,
+        anchor,
+        namespace,
+        optimized,
+      )
+      return
+    }
+
     const fragmentStartAnchor = (n2.el = n1 ? n1.el : hostCreateText(''))!
     const fragmentEndAnchor = (n2.anchor = n1 ? n1.anchor : hostCreateText(''))!
 
@@ -1132,6 +1147,11 @@ function baseCreateRenderer(
         slotScopeIds,
         optimized,
       )
+      // KeepAlive fragment panel: member activated hooks are queued by the
+      // KeepAlive context after the whole range has mounted.
+      if (n2.shapeFlag & ShapeFlags.COMPONENT_SHOULD_KEEP_ALIVE) {
+        ;(parentComponent!.ctx as KeepAliveContext).fragmentMounted?.(n2)
+      }
     } else {
       if (
         patchFlag > 0 &&

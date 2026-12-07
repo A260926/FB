@@ -9,6 +9,7 @@ import {
 } from '../component'
 import {
   Comment,
+  Fragment,
   type VNode,
   type VNodeProps,
   cloneVNode,
@@ -45,7 +46,7 @@ import { setTransitionHooks } from './BaseTransition'
 import type { ComponentRenderContext } from '../componentPublicInstance'
 import { devtoolsComponentAdded } from '../devtools'
 import { isAsyncWrapper } from '../apiAsyncComponent'
-import { isSuspense } from './Suspense'
+import { isSuspense, type SuspenseBoundary } from './Suspense'
 import { LifecycleHooks } from '../enums'
 import { type SchedulerJob, SchedulerJobFlags } from '../scheduler'
 
@@ -55,9 +56,27 @@ export interface KeepAliveProps {
   include?: MatchPattern
   exclude?: MatchPattern
   max?: number | string
+  /**
+   * When enabled, a single keyed Fragment in the default slot is cached as one
+   * complete panel (its whole anchor-delimited node range and every member
+   * instance). Disabled by default, in which case Fragments keep their normal
+   * (non-cached) behavior and only single component children are cached.
+   */
+  cacheFragments?: boolean
 }
 
-type CacheKey = PropertyKey | ConcreteComponent
+/**
+ * Cache key used for a keyed Fragment panel. It is a branded wrapper around
+ * the raw Fragment key so that a Fragment entry and a component entry sharing
+ * the same raw key never resolve to the same cache object. Wrappers are interned
+ * per KeepAlive instance so the LRU `keys` set keeps a stable identity.
+ */
+interface FragmentCacheKey {
+  readonly __keepAliveFragmentKey: true
+  readonly key: PropertyKey
+}
+
+type CacheKey = PropertyKey | ConcreteComponent | FragmentCacheKey
 type Cache = Map<CacheKey, VNode>
 type Keys = Set<CacheKey>
 
@@ -72,6 +91,9 @@ export interface KeepAliveContext extends ComponentRenderContext {
   ) => void
   // returns false for a child that is not cached: the caller unmounts it
   deactivate: (vnode: VNode) => boolean
+  // called by the renderer after a keep-alive-managed Fragment is mounted for
+  // the first time, so its member components fire their activated hooks
+  fragmentMounted?: (vnode: VNode) => void
 }
 
 export const isKeepAlive = (vnode: VNode): boolean =>
@@ -89,6 +111,7 @@ const KeepAliveImpl: ComponentOptions = {
     include: [String, RegExp, Array],
     exclude: [String, RegExp, Array],
     max: [String, Number],
+    cacheFragments: Boolean,
   },
 
   setup(props: KeepAliveProps, { slots }: SetupContext) {
@@ -113,6 +136,25 @@ const KeepAliveImpl: ComponentOptions = {
     const keys: Keys = new Set()
     let current: VNode | null = null
 
+    // Interned namespaced keys for cached Fragment panels. A Fragment panel
+    // and a component panel with the same raw `key` live under different
+    // CacheKey objects but share the single `cache`/`keys` LRU accounting.
+    const fragmentKeys = new Map<PropertyKey, FragmentCacheKey>()
+    const getFragmentCacheKey = (rawKey: PropertyKey): FragmentCacheKey => {
+      let cacheKey = fragmentKeys.get(rawKey)
+      if (!cacheKey) {
+        cacheKey = { __keepAliveFragmentKey: true, key: rawKey }
+        fragmentKeys.set(rawKey, cacheKey)
+      }
+      return cacheKey
+    }
+
+    // Suspense boundaries nested in a cached Fragment whose branch container is
+    // the KeepAlive render container (rather than a node inside the moved
+    // range). While the group is parked their resolve target is retargeted to
+    // the storage container; the original container is restored on activation.
+    const retargetedSuspenses = new WeakMap<SuspenseBoundary, RendererElement>()
+
     if (__DEV__ || __FEATURE_PROD_DEVTOOLS__) {
       ;(instance as any).__v_cache = cache
     }
@@ -136,6 +178,10 @@ const KeepAliveImpl: ComponentOptions = {
       namespace,
       optimized,
     ) => {
+      if (vnode.type === Fragment) {
+        activateFragment(vnode, container, anchor, namespace, optimized)
+        return
+      }
       const instance = vnode.component!
       move(vnode, container, anchor, MoveType.ENTER, parentSuspense)
       // in case props have changed
@@ -168,6 +214,9 @@ const KeepAliveImpl: ComponentOptions = {
     }
 
     sharedContext.deactivate = (vnode: VNode) => {
+      if (vnode.type === Fragment) {
+        return deactivateFragment(vnode)
+      }
       // the child enters the cache from the mounted/updated hooks, deferred to
       // the boundary resolve under Suspense. One unmounted before that (a
       // discarded pending branch, a KeepAlive torn down in one) is not cached
@@ -202,6 +251,154 @@ const KeepAliveImpl: ComponentOptions = {
       // for e2e test
       if (__DEV__ && __BROWSER__) {
         ;(instance as any).__keepAliveStorageContainer = storageContainer
+      }
+      return true
+    }
+
+    // First appearance of a cached Fragment panel: its member components are
+    // mounted through the normal Fragment patch (the Fragment itself has no
+    // instance), so the renderer asks us to fire the aggregated activated
+    // hooks of the group's root member instances.
+    sharedContext.fragmentMounted = (vnode: VNode) => {
+      if (vnode.type !== Fragment) {
+        return
+      }
+      const { roots } = collectFragmentGroup(vnode, instance)
+      queuePostRenderEffect(() => {
+        for (const root of roots) {
+          root.isDeactivated = false
+          if (root.a) {
+            invokeArrayFns(root.a)
+          }
+        }
+      }, parentSuspense)
+    }
+
+    function activateFragment(
+      vnode: VNode,
+      container: RendererElement,
+      anchor: RendererNode | null,
+      namespace: ElementNamespace,
+      optimized: boolean,
+    ) {
+      const rawKey = vnode.key
+      if (rawKey == null) {
+        return
+      }
+      const cacheKey = getFragmentCacheKey(rawKey)
+      const cached = cache.get(cacheKey)
+      if (!cached || cached.type !== Fragment) {
+        return
+      }
+
+      const group = collectFragmentGroup(cached, instance)
+
+      // relocate the persisted anchor-delimited range (start anchor, every
+      // member range, end anchor) back into the live container
+      move(cached, container, anchor, MoveType.ENTER, parentSuspense)
+
+      // reconcile the freshly rendered slot vnodes with the mounted tree using
+      // the existing keyed Fragment/children patch (props, reordered members…)
+      patch(
+        cached,
+        vnode,
+        container,
+        anchor,
+        instance,
+        parentSuspense,
+        namespace,
+        vnode.slotScopeIds,
+        optimized,
+      )
+
+      // restore Suspense boundaries that were parked against the storage
+      // container so later resolutions insert at the group's live position
+      for (const boundary of group.suspenses) {
+        const originalContainer = retargetedSuspenses.get(boundary)
+        if (originalContainer) {
+          boundary.container = originalContainer
+          retargetedSuspenses.delete(boundary)
+        }
+      }
+
+      queuePostRenderEffect(() => {
+        for (const root of group.roots) {
+          root.isDeactivated = false
+          if (root.a) {
+            invokeArrayFns(root.a)
+          }
+        }
+        const vnodeHook = vnode.props && vnode.props.onVnodeMounted
+        if (vnodeHook) {
+          invokeVNodeHook(vnodeHook, instance.parent, vnode)
+        }
+      }, parentSuspense)
+
+      if (__DEV__ || __FEATURE_PROD_DEVTOOLS__) {
+        for (const root of group.roots) {
+          devtoolsComponentAdded(root)
+        }
+      }
+    }
+
+    function deactivateFragment(vnode: VNode): boolean {
+      const rawKey = vnode.key
+      if (rawKey == null) {
+        return false
+      }
+      const cacheKey = getFragmentCacheKey(rawKey)
+      const cached = cache.get(cacheKey)
+      if (!cached || cached.type !== Fragment) {
+        return false
+      }
+      // the unmounted vnode is the KeepAlive subTree; the cache holds the same
+      // mounted range (refreshed by cacheSubtree on every KeepAlive update)
+      if (cached !== vnode && cached.el !== vnode.el) {
+        return false
+      }
+
+      const group = collectFragmentGroup(cached, instance)
+
+      // cancel mounted/activated jobs that are still pending for the roots
+      for (const root of group.roots) {
+        invalidateMount(root.m)
+        invalidateMount(root.a)
+      }
+
+      // move the whole node range into the storage container. The Fragment
+      // move walks its own children only, so adjacent panels are never carried.
+      move(vnode, storageContainer, null, MoveType.LEAVE, parentSuspense)
+
+      // A Suspense boundary mounted directly (or through non-component nodes)
+      // in the group captured the KeepAlive render container as its branch
+      // container, which stays live. Retarget such boundaries to the storage
+      // container so a late async resolution reveals inside this panel's
+      // parked range instead of the tab currently on screen. Boundaries whose
+      // container is a node inside the moved range already travel with it.
+      for (const boundary of group.suspenses) {
+        if (!hostNodeIsInside(boundary.container, storageContainer)) {
+          retargetedSuspenses.set(boundary, boundary.container)
+          boundary.container = storageContainer
+        }
+      }
+
+      queuePostRenderEffect(() => {
+        for (const root of group.roots) {
+          if (root.da) {
+            invokeArrayFns(root.da)
+          }
+          root.isDeactivated = true
+        }
+        const vnodeHook = vnode.props && vnode.props.onVnodeUnmounted
+        if (vnodeHook) {
+          invokeVNodeHook(vnodeHook, instance.parent, vnode)
+        }
+      }, parentSuspense)
+
+      if (__DEV__ || __FEATURE_PROD_DEVTOOLS__) {
+        for (const root of group.roots) {
+          devtoolsComponentAdded(root)
+        }
       }
       return true
     }
@@ -288,14 +485,69 @@ const KeepAliveImpl: ComponentOptions = {
         if (cached.type === vnode.type && cached.key === vnode.key) {
           // current instance will be unmounted as part of keep-alive's unmount
           resetShapeFlag(vnode)
-          // but invoke its deactivated hook here
-          const da = vnode.component!.da
-          da && queuePostRenderEffect(da, suspense)
+          if (vnode.type === Fragment) {
+            // the active Fragment group is unmounted for real below; invoke its
+            // members' deactivated hooks once here, matching the component path
+            const group = collectFragmentGroup(vnode, instance)
+            queuePostRenderEffect(() => {
+              for (const root of group.roots) {
+                if (root.da) {
+                  invokeArrayFns(root.da)
+                }
+                root.isDeactivated = true
+              }
+            }, suspense)
+          } else {
+            // but invoke its deactivated hook here
+            const da = vnode.component!.da
+            da && queuePostRenderEffect(da, suspense)
+          }
           return
         }
         unmount(cached)
       })
     })
+
+    // Prepare a keyed Fragment panel for caching. The Fragment vnode itself is
+    // the cache unit (its anchor-delimited range and member instances); no
+    // wrapper component or extra element is introduced.
+    function renderCachedFragment(rawVNode: VNode): VNode {
+      const rawKey = rawVNode.key as PropertyKey
+      const cacheKey = getFragmentCacheKey(rawKey)
+      const cachedVNode = cache.get(cacheKey)
+
+      let vnode = rawVNode
+      // mirror the component path: a slot may hand back an already mounted
+      // vnode, in which case clone it so mutating flags does not touch it
+      if (vnode.el) {
+        vnode = cloneVNode(vnode)
+      }
+
+      // fix #1621, the pendingCacheKey could be 0
+      pendingCacheKey = cacheKey
+
+      if (cachedVNode) {
+        // the renderer routes a KEPT_ALIVE Fragment to activateFragment, which
+        // moves the cached range and patches this fresh vnode onto it
+        vnode.shapeFlag |= ShapeFlags.COMPONENT_KEPT_ALIVE
+        // make this key the freshest in the shared LRU order
+        keys.delete(cacheKey)
+        keys.add(cacheKey)
+      } else {
+        keys.add(cacheKey)
+        // prune oldest entry (component or Fragment alike)
+        const { max } = props
+        if (max && keys.size > parseInt(max as string, 10)) {
+          pruneCacheEntry(keys.values().next().value!)
+        }
+      }
+      // avoid the Fragment range being unmounted on switch: the renderer's
+      // unmount hook routes it to deactivateFragment
+      vnode.shapeFlag |= ShapeFlags.COMPONENT_SHOULD_KEEP_ALIVE
+
+      current = vnode
+      return vnode
+    }
 
     return () => {
       pendingCacheKey = null
@@ -312,6 +564,18 @@ const KeepAliveImpl: ComponentOptions = {
         }
         current = null
         return children
+      } else if (
+        // cacheFragments is opt-in. include/exclude are not supported for
+        // Fragment groups in this version: when either filter is set, the
+        // Fragment falls through to the original uncached passthrough.
+        props.cacheFragments === true &&
+        !props.include &&
+        !props.exclude &&
+        isVNode(rawVNode) &&
+        rawVNode.type === Fragment &&
+        rawVNode.key != null
+      ) {
+        return renderCachedFragment(rawVNode)
       } else if (
         !isVNode(rawVNode) ||
         (!(rawVNode.shapeFlag & ShapeFlags.STATEFUL_COMPONENT) &&
@@ -507,4 +771,121 @@ function resetShapeFlag(vnode: VNode) {
 
 function getInnerChild(vnode: VNode) {
   return vnode.shapeFlag & ShapeFlags.SUSPENSE ? vnode.ssContent! : vnode
+}
+
+interface FragmentGroupResources {
+  // Component instances directly owned by the KeepAlive instance inside the
+  // Fragment group. Their `a`/`da` arrays already aggregate activated /
+  // deactivated hooks registered by their whole component subtrees through
+  // the existing KeepAlive hook propagation, so only these roots are invoked.
+  roots: ComponentInternalInstance[]
+  // Every Suspense boundary reachable in the group (including those nested
+  // inside member components), used to retarget late async resolutions.
+  suspenses: SuspenseBoundary[]
+}
+
+/**
+ * Walk the mounted vnode tree of a cached keyed Fragment panel. The Fragment
+ * itself is only a range grouping (no instance / wrapper component), so the
+ * KeepAlive instance remains the parent of every top-level member: this is what
+ * preserves the original parent / provide-inject / ref relationships.
+ */
+function collectFragmentGroup(
+  fragmentVNode: VNode,
+  keepAliveInstance: ComponentInternalInstance,
+): FragmentGroupResources {
+  const roots: ComponentInternalInstance[] = []
+  const suspenses: SuspenseBoundary[] = []
+  const seenVNodes = new Set<VNode>()
+  const seenInstances = new Set<ComponentInternalInstance>()
+  const seenBoundaries = new Set<SuspenseBoundary>()
+
+  const visit = (vnode: VNode | null | undefined) => {
+    if (!vnode || seenVNodes.has(vnode)) {
+      return
+    }
+    seenVNodes.add(vnode)
+
+    if (__FEATURE_SUSPENSE__ && vnode.shapeFlag & ShapeFlags.SUSPENSE) {
+      const boundary = vnode.suspense
+      if (boundary && !seenBoundaries.has(boundary)) {
+        seenBoundaries.add(boundary)
+        suspenses.push(boundary)
+      }
+      // the revealed / pending branches live on the boundary and on the
+      // normalized Suspense slots
+      visit(vnode.ssContent)
+      visit(vnode.ssFallback)
+      if (boundary) {
+        visit(boundary.pendingBranch)
+        visit(boundary.activeBranch)
+      }
+    }
+
+    if (vnode.shapeFlag & ShapeFlags.COMPONENT) {
+      const instance = vnode.component
+      if (
+        instance &&
+        instance.parent === keepAliveInstance &&
+        !seenInstances.has(instance)
+      ) {
+        seenInstances.add(instance)
+        roots.push(instance)
+      }
+      // descend into the component's rendered tree to reach Suspense boundaries
+      // that anchor at the KeepAlive container through a Fragment root
+      if (instance && instance.subTree) {
+        visit(instance.subTree)
+      }
+      return
+    }
+
+    if (vnode.type === Fragment) {
+      const children = vnode.children
+      if (isArray(children)) {
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i]
+          if (isVNode(child)) {
+            visit(child)
+          }
+        }
+      }
+      return
+    }
+
+    if (vnode.shapeFlag & ShapeFlags.ELEMENT) {
+      const children = vnode.children
+      if (isArray(children)) {
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i]
+          if (isVNode(child)) {
+            visit(child)
+          }
+        }
+      }
+    }
+    // Text children are strings; Teleport / other node types are intentionally
+    // not traversed: Fragment caching v1 does not extend Teleport.
+  }
+
+  visit(fragmentVNode)
+  return { roots, suspenses }
+}
+
+/**
+ * Whether a host node is contained in the given element, walking the host
+ * parent chain. Works for both DOM nodes and the runtime-test node host.
+ */
+function hostNodeIsInside(
+  node: RendererNode | null | undefined,
+  ancestor: RendererElement,
+): boolean {
+  let current: RendererNode | null | undefined = node
+  while (current) {
+    if (current === ancestor) {
+      return true
+    }
+    current = (current as { parentNode?: RendererNode | null }).parentNode
+  }
+  return false
 }
