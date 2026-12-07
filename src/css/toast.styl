@@ -22,7 +22,13 @@
   left 0
   right 0
   bottom -100px
-  z-index 997
+  // Modal stack band: one step below the .iziToast-wrapper z-index (99999)
+  // so the stack-managed mask covers page/business layers while its toast
+  // stays above it. The ModalStack may override this per top layer zindex.
+  z-index 99998
+  // The stack owns the single shared mask for all overlay toasts.
+  &.iziToast-overlay-stack
+    pointer-events auto
   
 .iziToast
   display inline-block
@@ -103,8 +109,13 @@
     background-size 8px
     cursor pointer
     outline none
-    
+
     &:hover
+      opacity 1
+
+    &:focus-visible
+      outline 2px solid rgba(0, 0, 0, 0.55)
+      outline-offset -2px
       opacity 1
       
   & > .iziToast-body

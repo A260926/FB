@@ -22,7 +22,9 @@
   "scripts": {
     "build": "webpack --mode=production",
     "dev": "webpack --watch --mode=development",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node test/application-baseline.cjs && node test/modal-stack.cjs",
+    "test:modal": "node test/modal-stack.cjs",
+    "test:baseline": "node test/application-baseline.cjs"
   },
   "keywords": [
     "izitoast",

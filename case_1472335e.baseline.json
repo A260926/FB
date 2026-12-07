@@ -1,0 +1,8 @@
+{
+  "q": "case_1472335e",
+  "repo": "marcelodolza/iziToast",
+  "status": "passed",
+  "observations": [
+    "show creates real DOM toast; destroy"
+  ]
+}

@@ -278,6 +278,39 @@ export interface IziToastProgress {
     start(): void;
 }
 
+/**
+ * A single layer in the modal stack (toasts opened with `overlay: true`).
+ * Layers are ordered bottom (first) to top (last).
+ */
+export interface IziToastModalLayer {
+    ref: number | string;
+    settings: IziToastSettings;
+    toast: HTMLDivElement;
+    state?: 'active' | 'closing';
+    prevActive?: Element | null;
+}
+
+/**
+ * Explicit modal layer stack. The stack coordinates the shared mask, Escape,
+ * backdrop clicks, the Tab focus trap and focus restoration for the topmost
+ * still-alive overlay toast. Non-overlay notifications are not registered.
+ */
+export interface IziToastModalStack {
+    /** Number of layers currently in the stack (including exit-animating ones). */
+    depth(): number;
+    /** The topmost layer, or null when the stack is empty. */
+    top(): IziToastModalLayer | null;
+    /** Snapshot of all layers ordered bottom -> top. */
+    layers(): IziToastModalLayer[];
+    /** Live focusable controls inside a layer (defaults to the top layer). */
+    getFocusable(layer?: IziToastModalLayer): HTMLElement[];
+    has(ref: number | string): boolean;
+    register(layer: IziToastModalLayer): IziToastModalLayer;
+    beginClose(ref: number | string): void;
+    release(ref: number | string): IziToastModalLayer | null;
+    reset(): void;
+}
+
 export interface IziToast {
     /**
     * Sets default values.
@@ -346,6 +379,11 @@ export interface IziToast {
      * @param settings Settings for this toast.
      */
     question(settings: IziToastSettings): void;
+    /**
+     * The modal layer stack coordinating overlay toasts (shared mask, Escape,
+     * backdrop click, Tab focus trap and focus restoration).
+     */
+    modalStack: IziToastModalStack;
 }
 
 declare const iziToast: IziToast;

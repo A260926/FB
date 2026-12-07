@@ -22,7 +22,10 @@
   left: 0;
   right: 0;
   bottom: -100px;
-  z-index: 997;
+  z-index: 99998;
+}
+.iziToast-overlay.iziToast-overlay-stack {
+  pointer-events: auto;
 }
 .iziToast {
   display: inline-block;
@@ -107,6 +110,16 @@
 }
 .iziToast > .iziToast-close:hover {
   opacity: 1;
+}
+.iziToast > .iziToast-close:focus-visible {
+  outline: 2px solid rgba(0, 0, 0, 0.55);
+  outline-offset: -2px;
+  opacity: 1;
+}
+.iziToast .iziToast-buttons > button:disabled,
+.iziToast .iziToast-inputs button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 .iziToast > .iziToast-body {
   position: relative;

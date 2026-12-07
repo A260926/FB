@@ -1,0 +1,10 @@
+{
+  "name": "runtime-baseline-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local real-DOM test tooling (jsdom + esbuild) for iziToast modal stack tests",
+  "dependencies": {
+    "esbuild": "^0.21.5",
+    "jsdom": "^24.1.0"
+  }
+}

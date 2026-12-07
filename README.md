@@ -32,6 +32,45 @@ yarn build
 ```
 ___
 
+#### Modal layers (overlay toasts)
+
+Toasts created with `overlay: true` join an explicit modal layer stack. The
+stack coordinates the shared mask, `Escape`, backdrop clicks and focus
+restoration against the **topmost layer that is still alive**:
+
+- Closing a lower layer while a top layer is open never removes the top mask.
+- `Escape` and backdrop clicks only act on the top layer's `closeOnEscape` /
+  `overlayClose` settings.
+- `Tab` / `Shift+Tab` cycle inside the top toast's live focusable controls;
+  disabled controls and buttons added after opening are included.
+- Focus is restored to the element that opened the layer; if that node was
+  removed (or is otherwise unusable), the stack walks the focus trail and
+  falls back to the first remaining focusable element, then `body`.
+- Repeated `hide()` calls during the exit animation are idempotent:
+  `onClosing` / `onClosed` and the `iziToast-closing` / `iziToast-closed`
+  events fire once, and the layer is released from the stack after the
+  animation timers finish.
+- Toasts without `overlay` remain ordinary non-modal notifications and keep
+  showing in parallel.
+
+The stack is introspectable at runtime via `iziToast.modalStack`
+(`depth()`, `top()`, `layers()`, `getFocusable()`).
+
+#### Testing
+
+The interaction guarantees above are covered by real-DOM (jsdom) tests that
+dispatch genuine `click` / `KeyboardEvent` / `MouseEvent` events and assert
+focus, DOM and callback state:
+
+```
+npm test            # baseline smoke + test/modal-stack.cjs
+npm run test:modal  # modal stack suite only
+```
+
+The suite writes a machine-readable report to `modal-stack.evidence.json`.
+The jsdom/esbuild tooling lives under `.runtime-baseline-tools/`.
+___
+
 
 
 #### [NPM](https://www.npmjs.com/package/izitoast)

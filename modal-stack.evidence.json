@@ -1,0 +1,518 @@
+{
+  "suite": "iziToast modal-stack real-DOM tests",
+  "entry": "dist/js/iziToast.js",
+  "generatedAt": "2026-12-07T17:26:43.678Z",
+  "total": 9,
+  "passed": 9,
+  "failed": 0,
+  "results": [
+    {
+      "name": "S1 背景恢复: modal confirm owns mask/click/Esc/focus and restores business dialog",
+      "status": "passed",
+      "ms": 1601,
+      "checks": [
+        {
+          "label": "business trigger starts focused",
+          "pass": true,
+          "detail": "biz-trigger"
+        },
+        {
+          "label": "exactly one stack overlay exists",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "overlay carries stack marker",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "overlay uses top layer color",
+          "pass": true,
+          "detail": "rgba(0, 0, 0, 0.55)"
+        },
+        {
+          "label": "focus landed on Confirm button",
+          "pass": true,
+          "detail": "Confirm"
+        },
+        {
+          "label": "business dialog still present while modal open",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "business mask still present",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "onClosed fired exactly once",
+          "pass": true,
+          "detail": "count=1"
+        },
+        {
+          "label": "iziToast-closing dispatched exactly once",
+          "pass": true,
+          "detail": "events=1"
+        },
+        {
+          "label": "stack depth released to 0",
+          "pass": true,
+          "detail": "depth=0"
+        },
+        {
+          "label": "children record released",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "label": "focus restored to business trigger",
+          "pass": true,
+          "detail": "active=biz-trigger"
+        },
+        {
+          "label": "business backdrop click works again after izi closes",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "business dialog hidden by its own handler",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "business Escape works after stack drained",
+          "pass": true,
+          "detail": null
+        }
+      ]
+    },
+    {
+      "name": "S2 嵌套关闭顺序: 先关下层不移走顶层遮罩; 顶层退出焦点回退到存活锚点",
+      "status": "passed",
+      "ms": 2874,
+      "checks": [
+        {
+          "label": "stack depth is 1 after A",
+          "pass": true,
+          "detail": "depth=1"
+        },
+        {
+          "label": "one shared mask for the whole stack",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "top layer is B",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus inside top B after open",
+          "pass": true,
+          "detail": "active=B OK"
+        },
+        {
+          "label": "found Close A button",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "A onClosed exactly once despite repeated hide",
+          "pass": true,
+          "detail": "countA=1"
+        },
+        {
+          "label": "A closing event exactly once",
+          "pass": true,
+          "detail": "closingA=1"
+        },
+        {
+          "label": "top mask element is the SAME element after lower close",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "top overlay still present",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "top toast B still alive",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "stack depth is 1 with B on top",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus handed to surviving top B",
+          "pass": true,
+          "detail": "active=B OK"
+        },
+        {
+          "label": "B onClosed exactly once",
+          "pass": true,
+          "detail": "countB=1"
+        },
+        {
+          "label": "stack fully released",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus did not return to removed A button",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus fell back to live business trigger",
+          "pass": true,
+          "detail": "active=biz-trigger"
+        },
+        {
+          "label": "business dialog still visible in background",
+          "pass": true,
+          "detail": null
+        }
+      ]
+    },
+    {
+      "name": "S3 焦点退路: 原触发按钮被删除后关闭弹层不抛错且焦点落在存活元素",
+      "status": "passed",
+      "ms": 1214,
+      "checks": [
+        {
+          "label": "launcher focused initially",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "original focus node removed from DOM",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "onClosed once",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "active element is connected after fallback",
+          "pass": true,
+          "detail": "active=safety-button"
+        },
+        {
+          "label": "focus did not go to the deleted launcher",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus landed on surviving safety button",
+          "pass": true,
+          "detail": "active=safety-button"
+        }
+      ]
+    },
+    {
+      "name": "S3b 焦点退路: 页面无其他可聚焦元素时安全回退到 body",
+      "status": "passed",
+      "ms": 1215,
+      "checks": [
+        {
+          "label": "active element is body (safe fallback)",
+          "pass": true,
+          "detail": "active=BODY"
+        },
+        {
+          "label": "stack empty",
+          "pass": true,
+          "detail": null
+        }
+      ]
+    },
+    {
+      "name": "S4 Tab 陷阱: 循环限定在当前模态; 跳过禁用按钮; 纳入动态按钮; Shift+Tab 反向环绕",
+      "status": "passed",
+      "ms": 1250,
+      "checks": [
+        {
+          "label": "disabled Two excluded",
+          "pass": true,
+          "detail": "[\"One\",\"Three\",\"#dyn-button\"]"
+        },
+        {
+          "label": "dynamic enabled button included",
+          "pass": true,
+          "detail": "[\"One\",\"Three\",\"#dyn-button\"]"
+        },
+        {
+          "label": "dynamic disabled button excluded",
+          "pass": true,
+          "detail": "[\"One\",\"Three\",\"#dyn-button\"]"
+        },
+        {
+          "label": "outside button not in modal list",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "start at One",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Tab default prevented",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Tab 1 skips disabled Two -> focus is Three",
+          "pass": true,
+          "detail": "actual=Three"
+        },
+        {
+          "label": "Tab 1 skips disabled Two focus stays inside modal",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Tab 2 reaches dynamically added button -> focus is Dynamic",
+          "pass": true,
+          "detail": "actual=Dynamic"
+        },
+        {
+          "label": "Tab 2 reaches dynamically added button focus stays inside modal",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Tab 3 wraps to first (One) -> focus is One",
+          "pass": true,
+          "detail": "actual=One"
+        },
+        {
+          "label": "Tab 3 wraps to first (One) focus stays inside modal",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Shift+Tab default prevented",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Shift+Tab wraps backwards to last enabled -> focus is Dynamic",
+          "pass": true,
+          "detail": "actual=Dynamic"
+        },
+        {
+          "label": "Shift+Tab wraps backwards to last enabled focus stays inside modal",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Shift+Tab skips disabled Two backwards -> focus is Three",
+          "pass": true,
+          "detail": "actual=Three"
+        },
+        {
+          "label": "Shift+Tab skips disabled Two backwards focus stays inside modal",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus guard redirects escaped focus into modal synchronously",
+          "pass": true,
+          "detail": "active=One"
+        },
+        {
+          "label": "focus stays inside modal after guard",
+          "pass": true,
+          "detail": "active=One"
+        }
+      ]
+    },
+    {
+      "name": "S5 非模态通知并行显示且不进入模态 Tab 作用域",
+      "status": "passed",
+      "ms": 2470,
+      "checks": [
+        {
+          "label": "modal and non-modal toast coexist",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "only the modal has an overlay",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "non-modal toast is not a stack layer",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "modal focus scope contains only modal button",
+          "pass": true,
+          "detail": "[\"Modal OK\"]"
+        },
+        {
+          "label": "Tab from modal stays within modal",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Tab does not reach non-modal note button",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "non-modal notification survives modal close",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "stack empty after modal close",
+          "pass": true,
+          "detail": null
+        }
+      ]
+    },
+    {
+      "name": "S6 回调中打开/关闭其他 toast; 动画期重复 hide 不重复 onClosed 且资源释放",
+      "status": "passed",
+      "ms": 2418,
+      "checks": [
+        {
+          "label": "P onClosed once",
+          "pass": true,
+          "detail": "pCount=1"
+        },
+        {
+          "label": "P closing event once",
+          "pass": true,
+          "detail": "pClosing=1"
+        },
+        {
+          "label": "Q and the shared mask survived P close",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "stack top is Q",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Q onClosed once",
+          "pass": true,
+          "detail": "qCount=1"
+        },
+        {
+          "label": "stack drained and children released",
+          "pass": true,
+          "detail": null
+        }
+      ]
+    },
+    {
+      "name": "S7 destroy 释放栈与监听; 重建后 Tab/Escape 仍由唯一顶层负责",
+      "status": "passed",
+      "ms": 1424,
+      "checks": [
+        {
+          "label": "two layers registered",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "destroy removes overlays",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "destroy removes toasts",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "stack reset",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "children reset",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Tab after destroy cycles within new modal",
+          "pass": true,
+          "detail": "C Two"
+        },
+        {
+          "label": "Tab wraps to first after destroy",
+          "pass": true,
+          "detail": "C One"
+        },
+        {
+          "label": "Escape closed rebuilt modal (closed event once)",
+          "pass": true,
+          "detail": "closed=1"
+        },
+        {
+          "label": "stack drained after Escape",
+          "pass": true,
+          "detail": null
+        }
+      ]
+    },
+    {
+      "name": "S8 无控件模态: 焦点锚定容器且 Tab 不外逃; 背景关闭后恢复触发按钮",
+      "status": "passed",
+      "ms": 1208,
+      "checks": [
+        {
+          "label": "focus anchored inside modal container",
+          "pass": true,
+          "detail": "active=s8-modal"
+        },
+        {
+          "label": "modal container has tabindex=-1 focus anchor",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "live focusable list is empty",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "Tab is prevented when there are no controls",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus remains inside modal after Tab",
+          "pass": true,
+          "detail": null
+        },
+        {
+          "label": "focus restored to launcher",
+          "pass": true,
+          "detail": "active=s8-launch"
+        },
+        {
+          "label": "stack empty",
+          "pass": true,
+          "detail": null
+        }
+      ]
+    }
+  ]
+}
