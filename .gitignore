@@ -1,0 +1,8 @@
+/task_support/output/
+*.test
+!.gitignore
+!testdata/
+!testdata/**
+!internal/
+!internal/**
+!README.local.md

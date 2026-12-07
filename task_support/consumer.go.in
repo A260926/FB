@@ -1,0 +1,54 @@
+// Fixed API consumer. This checks the requested behavior and supplies no implementation.
+package main
+import (
+ "bytes"
+ "errors"
+ "fmt"
+ "io"
+ "github.com/ulikunitz/xz"
+ "github.com/ulikunitz/xz/lzma"
+ "github.com/ulikunitz/xz/devcheck/fixture"
+)
+func require(ok bool,msg string) {if !ok {panic(msg)}}
+func budget(err error,resource string,limit,used,requested uint64) {
+ var b *lzma.BudgetError
+ require(errors.As(err,&b),fmt.Sprintf("want budget error, got %v",err))
+ require(b.Resource==resource&&b.Limit==limit&&b.Used==used&&b.Requested==requested,fmt.Sprintf("budget details %+v",b))
+}
+func sticky(r io.Reader,src *fixture.CountingReader,err error) {before:=src.Bytes;for i:=0;i<3;i++ {n,e:=r.Read(make([]byte,7));require(n==0&&e==err&&src.Bytes==before,"rejection is not sticky")}}
+func rawChecks() {
+ data:=fixture.PlainRaw("ABCDEFGH","IJKLMNOP")
+ for _,tc:=range []struct{output,chunks uint64;resource string;limit uint64}{{8,0,"output",8},{32,1,"chunks",1}} {
+  src:=&fixture.CountingReader{Reader:fixture.ShortReader{Reader:bytes.NewReader(data),Max:1}}
+  r,e:=(lzma.Reader2Config{DictCap:4096,MaxOutputSize:tc.output,MaxChunks:tc.chunks}).NewReader2(src);require(e==nil,"raw constructor")
+  p,e:=io.ReadAll(r);require(string(p)=="ABCDEFGH","reject whole second raw chunk")
+  used,request:=uint64(8),uint64(8);if tc.resource=="chunks" {used=1;request=1};budget(e,tc.resource,tc.limit,used,request)
+  require(src.Bytes==14,fmt.Sprintf("payload consumed before rejection: %d",src.Bytes));sticky(r,src,e)
+ }
+ r,e:=(lzma.Reader2Config{DictCap:4096,MaxOutputSize:16,MaxChunks:2}).NewReader2(bytes.NewReader(data));require(e==nil,"exact raw ctor");p,e:=io.ReadAll(r);require(e==nil&&string(p)=="ABCDEFGHIJKLMNOP","exact raw/EOS")
+ compressed:=fixture.CompressedRaw(bytes.Repeat([]byte("Q"),262144));header,declared:=fixture.FirstDeclaration(compressed)
+ src:=&fixture.CountingReader{Reader:bytes.NewReader(compressed)}
+ limited,e:=(lzma.Reader2Config{DictCap:4096,MaxOutputSize:1024}).NewReader2(src);require(e==nil&&limited!=nil,"first chunk error belongs to Read")
+ p,e=io.ReadAll(limited);require(len(p)==0,"initial compressed chunk leaked");budget(e,"output",1024,0,uint64(declared));require(src.Bytes==header,"decoder consumed compressed payload");sticky(limited,src,e)
+ // A later dictionary reset does not create another allowance.
+ one:=fixture.CompressedRaw(bytes.Repeat([]byte("A"),1024));two:=fixture.CompressedRaw(bytes.Repeat([]byte("B"),1024));mixed:=append(append([]byte{},one[:len(one)-1]...),two...)
+ reset,e:=(lzma.Reader2Config{DictCap:4096,MaxOutputSize:1024}).NewReader2(bytes.NewReader(mixed));require(e==nil,"reset ctor");p,e=io.ReadAll(reset);require(bytes.Equal(p,bytes.Repeat([]byte("A"),1024)),"reset prefix");budget(e,"output",1024,1024,1024)
+}
+func containerChecks() {
+ a,b:=[]byte("ABCDEFGH"),[]byte("IJKLMNOP")
+ for _,data:=range [][]byte{fixture.Container(append(append([]byte{},a...),b...),8),fixture.JoinStreams(fixture.Container(a,0),fixture.Container(b,0))} {
+  cfg:=xz.ReaderConfig{DictCap:4096,MaxOutputSize:16,MaxChunks:2}
+  exact,e:=cfg.NewReader(fixture.ShortReader{Reader:bytes.NewReader(data),Max:1});require(e==nil,"exact xz ctor");p,e:=io.ReadAll(exact);require(e==nil&&string(p)=="ABCDEFGHIJKLMNOP","exact xz output must keep integrity")
+  for _,tc:=range []struct{output,chunks uint64;resource string;limit,used,requested uint64}{{8,0,"output",8,8,8},{16,1,"chunks",1,1,1}} {
+   src:=&fixture.CountingReader{Reader:fixture.ShortReader{Reader:bytes.NewReader(data),Max:1}}
+   r,e:=(xz.ReaderConfig{DictCap:4096,MaxOutputSize:tc.output,MaxChunks:tc.chunks}).NewReader(src);require(e==nil,"xz ctor")
+   p,e:=io.ReadAll(r);require(string(p)=="ABCDEFGH","cross-container allowance refreshed or prefix lost");budget(e,tc.resource,tc.limit,tc.used,tc.requested);sticky(r,src,e)
+  }
+ }
+ cfg:=xz.ReaderConfig{DictCap:4096,MaxOutputSize:8,MaxChunks:1};valid:=fixture.Container(a,0)
+ for i:=0;i<2;i++ {r,e:=cfg.NewReader(bytes.NewReader(valid));require(e==nil,"independent ctor");p,e:=io.ReadAll(r);require(e==nil&&bytes.Equal(p,a),"configuration shared counters")}
+ broken:=append([]byte{},valid...);broken[len(broken)-1]^=1;r,e:=cfg.NewReader(bytes.NewReader(broken));require(e==nil,"integrity ctor");_,e=io.ReadAll(r);require(e!=nil,"lost integrity check");var be *lzma.BudgetError;require(!errors.As(e,&be),"integrity became budget error")
+ invalid:=fixture.PlainRaw("ABCDEFGH");invalid[0]=2
+ bad,e:=(lzma.Reader2Config{DictCap:4096,MaxOutputSize:1}).NewReader2(bytes.NewReader(invalid));require(e==nil,"state ctor");_,e=io.ReadAll(bad);require(e!=nil&&!errors.As(e,&be),"illegal initial chunk must precede budget")
+}
+func main(){rawChecks();containerChecks();fmt.Println("XZ_BUDGET_CONSUMER_OK raw compressed reset blocks streams exact sticky independent integrity")}
