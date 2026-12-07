@@ -1,0 +1,4 @@
+
+# Pinned runtime dependencies are seed inputs, not build caches.
+!node_modules/
+!node_modules/**
