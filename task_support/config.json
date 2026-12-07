@@ -1,0 +1,5 @@
+{
+  "target": "checks/linked-imports.mjs",
+  "groups": ["linking", "initialization", "lifecycle"],
+  "nodeArgs": []
+}

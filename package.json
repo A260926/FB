@@ -1,0 +1,10 @@
+{
+  "name": "nunjucks-async-macros-workspace",
+  "private": true,
+  "version": "0.0.0",
+  "main": "index.js",
+  "license": "BSD-2-Clause",
+  "engines": {
+    "node": ">=18"
+  }
+}
