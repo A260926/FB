@@ -1,0 +1,12 @@
+{
+  "target": "tests/range-upload.cjs",
+  "example": "examples/range-upload.cjs",
+  "baseline": "tests/baseline.cjs",
+  "groups": [
+    "restore",
+    "overlap",
+    "retry",
+    "lifecycle",
+    "compat"
+  ]
+}
