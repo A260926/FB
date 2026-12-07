@@ -232,6 +232,7 @@ type Client struct {
 	isMethodGetAllowPayload    bool
 	isMethodDeleteAllowPayload bool
 	timeout                    time.Duration
+	totalTimeout               time.Duration
 	retryCount                 int
 	retryWaitTime              time.Duration
 	retryMaxWaitTime           time.Duration
@@ -753,6 +754,7 @@ func (c *Client) R() *Request {
 		Cookies:                      make([]*http.Cookie, 0),
 		PathParams:                   make(map[string]string),
 		Timeout:                      c.timeout,
+		TotalTimeout:                 c.totalTimeout,
 		IsDebug:                      c.debug,
 		IsTrace:                      c.isTrace,
 		IsResponseSaveToFile:         c.isResponseSaveToFile,
@@ -1324,6 +1326,38 @@ func (c *Client) SetTimeout(timeout time.Duration) *Client {
 	c.lock.Lock()
 	defer c.lock.Unlock()
 	c.timeout = timeout
+	return c
+}
+
+// TotalTimeout method returns the total timeout duration set on the client.
+//
+// See [Client.SetTotalTimeout].
+func (c *Client) TotalTimeout() time.Duration {
+	c.lock.RLock()
+	defer c.lock.RUnlock()
+	return c.totalTimeout
+}
+
+// SetTotalTimeout method sets the total time budget for a request raised by
+// the client. The budget starts when [Request.Execute] is entered and covers
+// every attempt, retry wait, and the final response body read. It is
+// distinct from [Client.SetTimeout], which limits a single send and its
+// response body read.
+//
+//	client.SetTotalTimeout(5 * time.Second)
+//
+// It can be overridden at the request level. See [Request.SetTotalTimeout].
+// A zero value disables the total budget, preserving the previous behavior.
+//
+// NOTE:
+//   - Resty uses [context.WithTimeout] on the request, it does not use
+//     [http.Client.Timeout].
+//   - A caller-provided context deadline or cancellation always takes
+//     precedence when it is earlier.
+func (c *Client) SetTotalTimeout(totalTimeout time.Duration) *Client {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+	c.totalTimeout = totalTimeout
 	return c
 }
 

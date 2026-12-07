@@ -68,6 +68,7 @@ type Request struct {
 	IsDone                       bool
 	IsResponseSaveToFile         bool
 	Timeout                      time.Duration
+	TotalTimeout                 time.Duration
 	HeaderAuthorizationKey       string
 	RetryCount                   int
 	RetryWaitTime                time.Duration
@@ -92,6 +93,8 @@ type Request struct {
 	jsonEscapeHTML         bool
 	ctx                    context.Context
 	ctxCancelFunc          context.CancelFunc
+	totalCtx               context.Context
+	totalCancelFunc        context.CancelFunc
 	values                 map[string]any
 	client                 *Client
 	bodyBuf                *bytes.Buffer
@@ -1072,6 +1075,32 @@ func (r *Request) SetTimeout(timeout time.Duration) *Request {
 	return r
 }
 
+// SetTotalTimeout method sets the total time budget for the current request.
+// The budget starts when [Request.Execute] is entered and covers every
+// attempt, retry wait, and the final response body read. It is distinct from
+// [Request.SetTimeout], which limits a single send and its response body read.
+//
+//	client.R().SetTotalTimeout(5 * time.Second)
+//
+// It overrides the total timeout set at the client instance level, see
+// [Client.SetTotalTimeout]. A zero value disables the total budget and
+// preserves the previous behavior.
+//
+// A caller-provided context deadline or cancellation always takes precedence
+// when it is earlier. Each attempt is bounded by both its own
+// [Request.SetTimeout] and the remaining total budget.
+//
+// NOTE:
+//   - Resty uses [context.WithTimeout] on the request, it does not use
+//     [http.Client.Timeout].
+//   - When [Request.SetResponseDoNotParse] is enabled, the returned
+//     [Response.Body] remains governed by the total budget and can be read
+//     until it is exhausted or the budget expires.
+func (r *Request) SetTotalTimeout(totalTimeout time.Duration) *Request {
+	r.TotalTimeout = totalTimeout
+	return r
+}
+
 // SetLogger method sets the [Logger] used for request and response logging.
 // By default, requests and responses inherit their logger from the client.
 //
@@ -1505,6 +1534,23 @@ func (r *Request) Execute(method, url string) (res *Response, err error) {
 
 	r.Method = method
 
+	// The total budget starts when Execute is entered. It is derived from the
+	// caller's context so an earlier caller deadline or cancellation always
+	// wins. A zero value leaves the previous behavior untouched.
+	r.totalCtx, r.totalCancelFunc = nil, nil
+	if r.TotalTimeout > 0 {
+		r.totalCtx, r.totalCancelFunc = context.WithTimeout(r.Context(), r.TotalTimeout)
+		// Release the budget's timer on every exit unless the returned,
+		// caller-owned body took ownership of it (do-not-parse responses). The
+		// reader releases it on EOF or Close. Deferred so a panic cannot leak it.
+		defer func() {
+			if r.totalCancelFunc != nil {
+				r.totalCancelFunc()
+				r.totalCancelFunc, r.totalCtx = nil, nil
+			}
+		}()
+	}
+
 	if r.RetryCount < 0 {
 		r.RetryCount = 0 // default behavior is no retry
 	}
@@ -1532,6 +1578,13 @@ func (r *Request) Execute(method, url string) (res *Response, err error) {
 	isInvalidRequestErr := false
 	// first attempt + retry count = total attempts
 	for i := 0; i <= r.RetryCount; i++ {
+		// Never enter another attempt once the total budget has expired. The
+		// first attempt is always attempted so a caller-supplied deadline
+		// behaves as before.
+		if i > 0 && r.totalCtx != nil && r.totalCtx.Err() != nil {
+			err = wrapErrors(r.totalCtx.Err(), err)
+			break
+		}
 		r.Attempt++
 		err = nil
 		r.URL = url
@@ -1550,11 +1603,19 @@ func (r *Request) Execute(method, url string) (res *Response, err error) {
 			// The per-attempt timeout context cancel func is owned and
 			// released by Client.execute (on transport error, or when the
 			// response body is closed), so there is nothing to cancel here.
-			if r.Context().Err() != nil {
+			// The caller's context always takes precedence. Otherwise the
+			// total budget is reported once it has expired.
+			if ctxErr := r.Context().Err(); ctxErr != nil {
 				if !errors.Is(err, context.DeadlineExceeded) {
-					err = wrapErrors(r.Context().Err(), err)
-					break
+					err = wrapErrors(ctxErr, err)
 				}
+				break
+			}
+			if r.totalCtx != nil && r.totalCtx.Err() != nil {
+				if !errors.Is(err, context.DeadlineExceeded) {
+					err = wrapErrors(r.totalCtx.Err(), err)
+				}
+				break
 			}
 		}
 
@@ -1610,13 +1671,46 @@ func (r *Request) Execute(method, url string) (res *Response, err error) {
 				break
 			}
 
+			// The wait must not extend the total budget. A Retry-After header or
+			// a custom backoff cannot grant fresh time: the delay is capped to
+			// whatever remains, and the loop refuses to start another attempt
+			// once the budget is exhausted.
+			waitCtx := r.Context()
+			waitExhaustsBudget := false
+			if r.totalCtx != nil {
+				waitCtx = r.totalCtx
+				if deadline, ok := r.totalCtx.Deadline(); ok {
+					remaining := time.Until(deadline)
+					if remaining <= 0 {
+						isCtxDone = true
+						err = wrapErrors(context.DeadlineExceeded, err)
+					} else if waitDuration > remaining {
+						waitDuration = remaining
+						waitExhaustsBudget = true
+					}
+				}
+			}
+			if isCtxDone {
+				break
+			}
+
 			timer := time.NewTimer(waitDuration)
 			select {
-			case <-r.Context().Done():
+			case <-waitCtx.Done():
 				isCtxDone = true
-				err = wrapErrors(r.Context().Err(), err)
-				break
+				ctxErr := waitCtx.Err()
+				if errors.Is(ctxErr, context.DeadlineExceeded) {
+					ctxErr = context.DeadlineExceeded
+				}
+				err = wrapErrors(ctxErr, err)
 			case <-timer.C:
+				// The capped delay consumed the entire remaining budget; the
+				// deadline and timer can fire in either order, so decide
+				// deterministically rather than racing them.
+				if waitExhaustsBudget {
+					isCtxDone = true
+					err = wrapErrors(context.DeadlineExceeded, err)
+				}
 			}
 			timer.Stop()
 			if isCtxDone {
@@ -1629,6 +1723,18 @@ func (r *Request) Execute(method, url string) (res *Response, err error) {
 		for _, mf := range r.multipartFields {
 			mf.close()
 		}
+	}
+
+	// A do-not-parse response leaves the body to the caller. If the final
+	// response has one, hand the total budget over to the body reader: it is
+	// released on EOF or Close, not when Execute returns. Intermediate retry
+	// responses were drained and closed above, so they never touch this budget.
+	// Save-to-file consumes and closes the body before reaching here, so there
+	// is nothing left to hand over in that case.
+	if res != nil && err == nil && res.Body != nil && r.IsResponseDoNotParse &&
+		!r.IsResponseSaveToFile && r.totalCancelFunc != nil {
+		res.Body = &totalBudgetReadCloser{r: res.Body, cancel: r.totalCancelFunc}
+		r.totalCancelFunc, r.totalCtx = nil, nil
 	}
 
 	r.IsDone = true
@@ -1735,6 +1841,10 @@ func (r *Request) Clone(ctx context.Context) *Request {
 	rr.multipartCancelFunc = nil
 	rr.multipartPipeWriter = nil
 	rr.ctxCancelFunc = nil
+	// TotalTimeout config is copied, but the running deadline and canceler
+	// belong to the originating Execute and must not leak into the clone.
+	rr.totalCtx = nil
+	rr.totalCancelFunc = nil
 
 	// copy bodyBuf
 	if r.bodyBuf != nil {
@@ -1952,15 +2062,31 @@ func (r *Request) isIdempotent() bool {
 }
 
 func (r *Request) withTimeout() *http.Request {
-	if _, found := r.Context().Deadline(); found {
+	// When no total budget is configured, keep the historical behavior
+	// untouched: an existing caller deadline wins over the per-attempt timeout.
+	if r.totalCtx == nil {
+		if _, found := r.Context().Deadline(); found {
+			return r.RawRequest
+		}
+		if r.Timeout > 0 {
+			ctx, ctxCancelFunc := context.WithTimeout(r.Context(), r.Timeout)
+			r.ctxCancelFunc = ctxCancelFunc
+			return r.RawRequest.WithContext(ctx)
+		}
 		return r.RawRequest
 	}
+
+	// The total budget is the outer bound for every attempt, so each attempt
+	// context is derived from it. A per-attempt timeout, when configured,
+	// adds an inner bound; the earliest deadline wins, and a previous
+	// attempt's canceler only affects its own child context.
+	ctx := r.totalCtx
 	if r.Timeout > 0 {
-		ctx, ctxCancelFunc := context.WithTimeout(r.Context(), r.Timeout)
+		var ctxCancelFunc context.CancelFunc
+		ctx, ctxCancelFunc = context.WithTimeout(ctx, r.Timeout)
 		r.ctxCancelFunc = ctxCancelFunc
-		return r.RawRequest.WithContext(ctx)
 	}
-	return r.RawRequest
+	return r.RawRequest.WithContext(ctx)
 }
 
 func jsonIndent(v []byte) []byte {

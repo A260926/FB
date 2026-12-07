@@ -462,6 +462,41 @@ func (c *cancelReadCloser) Close() error {
 	return err
 }
 
+// totalBudgetReadCloser wraps the final response body when a total time
+// budget is enabled and the caller consumes the body after Execute returns
+// (see [Request.SetResponseDoNotParse]). It releases the budget's timer once
+// the body reaches EOF or is closed.
+//
+// Intermediate retry responses are never wrapped with this type, so closing
+// them ends only that round and does not release the overall budget early.
+type totalBudgetReadCloser struct {
+	r      io.ReadCloser
+	cancel context.CancelFunc
+	once   sync.Once
+}
+
+func (c *totalBudgetReadCloser) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if err == io.EOF {
+		c.release()
+	}
+	return n, err
+}
+
+func (c *totalBudgetReadCloser) Close() error {
+	err := c.r.Close()
+	c.release()
+	return err
+}
+
+func (c *totalBudgetReadCloser) release() {
+	c.once.Do(func() {
+		if c.cancel != nil {
+			c.cancel()
+		}
+	})
+}
+
 var _ io.ReadCloser = (*nopReadCloser)(nil)
 
 type nopReadCloser struct {
