@@ -1,0 +1,11 @@
+{
+  "path": "sample.txt",
+  "head": "alpha\nstable\nbeta\ngamma\ndelta\n",
+  "index": "ALPHA\nstable\nbeta\ngamma\ndelta\n",
+  "worktree": "ALPHA\nstable\nbeta edited\ngamma\ndelta extra\n",
+  "mode": "100644",
+  "direction": "stage",
+  "selectedBlocks": [
+    0
+  ]
+}
