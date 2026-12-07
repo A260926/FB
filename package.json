@@ -1,0 +1,1 @@
+{"name":"offline-core-workspace","private":true,"scripts":{"build":"node task_support/build.cjs","baseline":"node task_support/build.cjs && node task_support/run.cjs baseline","demo":"node task_support/build.cjs && node task_support/run.cjs target"}}

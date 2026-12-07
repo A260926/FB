@@ -1,0 +1,1 @@
+{"baseline":{"file":"task_support/baseline.cjs","groups":["optimistic_commit","permanent_failure","dependency_gap"]},"target":{"file":"task_support/target.cjs","groups":["dependency_admission","cascade_compensation","reentrant_settlement"]}}
