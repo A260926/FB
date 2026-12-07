@@ -46,6 +46,9 @@ func DB(c *gin.Context) *client.Client {
 func setClient(c *gin.Context, newClient *client.Client) error {
 	currentClient := DB(c)
 	if currentClient != nil {
+		// End the transaction timeline before releasing the old connection:
+		// cancel any running step and roll back uncommitted changes.
+		DbTimelines.Terminate(timelineKey(c), "connection changed", true)
 		currentClient.Close()
 	}
 
@@ -297,6 +300,10 @@ func Disconnect(c *gin.Context) {
 		badRequest(c, errNotConnected)
 		return
 	}
+
+	// Terminate the transaction timeline (cancelling a running step and
+	// rolling back uncommitted changes) before releasing the connection.
+	DbTimelines.Terminate(timelineKey(c), "disconnected", true)
 
 	err := conn.Close()
 	if err != nil {

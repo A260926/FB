@@ -914,3 +914,74 @@
 .ace_autocomplete .ace_active-line {
   background: #eee !important;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Transaction Timeline */
+/* -------------------------------------------------------------------------- */
+
+#timeline_controls {
+  display: inline-block;
+  margin-left: 6px;
+}
+
+#timeline_controls .btn {
+  margin-right: 4px;
+}
+
+#timeline_bar {
+  padding: 6px 10px;
+  border-top: 1px solid #eee;
+  font-size: 12px;
+  line-height: 22px;
+  display: none;
+}
+
+#timeline_bar .timeline-status {
+  color: #777;
+  margin-right: 8px;
+  font-style: italic;
+}
+
+#timeline_bar .timeline-node {
+  display: inline-block;
+  padding: 1px 8px;
+  margin-right: 6px;
+  border-radius: 3px;
+  border: 1px solid #ddd;
+  background: #f7f7f7;
+  color: #555;
+  cursor: default;
+}
+
+#timeline_bar .timeline-node-ok {
+  border-color: #4cae4c;
+  background: #eaf6ea;
+  color: #2d6a2d;
+  cursor: pointer;
+}
+
+#timeline_bar .timeline-node-running {
+  border-color: #2e6da4;
+  background: #e8f1fa;
+  color: #2e6da4;
+}
+
+#timeline_bar .timeline-node-error,
+#timeline_bar .timeline-node-canceled {
+  border-color: #d43f3a;
+  background: #fbeeee;
+  color: #a94442;
+}
+
+#timeline_bar .timeline-node-invalid {
+  color: #aaa;
+  border-color: #eee;
+  background: #fafafa;
+  text-decoration: line-through;
+}
+
+#timeline_bar .timeline-node-rollback {
+  margin-left: 6px;
+  color: #2e6da4;
+  cursor: pointer;
+}

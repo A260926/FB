@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -445,12 +446,20 @@ func (client *Client) context() (context.Context, context.CancelFunc) {
 	return context.Background(), func() {}
 }
 
-func (client *Client) exec(query string, args ...interface{}) (*Result, error) {
-	ctx, cancel := client.context()
+// queryRunner is implemented by both *sqlx.DB and *sqlx.Tx, which lets the
+// same query code run on the connection pool or on a dedicated transaction
+// handle (used by transaction timelines).
+type queryRunner interface {
+	QueryxContext(ctx context.Context, query string, args ...interface{}) (*sqlx.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+}
+
+func (client *Client) execOn(runner queryRunner, ctxFn func() (context.Context, context.CancelFunc), query string, args ...interface{}) (*Result, error) {
+	ctx, cancel := ctxFn()
 	defer cancel()
 
 	queryStart := time.Now()
-	res, err := client.db.ExecContext(ctx, query, args...)
+	res, err := runner.ExecContext(ctx, query, args...)
 	queryFinish := time.Now()
 	if err != nil {
 		return nil, err
@@ -483,11 +492,6 @@ func (client *Client) query(query string, args ...interface{}) (*Result, error) 
 		return nil, nil
 	}
 
-	// Update the last usage time
-	defer func() {
-		client.lastQueryTime = time.Now().UTC()
-	}()
-
 	// We're going to force-set transaction mode on every query.
 	// This is needed so that default mode could not be changed by user.
 	if command.Opts.ReadOnly || client.readonly {
@@ -499,18 +503,30 @@ func (client *Client) query(query string, args ...interface{}) (*Result, error) 
 		}
 	}
 
+	return client.queryOn(client.db, client.context, query, args...)
+}
+
+// queryOn executes the query using the given runner (connection pool or
+// transaction handle) and context factory. It powers both regular pooled
+// queries and transaction timeline steps.
+func (client *Client) queryOn(runner queryRunner, ctxFn func() (context.Context, context.CancelFunc), query string, args ...interface{}) (*Result, error) {
+	// Update the last usage time
+	defer func() {
+		client.lastQueryTime = time.Now().UTC()
+	}()
+
 	action := strings.ToLower(strings.Split(query, " ")[0])
 	hasReturnValues := strings.Contains(strings.ToLower(query), " returning ")
 
 	if (action == "update" || action == "delete") && !hasReturnValues {
-		return client.exec(query, args...)
+		return client.execOn(runner, ctxFn, query, args...)
 	}
 
-	ctx, cancel := client.context()
+	ctx, cancel := ctxFn()
 	defer cancel()
 
 	queryStart := time.Now()
-	rows, err := client.db.QueryxContext(ctx, query, args...)
+	rows, err := runner.QueryxContext(ctx, query, args...)
 	queryFinish := time.Now()
 	if err != nil {
 		if command.Opts.Debug {

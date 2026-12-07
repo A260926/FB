@@ -18,6 +18,7 @@
   <script type="text/javascript" src="static/js/utils.js"></script>
   <script type="text/javascript" src="static/js/bootstrap3-typeahead.min.js"></script>
   <script type="text/javascript" src="static/js/app.js"></script>
+  <script type="text/javascript" src="static/js/timeline.js"></script>
   <script type="text/javascript" src="static/js/base64.js"></script>
 </head>
 <body>
@@ -95,6 +96,13 @@
             </ul>
           </div>
           <div id="query_progress">Please wait, query is executing...</div>
+          <div id="timeline_controls">
+            <input type="button" id="timeline_begin" value="Begin Tx" class="btn btn-sm btn-default" title="Start a transaction timeline" />
+            <input type="button" id="timeline_run" value="Run Step" class="btn btn-sm btn-primary" title="Run the query as a timeline step" />
+            <input type="button" id="timeline_stop" value="Stop Step" class="btn btn-sm btn-danger" title="Stop the running step" />
+            <input type="button" id="timeline_commit" value="Commit" class="btn btn-sm btn-default" title="Commit the transaction" />
+            <input type="button" id="timeline_abort" value="Rollback All" class="btn btn-sm btn-default" title="Roll back the whole transaction" />
+          </div>
           <div class="pull-right">
             <span id="result-rows-count"></span>
             <input type="button" id="json" value="JSON" class="btn btn-sm btn-default" />
@@ -103,6 +111,7 @@
           </div>
         </div>
         <div id="input_resize_handler"></div>
+        <div id="timeline_bar"></div>
       </div>
       <div id="output">
         <div class="wrapper">

@@ -70,15 +70,23 @@ func (m *SessionManager) Add(id string, conn *client.Client) {
 
 func (m *SessionManager) Remove(id string) bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	conn, ok := m.sessions[id]
 	if ok {
-		conn.Close()
 		delete(m.sessions, id)
 	}
+	count := len(m.sessions)
+	m.mu.Unlock()
 
-	metrics.SetSessionsCount(len(m.sessions))
+	if ok {
+		// Terminate the session's transaction timeline (cancelling any
+		// running step and rolling back) before releasing the connection.
+		if DbTimelines != nil {
+			DbTimelines.Terminate(id, "session closed", true)
+		}
+		conn.Close()
+	}
+
+	metrics.SetSessionsCount(count)
 	return ok
 }
 
