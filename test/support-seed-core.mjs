@@ -1,0 +1,21 @@
+// Minimal baseline for existing upstream cache/emitter behavior only.
+import assert from 'node:assert/strict';
+import { get, assert as write, observe, getEntry } from '../src/cache.js';
+const model = {}, view = {}, seen = [];
+const value = (_, v) => v;
+write(model, 'label', 'A');
+const derived = () => get(model, 'label', value) + '!';
+assert.equal(get(view, 'summary', derived), 'A!');
+const stop = observe(view, 'summary', derived, (_, next) => seen.push(next));
+assert.deepEqual(seen, ['A!']);
+write(model, 'label', 'B');
+await Promise.resolve();
+assert.equal(get(view, 'summary', derived), 'B!');
+assert.deepEqual(seen, ['A!', 'B!']);
+assert.equal(getEntry(model, 'label').contexts.size, 1);
+write(model, 'label', 'C');
+stop();
+await Promise.resolve();
+assert.deepEqual(seen, ['A!', 'B!']);
+assert.equal(get(view, 'summary', derived), 'C!');
+console.log('CHECK_SEED_OK: cached reads, cross-object invalidation, observer delivery and queued cancellation');
