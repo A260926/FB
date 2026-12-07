@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>离线概率推理工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-title">
+      <h1>离线概率推理工作台</h1>
+      <p class="subtitle">因子相乘与变量消元 · 看清“边缘概率”与“联合分布”的区别</p>
+    </div>
+    <div class="topbar-actions">
+      <input id="model-name" class="name-input" type="text" aria-label="模型名称" placeholder="模型名称">
+      <button id="save-model" class="btn primary">保存模型</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="pane pane-left" aria-label="模型编辑">
+      <div class="pane-header">
+        <h2>1. 编辑网络</h2>
+        <div class="pane-header-actions">
+          <button id="add-variable" class="btn">+ 变量</button>
+          <button id="load-fixture" class="btn ghost">载入示例</button>
+        </div>
+      </div>
+      <div id="editor-status" class="editor-status" role="status"></div>
+      <div id="variable-list" class="variable-list"></div>
+      <div class="graph-panel">
+        <h3>有向图</h3>
+        <p class="hint">必须无环。箭头从父变量指向子变量。</p>
+        <div id="graph" class="graph"></div>
+      </div>
+    </section>
+
+    <section class="pane pane-right" aria-label="查询与推理">
+      <div class="pane-header">
+        <h2>2. 查询</h2>
+        <div class="pane-header-actions">
+          <label class="inline-field">
+            <span>maxFactorEntries</span>
+            <input id="max-factor-entries" type="number" min="1" step="1" value="64">
+          </label>
+          <button id="run-query" class="btn primary">运行推理</button>
+          <button id="save-query" class="btn">保存查询版本</button>
+        </div>
+      </div>
+
+      <div class="query-grid">
+        <div class="query-block">
+          <h3>联合查询变量</h3>
+          <p class="hint">联合表按所选顺序给出，最后一个变量变化最快。</p>
+          <div id="query-picker" class="check-list"></div>
+        </div>
+        <div class="query-block">
+          <h3>消元顺序</h3>
+          <p class="hint">必须恰好列出所有非查询变量各一次；证据变量若不在查询中也要出现。</p>
+          <ol id="elimination-order" class="order-list"></ol>
+          <div id="order-warning" class="warning"></div>
+        </div>
+      </div>
+
+      <div class="query-block">
+        <h3>证据</h3>
+        <p class="hint">硬观测固定到一个值；软似然给每个值一个非负权重，不要求和为 1。两者同存时先固定再乘该值权重。</p>
+        <div id="evidence-list" class="evidence-list"></div>
+      </div>
+
+      <div id="result-panel" class="result-panel"></div>
+      <div class="pane-header trace-header">
+        <h2>3. 推理轨迹</h2>
+        <span id="trace-count" class="badge"></span>
+      </div>
+      <div id="trace-list" class="trace-list"></div>
+    </section>
+
+    <aside class="pane pane-side" aria-label="版本与说明">
+      <section>
+        <div class="pane-header">
+          <h2>保存的模型</h2>
+          <button id="refresh-models" class="btn ghost small">刷新</button>
+        </div>
+        <div id="model-list" class="model-list"></div>
+      </section>
+      <section>
+        <div class="pane-header">
+          <h2>查询版本</h2>
+          <button id="refresh-queries" class="btn ghost small">刷新</button>
+        </div>
+        <div id="query-list" class="query-list"></div>
+      </section>
+      <section id="review-panel" class="review-panel"></section>
+      <section class="explainer">
+        <h2>为什么边缘概率不等于联合关系</h2>
+        <p id="marginal-note">
+          边缘分布只描述单个变量，丢掉了变量之间的依赖。把各变量的边缘概率相乘，
+          相当于假设它们独立；只有真正独立时，乘积才等于联合分布。
+        </p>
+        <p class="hint">运行一次多变量查询，工作台会把“联合表”与“边缘乘积”并排显示并标出最大偏差。</p>
+      </section>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
