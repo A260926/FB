@@ -1,0 +1,13 @@
+{
+  "name": "merge-browser-support",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "chai": "4.5.0",
+    "codemirror": "5.65.21",
+    "esbuild": "0.25.12",
+    "mocha": "9.2.2",
+    "playwright-core": "1.57.0",
+    "simple-mock": "0.8.0"
+  }
+}
