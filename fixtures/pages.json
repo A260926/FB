@@ -1,0 +1,14 @@
+{
+  "a": {
+    "title": "Page A",
+    "text": "Panel A"
+  },
+  "b": {
+    "title": "Page B",
+    "text": "Panel B"
+  },
+  "c": {
+    "title": "Page C",
+    "text": "Panel C"
+  }
+}

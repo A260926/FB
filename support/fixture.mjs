@@ -1,0 +1,3 @@
+export const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return{promise,resolve,reject};};
+export async function until(predicate){for(let n=0;n<150;n++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('State did not settle');}
+export function mountA(){history.replaceState(null,'','/a');document.title='Page A';document.body.insertAdjacentHTML('beforeend','<main data-barba="wrapper"><section data-barba="container" data-barba-namespace="a"><input value="a"><a href="/b">B</a></section></main>');return document.querySelector('[data-barba="container"]');}
