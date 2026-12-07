@@ -22,6 +22,7 @@ const (
 	placeholder = 12345
 )
 
+// Compile parses and compiles given input expression to bytecode program.
 func Compile(tree *parser.Tree, config *conf.Config) (program *Program, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -29,11 +30,18 @@ func Compile(tree *parser.Tree, config *conf.Config) (program *Program, err erro
 		}
 	}()
 
+	if config != nil {
+		if err := config.Validate(); err != nil {
+			return nil, err
+		}
+	}
+
 	c := &compiler{
 		config:         config,
 		locations:      make([]file.Location, 0),
 		constantsIndex: make(map[any]int),
 		functionsIndex: make(map[string]int),
+		suspendFuncIdx: make(map[string]int),
 		debugInfo:      make(map[string]string),
 	}
 
@@ -82,6 +90,7 @@ func Compile(tree *parser.Tree, config *conf.Config) (program *Program, err erro
 		c.debugInfo,
 		span,
 	)
+	program.SetSuspendFunctions(c.suspendFunctions)
 	return
 }
 
@@ -96,11 +105,15 @@ type compiler struct {
 	constantsIndex map[any]int
 	functions      []Function
 	functionsIndex map[string]int
-	debugInfo      map[string]string
-	nodes          []ast.Node
-	spans          []*Span
-	chains         [][]int
-	arguments      []int
+	// suspendFunctions is the table of SuspendFunction host calls, indexed
+	// by the argument of OpCallSuspend* opcodes.
+	suspendFunctions []builtin.SuspendFunc
+	suspendFuncIdx   map[string]int
+	debugInfo        map[string]string
+	nodes            []ast.Node
+	spans            []*Span
+	chains           [][]int
+	arguments        []int
 }
 
 type scope struct {
@@ -178,6 +191,10 @@ func (c *compiler) addVariable(name string) int {
 
 // emitFunction adds builtin.Function.Func to the program.functions and emits call opcode.
 func (c *compiler) emitFunction(fn *builtin.Function, argsLen int) {
+	if fn.Suspend != nil {
+		c.emitSuspendFunction(fn.Name, fn.Suspend, argsLen)
+		return
+	}
 	switch argsLen {
 	case 0:
 		c.emit(OpCall0, c.addFunction(fn.Name, fn.Func))
@@ -191,6 +208,42 @@ func (c *compiler) emitFunction(fn *builtin.Function, argsLen int) {
 		c.emit(OpLoadFunc, c.addFunction(fn.Name, fn.Func))
 		c.emit(OpCallN, argsLen)
 	}
+}
+
+// emitSuspendFunction adds a suspendable host function to the program's
+// suspend table and emits the matching suspend-aware call opcode. Unlike
+// ConstExpr folding, the host function is never invoked at compile time.
+func (c *compiler) emitSuspendFunction(name string, fn builtin.SuspendFunc, argsLen int) {
+	index := c.addSuspendFunction(name, fn)
+	switch argsLen {
+	case 0:
+		c.emit(OpCallSuspend0, index)
+	case 1:
+		c.emit(OpCallSuspend1, index)
+	case 2:
+		c.emit(OpCallSuspend2, index)
+	case 3:
+		c.emit(OpCallSuspend3, index)
+	default:
+		c.emit(OpLoadSuspendFunc, index)
+		c.emit(OpCallSuspendN, argsLen)
+	}
+}
+
+// addSuspendFunction adds a builtin.SuspendFunc to the program's suspend
+// function table and returns its index.
+func (c *compiler) addSuspendFunction(name string, fn builtin.SuspendFunc) int {
+	if fn == nil {
+		panic("suspend function is nil")
+	}
+	if p, ok := c.suspendFuncIdx[name]; ok {
+		return p
+	}
+	p := len(c.suspendFunctions)
+	c.suspendFunctions = append(c.suspendFunctions, fn)
+	c.suspendFuncIdx[name] = p
+	c.debugInfo[fmt.Sprintf("suspendFunc_%d", p)] = name
+	return p
 }
 
 // addFunction adds builtin.Function.Func to the program.functions and returns its index.

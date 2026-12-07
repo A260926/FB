@@ -140,6 +140,8 @@ program, err := expr.Compile(
 )
 ```
 
+[`SuspendFunction`](./suspend.md) registrations cannot be marked `ConstExpr`: a suspendable host may return a suspend marker that only a `Start`/`Resume` run can resolve, so compile-time evaluation is impossible. Combining `expr.SuspendFunction("name", ...)` with `expr.ConstExpr("name")` makes `expr.Compile` return a clear conflict error.
+
 ## Timezone
 
 By default, the timezone is set to `time.Local`. We can change the timezone via the [`Timezone`](https://pkg.go.dev/github.com/expr-lang/expr#Timezone) option.

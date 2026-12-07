@@ -102,6 +102,22 @@ func (c *Config) Check() {
 	}
 }
 
+// Validate reports configuration combinations that cannot be honored. In
+// particular, a suspendable host function must never be folded at compile
+// time: ConstExpr would invoke the host while compiling, before any suspend
+// run exists, which contradicts the explicit suspension contract.
+func (c *Config) Validate() error {
+	for name := range c.ConstFns {
+		if fn, ok := c.Functions[name]; ok && fn.Suspend != nil {
+			return fmt.Errorf(
+				"expr: ConstExpr(%q) conflicts with SuspendFunction(%q): suspendable host functions can return a suspend marker and are executed only by expr.Start/vm.NewSuspendRun, never at compile time; remove the ConstExpr option or register %q with expr.Function for synchronous evaluation",
+				name, name, name,
+			)
+		}
+	}
+	return nil
+}
+
 func (c *Config) IsOverridden(name string) bool {
 	if _, ok := c.Functions[name]; ok {
 		return true

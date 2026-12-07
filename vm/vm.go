@@ -3,6 +3,7 @@ package vm
 //go:generate sh -c "go run ./func_types > ./func_types[generated].go"
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -27,6 +28,13 @@ func Run(program *Program, env any) (any, error) {
 	vm := VM{}
 	return vm.Run(program, env)
 }
+
+// ErrSuspendUnsupported is returned by the synchronous Run entry points when
+// the program contains suspendable host functions. Such programs must be
+// driven with NewSuspendRun (or expr.Start); plain Run rejects them before
+// executing any host side effect, instead of blocking or treating the
+// suspend marker as a result.
+var ErrSuspendUnsupported = errors.New("expr: program uses suspendable functions; use expr.Start or vm.NewSuspendRun to run it")
 
 func Debug() *VM {
 	vm := &VM{
@@ -53,23 +61,31 @@ type VM struct {
 }
 
 func (vm *VM) Run(program *Program, env any) (_ any, err error) {
+	if program == nil {
+		return nil, fmt.Errorf("program is nil")
+	}
+	if program.HasSuspendFunctions() {
+		// Reject before touching the bytecode or any host function, so a
+		// suspend-capable program can never silently block or surface a
+		// suspend marker through the synchronous API.
+		return nil, ErrSuspendUnsupported
+	}
+	vm.reset(program)
 	defer func() {
 		if r := recover(); r != nil {
-			var location file.Location
-			if vm.ip-1 < len(program.locations) {
-				location = program.locations[vm.ip-1]
-			}
-			f := &file.Error{
-				Location: location,
-				Message:  fmt.Sprintf("%v", r),
-			}
-			if err, ok := r.(error); ok {
-				f.Wrap(err)
-			}
-			err = f.Bind(program.source)
+			err = vm.panicError(program, r)
 		}
 	}()
 
+	return vm.loop(program, env)
+}
+
+// reset initializes the VM state for one execution of program. It is called
+// once by Run and once by SuspendRun when a suspendable run starts; every
+// resume continues with the same Stack, Scopes, Variables, ip and memory
+// counter, so suspension preserves all operands, let bindings and loop
+// cursors and the memory budget accumulates across suspensions.
+func (vm *VM) reset(program *Program) {
 	if vm.Stack == nil {
 		vm.Stack = make([]any, 0, 2)
 	} else {
@@ -90,7 +106,31 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 	}
 	vm.memory = 0
 	vm.ip = 0
+}
 
+// panicError converts a panic recovered while executing program into the
+// location-bound *file.Error used by Run. A panic value implementing error
+// keeps its identity through errors.Is/As via file.Error.Unwrap.
+func (vm *VM) panicError(program *Program, r any) error {
+	var location file.Location
+	if vm.ip-1 < len(program.locations) {
+		location = program.locations[vm.ip-1]
+	}
+	f := &file.Error{
+		Location: location,
+		Message:  fmt.Sprintf("%v", r),
+	}
+	if err, ok := r.(error); ok {
+		f.Wrap(err)
+	}
+	return f.Bind(program.source)
+}
+
+// loop executes bytecode from vm.ip until the program completes. A suspend
+// call that returns a Suspend marker panics with a suspendSignal carrying
+// the pending state; SuspendRun recovers it and exposes a Continuation.
+// All other failures are panics converted by the caller.
+func (vm *VM) loop(program *Program, env any) (any, error) {
 	var fnArgsBuf []any
 
 	for vm.ip < len(program.Bytecode) {
@@ -500,6 +540,68 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 			vm.memGrow(mem)
 			vm.push(out)
 
+		case OpCallSuspend0:
+			out, susp, callErr := program.suspendFunctions[arg]()
+			if callErr != nil {
+				panic(callErr)
+			}
+			if susp != nil {
+				vm.suspend(program, susp)
+			}
+			vm.push(out)
+
+		case OpCallSuspend1:
+			var args []any
+			args, fnArgsBuf = vm.getArgsForFunc(fnArgsBuf, program, 1)
+			out, susp, callErr := program.suspendFunctions[arg](args...)
+			if callErr != nil {
+				panic(callErr)
+			}
+			if susp != nil {
+				vm.suspend(program, susp)
+			}
+			vm.push(out)
+
+		case OpCallSuspend2:
+			var args []any
+			args, fnArgsBuf = vm.getArgsForFunc(fnArgsBuf, program, 2)
+			out, susp, callErr := program.suspendFunctions[arg](args...)
+			if callErr != nil {
+				panic(callErr)
+			}
+			if susp != nil {
+				vm.suspend(program, susp)
+			}
+			vm.push(out)
+
+		case OpCallSuspend3:
+			var args []any
+			args, fnArgsBuf = vm.getArgsForFunc(fnArgsBuf, program, 3)
+			out, susp, callErr := program.suspendFunctions[arg](args...)
+			if callErr != nil {
+				panic(callErr)
+			}
+			if susp != nil {
+				vm.suspend(program, susp)
+			}
+			vm.push(out)
+
+		case OpCallSuspendN:
+			fn := vm.pop().(builtin.SuspendFunc)
+			var args []any
+			args, fnArgsBuf = vm.getArgsForFunc(fnArgsBuf, program, arg)
+			out, susp, callErr := fn(args...)
+			if callErr != nil {
+				panic(callErr)
+			}
+			if susp != nil {
+				vm.suspend(program, susp)
+			}
+			vm.push(out)
+
+		case OpLoadSuspendFunc:
+			vm.push(program.suspendFunctions[arg])
+
 		case OpCallTyped:
 			vm.push(vm.call(vm.pop(), arg))
 
@@ -863,5 +965,9 @@ var opArgLenEstimation = [...]int{
 	OpCallN: 4,
 	// here we don't know either, but we can guess it could be common to receive
 	// up to 3 arguments in a function
-	OpCallFast: 3,
+	OpCallFast:     3,
+	OpCallSuspend1: 1,
+	OpCallSuspend2: 2,
+	OpCallSuspend3: 3,
+	OpCallSuspendN: 4,
 }

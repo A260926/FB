@@ -237,6 +237,9 @@ func Compile(input string, ops ...Option) (*vm.Program, error) {
 	for name := range config.Disabled {
 		delete(config.Builtins, name)
 	}
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
 	config.Check()
 
 	tree, err := checker.ParseCheck(input, config)

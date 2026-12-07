@@ -26,8 +26,12 @@ type Program struct {
 	locations []file.Location
 	variables int
 	functions []Function
-	debugInfo map[string]string
-	span      *Span
+	// suspendFunctions holds the host functions registered through
+	// expr.SuspendFunction, indexed by the arguments of OpCallSuspend*
+	// and OpLoadSuspendFunc opcodes.
+	suspendFunctions []builtin.SuspendFunc
+	debugInfo        map[string]string
+	span             *Span
 
 	// fnArgsCount caches estimateFnArgsCount, so that it is not
 	// recomputed on every run. Valid only if hasFnArgsCount is set.
@@ -78,6 +82,20 @@ func (program *Program) Node() ast.Node {
 // Locations returns a slice of bytecode's locations.
 func (program *Program) Locations() []file.Location {
 	return program.locations
+}
+
+// SetSuspendFunctions attaches the suspendable host functions used by the
+// program's OpCallSuspend* opcodes. It is called by the compiler.
+func (program *Program) SetSuspendFunctions(fns []builtin.SuspendFunc) {
+	program.suspendFunctions = fns
+}
+
+// HasSuspendFunctions reports whether the program contains calls to
+// suspendable host functions. Plain Run rejects such programs up front,
+// before any host function can run; callers must use StartSuspendRun (or
+// expr.Start) to drive them.
+func (program *Program) HasSuspendFunctions() bool {
+	return len(program.suspendFunctions) > 0
 }
 
 // Disassemble returns opcodes as a string.
@@ -310,6 +328,24 @@ func (program *Program) DisassembleWriter(w io.Writer) {
 		case OpCallBuiltinSafe:
 			id, argc := DecodeBuiltinSafe(arg)
 			_, _ = fmt.Fprintf(w, "%v\t%v\t<%v>\t%v(%v args)\n", pp, "OpCallBuiltinSafe", arg, builtin.Builtins[id].Name, argc)
+
+		case OpCallSuspend0:
+			argumentWithInfo("OpCallSuspend0", "suspendFunc")
+
+		case OpCallSuspend1:
+			argumentWithInfo("OpCallSuspend1", "suspendFunc")
+
+		case OpCallSuspend2:
+			argumentWithInfo("OpCallSuspend2", "suspendFunc")
+
+		case OpCallSuspend3:
+			argumentWithInfo("OpCallSuspend3", "suspendFunc")
+
+		case OpCallSuspendN:
+			argument("OpCallSuspendN")
+
+		case OpLoadSuspendFunc:
+			argumentWithInfo("OpLoadSuspendFunc", "suspendFunc")
 
 		case OpCallTyped:
 			signature := reflect.TypeOf(FuncTypes[arg]).Elem().String()

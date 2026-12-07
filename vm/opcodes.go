@@ -87,6 +87,12 @@ const (
 	OpAnd
 	OpOr
 	OpCallBuiltinSafe
+	OpCallSuspend0
+	OpCallSuspend1
+	OpCallSuspend2
+	OpCallSuspend3
+	OpCallSuspendN
+	OpLoadSuspendFunc
 	OpEnd // This opcode must be at the end of this list.
 )
 
