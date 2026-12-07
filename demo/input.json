@@ -1,0 +1,8 @@
+{
+  "title": "<&>",
+  "secret": "request-only",
+  "rows": [
+    {"name": "A", "template": "parts/a.njk", "amount": 7},
+    {"name": "B", "template": "parts/b.njk", "amount": 11}
+  ]
+}
