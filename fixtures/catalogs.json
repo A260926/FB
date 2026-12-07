@@ -1,0 +1,17 @@
+{
+  "en": {
+    "greeting": "Hello, %{name}",
+    "cart": "%{smart_count} item |||| %{smart_count} items",
+    "files": "%{smart_count} file |||| %{smart_count} files",
+    "unused": "not sent"
+  },
+  "fr": {
+    "greeting": "Bonjour, %{name}",
+    "cart": "%{smart_count} article |||| %{smart_count} articles"
+  },
+  "ru": {
+    "greeting": "Привет, %{name}",
+    "cart": "%{smart_count} товар |||| %{smart_count} товара |||| %{smart_count} товаров"
+  },
+  "ru-RU": {}
+}

@@ -1,0 +1,1 @@
+(function(root){root.PageClient={boot(state){const translator=new Polyglot(state);let count=state.count??2;const cards=document.getElementById('cards');function draw(){cards.innerHTML=Views.renderCards(translator,count);cards.querySelector('#increment').onclick=()=>{count++;draw();};}draw();return translator;}};})(window);
