@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>针织说明校对原型 · 针目对照</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">针</span>
+      <div>
+        <h1>手工针织说明校对原型</h1>
+        <p class="brand-sub">自造有限记号语言 · 多尺码文字 ↔ 逐行针目对照 · 单条线性针床</p>
+      </div>
+    </div>
+    <div class="topbar-status">
+      <span id="apiStatus" class="status-pill status-unknown">服务连接中…</span>
+      <span id="boundChip" class="status-pill status-bound hidden">已绑定版本</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左：结构化说明编辑 + 版本历史 -->
+    <section class="panel editor-panel" aria-label="结构化说明编辑">
+      <div class="panel-head">
+        <h2>结构化说明（JSON）</h2>
+        <div class="panel-actions">
+          <button id="btnFormat" type="button" class="btn btn-ghost" title="按 2 空格缩进重新格式化">格式化</button>
+          <button id="btnFixture" type="button" class="btn btn-ghost" title="重新载入 fixtures/knitting.json 示例">载入示例</button>
+        </div>
+      </div>
+
+      <div class="editor-wrap">
+        <textarea id="patternEditor" spellcheck="false" autocomplete="off" autocapitalize="off"
+          aria-label="针织说明 JSON 编辑器"></textarea>
+        <div id="editorParseStatus" class="editor-parse-status" role="status"></div>
+      </div>
+
+      <div class="editor-toolbar">
+        <label class="version-label">
+          版本备注
+          <input id="versionLabel" type="text" placeholder="例如：S/M 短行修正 v2" maxlength="80" />
+        </label>
+        <div class="editor-buttons">
+          <button id="btnSimulate" type="button" class="btn btn-primary">试算当前尺码</button>
+          <button id="btnSaveVersion" type="button" class="btn btn-accent">保存为版本</button>
+        </div>
+      </div>
+      <p class="hint">
+        编辑后点“试算”得到未保存的即时结果；“保存为版本”会固化说明全文与各尺码试算结果。
+        历史回看永远读取该版本自己的结果，错误位置不会串到之后的编辑。
+        点击右侧错误或路径可在左侧 JSON 中定位具体操作。
+      </p>
+
+      <div class="history-card">
+        <div class="panel-head compact">
+          <h2>版本历史（HTTP 保存）</h2>
+          <button id="btnRefreshHistory" type="button" class="btn btn-ghost btn-small">刷新</button>
+        </div>
+        <ul id="versionList" class="version-list" aria-label="版本历史列表"></ul>
+      </div>
+    </section>
+
+    <!-- 右：尺码切换 + 行/步骤对照 -->
+    <section class="panel review-panel" aria-label="针目对照查看">
+      <div class="size-bar">
+        <div id="sizeTabs" class="size-tabs" role="tablist" aria-label="尺码切换"></div>
+        <div id="resultBadge" class="result-badge"></div>
+      </div>
+
+      <div class="review-grid">
+        <aside class="row-list-col">
+          <h3 class="col-title">行（逐行）</h3>
+          <ul id="rowList" class="row-list"></ul>
+
+          <h3 class="col-title">错误定位</h3>
+          <ul id="errorList" class="error-list"></ul>
+        </aside>
+
+        <div class="step-col">
+          <div class="step-bar">
+            <button id="btnFirst" type="button" class="btn btn-icon" title="第一步">⏮</button>
+            <button id="btnPrev" type="button" class="btn btn-icon" title="上一步">◀</button>
+            <div id="stepIndicator" class="step-indicator">未选择行</div>
+            <button id="btnNext" type="button" class="btn btn-icon" title="下一步">▶</button>
+            <button id="btnLast" type="button" class="btn btn-icon" title="最后一步">⏭</button>
+          </div>
+          <div id="stepChips" class="step-chips"></div>
+
+          <div id="stepDetail" class="step-detail"></div>
+
+          <div class="needle-card">
+            <div class="needle-head">
+              <h3>针床对照（逐步）</h3>
+              <div class="legend">
+                <span class="legend-item"><i class="chip-dot dot-caston"></i>初始针</span>
+                <span class="legend-item"><i class="chip-dot dot-new"></i>新产出</span>
+                <span class="legend-item"><i class="chip-dot dot-sl"></i>sl 原身份</span>
+                <span class="legend-item"><i class="chip-dot dot-reserved"></i>另一侧保留</span>
+                <span class="legend-item"><i class="chip-dot dot-frozen"></i>本行冻结段</span>
+              </div>
+            </div>
+            <div id="needleView" class="needle-view" aria-live="polite"></div>
+            <div id="needleFlow" class="needle-flow"></div>
+          </div>
+
+          <div id="rowSummary" class="row-summary"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# 运行时保存的说明版本与试算结果
+/data/
+
+# 测试与临时产物
+/test/.tmp-http-store-*
+/test/.store-*.tmp
+*.log
+.verify-bin/
+.task-tmp/
