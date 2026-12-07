@@ -1,0 +1,38 @@
+[
+  {
+    "name": "lit",
+    "version": "3.2.1",
+    "license": "BSD-3-Clause",
+    "runtime": "browser source"
+  },
+  {
+    "name": "lit-html",
+    "version": "3.3.3",
+    "license": "BSD-3-Clause",
+    "runtime": "browser source"
+  },
+  {
+    "name": "lit-element",
+    "version": "4.2.2",
+    "license": "BSD-3-Clause",
+    "runtime": "browser source"
+  },
+  {
+    "name": "@lit/reactive-element",
+    "version": "2.1.2",
+    "license": "BSD-3-Clause",
+    "runtime": "browser source"
+  },
+  {
+    "name": "@shoelace-style/localize",
+    "version": "3.2.1",
+    "license": "MIT",
+    "runtime": "browser source"
+  },
+  {
+    "name": "typescript",
+    "version": "5.7.2",
+    "license": "Apache-2.0",
+    "runtime": "compiler only"
+  }
+]

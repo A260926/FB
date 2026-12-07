@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Shoelace existing form</title>
+<script type="importmap">{"imports":{"lit":"/vendor/npm/lit/index.js","lit/":"/vendor/npm/lit/","lit-html":"/vendor/npm/lit-html/lit-html.js","lit-html/":"/vendor/npm/lit-html/","lit-element":"/vendor/npm/lit-element/index.js","lit-element/":"/vendor/npm/lit-element/","@lit/reactive-element":"/vendor/npm/@lit/reactive-element/reactive-element.js","@lit/reactive-element/":"/vendor/npm/@lit/reactive-element/","@shoelace-style/localize":"/vendor/npm/@shoelace-style/localize/dist/index.js"}}</script>
+<script>globalThis.__SHOELACE_VERSION__='2.20.1'</script>
+<form id="settings"><sl-input name="name" label="Name" value="Alice" required></sl-input><sl-checkbox name="flag" value="yes" checked>Flag</sl-checkbox><sl-textarea label="Notes" name="memo" value="line one"></sl-textarea><sl-button type="reset">Reset</sl-button><button id="show" type="button">Show FormData</button></form><pre id="result"></pre>
+<script type="module">
+import '../.build/src/components/input/input.js';import '../.build/src/components/checkbox/checkbox.js';import '../.build/src/components/textarea/textarea.js';import '../.build/src/components/button/button.js';import {serialize} from '../.build/src/utilities/form.js';
+document.querySelector('#show').onclick=()=>{document.querySelector('#result').textContent=JSON.stringify(serialize(document.querySelector('form')),null,2)};
+</script>
