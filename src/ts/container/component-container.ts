@@ -1,6 +1,12 @@
 import { ComponentItemConfig, ItemConfig } from '../config/config';
 import { ResolvedComponentItemConfig } from '../config/resolved-config';
 import { Tab } from '../controls/tab';
+import {
+    DEFAULT_SIZE_CONSTRAINTS,
+    normalizeSizeConstraintsReport,
+    SizeConstraints,
+    SizeConstraintsReport,
+} from '../constraints/size-constraints';
 import { AssertError, UnexpectedNullError } from '../errors/internal-error';
 import { ComponentItem } from '../items/component-item';
 import { ContentItem } from '../items/content-item';
@@ -35,6 +41,8 @@ export class ComponentContainer extends EventEmitter {
     private _stackMaximised = false;
     /** @internal */
     private _logicalZIndex: LogicalZIndex;
+    /** @internal */
+    private _sizeConstraints: SizeConstraints = DEFAULT_SIZE_CONSTRAINTS;
 
     stateRequestEvent: ComponentContainer.StateRequestEventHandler | undefined;
     virtualRectingRequiredEvent: ComponentContainer.VirtualRectingRequiredEvent | undefined;
@@ -59,6 +67,11 @@ export class ComponentContainer extends EventEmitter {
     get initialState(): JsonValue | undefined { return this._initialState; }
     /** The inner DOM element where the container's content is intended to live in */
     get element(): HTMLElement { return this._element; }
+    /**
+     * The pixel-level size constraints currently reported by this container.
+     * Maximums may be `Number.POSITIVE_INFINITY` (unbounded).
+     */
+    get sizeConstraints(): SizeConstraints { return this._sizeConstraints; }
 
     /** @internal */
     constructor(
@@ -227,6 +240,12 @@ export class ComponentContainer extends EventEmitter {
             this._boundComponent = this.layoutManager.bindComponent(this, config);
             this.updateElementPositionPropertyFromBoundComponent();
 
+            // The replacement component has not reported its own constraints
+            // yet; drop the previous component's requirements immediately.
+            this._sizeConstraints = DEFAULT_SIZE_CONSTRAINTS;
+            this.emit('sizeConstraintsChanged', DEFAULT_SIZE_CONSTRAINTS);
+            this._layoutManager.constraintCoordinator.refresh();
+
             if (this._boundComponent.virtual) {
                 if (this.virtualVisibilityChangeRequiredEvent !== undefined) {
                     this.virtualVisibilityChangeRequiredEvent(this, this._visible);
@@ -278,6 +297,40 @@ export class ComponentContainer extends EventEmitter {
      */
     setTitle(title: string): void {
         this._parent.setTitle(title);
+    }
+
+    /**
+     * Reports the pixel-level minimum/maximum size requirements of the
+     * component hosted by this container.
+     *
+     * Use this whenever the component's content changes its intrinsic size
+     * (for example asynchronous content arriving, a long text document growing
+     * or a horizontal tool bar changing width). Only the active tab of a
+     * stack contributes its constraints to the layout; switching tabs
+     * re-aggregates immediately.
+     *
+     * The report is validated as a whole. An illegal interval (non-finite
+     * values, negative minimums, or a minimum greater than its maximum) is
+     * rejected with a `ConstraintReportError` and the previous constraints
+     * remain in effect — other panels are never affected.
+     *
+     * Omitted fields keep the defaults: minimums `0`, maximums
+     * `Number.POSITIVE_INFINITY` (unbounded).
+     *
+     * @param report - Pixel constraints for the container's content box.
+     * @returns The normalized constraints now in effect.
+     * @public
+     */
+    reportSizeConstraints(report?: SizeConstraintsReport): SizeConstraints {
+        // Validate (and normalize) before touching any state so a rejected
+        // report is atomic.
+        const nextConstraints = normalizeSizeConstraintsReport(report);
+        this._sizeConstraints = nextConstraints;
+
+        this.emit('sizeConstraintsChanged', nextConstraints);
+        this._layoutManager.constraintCoordinator.refresh();
+
+        return nextConstraints;
     }
 
     /** @internal */

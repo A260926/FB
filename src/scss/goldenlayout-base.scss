@@ -420,3 +420,22 @@ $height6: 15px; // Appears 1 time
     z-index: 20;
   }
 }
+
+/***********************************
+* Constraint-driven overflow layout
+***********************************/
+// Added to the Golden Layout container when the viewport cannot satisfy
+// the aggregated minimum constraints. The manager sizes the tree to its
+// minimum required pixels and makes the container scrollable; the classes
+// mark the explicit overflow state for applications and tests.
+.lm_constraints_overflow {
+  -webkit-overflow-scrolling: touch;
+}
+
+.lm_constraints_overflow_x {
+  overflow-x: auto;
+}
+
+.lm_constraints_overflow_y {
+  overflow-y: auto;
+}

@@ -1,5 +1,6 @@
 import { ComponentItemConfig, ItemConfig, RowOrColumnItemConfig, StackItemConfig } from '../config/config';
 import { ResolvedComponentItemConfig, ResolvedGroundItemConfig, ResolvedHeaderedItemConfig, ResolvedItemConfig, ResolvedRootItemConfig, ResolvedStackItemConfig } from '../config/resolved-config';
+import { SizeConstraints } from '../constraints/size-constraints';
 import { AssertError, UnexpectedNullError } from '../errors/internal-error';
 import { LayoutManager } from '../layout-manager';
 import { DomConstants } from '../utils/dom-constants';
@@ -183,6 +184,14 @@ export class GroundItem extends ComponentParentableItem {
 
             this.updateContentItemsSize(false);
         }
+    }
+
+    /** @internal */
+    override getSizeConstraints(): SizeConstraints {
+        if (this.contentItems.length === 0) {
+            return { minWidth: 0, maxWidth: Number.POSITIVE_INFINITY, minHeight: 0, maxHeight: Number.POSITIVE_INFINITY };
+        }
+        return this.contentItems[0].getSizeConstraints();
     }
 
     /**

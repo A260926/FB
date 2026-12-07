@@ -1,6 +1,7 @@
 import { ComponentItemConfig, ItemConfig } from '../config/config';
 import { ResolvedComponentItemConfig, ResolvedHeaderedItemConfig, ResolvedItemConfig, ResolvedStackItemConfig } from '../config/resolved-config';
 import { Header } from '../controls/header';
+import { SizeConstraints, withAddedAxis } from '../constraints/size-constraints';
 import { AssertError, UnexpectedNullError, UnexpectedUndefinedError } from '../errors/internal-error';
 import { LayoutManager } from '../layout-manager';
 import { DomConstants } from '../utils/dom-constants';
@@ -10,6 +11,7 @@ import { AreaLinkedRect, ItemType, JsonValue, Side, SizeUnitEnum, WidthAndHeight
 import {
     getElementWidthAndHeight,
     numberToPixels,
+    pixelsToNumber,
     setElementDisplayVisibility
 } from '../utils/utils';
 import { ComponentItem } from './component-item';
@@ -235,6 +237,46 @@ export class Stack extends ComponentParentableItem {
 
     getActiveComponentItem(): ComponentItem | undefined {
         return this._activeComponentItem;
+    }
+
+    /**
+     * Constraints of this stack's outer box.
+     *
+     * Only the **active** tab's component constraints are contributed: hidden
+     * tabs keep reporting (and store) their own requirements but must never
+     * squeeze the layout. The header's actual thickness along its orientation
+     * is added (top/bottom headers consume height, left/right headers consume
+     * width), using the measured DOM size when available and the configured
+     * `dimensions.headerHeight` otherwise.
+     * @internal
+     */
+    override getSizeConstraints(): SizeConstraints {
+        const activeComponentItem = this._activeComponentItem;
+        let constraints: SizeConstraints = activeComponentItem === undefined
+            ? { minWidth: 0, maxWidth: Number.POSITIVE_INFINITY, minHeight: 0, maxHeight: Number.POSITIVE_INFINITY }
+            : activeComponentItem.getSizeConstraints();
+
+        if (this._header.show) {
+            const headerThickness = this.getHeaderThickness();
+            // A left/right sided header occupies width; a top/bottom header occupies height.
+            constraints = withAddedAxis(constraints, this._header.leftRightSided ? 'width' : 'height', headerThickness);
+        }
+
+        return constraints;
+    }
+
+    /** @internal */
+    private getHeaderThickness(): number {
+        const axis: WidthOrHeightPropertyName = this._header.leftRightSided ? 'width' : 'height';
+        const inlineSize = pixelsToNumber(this._header.element.style[axis]);
+        if (Number.isFinite(inlineSize) && inlineSize > 0) {
+            return inlineSize;
+        }
+        const measured = axis === 'width' ? this._header.element.offsetWidth : this._header.element.offsetHeight;
+        if (Number.isFinite(measured) && measured > 0) {
+            return measured;
+        }
+        return this.layoutManager.layoutConfig.dimensions.headerHeight;
     }
 
     /** @internal */

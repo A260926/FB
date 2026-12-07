@@ -1,5 +1,6 @@
 import { ResolvedItemConfig } from '../config/resolved-config'
 import { BrowserPopout } from '../controls/browser-popout'
+import { DEFAULT_SIZE_CONSTRAINTS, SizeConstraints } from '../constraints/size-constraints'
 import { AssertError, UnexpectedNullError } from '../errors/internal-error'
 import { LayoutManager } from '../layout-manager'
 import { EventEmitter } from '../utils/event-emitter'
@@ -115,6 +116,17 @@ export abstract class ContentItem extends EventEmitter {
      * @internal
      */
     abstract updateSize(force: boolean): void;
+
+    /**
+     * Pixel-level size constraints for this item's outer element, composed
+     * from component reports and the tree structure (headers and splitters
+     * included). The default is the unbounded constraint set; subclasses
+     * override it to aggregate their children.
+     * @internal
+     */
+    getSizeConstraints(): SizeConstraints {
+        return DEFAULT_SIZE_CONSTRAINTS;
+    }
 
     /**
      * Removes a child node (and its children) from the tree

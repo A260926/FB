@@ -1,7 +1,15 @@
 import { ComponentItemConfig, ItemConfig, RowOrColumnItemConfig, StackItemConfig } from '../config/config'
 import { ResolvedRowOrColumnItemConfig, ResolvedStackItemConfig } from '../config/resolved-config'
 import { Splitter } from '../controls/splitter'
-import { AssertError, UnexpectedNullError } from '../errors/internal-error'
+import {
+    adjacentSplitInterval,
+    allocateConstrainedSizes,
+    clampSplitBoundary,
+    composeLinearConstraints,
+    getAxisConstraints,
+    SizeConstraints,
+} from '../constraints/size-constraints'
+import { AssertError } from '../errors/internal-error'
 import { LayoutManager } from '../layout-manager'
 import { DomConstants } from '../utils/dom-constants'
 import { ItemType, JsonValue, SizeUnitEnum, WidthOrHeightPropertyName } from '../utils/types'
@@ -36,9 +44,7 @@ export class RowOrColumn extends ContentItem {
     /** @internal */
     private _splitterPosition: number | null;
     /** @internal */
-    private _splitterMinPosition: number | null;
-    /** @internal */
-    private _splitterMaxPosition: number | null;
+    private _dragSession: RowOrColumn.SplitterDragSession | null;
 
     /** @internal */
     constructor(isColumn: boolean, layoutManager: LayoutManager, config: ResolvedRowOrColumnItemConfig,
@@ -56,8 +62,7 @@ export class RowOrColumn extends ContentItem {
         this._isColumn = isColumn;
         this._dimension = isColumn ? 'height' : 'width';
         this._splitterPosition = null;
-        this._splitterMinPosition = null;
-        this._splitterMaxPosition = null;
+        this._dragSession = null;
 
         switch (config.type) {
             case ItemType.row:
@@ -267,6 +272,35 @@ export class RowOrColumn extends ContentItem {
         return result;
     }
 
+    /**
+     * Composes the reported constraints of all children along both axes.
+     * Main-axis intervals are summed together with the real splitter
+     * occupancy; cross-axis intervals are intersected because every child is
+     * stretched to the cross size.
+     * @internal
+     */
+    override getSizeConstraints(): SizeConstraints {
+        const childConstraints = this.contentItems.map((contentItem) => contentItem.getSizeConstraints());
+        return composeLinearConstraints({
+            mainAxis: this._dimension === 'width' ? 'width' : 'height',
+            children: childConstraints,
+            splitterThickness: this.getSplitterThickness(),
+            splitterCount: Math.max(0, this.contentItems.length - 1),
+        });
+    }
+
+    /** @internal */
+    private getSplitterThickness(): number {
+        const firstSplitter = this._splitter[0];
+        if (firstSplitter !== undefined) {
+            const measured = this._isColumn ? firstSplitter.element.offsetHeight : firstSplitter.element.offsetWidth;
+            if (Number.isFinite(measured) && measured > 0) {
+                return measured;
+            }
+        }
+        return this._splitterSize;
+    }
+
     /** @internal */
     protected override setParent(parent: ContentItem): void {
         this._rowOrColumnParent = parent;
@@ -285,27 +319,48 @@ export class RowOrColumn extends ContentItem {
 
     /**
      * Turns the relative sizes calculated by calculateRelativeSizes into
-     * absolute pixel values and applies them to the children's DOM elements
+     * absolute pixel values and applies them to the children's DOM elements.
      *
-     * Assigns additional pixels to counteract Math.floor
+     * The pixel allocation is constraint-aware: each child keeps its reported
+     * minimum/maximum along the main axis while the configured percentages
+     * remain the proportional target (and the saved user ratios).
      * @internal
      */
     private setAbsoluteSizes() {
         const absoluteSizes = this.calculateAbsoluteSizes();
+        const itemSizes = this.calculateConstraintAwareItemSizes(absoluteSizes.totalSize);
 
         for (let i = 0; i < this.contentItems.length; i++) {
-            if (absoluteSizes.additionalPixel - i > 0) {
-                absoluteSizes.itemSizes[i]++;
-            }
-
             if (this._isColumn) {
                 setElementWidth(this.contentItems[i].element, absoluteSizes.crossAxisSize);
-                setElementHeight(this.contentItems[i].element, absoluteSizes.itemSizes[i]);
+                setElementHeight(this.contentItems[i].element, itemSizes[i]);
             } else {
-                setElementWidth(this.contentItems[i].element, absoluteSizes.itemSizes[i]);
+                setElementWidth(this.contentItems[i].element, itemSizes[i]);
                 setElementHeight(this.contentItems[i].element, absoluteSizes.crossAxisSize);
             }
         }
+    }
+
+    /**
+     * Allocates the available main-axis pixels among the children using their
+     * current relative sizes as weights and their composed constraints as
+     * hard bounds.
+     * @internal
+     */
+    private calculateConstraintAwareItemSizes(totalSize: number): number[] {
+        const axis: 'width' | 'height' = this._dimension === 'width' ? 'width' : 'height';
+        const weights: number[] = [];
+        const minimums: number[] = [];
+        const maximums: number[] = [];
+
+        for (const contentItem of this.contentItems) {
+            weights.push(contentItem.size);
+            const axisConstraints = getAxisConstraints(contentItem.getSizeConstraints(), axis);
+            minimums.push(axisConstraints.min);
+            maximums.push(axisConstraints.max);
+        }
+
+        return allocateConstrainedSizes(weights, minimums, maximums, totalSize);
     }
 
     /**
@@ -594,43 +649,66 @@ export class RowOrColumn extends ContentItem {
     }
 
     /**
-     * Invoked when a splitter's dragListener fires dragStart. Calculates the splitters
-     * movement area once (so that it doesn't need calculating on every mousemove event)
+     * Invoked when a splitter's dragListener fires dragStart. Opens a gesture
+     * session anchored on the sizes currently applied to the two affected
+     * items. Feasible intervals are recomputed on every move from the current
+     * constraints, so a tab switch or a new size report arriving mid-gesture
+     * is picked up without falling back to the drag-start ratio.
      * @internal
      */
     private onSplitterDragStart(splitter: Splitter) {
         const items = this.getSplitItems(splitter);
 
-        const beforeWidth = pixelsToNumber(items.before.element.style[this._dimension]);
-        const afterSize = pixelsToNumber(items.after.element.style[this._dimension]);
-        const beforeMinSize = this.calculateContentItemsTotalMinSize(items.before.contentItems);
-        const afterMinSize = this.calculateContentItemsTotalMinSize(items.after.contentItems);
-
+        this._dragSession = {
+            splitter,
+            startBeforeSize: this.readItemMainSize(items.before),
+            startAfterSize: this.readItemMainSize(items.after),
+            lastRawDelta: 0,
+            lastClampedBoundary: this.readItemMainSize(items.before),
+        };
         this._splitterPosition = 0;
-        this._splitterMinPosition = -1 * (beforeWidth - beforeMinSize);
-        this._splitterMaxPosition = afterSize - afterMinSize;
     }
 
     /**
-     * Invoked when a splitter's DragListener fires drag. Updates the splitter's DOM position,
-     * but not the sizes of the elements the splitter controls in order to minimize resize events
+     * Reads the currently applied main-axis pixel size of an item from its
+     * inline style (the layout writes explicit px there), falling back to the
+     * measured DOM size.
+     * @internal
+     */
+    private readItemMainSize(contentItem: ContentItem): number {
+        const inlineSize = pixelsToNumber(contentItem.element.style[this._dimension]);
+        if (Number.isFinite(inlineSize) && inlineSize > 0) {
+            return inlineSize;
+        }
+        return this._dimension === 'width' ? getElementWidth(contentItem.element) : getElementHeight(contentItem.element);
+    }
+
+    /**
+     * Invoked when a splitter's DragListener fires drag. Updates the
+     * splitter's DOM position only (item sizes are committed on dragStop) so
+     * resize events stay minimized. The feasible interval is recomputed from
+     * the current item sizes and the composed constraints of both sides; the
+     * gesture is re-anchored to the current frame and clamped, never writing
+     * negative sizes.
      *
      * @param splitter -
-     * @param offsetX - Relative pixel values to the splitter's original position. Can be negative
-     * @param offsetY - Relative pixel values to the splitter's original position. Can be negative
+     * @param offsetX - Cumulative pointer pixel delta from drag start (x axis)
+     * @param offsetY - Cumulative pointer pixel delta from drag start (y axis)
      * @internal
      */
     private onSplitterDrag(splitter: Splitter, offsetX: number, offsetY: number) {
-        let offset = this._isColumn ? offsetY : offsetX;
-
-        if (this._splitterMinPosition === null || this._splitterMaxPosition === null) {
-            throw new UnexpectedNullError('ROCOSD59226');
+        const session = this._dragSession;
+        if (session === null || session.splitter !== splitter) {
+            return;
         }
-        offset = Math.max(offset, this._splitterMinPosition);
-        offset = Math.min(offset, this._splitterMaxPosition);
 
-        this._splitterPosition = offset;
-        const offsetPixels = numberToPixels(offset);
+        const rawDelta = this._isColumn ? offsetY : offsetX;
+        session.lastRawDelta = rawDelta;
+
+        const clampedOffset = this.computeClampedDragOffset(session, rawDelta);
+        this._splitterPosition = clampedOffset;
+
+        const offsetPixels = numberToPixels(clampedOffset);
         if (this._isColumn) {
             splitter.element.style.top = offsetPixels;
         } else {
@@ -639,26 +717,69 @@ export class RowOrColumn extends ContentItem {
     }
 
     /**
-     * Invoked when a splitter's DragListener fires dragStop. Resets the splitters DOM position,
-     * and applies the new sizes to the elements before and after the splitter and their children
-     * on the next animation frame
+     * Recomputes the feasible split interval from the current geometry and
+     * constraints and returns the clamped splitter offset (relative to its
+     * normal flow position in the current layout frame).
+     * @internal
+     */
+    private computeClampedDragOffset(session: RowOrColumn.SplitterDragSession, rawDelta: number): number {
+        const items = this.getSplitItems(session.splitter);
+        const beforeSize = this.readItemMainSize(items.before);
+        const afterSize = this.readItemMainSize(items.after);
+        const total = beforeSize + afterSize;
+
+        const axis: 'width' | 'height' = this._dimension === 'width' ? 'width' : 'height';
+        const beforeAxis = getAxisConstraints(items.before.getSizeConstraints(), axis);
+        const afterAxis = getAxisConstraints(items.after.getSizeConstraints(), axis);
+        const interval = adjacentSplitInterval(beforeAxis, afterAxis, total);
+
+        // Pointer deltas are measured from the drag-start frame. If a
+        // constraint change/tab switch triggered a relayout that moved the
+        // before item's flow edge, shift the candidate into the current frame
+        // so the indicator follows the current gesture instead of jumping.
+        const frameShift = beforeSize - session.startBeforeSize;
+        const candidateBoundary = beforeSize + (rawDelta - frameShift);
+        const clampedBoundary = clampSplitBoundary(candidateBoundary, interval, total);
+
+        session.lastClampedBoundary = clampedBoundary;
+        return clampedBoundary - beforeSize;
+    }
+
+    /**
+     * Invoked when a splitter's DragListener fires dragStop. Converts the
+     * clamped current boundary into relative sizes (preserving the pair's
+     * percentage total), resets the splitter's DOM offset and applies the new
+     * sizes on the next animation frame.
      * @internal
      */
     private onSplitterDragStop(splitter: Splitter) {
-        if (this._splitterPosition === null) {
-            throw new UnexpectedNullError('ROCOSDS66932');
-        } else {
+        const session = this._dragSession;
+
+        // Always reset the indicator, even if the session was lost (e.g. the
+        // drag listener was cancelled).
+        splitter.element.style.top = numberToPixels(0);
+        splitter.element.style.left = numberToPixels(0);
+        this._splitterPosition = null;
+
+        if (session !== null && session.splitter === splitter) {
             const items = this.getSplitItems(splitter);
-            const sizeBefore = pixelsToNumber(items.before.element.style[this._dimension]);
-            const sizeAfter = pixelsToNumber(items.after.element.style[this._dimension]);
-            const splitterPositionInRange = (this._splitterPosition + sizeBefore) / (sizeBefore + sizeAfter);
+            const sizeBefore = this.readItemMainSize(items.before);
+            const sizeAfter = this.readItemMainSize(items.after);
+            const totalPixel = sizeBefore + sizeAfter;
+
+            // Re-clamp against the latest constraints in case a report or tab
+            // switch landed immediately before pointer-up.
+            const clampedOffset = this.computeClampedDragOffset(session, session.lastRawDelta);
+            const clampedBoundary = sizeBefore + clampedOffset;
+            const boundaryRatio = totalPixel > 0
+                ? Math.max(0, Math.min(1, clampedBoundary / totalPixel))
+                : 0.5;
+
             const totalRelativeSize = items.before.size + items.after.size;
+            items.before.size = boundaryRatio * totalRelativeSize;
+            items.after.size = (1 - boundaryRatio) * totalRelativeSize;
 
-            items.before.size = splitterPositionInRange * totalRelativeSize;
-            items.after.size = (1 - splitterPositionInRange) * totalRelativeSize;
-
-            splitter.element.style.top = numberToPixels(0);
-            splitter.element.style.left = numberToPixels(0);
+            this._dragSession = null;
 
             globalThis.requestAnimationFrame(() => this.updateSize(false));
         }
@@ -673,6 +794,20 @@ export namespace RowOrColumn {
         additionalPixel: number,
         totalSize: number,
         crossAxisSize: number
+    }
+
+    /**
+     * State of an active splitter gesture. The session keeps the drag-start
+     * geometry as the reference frame while every move recomputes the feasible
+     * interval from the current geometry and constraints.
+     * @internal
+     */
+    export interface SplitterDragSession {
+        splitter: Splitter;
+        startBeforeSize: number;
+        startAfterSize: number;
+        lastRawDelta: number;
+        lastClampedBoundary: number;
     }
 
     /** @internal */

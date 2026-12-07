@@ -1,5 +1,7 @@
 import { BrowserPopout } from '../controls/browser-popout';
 import { Tab } from '../controls/tab';
+import type { ConstraintOverflowState } from '../constraints/constraint-coordinator';
+import type { SizeConstraints } from '../constraints/size-constraints';
 import { ComponentItem } from '../items/component-item';
 
 /**
@@ -179,6 +181,7 @@ export namespace EventEmitter {
         "activeContentItemChanged": ComponentItemParam;
         "close": NoParams;
         "closed": NoParams;
+        "constraintOverflowChanged": ConstraintOverflowParam;
         "destroy": NoParams;
         "drag": DragParams;
         "dragStart": DragStartParams;
@@ -194,6 +197,7 @@ export namespace EventEmitter {
         "show": NoParams;
         /** @deprecated - use show instead */
         "shown": NoParams;
+        "sizeConstraintsChanged": SizeConstraintsParam;
         "stateChanged": NoParams;
         "tab": TabParam;
         "tabCreated": TabParam;
@@ -217,6 +221,8 @@ export namespace EventEmitter {
     export type PopoutParam = [BrowserPopout];
     export type ComponentItemParam = [ComponentItem];
     export type TabParam = [Tab];
+    export type SizeConstraintsParam = [SizeConstraints];
+    export type ConstraintOverflowParam = [ConstraintOverflowState];
     export type BubblingEventParam = [EventEmitter.BubblingEvent]
     export type StringParam = [string];
     export type DragStartParams = [originalX: number, originalY: number];

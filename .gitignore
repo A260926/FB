@@ -13,3 +13,9 @@ debug.log
 /apitest/out-tsc
 /temp
 /test/dist
+# Local constraint-feature verification scratch and lab build output
+/.verify
+/.chrome-probe
+/.npm-cache
+/constraints-lab/dist
+/constraints-lab/out-tsc

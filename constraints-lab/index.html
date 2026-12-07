@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Golden Layout 像素约束实验室 · Constraints Lab</title>
+</head>
+<body>
+    <header class="lab-topbar">
+        <div class="lab-title">
+            <strong>Golden Layout</strong>
+            <span class="lab-subtitle">组件像素约束 · 嵌套 row/column · 溢出与比例恢复</span>
+        </div>
+        <div class="lab-top-actions">
+            <span id="overflowBadge" class="lab-badge lab-badge-ok">布局可行</span>
+            <button id="saveButton" class="lab-btn" type="button">保存布局</button>
+            <button id="reloadButton" class="lab-btn" type="button" disabled>加载已保存</button>
+            <button id="resetButton" class="lab-btn lab-btn-primary" type="button">重置示例</button>
+        </div>
+    </header>
+
+    <main class="lab-main">
+        <aside class="lab-sidebar">
+            <section class="lab-panel">
+                <h2>受控视口尺寸</h2>
+                <label class="lab-slider-row">
+                    <span>宽度 <b id="widthValue">1100</b>px</span>
+                    <input id="widthRange" type="range" min="360" max="1400" step="10" value="1100" />
+                </label>
+                <label class="lab-slider-row">
+                    <span>高度 <b id="heightValue">720</b>px</span>
+                    <input id="heightRange" type="range" min="260" max="900" step="10" value="720" />
+                </label>
+                <div class="lab-preset-row">
+                    <button class="lab-btn lab-btn-small" data-size="1100,720" type="button">1100×720</button>
+                    <button class="lab-btn lab-btn-small" data-size="900,600" type="button">900×600</button>
+                    <button class="lab-btn lab-btn-small" data-size="640,420" type="button">640×420</button>
+                    <button class="lab-btn lab-btn-small" data-size="480,320" type="button">480×320</button>
+                </div>
+                <p class="lab-hint">把尺寸调到小于所有最小值之和（约 725×654）即可看到滚动溢出布局。</p>
+            </section>
+
+            <section class="lab-panel">
+                <h2>异步约束报告</h2>
+                <div class="lab-button-grid">
+                    <button id="growToolbarA" class="lab-btn lab-btn-small" type="button">工具条 A 加宽</button>
+                    <button id="shrinkToolbarA" class="lab-btn lab-btn-small" type="button">工具条 A 复原</button>
+                    <button id="growTextA" class="lab-btn lab-btn-small" type="button">长文 A 增长</button>
+                    <button id="shrinkTextA" class="lab-btn lab-btn-small" type="button">长文 A 复原</button>
+                    <button id="asyncGrow" class="lab-btn lab-btn-small" type="button">模拟异步内容 (1.2s)</button>
+                    <button id="reportInvalid" class="lab-btn lab-btn-small lab-btn-danger" type="button">报告非法区间</button>
+                    <button id="autoTabs" class="lab-btn lab-btn-small" type="button">自动连续切 Tab：关</button>
+                    <button id="resetConstraints" class="lab-btn lab-btn-small" type="button">重置全部约束</button>
+                </div>
+                <p class="lab-hint">只有当前活动 Tab 的约束会传给布局；隐藏 Tab 的要求不参与挤占。</p>
+            </section>
+
+            <section class="lab-panel">
+                <h2>实时 DOM 读数</h2>
+                <table class="lab-readouts">
+                    <tbody id="readoutBody"></tbody>
+                </table>
+            </section>
+
+            <section class="lab-panel">
+                <h2>保存的比例（saveLayout）</h2>
+                <pre id="savedJson" class="lab-json">尚未保存</pre>
+            </section>
+
+            <section class="lab-panel">
+                <h2>操作日志</h2>
+                <div id="log" class="lab-log"></div>
+            </section>
+        </aside>
+
+        <section class="lab-stage" id="stage">
+            <div id="layoutHost" class="lab-layout-host"></div>
+        </section>
+    </main>
+</body>
+</html>

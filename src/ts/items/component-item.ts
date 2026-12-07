@@ -1,6 +1,7 @@
 import { ResolvedComponentItemConfig, ResolvedHeaderedItemConfig } from '../config/resolved-config';
 import { ComponentContainer } from '../container/component-container';
 import { Tab } from '../controls/tab';
+import { SizeConstraints } from '../constraints/size-constraints';
 import { UnexpectedNullError } from '../errors/internal-error';
 import { LayoutManager } from '../layout-manager';
 import { DomConstants } from '../utils/dom-constants';
@@ -145,6 +146,11 @@ export class ComponentItem extends ContentItem {
     /** @internal */
     override updateSize(force: boolean): void {
         this.updateNodeSize(force);
+    }
+
+    /** @internal */
+    override getSizeConstraints(): SizeConstraints {
+        return this._container.sizeConstraints;
     }
 
     /** @internal */

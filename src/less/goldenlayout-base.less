@@ -420,3 +420,25 @@
     z-index: 20;
   }
 }
+
+/***********************************
+* Constraint-driven overflow layout
+***********************************/
+// Added to the Golden Layout container (the element passed to the
+// GoldenLayout constructor) when the viewport is too small to satisfy the
+// aggregated minimum constraints of the tree. The manager enlarges the
+// layout root to the minimum required pixel size and sets inline
+// overflow-x/overflow-y to `auto`; the container then scrolls and every
+// panel keeps its reported minimum size. These classes mark the explicit
+// overflow state for applications, themes and tests.
+.lm_constraints_overflow {
+  -webkit-overflow-scrolling: touch;
+}
+
+.lm_constraints_overflow_x {
+  overflow-x: auto;
+}
+
+.lm_constraints_overflow_y {
+  overflow-y: auto;
+}

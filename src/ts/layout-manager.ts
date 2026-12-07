@@ -9,6 +9,8 @@ import {
     ResolvedStackItemConfig
 } from "./config/resolved-config";
 import { ComponentContainer } from './container/component-container';
+import { ConstraintLayoutCoordinator } from './constraints/constraint-coordinator';
+import type { ConstraintOverflowState } from './constraints/constraint-coordinator';
 import { BrowserPopout } from './controls/browser-popout';
 import { DragProxy } from './controls/drag-proxy';
 import { DragSource } from './controls/drag-source';
@@ -109,6 +111,8 @@ export abstract class LayoutManager extends EventEmitter {
 
     /** @internal */
     private _resizeObserver = new ResizeObserver(() => this.handleContainerResize());
+    /** @internal */
+    readonly constraintCoordinator = new ConstraintLayoutCoordinator(this);
     /** @internal @deprecated to be removed in version 3 */
     private _windowBeforeUnloadListener = () => this.onBeforeUnload();
     /** @internal @deprecated to be removed in version 3 */
@@ -157,6 +161,13 @@ export abstract class LayoutManager extends EventEmitter {
     /** @internal */
     get tabDropPlaceholder(): HTMLElement { return this._tabDropPlaceholder; }
     get maximisedStack(): Stack | undefined { return this._maximisedStack; }
+    /**
+     * Snapshot of the constraint-driven overflow state. When `overflowX` or
+     * `overflowY` is true the viewport is too small for the aggregated
+     * minimums and the container is showing the scrollable overflow layout.
+     * @public
+     */
+    get constraintOverflow(): ConstraintOverflowState { return this.constraintCoordinator.state; }
 
     /** @deprecated indicates deprecated constructor use */
     get deprecatedConstructor(): boolean { return !this.isSubWindow && this._constructorOrSubWindowLayoutConfig !== undefined; }
@@ -300,6 +311,10 @@ export abstract class LayoutManager extends EventEmitter {
         this._resizeObserver.observe(this._containerElement);
         this._isInitialised = true;
         this.adjustColumnsResponsive();
+        // Apply any constraints reported by components while the tree was built
+        // (including synchronous reports from component factories) and enter
+        // overflow mode if the initial viewport is too small.
+        this.constraintCoordinator.refresh();
         this.emit('initialised');
 
         if (subWindowRootConfig !== undefined) {
@@ -326,6 +341,7 @@ export abstract class LayoutManager extends EventEmitter {
                 this._groundItem.loadRoot(this.layoutConfig.root);
                 this.checkLoadedLayoutMaximiseItem();
                 this.adjustColumnsResponsive();
+                this.constraintCoordinator.refresh();
             }
         }
     }
@@ -642,12 +658,18 @@ export abstract class LayoutManager extends EventEmitter {
             if (this._groundItem === undefined) {
                 throw new UnexpectedUndefinedError('LMUS18881');
             } else {
-                this._groundItem.setSize(this._width, this._height);
+                // Constraint resolution: when the viewport cannot satisfy the
+                // aggregated minimums, lay the tree out at its minimum required
+                // size (overflow) and make the container scrollable. The saved
+                // percentage ratios are never rewritten by this enlargement.
+                const viewport = this.constraintCoordinator.resolveViewport(width, height);
+
+                this._groundItem.setSize(viewport.width, viewport.height);
 
                 if (this._maximisedStack) {
-                    const { width, height } = getElementWidthAndHeight(this._containerElement);
-                    setElementWidth(this._maximisedStack.element, width);
-                    setElementHeight(this._maximisedStack.element, height);
+                    const { width: containerWidth, height: containerHeight } = getElementWidthAndHeight(this._containerElement);
+                    setElementWidth(this._maximisedStack.element, containerWidth);
+                    setElementHeight(this._maximisedStack.element, containerHeight);
                     this._maximisedStack.updateSize(false);
                 }
 

@@ -4,6 +4,25 @@
 
 ```ts
 
+// Warning: (ae-internal-missing-underscore) The name "addPixelValues" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal (undocumented)
+export function addPixelValues(...values: readonly number[]): number;
+
+// Warning: (ae-internal-missing-underscore) The name "adjacentSplitInterval" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function adjacentSplitInterval(before: AxisConstraints, after: AxisConstraints, total: number): {
+    minBefore: number;
+    maxBefore: number;
+    feasible: boolean;
+};
+
+// Warning: (ae-internal-missing-underscore) The name "allocateConstrainedSizes" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function allocateConstrainedSizes(weights: readonly number[], minimums: readonly number[], maximums: readonly number[], total: number): number[];
+
 // @public (undocumented)
 export class ApiError extends ExternalError {
     // @internal
@@ -22,6 +41,16 @@ export interface AreaLinkedRect {
     y1: number;
     // (undocumented)
     y2: number;
+}
+
+// Warning: (ae-internal-missing-underscore) The name "AxisConstraints" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal (undocumented)
+export interface AxisConstraints {
+    // (undocumented)
+    max: number;
+    // (undocumented)
+    min: number;
 }
 
 // @public (undocumented)
@@ -46,6 +75,20 @@ export class BrowserPopout extends EventEmitter {
     // (undocumented)
     toConfig(): ResolvedPopoutLayoutConfig;
 }
+
+// Warning: (ae-internal-missing-underscore) The name "clampNumber" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal (undocumented)
+export function clampNumber(value: number, min: number, max: number): number;
+
+// Warning: (ae-internal-missing-underscore) The name "clampSplitBoundary" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function clampSplitBoundary(desiredBefore: number, interval: {
+    minBefore: number;
+    maxBefore: number;
+    feasible: boolean;
+}, total: number): number;
 
 // @public (undocumented)
 export class ComponentContainer extends EventEmitter {
@@ -101,6 +144,7 @@ export class ComponentContainer extends EventEmitter {
     // (undocumented)
     get parent(): ComponentItem;
     replaceComponent(itemConfig: ComponentItemConfig): void;
+    reportSizeConstraints(report?: SizeConstraintsReport): SizeConstraints;
     // (undocumented)
     setBaseLogicalZIndex(): void;
     // (undocumented)
@@ -117,6 +161,7 @@ export class ComponentContainer extends EventEmitter {
     // @internal (undocumented)
     setVisibility(value: boolean): void;
     show(): void;
+    get sizeConstraints(): SizeConstraints;
     // (undocumented)
     get state(): JsonValue | undefined;
     // (undocumented)
@@ -203,6 +248,8 @@ export class ComponentItem extends ContentItem {
     focus(suppressEvent?: boolean): void;
     // (undocumented)
     get focused(): boolean;
+    // @internal (undocumented)
+    getSizeConstraints(): SizeConstraints;
     // (undocumented)
     get headerConfig(): ResolvedHeaderedItemConfig.Header | undefined;
     // @internal (undocumented)
@@ -268,6 +315,16 @@ export namespace ComponentItemConfig {
     export function resolve(itemConfig: ComponentItemConfig, rowAndColumnChildLegacySizeDefault: boolean): ResolvedComponentItemConfig;
 }
 
+// Warning: (ae-internal-missing-underscore) The name "composeLinearConstraints" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function composeLinearConstraints(parameters: {
+    mainAxis: ConstraintAxis;
+    children: readonly SizeConstraints[];
+    splitterThickness: number;
+    splitterCount: number;
+}): SizeConstraints;
+
 // @public @deprecated (undocumented)
 export type Config = LayoutConfig;
 
@@ -277,6 +334,29 @@ export class ConfigurationError extends ExternalError {
     constructor(message: string, node?: string | undefined);
     // (undocumented)
     readonly node?: string | undefined;
+}
+
+// Warning: (ae-internal-missing-underscore) The name "ConstraintAxis" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal (undocumented)
+export type ConstraintAxis = 'width' | 'height';
+
+// @public
+export interface ConstraintOverflowState {
+    readonly overflowX: boolean;
+    readonly overflowY: boolean;
+    readonly requiredHeight: number;
+    readonly requiredWidth: number;
+    readonly viewportHeight: number;
+    readonly viewportWidth: number;
+}
+
+// @public
+export class ConstraintReportError extends Error {
+    // @internal
+    constructor(field: keyof SizeConstraintsReport | 'axisRange', message: string);
+    // (undocumented)
+    readonly field: keyof SizeConstraintsReport | 'axisRange';
 }
 
 // @public
@@ -298,6 +378,8 @@ export abstract class ContentItem extends EventEmitter {
     get element(): HTMLElement;
     // @internal
     getElementArea(element?: HTMLElement): ContentItem.Area | null;
+    // @internal
+    getSizeConstraints(): SizeConstraints;
     // @internal (undocumented)
     protected hide(): void;
     // @internal (undocumented)
@@ -376,6 +458,9 @@ export namespace ContentItem {
         surface: number;
     }
 }
+
+// @public
+export const DEFAULT_SIZE_CONSTRAINTS: SizeConstraints;
 
 // @public
 export class DragSource {
@@ -471,6 +556,8 @@ export namespace EventEmitter {
     // (undocumented)
     export type ComponentItemParam = [ComponentItem];
     // (undocumented)
+    export type ConstraintOverflowParam = [ConstraintOverflowState];
+    // (undocumented)
     export type DragParams = [offsetX: number, offsetY: number, event: PointerEvent];
     // (undocumented)
     export type DragStartParams = [originalX: number, originalY: number];
@@ -492,6 +579,8 @@ export namespace EventEmitter {
         "close": NoParams;
         // (undocumented)
         "closed": NoParams;
+        // (undocumented)
+        "constraintOverflowChanged": ConstraintOverflowParam;
         // (undocumented)
         "destroy": NoParams;
         // (undocumented)
@@ -527,6 +616,8 @@ export namespace EventEmitter {
         // @deprecated (undocumented)
         "shown": NoParams;
         // (undocumented)
+        "sizeConstraintsChanged": SizeConstraintsParam;
+        // (undocumented)
         "stackHeaderClick": ClickBubblingEventParam;
         // (undocumented)
         "stackHeaderTouchStart": TouchStartBubblingEventParam;
@@ -549,6 +640,8 @@ export namespace EventEmitter {
     export type NoParams = [];
     // (undocumented)
     export type PopoutParam = [BrowserPopout];
+    // (undocumented)
+    export type SizeConstraintsParam = [SizeConstraints];
     // (undocumented)
     export type StringParam = [string];
     // (undocumented)
@@ -613,6 +706,11 @@ export function formatSize(size: number, sizeUnit: SizeUnitEnum): string;
 //
 // @internal (undocumented)
 export function formatUndefinableSize(size: number | undefined, sizeUnit: SizeUnitEnum): string | undefined;
+
+// Warning: (ae-internal-missing-underscore) The name "getAxisConstraints" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal (undocumented)
+export function getAxisConstraints(constraints: SizeConstraints, axis: ConstraintAxis): AxisConstraints;
 
 // @public (undocumented)
 export class GoldenLayout extends VirtualLayout {
@@ -1084,6 +1182,11 @@ export abstract class LayoutManager extends EventEmitter {
     closeAllOpenPopouts(): void;
     // @internal
     closeWindow(): void;
+    // Warning: (ae-forgotten-export) The symbol "ConstraintLayoutCoordinator" needs to be exported by the entry point index.d.ts
+    //
+    // @internal (undocumented)
+    readonly constraintCoordinator: ConstraintLayoutCoordinator;
+    get constraintOverflow(): ConstraintOverflowState;
     // @internal (undocumented)
     protected _constructorOrSubWindowLayoutConfig: LayoutConfig | undefined;
     // (undocumented)
@@ -1262,6 +1365,9 @@ export const LogicalZIndexToDefaultMap: {
     drag: string;
     stackMaximised: string;
 };
+
+// @public
+export function normalizeSizeConstraintsReport(report: SizeConstraintsReport | null | undefined): SizeConstraints;
 
 // Warning: (ae-internal-missing-underscore) The name "parseSize" should be prefixed with an underscore because the declaration is marked as @internal
 //
@@ -1701,6 +1807,8 @@ export class RowOrColumn extends ContentItem {
     // (undocumented)
     addItem(itemConfig: RowOrColumnItemConfig | StackItemConfig | ComponentItemConfig, index?: number): number;
     // @internal
+    getSizeConstraints(): SizeConstraints;
+    // @internal
     init(): void;
     // (undocumented)
     newComponent(componentType: JsonValue, componentState?: JsonValue, title?: string, index?: number): ComponentItem;
@@ -1734,6 +1842,21 @@ export namespace RowOrColumn {
     export function getElementDimensionSize(element: HTMLElement, dimension: WidthOrHeightPropertyName): number;
     // @internal (undocumented)
     export function setElementDimensionSize(element: HTMLElement, dimension: WidthOrHeightPropertyName, value: number): void;
+    // @internal
+    export interface SplitterDragSession {
+        // (undocumented)
+        lastClampedBoundary: number;
+        // (undocumented)
+        lastRawDelta: number;
+        // Warning: (ae-forgotten-export) The symbol "Splitter" needs to be exported by the entry point index.d.ts
+        //
+        // (undocumented)
+        splitter: Splitter;
+        // (undocumented)
+        startAfterSize: number;
+        // (undocumented)
+        startBeforeSize: number;
+    }
 }
 
 // @public (undocumented)
@@ -1771,6 +1894,30 @@ export namespace Side {
     right = "right";
     const // (undocumented)
     bottom = "bottom";
+}
+
+// @public
+export interface SizeConstraints {
+    // (undocumented)
+    readonly maxHeight: number;
+    // (undocumented)
+    readonly maxWidth: number;
+    // (undocumented)
+    readonly minHeight: number;
+    // (undocumented)
+    readonly minWidth: number;
+}
+
+// @public
+export interface SizeConstraintsReport {
+    // (undocumented)
+    maxHeight?: number;
+    // (undocumented)
+    maxWidth?: number;
+    // (undocumented)
+    minHeight?: number;
+    // (undocumented)
+    minWidth?: number;
 }
 
 // @public
@@ -1830,6 +1977,8 @@ export class Stack extends ComponentParentableItem {
     getActiveContentItem(): ContentItem | null;
     // @internal (undocumented)
     getArea(): ContentItem.Area | null;
+    // @internal
+    getSizeConstraints(): SizeConstraints;
     // (undocumented)
     get header(): Header;
     // (undocumented)
@@ -1980,6 +2129,9 @@ export namespace Tab {
     export type FocusEvent = (componentItem: ComponentItem) => void;
 }
 
+// @public (undocumented)
+export const UNBOUNDED_SIZE: number;
+
 // Warning: (ae-internal-missing-underscore) The name "UndefinableSizeWithUnit" should be prefixed with an underscore because the declaration is marked as @internal
 //
 // @internal (undocumented)
@@ -2055,6 +2207,11 @@ export namespace WidthOrHeightPropertyName {
     const // (undocumented)
     height = "height";
 }
+
+// Warning: (ae-internal-missing-underscore) The name "withAddedAxis" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal (undocumented)
+export function withAddedAxis(constraints: SizeConstraints, axis: ConstraintAxis, thickness: number): SizeConstraints;
 
 // (No @packageDocumentation comment for this package)
 

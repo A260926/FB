@@ -1,6 +1,8 @@
 export * from './ts/config/config';
 export * from './ts/config/resolved-config';
 export { ComponentContainer } from './ts/container/component-container';
+export * from './ts/constraints/size-constraints';
+export type { ConstraintOverflowState } from './ts/constraints/constraint-coordinator';
 export { BrowserPopout } from './ts/controls/browser-popout';
 export { DragSource } from './ts/controls/drag-source';
 export { Header } from './ts/controls/header';
