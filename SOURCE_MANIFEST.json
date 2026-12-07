@@ -1,0 +1,1397 @@
+{
+  "upstream_repo": "https://github.com/Hopding/pdf-lib",
+  "commit": "93dd36e85aa659a3bca09867d2d8fac172501fbe",
+  "license": "MIT",
+  "distribution": "https://registry.npmjs.org/pdf-lib/-/pdf-lib-1.17.1.tgz",
+  "distribution_sha256": "a7cc1eaf12e41e612a7be581162a63b18118aefc01e90f6a1f35347b1f324a1c",
+  "source_verification": "Every src file matches GitHub commit tree Git blob SHA-1; no source files omitted. LICENSE.md preserved. No upstream compiled pdf-lib artifacts used.",
+  "source_files": [
+    {
+      "path": "src/api/Embeddable.ts",
+      "git_blob": "72c9ed7c347c6207cd28e8181060f63fdb5cca18",
+      "expected": "72c9ed7c347c6207cd28e8181060f63fdb5cca18",
+      "matched": true,
+      "sha256": "763bfef17792c12c2fb265958b430d39d770fa90218d44f07ac91ae7818bf3b3"
+    },
+    {
+      "path": "src/api/PDFDocument.ts",
+      "git_blob": "e102368e23ca9d583c18180a11df5f27a9595aff",
+      "expected": "e102368e23ca9d583c18180a11df5f27a9595aff",
+      "matched": true,
+      "sha256": "47f8eb90141be50c5e7ffb66772d39b67a70c94b6eb374f4f355bd98624bd198"
+    },
+    {
+      "path": "src/api/PDFDocumentOptions.ts",
+      "git_blob": "fc6430d5d555934f809ae9b2ae11f77e14de0b76",
+      "expected": "fc6430d5d555934f809ae9b2ae11f77e14de0b76",
+      "matched": true,
+      "sha256": "e7d632eafd2b1e837adebbf611b37fc65736e88430a3dd9a66577848a6cfeb95"
+    },
+    {
+      "path": "src/api/PDFEmbeddedFile.ts",
+      "git_blob": "556fdcb3c3bd5302bf817e0dcf05b4b28cb39906",
+      "expected": "556fdcb3c3bd5302bf817e0dcf05b4b28cb39906",
+      "matched": true,
+      "sha256": "6a8c501a8c8827c9f7506b678bf99c93279070e834e9424b0bce2f2bb6591938"
+    },
+    {
+      "path": "src/api/PDFEmbeddedPage.ts",
+      "git_blob": "9766f6a6ac9ab55305516246dffd54933852523d",
+      "expected": "9766f6a6ac9ab55305516246dffd54933852523d",
+      "matched": true,
+      "sha256": "52da503ed0ef5ec7d2f140e58db13be7c94978a52527f15654aeedfea2681f79"
+    },
+    {
+      "path": "src/api/PDFFont.ts",
+      "git_blob": "44274f0a0bbd50d91b15d284e8255ef6de2ea7f6",
+      "expected": "44274f0a0bbd50d91b15d284e8255ef6de2ea7f6",
+      "matched": true,
+      "sha256": "1a7f8152c33c711786b71b490658156a5541b2d51059e53a78486129619df352"
+    },
+    {
+      "path": "src/api/PDFImage.ts",
+      "git_blob": "54415055809961750f4d8b81da149e414d31c4b9",
+      "expected": "54415055809961750f4d8b81da149e414d31c4b9",
+      "matched": true,
+      "sha256": "197951b8a8a66d6f867ed4a9df59aad9142d5603c5d29bd071434ac32e68830f"
+    },
+    {
+      "path": "src/api/PDFJavaScript.ts",
+      "git_blob": "8727d6d7c650d91fe71f65d35b3566a2d4c5b40c",
+      "expected": "8727d6d7c650d91fe71f65d35b3566a2d4c5b40c",
+      "matched": true,
+      "sha256": "cd68d16b6a084ab73ac8d19856996c7570318b18664af6d36630a8ac871b0deb"
+    },
+    {
+      "path": "src/api/PDFPage.ts",
+      "git_blob": "7333440bd453f80d80e04dc35f0787b32a36f42f",
+      "expected": "7333440bd453f80d80e04dc35f0787b32a36f42f",
+      "matched": true,
+      "sha256": "bf1fd9460254d594050e9c01716bd1885fe8c5d851eab360990d6b4f84eb4db2"
+    },
+    {
+      "path": "src/api/PDFPageOptions.ts",
+      "git_blob": "6ddd8357fab9c5410adb1fdb7cf4cf00d974a95a",
+      "expected": "6ddd8357fab9c5410adb1fdb7cf4cf00d974a95a",
+      "matched": true,
+      "sha256": "b68606bba2b2a689cb3313a185a19c63a421a9cf56e764e557872eb32d83ea75"
+    },
+    {
+      "path": "src/api/StandardFonts.ts",
+      "git_blob": "f4f38eaae2c4b7ea402dcd9e1aeda50774f1b091",
+      "expected": "f4f38eaae2c4b7ea402dcd9e1aeda50774f1b091",
+      "matched": true,
+      "sha256": "66e697c1f5e18cc6f356489107fd8457a6aebabed28cd82e276e76ca68e7f5af"
+    },
+    {
+      "path": "src/api/colors.ts",
+      "git_blob": "6f2988c8243207796189cebc0d10e434f948365a",
+      "expected": "6f2988c8243207796189cebc0d10e434f948365a",
+      "matched": true,
+      "sha256": "f8696f1555b6ca94e3fff72ac5994aac6572c062966440fdd364324fdffdea0f"
+    },
+    {
+      "path": "src/api/errors.ts",
+      "git_blob": "e2b346780057a50381c3d1de5ad4cd9dea2556e5",
+      "expected": "e2b346780057a50381c3d1de5ad4cd9dea2556e5",
+      "matched": true,
+      "sha256": "7b1da7f9ab98197aec92eadc93dc3046fa971074c45dc235694a06792aa516b4"
+    },
+    {
+      "path": "src/api/form/PDFButton.ts",
+      "git_blob": "31f23ca166e8d225fe133a781b84462122cda407",
+      "expected": "31f23ca166e8d225fe133a781b84462122cda407",
+      "matched": true,
+      "sha256": "5b143e56609d6d18a281db7ffd322de986779f356493b9410b2ffc067213eca6"
+    },
+    {
+      "path": "src/api/form/PDFCheckBox.ts",
+      "git_blob": "1060b427683f2f68d515a830228ee46a5c690119",
+      "expected": "1060b427683f2f68d515a830228ee46a5c690119",
+      "matched": true,
+      "sha256": "b4796874ca0fa66ba691d41bbcc438959fc21fbe1e424c40b572c2d1e25393a0"
+    },
+    {
+      "path": "src/api/form/PDFDropdown.ts",
+      "git_blob": "27d9a7c3ea3f873adbe0e28c8a320f151fdc2bd0",
+      "expected": "27d9a7c3ea3f873adbe0e28c8a320f151fdc2bd0",
+      "matched": true,
+      "sha256": "799850c890e1b30cb4242e76d5920d0aefe1a4cac5ab5f55407635fadac67516"
+    },
+    {
+      "path": "src/api/form/PDFField.ts",
+      "git_blob": "cd3b3efe4d13fc75776e131e9f068cbe5a9adeb5",
+      "expected": "cd3b3efe4d13fc75776e131e9f068cbe5a9adeb5",
+      "matched": true,
+      "sha256": "2764dd39439312d30155985055fb20170f78faf1dbd59a34ffa09ca389673b55"
+    },
+    {
+      "path": "src/api/form/PDFForm.ts",
+      "git_blob": "e92c833fc1cd5dcc9f24ff676fbba494d5d46db3",
+      "expected": "e92c833fc1cd5dcc9f24ff676fbba494d5d46db3",
+      "matched": true,
+      "sha256": "8918706973ec566dec53a1f0aec9044d6792fede557a66c32d50ead2637ec58e"
+    },
+    {
+      "path": "src/api/form/PDFOptionList.ts",
+      "git_blob": "585c75d5e644f1e1bf45e60331d79c4d4bfc8a79",
+      "expected": "585c75d5e644f1e1bf45e60331d79c4d4bfc8a79",
+      "matched": true,
+      "sha256": "21efbc9af55829287fd7ba111405ec40c56bf746759bd052d12cf6986ce652b7"
+    },
+    {
+      "path": "src/api/form/PDFRadioGroup.ts",
+      "git_blob": "26b5184bbe8a9fcad9032b02aeca52532702fa76",
+      "expected": "26b5184bbe8a9fcad9032b02aeca52532702fa76",
+      "matched": true,
+      "sha256": "ea085c6eb67e63f065dd424c36c6d7207af9d81ae1f606a5cb011bdfd24fd8c7"
+    },
+    {
+      "path": "src/api/form/PDFSignature.ts",
+      "git_blob": "83213b9fab289b810a2ae77849732ef9dcbb1dec",
+      "expected": "83213b9fab289b810a2ae77849732ef9dcbb1dec",
+      "matched": true,
+      "sha256": "a0eb548c50cc3679bd5c4ded832916e4b1c58424bce40da6c0439f44f2b75ef8"
+    },
+    {
+      "path": "src/api/form/PDFTextField.ts",
+      "git_blob": "29543c8afc7782e92c7444517859df516a2d1a3b",
+      "expected": "29543c8afc7782e92c7444517859df516a2d1a3b",
+      "matched": true,
+      "sha256": "e6576a5b75b5c38d3a54c84bf6356c847da4f2a3cc328db617a92b93ae3d7e35"
+    },
+    {
+      "path": "src/api/form/appearances.ts",
+      "git_blob": "4047a914225bd26672b6abe451037cd17472b621",
+      "expected": "4047a914225bd26672b6abe451037cd17472b621",
+      "matched": true,
+      "sha256": "9906c190e4ba918be306b11b342f55d67565b183d058039860c93e755048e827"
+    },
+    {
+      "path": "src/api/form/index.ts",
+      "git_blob": "12127bee769a8e44191a547a239dd98c13eb0b82",
+      "expected": "12127bee769a8e44191a547a239dd98c13eb0b82",
+      "matched": true,
+      "sha256": "d5d860880b7319fa2d3ca94a9da86780b5c6e0d6700c71e2ed7f8ac0b58af038"
+    },
+    {
+      "path": "src/api/image/alignment.ts",
+      "git_blob": "9fcc1eecc6e85abea936fb7780694f2fa01e4aa0",
+      "expected": "9fcc1eecc6e85abea936fb7780694f2fa01e4aa0",
+      "matched": true,
+      "sha256": "4be6e327e4ab8aff413e0a7e68e74b57d26d936a90e1cdcb64de18195f237982"
+    },
+    {
+      "path": "src/api/image/index.ts",
+      "git_blob": "171a63fb829b6c596c6cf890e7475053d1c547b9",
+      "expected": "171a63fb829b6c596c6cf890e7475053d1c547b9",
+      "matched": true,
+      "sha256": "6d2e5b0037f108dba0e9b8efabd95cb2e1f21ff6deb91ed9766517c675220c1e"
+    },
+    {
+      "path": "src/api/index.ts",
+      "git_blob": "677cd389ddbd4d4dea8efde7e7806887c947131a",
+      "expected": "677cd389ddbd4d4dea8efde7e7806887c947131a",
+      "matched": true,
+      "sha256": "1746a4bab45bc7c258a9e8e6611f4c79e457007ecd88d97d6a1db643ca18da89"
+    },
+    {
+      "path": "src/api/objects.ts",
+      "git_blob": "a6d4bbb7cd222c04aecf4ef6e317bdfedb75b093",
+      "expected": "a6d4bbb7cd222c04aecf4ef6e317bdfedb75b093",
+      "matched": true,
+      "sha256": "be1ac9a8befb0c4b947a1b98c9125286af2245fa4e1876be002502389d6cb011"
+    },
+    {
+      "path": "src/api/operations.ts",
+      "git_blob": "0e46e6fdf7bdee6bc1f4f9f40ad3ea01c01590a5",
+      "expected": "0e46e6fdf7bdee6bc1f4f9f40ad3ea01c01590a5",
+      "matched": true,
+      "sha256": "6b574c7ce873d416d470aac035a57982bc5f4f336cbf195f827754730e8c4d13"
+    },
+    {
+      "path": "src/api/operators.ts",
+      "git_blob": "62b5e3a24ffd13f3cff8fda7fecc497e93537386",
+      "expected": "62b5e3a24ffd13f3cff8fda7fecc497e93537386",
+      "matched": true,
+      "sha256": "bc53189790637b1c822de08753d66b7a1c309b404af3333441817bc4ef85916d"
+    },
+    {
+      "path": "src/api/rotations.ts",
+      "git_blob": "bd727041ed07d806260c71788387d34396bbfe73",
+      "expected": "bd727041ed07d806260c71788387d34396bbfe73",
+      "matched": true,
+      "sha256": "11e89124e7774b2f1b1ecdbbb32797195bccd6211b986fc650817a22f3978755"
+    },
+    {
+      "path": "src/api/sizes.ts",
+      "git_blob": "063fdafc4a0f2e44907bebfd8142c6e946eedb32",
+      "expected": "063fdafc4a0f2e44907bebfd8142c6e946eedb32",
+      "matched": true,
+      "sha256": "7ed94d78f2797818e99243042630bef0e6e531d4a7e19f4c49f3588e2762489b"
+    },
+    {
+      "path": "src/api/svgPath.ts",
+      "git_blob": "de0e91a5629e81f9b78c9d19682342396e0e273a",
+      "expected": "de0e91a5629e81f9b78c9d19682342396e0e273a",
+      "matched": true,
+      "sha256": "c19e79d50dc804f5726c1843d110554e981ed13f7254a99e2f7d834455da62d5"
+    },
+    {
+      "path": "src/api/text/alignment.ts",
+      "git_blob": "dec3377e0893cf8137c63947c15bba102f716051",
+      "expected": "dec3377e0893cf8137c63947c15bba102f716051",
+      "matched": true,
+      "sha256": "f6986b25768c30fcbe8b96173b1510575a46bf92a8cac90c80a2668540fb676a"
+    },
+    {
+      "path": "src/api/text/index.ts",
+      "git_blob": "65ee8d41c5b176b92cc49c82bb89c76be426676e",
+      "expected": "65ee8d41c5b176b92cc49c82bb89c76be426676e",
+      "matched": true,
+      "sha256": "f979767cd8d3ba59e5371498354717f9167874d91f0239f47eefa7b66a5fe893"
+    },
+    {
+      "path": "src/api/text/layout.ts",
+      "git_blob": "caf4b13d0e01dca66da736226bf85f84bdd327ec",
+      "expected": "caf4b13d0e01dca66da736226bf85f84bdd327ec",
+      "matched": true,
+      "sha256": "5e03cb8a6b87a97edaba61fcaf86e371b5d7929ab419965c16fe7002168d2e6f"
+    },
+    {
+      "path": "src/core/PDFContext.ts",
+      "git_blob": "0544aa214479193251be7370a733fb63a5c313cd",
+      "expected": "0544aa214479193251be7370a733fb63a5c313cd",
+      "matched": true,
+      "sha256": "17094adf6e2e7191cb2ea7129fed60079dbe5bca69bcb26150bfe1c2a31fdb9a"
+    },
+    {
+      "path": "src/core/PDFObjectCopier.ts",
+      "git_blob": "0326ddccfabf6f31c2e25a928f9529c239319b8c",
+      "expected": "0326ddccfabf6f31c2e25a928f9529c239319b8c",
+      "matched": true,
+      "sha256": "30739824b798ad8a9288b45efb2b93ba19ce1ae455fa681993c1047ea64f6131"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroButton.ts",
+      "git_blob": "95417d6a8730b511c37119c9409addfc5535e58e",
+      "expected": "95417d6a8730b511c37119c9409addfc5535e58e",
+      "matched": true,
+      "sha256": "d30d45c532089f78aa7630879e96fe977a696b7aece6739982aca7f521fd4d78"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroCheckBox.ts",
+      "git_blob": "b1dc2bdb543d1de22c4583e2749aff5404e84733",
+      "expected": "b1dc2bdb543d1de22c4583e2749aff5404e84733",
+      "matched": true,
+      "sha256": "d37555578bf06699d82c16a2f3322170dd26b7491711e2d3f868015e01ec4dd4"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroChoice.ts",
+      "git_blob": "52e080745605fcba97fff1148af36129751ffd07",
+      "expected": "52e080745605fcba97fff1148af36129751ffd07",
+      "matched": true,
+      "sha256": "403d752848794832ca10454dde95d1fd14b92ff70a1c5cb5ec61e4540a70d45b"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroComboBox.ts",
+      "git_blob": "32fd69a089c9ce6e97945fbe4639df08d2c2f281",
+      "expected": "32fd69a089c9ce6e97945fbe4639df08d2c2f281",
+      "matched": true,
+      "sha256": "7f16b8705e2aa58960efeb691d011df4ab6aec28b6e2045cf6c3aedbdf00c8d2"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroField.ts",
+      "git_blob": "9f4cd364ab585f369f335d755dc01f076cee64d5",
+      "expected": "9f4cd364ab585f369f335d755dc01f076cee64d5",
+      "matched": true,
+      "sha256": "b6d69d72ee6c7a402e2ef812ee2851e2e1e99341058ad10f4190bd8fb8f7ffd7"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroForm.ts",
+      "git_blob": "076a407d1e7d0d35cd20db90a1579f98009b4c7b",
+      "expected": "076a407d1e7d0d35cd20db90a1579f98009b4c7b",
+      "matched": true,
+      "sha256": "3938155529f88b2fe283c51bcb5b199799fc807f2d59bc4bf34402c2ac148e07"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroListBox.ts",
+      "git_blob": "4cd5a665b7d5a2a24b9b44768130c06aa4b9d511",
+      "expected": "4cd5a665b7d5a2a24b9b44768130c06aa4b9d511",
+      "matched": true,
+      "sha256": "f23009dc94ba3c1f42ba931d5fd3b4bd274c8d2019c76324342ba23f175f551e"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroNonTerminal.ts",
+      "git_blob": "59b13b7d04543c6ba140eb22f2b9334b9ceea0a7",
+      "expected": "59b13b7d04543c6ba140eb22f2b9334b9ceea0a7",
+      "matched": true,
+      "sha256": "8d38adc059da2de5f1fef1ee410383abadfd11bd574fc38ef584f408a4f992ae"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroPushButton.ts",
+      "git_blob": "67a9856119ffd1dba05a7ce24a6bd18b1d068603",
+      "expected": "67a9856119ffd1dba05a7ce24a6bd18b1d068603",
+      "matched": true,
+      "sha256": "4c5bcfa17cccbfc3341bd7e6bd98c54418258a61c4c7c05e58333896f3329ffd"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroRadioButton.ts",
+      "git_blob": "6f8ecd6c271852981fdbc419dc26e2bed8aa8722",
+      "expected": "6f8ecd6c271852981fdbc419dc26e2bed8aa8722",
+      "matched": true,
+      "sha256": "34aab433ed805d9fce981907ff345e0b5034a381c839defd27958157b34f2c06"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroSignature.ts",
+      "git_blob": "8b7c1ca37ac3e9e4757431df6350c9d0a66d38c2",
+      "expected": "8b7c1ca37ac3e9e4757431df6350c9d0a66d38c2",
+      "matched": true,
+      "sha256": "307628af5d268df2ae739869ae5f4abec49218bf690835d03da73a453b66d635"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroTerminal.ts",
+      "git_blob": "8f307dbff4f1ca353b8d47caeb779c5a62242311",
+      "expected": "8f307dbff4f1ca353b8d47caeb779c5a62242311",
+      "matched": true,
+      "sha256": "b63a1a6cf8b497eaa90cac1fd770eb6289342256f1c17408666442e1b88439eb"
+    },
+    {
+      "path": "src/core/acroform/PDFAcroText.ts",
+      "git_blob": "25171bc9da66a8ba22fa0193263f6d08c619dea1",
+      "expected": "25171bc9da66a8ba22fa0193263f6d08c619dea1",
+      "matched": true,
+      "sha256": "6529b9fe87b6134610e07e2c748ce780b1b106d435d512af1331899086563dbf"
+    },
+    {
+      "path": "src/core/acroform/flags.ts",
+      "git_blob": "bcc8dcf50dd0f805dd91bb342acae98aa2f49b0f",
+      "expected": "bcc8dcf50dd0f805dd91bb342acae98aa2f49b0f",
+      "matched": true,
+      "sha256": "53b0ea4c071c7575cc642d4db5a1116d47095d226e5e4cfb7a23f88c681147d3"
+    },
+    {
+      "path": "src/core/acroform/index.ts",
+      "git_blob": "25ee8ef045607920e868f8bc30985d1b090d1530",
+      "expected": "25ee8ef045607920e868f8bc30985d1b090d1530",
+      "matched": true,
+      "sha256": "95baa6d622af401838d4acaf7e29bd15d553bfc4da3a8f4e13bdb0cd4b0c73d0"
+    },
+    {
+      "path": "src/core/acroform/utils.ts",
+      "git_blob": "9f051b6be6468a34afbbb010821b8650d29298a4",
+      "expected": "9f051b6be6468a34afbbb010821b8650d29298a4",
+      "matched": true,
+      "sha256": "40b943d9e671fcbabf44c623173854f7acf32e7ecbe8353f2af68b497cf5ef46"
+    },
+    {
+      "path": "src/core/annotation/AppearanceCharacteristics.ts",
+      "git_blob": "5e9ec23572c6a3a06c9ed98d9bcc69e5c6ff9989",
+      "expected": "5e9ec23572c6a3a06c9ed98d9bcc69e5c6ff9989",
+      "matched": true,
+      "sha256": "07963efb36e9e06afc91d0314fef0348ce6964e7dc3f3ae6dede9940d457d204"
+    },
+    {
+      "path": "src/core/annotation/BorderStyle.ts",
+      "git_blob": "5ebc13b306bc210500681e65504420bc858edad4",
+      "expected": "5ebc13b306bc210500681e65504420bc858edad4",
+      "matched": true,
+      "sha256": "7dbc805cf696e937a9d73bbc9a37097fd8f62b3e7dd013e775eadccce317ba8b"
+    },
+    {
+      "path": "src/core/annotation/PDFAnnotation.ts",
+      "git_blob": "d6225825144555ca0712dd8bda23a8b6201b9de9",
+      "expected": "d6225825144555ca0712dd8bda23a8b6201b9de9",
+      "matched": true,
+      "sha256": "d1f244cd4c11486c6acf0bc7f5db94ee3beb12abe79903eb1d5a5b921166ff2d"
+    },
+    {
+      "path": "src/core/annotation/PDFWidgetAnnotation.ts",
+      "git_blob": "c8790308145ad900dfd909c8b36c034132a16388",
+      "expected": "c8790308145ad900dfd909c8b36c034132a16388",
+      "matched": true,
+      "sha256": "f2ccec728c18b5dbf7a7412de59100ec8c073b116367cec7ca3a97977b8df7ad"
+    },
+    {
+      "path": "src/core/annotation/flags.ts",
+      "git_blob": "9730ecd4b6f636975f23eb60d1d1f84f660bbd8b",
+      "expected": "9730ecd4b6f636975f23eb60d1d1f84f660bbd8b",
+      "matched": true,
+      "sha256": "4f5a82106f9aefe807f0fc0c63c5f28315a04575e6a775bb6326691b52494184"
+    },
+    {
+      "path": "src/core/annotation/index.ts",
+      "git_blob": "60b9d6d57ed731bff019b0c4bb817465db66a715",
+      "expected": "60b9d6d57ed731bff019b0c4bb817465db66a715",
+      "matched": true,
+      "sha256": "0919852f1aa39ac0b383415a65b0fb198916fbe1660dfed790c3cc56d0e5755a"
+    },
+    {
+      "path": "src/core/document/PDFCrossRefSection.ts",
+      "git_blob": "13bbab1efbdce3057aa3517f6012343e3824a85f",
+      "expected": "13bbab1efbdce3057aa3517f6012343e3824a85f",
+      "matched": true,
+      "sha256": "92ff9e261d187e5dcddd5d22584f6ceca798205d4a8bbdfe5a7f623fe30a65c2"
+    },
+    {
+      "path": "src/core/document/PDFHeader.ts",
+      "git_blob": "0ef16e73a682e8da28184ca1bccd71a1d399b463",
+      "expected": "0ef16e73a682e8da28184ca1bccd71a1d399b463",
+      "matched": true,
+      "sha256": "4481525386298168875dc843a77e527043f20088a275aa6e3bf28505e132d825"
+    },
+    {
+      "path": "src/core/document/PDFTrailer.ts",
+      "git_blob": "c4292da9ef0f01c9f34bf78191d417dc427270d0",
+      "expected": "c4292da9ef0f01c9f34bf78191d417dc427270d0",
+      "matched": true,
+      "sha256": "970211df791cdf85b20147aeff19f64b23d569d57bd6d9d138704ed9a1b97101"
+    },
+    {
+      "path": "src/core/document/PDFTrailerDict.ts",
+      "git_blob": "80dcae9855496fbde7c02fbe4c9b512b6d0287e7",
+      "expected": "80dcae9855496fbde7c02fbe4c9b512b6d0287e7",
+      "matched": true,
+      "sha256": "91b914fdcda108580f638697ae82e4e6dc35ef0aab02f057e1a20e4463fac43e"
+    },
+    {
+      "path": "src/core/embedders/CMap.ts",
+      "git_blob": "e59acf301494c0d4197a31ec4ab61b8a37e4f279",
+      "expected": "e59acf301494c0d4197a31ec4ab61b8a37e4f279",
+      "matched": true,
+      "sha256": "fc32cd8fc99bfce0f15ef4f41835899ce18b58317ff9bf40cbf4ff1b3b5bedb5"
+    },
+    {
+      "path": "src/core/embedders/CustomFontEmbedder.ts",
+      "git_blob": "f8d215a6f3664c0e2a00eb93d70aba7faddd4eaf",
+      "expected": "f8d215a6f3664c0e2a00eb93d70aba7faddd4eaf",
+      "matched": true,
+      "sha256": "35091c0674268a4cda2b2393186a2eee2815bbfa8fdb5b7883642ba60a019876"
+    },
+    {
+      "path": "src/core/embedders/CustomFontSubsetEmbedder.ts",
+      "git_blob": "bf80b1cf3b217c55dfc1fc73d86167bacc701f16",
+      "expected": "bf80b1cf3b217c55dfc1fc73d86167bacc701f16",
+      "matched": true,
+      "sha256": "68afe7b09f5d5166c5851cf604a33d3f17699da6eecaec76e32e1e51e4791df8"
+    },
+    {
+      "path": "src/core/embedders/FileEmbedder.ts",
+      "git_blob": "059d5d89d3c64ba745474dc3959ee89ca3cf7533",
+      "expected": "059d5d89d3c64ba745474dc3959ee89ca3cf7533",
+      "matched": true,
+      "sha256": "8909d130453edd242dbc527d08b273ea46f4daff9135329708f80dd98f6b68f7"
+    },
+    {
+      "path": "src/core/embedders/FontFlags.ts",
+      "git_blob": "57e0bc6d017ce4f68182d80faeac38ad7027ee3c",
+      "expected": "57e0bc6d017ce4f68182d80faeac38ad7027ee3c",
+      "matched": true,
+      "sha256": "a19d8a9842a152cf932595031f4c6950910956d0e212d21e9eef16f250b56b79"
+    },
+    {
+      "path": "src/core/embedders/JavaScriptEmbedder.ts",
+      "git_blob": "b054601c53dd440841ecc5067308cbb9981c66cc",
+      "expected": "b054601c53dd440841ecc5067308cbb9981c66cc",
+      "matched": true,
+      "sha256": "324567052d29c33c5bb7d6961a6b8dee124135e34db777fc58c89b44218c58a0"
+    },
+    {
+      "path": "src/core/embedders/JpegEmbedder.ts",
+      "git_blob": "94e6dc490d8985c734cf760048671d043e85031d",
+      "expected": "94e6dc490d8985c734cf760048671d043e85031d",
+      "matched": true,
+      "sha256": "90029ad9dc85f3fe014a3793a33505602e938622f056cf5254122dca5804141f"
+    },
+    {
+      "path": "src/core/embedders/PDFPageEmbedder.ts",
+      "git_blob": "069cb35b2d1f123817a6576fb14c048d0ae2eebb",
+      "expected": "069cb35b2d1f123817a6576fb14c048d0ae2eebb",
+      "matched": true,
+      "sha256": "7e6b0ac398495a8f3e3c35a57b1e95fae70de5b829fa86122f11d584b5a10336"
+    },
+    {
+      "path": "src/core/embedders/PngEmbedder.ts",
+      "git_blob": "d01d4a71b946ddda66c2fbe083bfc999f9d84137",
+      "expected": "d01d4a71b946ddda66c2fbe083bfc999f9d84137",
+      "matched": true,
+      "sha256": "d2abc79abdd1ed0e7fee878d42463b69e0108c99d1b426eda9d888f3490fa6b2"
+    },
+    {
+      "path": "src/core/embedders/StandardFontEmbedder.ts",
+      "git_blob": "8a3b710839fdba5c4b4e0ef3a872f6b731549ebd",
+      "expected": "8a3b710839fdba5c4b4e0ef3a872f6b731549ebd",
+      "matched": true,
+      "sha256": "578f309feaf74e5bb036726bec9426b534850a8f172e5d0c3696906c5d6a7f04"
+    },
+    {
+      "path": "src/core/errors.ts",
+      "git_blob": "f8374c48244391d78628afcb9c40ac393d3e33b4",
+      "expected": "f8374c48244391d78628afcb9c40ac393d3e33b4",
+      "matched": true,
+      "sha256": "100e173d944eb4962bac6d60a7a3e4833737c2aacfcd9ba5f461e6fde141f168"
+    },
+    {
+      "path": "src/core/index.ts",
+      "git_blob": "8e2d38616c925db8dcd20cbe8bb23bbd5516ca3c",
+      "expected": "8e2d38616c925db8dcd20cbe8bb23bbd5516ca3c",
+      "matched": true,
+      "sha256": "2a080635f9894f5c840c01f09c7b856f5acf330e155eded463318ac6f971c041"
+    },
+    {
+      "path": "src/core/interactive/ViewerPreferences.ts",
+      "git_blob": "f1148aea7d526b8e567bb21f36a6ffec719d4b72",
+      "expected": "f1148aea7d526b8e567bb21f36a6ffec719d4b72",
+      "matched": true,
+      "sha256": "3efcc9065105b67b799118830c70408056c25cd3c2058b26deb499e6a9c0a791"
+    },
+    {
+      "path": "src/core/objects/PDFArray.ts",
+      "git_blob": "a2124fb5c9f398a4b20c56436ad44ede702f2ffa",
+      "expected": "a2124fb5c9f398a4b20c56436ad44ede702f2ffa",
+      "matched": true,
+      "sha256": "b1971a01cbe920e711f90c2068961022cb3e6af227d75a0dc88c623acc63d7af"
+    },
+    {
+      "path": "src/core/objects/PDFBool.ts",
+      "git_blob": "fc8264a0bcd1a363f33b3233bb124b7fa8a62d12",
+      "expected": "fc8264a0bcd1a363f33b3233bb124b7fa8a62d12",
+      "matched": true,
+      "sha256": "5737b7cf846ab8265622f8ccc7c678c33e56dbf9766bf7a748c7d4ca172a281b"
+    },
+    {
+      "path": "src/core/objects/PDFDict.ts",
+      "git_blob": "f7ba7c7ae5c44edcd342ef14413741833b46840a",
+      "expected": "f7ba7c7ae5c44edcd342ef14413741833b46840a",
+      "matched": true,
+      "sha256": "761b5aa850d7d1dff7722d9e9697d1b689bfc8cf527b70f865931c6fcf820e07"
+    },
+    {
+      "path": "src/core/objects/PDFHexString.ts",
+      "git_blob": "8ddd7d4167f3a1adfc107dab8992863a5a8a5573",
+      "expected": "8ddd7d4167f3a1adfc107dab8992863a5a8a5573",
+      "matched": true,
+      "sha256": "6cc4aab56a78217d66073b13f3953d18b269ea026cf9aed05ff4a888a9c288d6"
+    },
+    {
+      "path": "src/core/objects/PDFInvalidObject.ts",
+      "git_blob": "ecf41cbbc1a2bff48c6257014a968333626bdb0e",
+      "expected": "ecf41cbbc1a2bff48c6257014a968333626bdb0e",
+      "matched": true,
+      "sha256": "878a9a0eb436bfed9549c03cea633d1298b4a89f230b0a7e9a151528de914bbc"
+    },
+    {
+      "path": "src/core/objects/PDFName.ts",
+      "git_blob": "86a04bc3479f809bc4669f6624715865e3ee3493",
+      "expected": "86a04bc3479f809bc4669f6624715865e3ee3493",
+      "matched": true,
+      "sha256": "a8af46fcd899db0f3869493308d732f36a26c123ad375086d52acd85eb0e73ca"
+    },
+    {
+      "path": "src/core/objects/PDFNull.ts",
+      "git_blob": "36f3f29879592bce3806880efbcf7e17e4690327",
+      "expected": "36f3f29879592bce3806880efbcf7e17e4690327",
+      "matched": true,
+      "sha256": "08f4638219f7358e49f7b82d3ac6a0e32286cce6dc7b7b804daedc906a89d169"
+    },
+    {
+      "path": "src/core/objects/PDFNumber.ts",
+      "git_blob": "33db2e696e545b4b82eab98329f79c314130cdd5",
+      "expected": "33db2e696e545b4b82eab98329f79c314130cdd5",
+      "matched": true,
+      "sha256": "a93cd088aa5cb96369ee5c0509cf36bbaf93a2ce0a0b46e7bb2a00fb655f9c49"
+    },
+    {
+      "path": "src/core/objects/PDFObject.ts",
+      "git_blob": "625a9e7cfed8ad7ff710f0cbeff72024a997abc9",
+      "expected": "625a9e7cfed8ad7ff710f0cbeff72024a997abc9",
+      "matched": true,
+      "sha256": "e74b8e7849b60f4f9a01c9b17e1c6c53e3643ba2ba3b162b04df5643aad4805a"
+    },
+    {
+      "path": "src/core/objects/PDFRawStream.ts",
+      "git_blob": "e867eba1f1820a29bcfa1916956585873bd6b4be",
+      "expected": "e867eba1f1820a29bcfa1916956585873bd6b4be",
+      "matched": true,
+      "sha256": "160d04a2fa34bd856f9e7c6574015b90e5c2e33742b44564dce6516ecab1a7e2"
+    },
+    {
+      "path": "src/core/objects/PDFRef.ts",
+      "git_blob": "513f873d4faa1eef52f72764003951f5464ba542",
+      "expected": "513f873d4faa1eef52f72764003951f5464ba542",
+      "matched": true,
+      "sha256": "2406c348c903a17b59d1558f0be087d0d4386704eaa2459ddf8f513eccd7a972"
+    },
+    {
+      "path": "src/core/objects/PDFStream.ts",
+      "git_blob": "c947c7fbeb530cbacee2494a7021de21f0f435bf",
+      "expected": "c947c7fbeb530cbacee2494a7021de21f0f435bf",
+      "matched": true,
+      "sha256": "7b99e91341dc62b19e29c1040ade7216188153b677b870957229bd3d3ad940af"
+    },
+    {
+      "path": "src/core/objects/PDFString.ts",
+      "git_blob": "834f02d8e041afb705ff33e9c834f7967229fdff",
+      "expected": "834f02d8e041afb705ff33e9c834f7967229fdff",
+      "matched": true,
+      "sha256": "15849d066389a149bad69f934832adfac664ded3f3efaa3ab1146c73c8c9bca5"
+    },
+    {
+      "path": "src/core/operators/PDFOperator.ts",
+      "git_blob": "e110dff652ce8eb2c14cf3a1a124ccdef09771d7",
+      "expected": "e110dff652ce8eb2c14cf3a1a124ccdef09771d7",
+      "matched": true,
+      "sha256": "07672f604d00d3ff64c6360df71862898f201a09dbf08c16112785242bda8009"
+    },
+    {
+      "path": "src/core/operators/PDFOperatorNames.ts",
+      "git_blob": "53cc99a925ccbcb3a654dc12f09d4bec82ca132e",
+      "expected": "53cc99a925ccbcb3a654dc12f09d4bec82ca132e",
+      "matched": true,
+      "sha256": "e4884686b7be16605cface0a15d7ef30046d3c6f6925be181a630a5d807b6af5"
+    },
+    {
+      "path": "src/core/parser/BaseParser.ts",
+      "git_blob": "44e0bce16e66054001ee18063a60ea82d8167664",
+      "expected": "44e0bce16e66054001ee18063a60ea82d8167664",
+      "matched": true,
+      "sha256": "b0dc0a38f7dd015c5a96bd2c5cc1e7f03308a9721eeeb31b3a22314aa7abaf14"
+    },
+    {
+      "path": "src/core/parser/ByteStream.ts",
+      "git_blob": "6098f4f84220ce34353ca9990da9316b0991e697",
+      "expected": "6098f4f84220ce34353ca9990da9316b0991e697",
+      "matched": true,
+      "sha256": "bcb4831ae1691eefd4c471eef258901a21ccfb957c7e8243a1bc952655aa6186"
+    },
+    {
+      "path": "src/core/parser/PDFObjectParser.ts",
+      "git_blob": "c51b59fd409c2c0b02e97744c9ab00f053df344b",
+      "expected": "c51b59fd409c2c0b02e97744c9ab00f053df344b",
+      "matched": true,
+      "sha256": "929b1d98eab27cca5ec19bbd74dd10974d1ea5918ee87a64fcc85a30c9b475fc"
+    },
+    {
+      "path": "src/core/parser/PDFObjectStreamParser.ts",
+      "git_blob": "47dd043b26b6b1e0b80e903fddaf58eaff4354f3",
+      "expected": "47dd043b26b6b1e0b80e903fddaf58eaff4354f3",
+      "matched": true,
+      "sha256": "5d362c5b38121d695dd5cc130fe207798079b1e42d7e2444aad464bb94c27e73"
+    },
+    {
+      "path": "src/core/parser/PDFParser.ts",
+      "git_blob": "5b5497e3f1237ff6842c45ddbb84dabc353e776d",
+      "expected": "5b5497e3f1237ff6842c45ddbb84dabc353e776d",
+      "matched": true,
+      "sha256": "59b2ee42572e4c2e8c388d5a02dc809504270c96f771ded04134d50da3086be2"
+    },
+    {
+      "path": "src/core/parser/PDFXRefStreamParser.ts",
+      "git_blob": "e452d1152f2726b2497fa107c5174a44b4278e00",
+      "expected": "e452d1152f2726b2497fa107c5174a44b4278e00",
+      "matched": true,
+      "sha256": "a0b6d379da5723ea3276213fd3b29fe93e41367048923efe1ebd3649cffc0e4e"
+    },
+    {
+      "path": "src/core/streams/Ascii85Stream.ts",
+      "git_blob": "3d0d84f5f23acc278eccad2497dbd4b5896417bf",
+      "expected": "3d0d84f5f23acc278eccad2497dbd4b5896417bf",
+      "matched": true,
+      "sha256": "e4ddb58debf02b9c452757eb066e7ae718ba2f30c640888841ab8415d7121f5b"
+    },
+    {
+      "path": "src/core/streams/AsciiHexStream.ts",
+      "git_blob": "a782e22112e7d673430b143ba573db634024a6b1",
+      "expected": "a782e22112e7d673430b143ba573db634024a6b1",
+      "matched": true,
+      "sha256": "d4ed148500ae5bcf22b31af3232a3245b8b84b6920bf72090065448b082c5f41"
+    },
+    {
+      "path": "src/core/streams/DecodeStream.ts",
+      "git_blob": "62dda11ceb9bf243e8401ebfa4bfb54716def826",
+      "expected": "62dda11ceb9bf243e8401ebfa4bfb54716def826",
+      "matched": true,
+      "sha256": "5333336dc05b3605449a465435b18fe4e844a9cdd22fc1d03ca499d96b2b7047"
+    },
+    {
+      "path": "src/core/streams/FlateStream.ts",
+      "git_blob": "5b751375bcfdd551c1a27f59e4b97c45caa9fb96",
+      "expected": "5b751375bcfdd551c1a27f59e4b97c45caa9fb96",
+      "matched": true,
+      "sha256": "a7390d7d5ea67debca981a34182bc0ca34252e393f5f0211cebf36551cbd5db5"
+    },
+    {
+      "path": "src/core/streams/LZWStream.ts",
+      "git_blob": "c18738a47905b84c0240255db84da6cf77ae2b03",
+      "expected": "c18738a47905b84c0240255db84da6cf77ae2b03",
+      "matched": true,
+      "sha256": "ede24b9502ebb158342196b6f11a0bee0403b709a902336202d06194ded8e63f"
+    },
+    {
+      "path": "src/core/streams/RunLengthStream.ts",
+      "git_blob": "04821c80edf951e1744cbb24dcce2fcfd846da82",
+      "expected": "04821c80edf951e1744cbb24dcce2fcfd846da82",
+      "matched": true,
+      "sha256": "1bb1ea3f4ed0e52975bf792e2bf6d7ef854512c4e5fc4e64fab178de462d02a9"
+    },
+    {
+      "path": "src/core/streams/Stream.ts",
+      "git_blob": "102e83553185943f7daa2086c2c6b1a461e93edb",
+      "expected": "102e83553185943f7daa2086c2c6b1a461e93edb",
+      "matched": true,
+      "sha256": "6e088685ef1eb7e279482972d017d3489fddef01dfe3d43557b99064496f3664"
+    },
+    {
+      "path": "src/core/streams/decode.ts",
+      "git_blob": "c9bd689c00b943f8b7ddd85b3b2de4a71c00fb8f",
+      "expected": "c9bd689c00b943f8b7ddd85b3b2de4a71c00fb8f",
+      "matched": true,
+      "sha256": "f5db98e4f4de186dbdd26e66177f824803a465f7f7892463c4112149d90cb311"
+    },
+    {
+      "path": "src/core/structures/PDFCatalog.ts",
+      "git_blob": "93765f03c7636f244a46746b915a3909e7113f2d",
+      "expected": "93765f03c7636f244a46746b915a3909e7113f2d",
+      "matched": true,
+      "sha256": "989aff50d3c2a217a42cdf685c5f522d58f447473eb6242c6f9e64958a4eaf50"
+    },
+    {
+      "path": "src/core/structures/PDFContentStream.ts",
+      "git_blob": "8ba45f9e4bb7cd4096bd9e04446cfe19b489af42",
+      "expected": "8ba45f9e4bb7cd4096bd9e04446cfe19b489af42",
+      "matched": true,
+      "sha256": "8fefb50869e7baca155a2c93e91106a1ce33dd409a8859e51f44e53d5cd8dd48"
+    },
+    {
+      "path": "src/core/structures/PDFCrossRefStream.ts",
+      "git_blob": "b1aac5a2a8dfc0a2ba5e5c8822067c8f25660815",
+      "expected": "b1aac5a2a8dfc0a2ba5e5c8822067c8f25660815",
+      "matched": true,
+      "sha256": "d5d4e1fb3e37d613f730887dea66f4dd5c57b8756dddc3038487f65181e97d6f"
+    },
+    {
+      "path": "src/core/structures/PDFFlateStream.ts",
+      "git_blob": "4ef32cb5d642e7e20bc52bd367e8fa7007473d17",
+      "expected": "4ef32cb5d642e7e20bc52bd367e8fa7007473d17",
+      "matched": true,
+      "sha256": "702333b030d59e0ac41889703d00fa04c4b44bf2d37158aa0f92ad4211ea5ee2"
+    },
+    {
+      "path": "src/core/structures/PDFObjectStream.ts",
+      "git_blob": "d5b0df44c190366c52a48f0e9588d5ba47026300",
+      "expected": "d5b0df44c190366c52a48f0e9588d5ba47026300",
+      "matched": true,
+      "sha256": "2a91aa3d9b5b3647ee017edbf5eec4d5bfdcd69c13c25e5e1bd348692c84096a"
+    },
+    {
+      "path": "src/core/structures/PDFPageLeaf.ts",
+      "git_blob": "0015c5965e451aab1c9fc093ebb40c398e5cf2f9",
+      "expected": "0015c5965e451aab1c9fc093ebb40c398e5cf2f9",
+      "matched": true,
+      "sha256": "783b2541f03ae81b0d7d39503f96120ef4492ea5fd66d53ba239e6253e5f69e6"
+    },
+    {
+      "path": "src/core/structures/PDFPageTree.ts",
+      "git_blob": "a8368dcb2d49e7b992ad64a6b82b70eb8ce960d6",
+      "expected": "a8368dcb2d49e7b992ad64a6b82b70eb8ce960d6",
+      "matched": true,
+      "sha256": "0bbece545fbae9364946a184333ad47488b5a1cec005994464cde43c36d09c29"
+    },
+    {
+      "path": "src/core/syntax/CharCodes.ts",
+      "git_blob": "bd24e392bac42e4a9186b3f57e474f3925130975",
+      "expected": "bd24e392bac42e4a9186b3f57e474f3925130975",
+      "matched": true,
+      "sha256": "fa7b90704b244feabb7a2580eca68076ad0140ea4bad4316616d639aa4b43632"
+    },
+    {
+      "path": "src/core/syntax/Delimiters.ts",
+      "git_blob": "36642bd02fd7c7da8b2bd9061423b0e0867305e8",
+      "expected": "36642bd02fd7c7da8b2bd9061423b0e0867305e8",
+      "matched": true,
+      "sha256": "ac2fddf5e8a08d18e3716f37ffa4aceb99e2483e10c230ab408b66d64fe324f7"
+    },
+    {
+      "path": "src/core/syntax/Irregular.ts",
+      "git_blob": "ea1932ba94d88f5b7c55a7b77982dd9f1d0dd2e9",
+      "expected": "ea1932ba94d88f5b7c55a7b77982dd9f1d0dd2e9",
+      "matched": true,
+      "sha256": "fcb42213027f19764ac47d63050500c37a1f5e4def75cb7a5babbcdd3d6f0e76"
+    },
+    {
+      "path": "src/core/syntax/Keywords.ts",
+      "git_blob": "12e2f957c74da759498a854bda3429276675b42e",
+      "expected": "12e2f957c74da759498a854bda3429276675b42e",
+      "matched": true,
+      "sha256": "5f7703c317dee739b2701013016debc499d19a6e7731326e85081088c6bb4d2f"
+    },
+    {
+      "path": "src/core/syntax/Numeric.ts",
+      "git_blob": "35413ed4ac0bb158a8a753c8095f15c775406f61",
+      "expected": "35413ed4ac0bb158a8a753c8095f15c775406f61",
+      "matched": true,
+      "sha256": "61ad6856e1c6a9f54577c9c806121b867e7b39d6bc1b93c402783eaee999941a"
+    },
+    {
+      "path": "src/core/syntax/Whitespace.ts",
+      "git_blob": "4c640e641859b9e96e96a3ef53519590113c5b80",
+      "expected": "4c640e641859b9e96e96a3ef53519590113c5b80",
+      "matched": true,
+      "sha256": "ad7f898d27c28b67f908326aa4a6379151e017d11256225278650305949850a1"
+    },
+    {
+      "path": "src/core/writers/PDFStreamWriter.ts",
+      "git_blob": "4761f8415d8cab4b49d10ac15148345e563e75c7",
+      "expected": "4761f8415d8cab4b49d10ac15148345e563e75c7",
+      "matched": true,
+      "sha256": "f917a56659a6e0657186b1d6e797ef4d78d82b9d9d60b822f248cc8155269f37"
+    },
+    {
+      "path": "src/core/writers/PDFWriter.ts",
+      "git_blob": "b9b21457bad988cdc9334c3f9799ebe37fde3bd9",
+      "expected": "b9b21457bad988cdc9334c3f9799ebe37fde3bd9",
+      "matched": true,
+      "sha256": "dc0ac0b6c3d5130a5a93b8eed3e2fcf1fbfc496c063c8f47a8886be26c3b4c33"
+    },
+    {
+      "path": "src/index.ts",
+      "git_blob": "ef8785539209a8e6eb7907aa0e7c10ff5d850c3e",
+      "expected": "ef8785539209a8e6eb7907aa0e7c10ff5d850c3e",
+      "matched": true,
+      "sha256": "74a2b798be4d9349efa4d2c6ebbb3c46e1b3450f3bce0c378639ef4625571507"
+    },
+    {
+      "path": "src/types/fontkit.ts",
+      "git_blob": "24dee6eb29600f4916e322188c7fdd245ba084ab",
+      "expected": "24dee6eb29600f4916e322188c7fdd245ba084ab",
+      "matched": true,
+      "sha256": "d7602ef6ab4eace7e894c4ae170f055e9ef68e6ade3ef2d40ae2c6b523652d1a"
+    },
+    {
+      "path": "src/types/index.ts",
+      "git_blob": "74861dacac5bdcbc2e37bb5896fc979b9925afed",
+      "expected": "74861dacac5bdcbc2e37bb5896fc979b9925afed",
+      "matched": true,
+      "sha256": "eccd3a6f6faf0496bae539c4757038f3af324b17bb3b5ee26d4668a543c8e3ae"
+    },
+    {
+      "path": "src/types/matrix.ts",
+      "git_blob": "25750ed6f6ba982dc8ed124520bbe0fbf2a0ee0c",
+      "expected": "25750ed6f6ba982dc8ed124520bbe0fbf2a0ee0c",
+      "matched": true,
+      "sha256": "4109b3b722902fa461fc79930840b8fc218ca7eaae04e6346ea050fcbfdb0e1a"
+    },
+    {
+      "path": "src/utils/Cache.ts",
+      "git_blob": "43e29c0740fd25ff0a3234964862caef40a883e1",
+      "expected": "43e29c0740fd25ff0a3234964862caef40a883e1",
+      "matched": true,
+      "sha256": "15558b841c01b8a2b7eeebd16d012da91c21a5b85bcaecbfce1c11c01464e319"
+    },
+    {
+      "path": "src/utils/arrays.ts",
+      "git_blob": "954f40049b296fc94a54ac3cd3f80e0d2a80dc45",
+      "expected": "954f40049b296fc94a54ac3cd3f80e0d2a80dc45",
+      "matched": true,
+      "sha256": "079c0b0bdab6ef67aa053e9f69046847200041d27b7e57eaa209f88cdf69b6a9"
+    },
+    {
+      "path": "src/utils/async.ts",
+      "git_blob": "aeb4313a15f401e4a018b0d02ea2a1b2600806ae",
+      "expected": "aeb4313a15f401e4a018b0d02ea2a1b2600806ae",
+      "matched": true,
+      "sha256": "e2df6e2bd4aae3e57ac963b991077d6ee319a9e3e4e4450e5c31d414d5009ecd"
+    },
+    {
+      "path": "src/utils/base64.ts",
+      "git_blob": "c862106cd6ef8dc018da9115c7d6471903c3af99",
+      "expected": "c862106cd6ef8dc018da9115c7d6471903c3af99",
+      "matched": true,
+      "sha256": "433dc1d78f6e12c89a3118671499e0eb8ae333bedc059209ceb21250303ff7ed"
+    },
+    {
+      "path": "src/utils/errors.ts",
+      "git_blob": "f97e824e635710df120038268cadee3d6f478334",
+      "expected": "f97e824e635710df120038268cadee3d6f478334",
+      "matched": true,
+      "sha256": "5482a1285d31741ec28955d8b0a8a28fec924aad79fabf2f47af6e56d7939f39"
+    },
+    {
+      "path": "src/utils/index.ts",
+      "git_blob": "dd674114c4fa320db1230ff5e3854eccd1e9f92a",
+      "expected": "dd674114c4fa320db1230ff5e3854eccd1e9f92a",
+      "matched": true,
+      "sha256": "68211299a91d5be67d04d275db53e9223bfbd34f9b433117180191cc5ac8f9a9"
+    },
+    {
+      "path": "src/utils/numbers.ts",
+      "git_blob": "aad0bb458e076b1e6e0b151740f822d7e2b5e381",
+      "expected": "aad0bb458e076b1e6e0b151740f822d7e2b5e381",
+      "matched": true,
+      "sha256": "a56047616a0f7771656190624daa66aa5d921192952369ff741d366839d25e80"
+    },
+    {
+      "path": "src/utils/objects.ts",
+      "git_blob": "1e0e54f6fb21eb0ed1385403b82ff85b4f6019ed",
+      "expected": "1e0e54f6fb21eb0ed1385403b82ff85b4f6019ed",
+      "matched": true,
+      "sha256": "1d4a01cb20c77017eccf19740327005219556c387b6102f9fae47cc7ab2535f6"
+    },
+    {
+      "path": "src/utils/pdfDocEncoding.ts",
+      "git_blob": "1249dc5708160de8dff3f0823eb505d5ce1810b8",
+      "expected": "1249dc5708160de8dff3f0823eb505d5ce1810b8",
+      "matched": true,
+      "sha256": "88b4589579242d14057d3c2ad2d69a3015000ef53975d8712956756f46f09b4b"
+    },
+    {
+      "path": "src/utils/png.ts",
+      "git_blob": "60aad74e50a6f4fe6bee8296ec03ad1189850e86",
+      "expected": "60aad74e50a6f4fe6bee8296ec03ad1189850e86",
+      "matched": true,
+      "sha256": "d96d0ac4f7d5f21f1597528e1503e9e0ab63aad9369d2e8c2361d24118252af0"
+    },
+    {
+      "path": "src/utils/rng.ts",
+      "git_blob": "73aff2aab87c451e12873918c3686faec9af0c83",
+      "expected": "73aff2aab87c451e12873918c3686faec9af0c83",
+      "matched": true,
+      "sha256": "958cf759737e9a566d651edfcb5d8a460af5a3db14d95b4d04c4841d90d171ca"
+    },
+    {
+      "path": "src/utils/strings.ts",
+      "git_blob": "56a000acaddae0a9c46e14ba679a01a014527f09",
+      "expected": "56a000acaddae0a9c46e14ba679a01a014527f09",
+      "matched": true,
+      "sha256": "14db5908a03cae77e35434d007b94ea9169bf4f9e1b1c53cbdcc2b0cb29390d5"
+    },
+    {
+      "path": "src/utils/unicode.ts",
+      "git_blob": "9d1c55154961c32d11c73d7cf2ee93ebc535b291",
+      "expected": "9d1c55154961c32d11c73d7cf2ee93ebc535b291",
+      "matched": true,
+      "sha256": "e27845dd8f90dcc03d0b972526f6ceeb7e069b6537e518e7741861a09f607fa0"
+    },
+    {
+      "path": "src/utils/validators.ts",
+      "git_blob": "f1d46e29ea810883b489094c33c84759dd61f1ff",
+      "expected": "f1d46e29ea810883b489094c33c84759dd61f1ff",
+      "matched": true,
+      "sha256": "f6f13bedc97191f78afec6fe08904802f19973cb2603d2698d1dbbfc748add27"
+    }
+  ],
+  "dependencies": [
+    {
+      "package": "standard-fonts",
+      "version": "1.0.0",
+      "url": "https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz",
+      "archive_sha256": "8a6b3a914d6d928840b484aa247d12702fc7b5ef00130a914929a129a5423d36",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "task_support/deps/standard-fonts/LICENSE.md",
+          "sha256": "45cc2bb9957ed43f5c7f5eb1912f9f670730394d614079510477cae626194649"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/README.md",
+          "sha256": "3d90382b943272684c0387f6a25fc22ba93b823bbb5836b899a624b4a848450b"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/dist/standard-fonts.js",
+          "sha256": "8246278054381daf12e2e3d94ca2bf5a880d7171845955cff2f4766ae56d9811"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/dist/standard-fonts.min.js",
+          "sha256": "1cff5eda7c951ba65274b6eb1fee7d94d4100b3926b93e3b293acdd1f5d59226"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Courier-Bold.compressed.json",
+          "sha256": "cb2a46f5132f0de139e2d895b8f790d7c0a6964492c06c3bd9c18e658caaa909"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Courier-BoldOblique.compressed.json",
+          "sha256": "3753fd9a852366a172ae32034938bae24727fa3f45fbf29e422ac38d6b223cb2"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Courier-Oblique.compressed.json",
+          "sha256": "546fdc634a5a2f4a65963d101f2553a1ab3bf45ad37354b858ad7736dd8c9c83"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Courier.compressed.json",
+          "sha256": "819a1c090a746d893f70cc381a50084d43b7f02fda65c931c8e14e35c6a7d31d"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Encoding.d.ts",
+          "sha256": "33036b5ee618a7bf30f5b667b4cfb08de73c809d115f2afea28520633aff7e72"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Encoding.js",
+          "sha256": "2b2a39ac43003d8a6f304087a3b77212a435d68d64f90f3380cca6f1538e6e2f"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Font.d.ts",
+          "sha256": "35c36f02a6afa6e5ec3e570eb46077c1f7e39a08b84ecf02dd26add5ba9b7bad"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Font.js",
+          "sha256": "b19712041231d1303e713082654cf61b9f2793a0df5a12bdb290ba68ad7fa310"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Helvetica-Bold.compressed.json",
+          "sha256": "b806722742735b44f673e07a4698c80ee30df16aef68bb7032140d6eff818a40"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Helvetica-BoldOblique.compressed.json",
+          "sha256": "cd4a6591a193059164867a6d6beb6040e991eed8457e9d4a61b3cdf7c35b3a50"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Helvetica-Oblique.compressed.json",
+          "sha256": "7689493749ecf7cc43203151ac29a8e868d6c35acd5105721ab38a69b434ea1e"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Helvetica.compressed.json",
+          "sha256": "8cd283eb0e8ecdd37239770e05edb2102a70aea0afc57774826a76482d3249e9"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Symbol.compressed.json",
+          "sha256": "4c8ca8a84a4f94f46dd6b0595bee948b354a3b1df55ca809c7f0235efaac2ab7"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Times-Bold.compressed.json",
+          "sha256": "dffb01c66e4b60353831f727e2f6d8d820a29b59e6b776c433ea1c04dd9e11e0"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Times-BoldItalic.compressed.json",
+          "sha256": "e0e68d85d2a41d25948cd249ae3db72dad9199fec759656e2716bafdb179bcb0"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Times-Italic.compressed.json",
+          "sha256": "2134529f8bbceeaf9357142d321fd515a45f2956a58feeed3e00ea16c8cf3554"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/Times-Roman.compressed.json",
+          "sha256": "7b67c960348d002298a7e6c6f6a2c8dbcf6ec2d7307bf03cdd4afe90b242e442"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/ZapfDingbats.compressed.json",
+          "sha256": "f806e691a8c4e4d04423f45d7bc23c2f77fd54998ea262d9cef77c2cd9ab90dd"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/all-encodings.compressed.json",
+          "sha256": "61667dd159c305128c2c3fe7422dc775aaa6dce0254e52b968e13350c26e44a1"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/index.d.ts",
+          "sha256": "3a58767eb60591d2c1558c74f57d47ac1dd1e283e3bde0283647b906eca1aebc"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/index.js",
+          "sha256": "3a58767eb60591d2c1558c74f57d47ac1dd1e283e3bde0283647b906eca1aebc"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/utils.d.ts",
+          "sha256": "858f2ba21a0b9ffcd47b61a8ac61ab9bbfe6d35a8754f11336f09d576df0d741"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/es/utils.js",
+          "sha256": "dbd0352f9210373b1621123e91d417b45b56e47034549ffec5deda649d98afd0"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Courier-Bold.compressed.json",
+          "sha256": "cb2a46f5132f0de139e2d895b8f790d7c0a6964492c06c3bd9c18e658caaa909"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Courier-BoldOblique.compressed.json",
+          "sha256": "3753fd9a852366a172ae32034938bae24727fa3f45fbf29e422ac38d6b223cb2"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Courier-Oblique.compressed.json",
+          "sha256": "546fdc634a5a2f4a65963d101f2553a1ab3bf45ad37354b858ad7736dd8c9c83"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Courier.compressed.json",
+          "sha256": "819a1c090a746d893f70cc381a50084d43b7f02fda65c931c8e14e35c6a7d31d"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Encoding.d.ts",
+          "sha256": "33036b5ee618a7bf30f5b667b4cfb08de73c809d115f2afea28520633aff7e72"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Encoding.js",
+          "sha256": "33f9779d4488e497bcd2b988af15c47e8e09f42f2fe84077e56cc846de4642b0"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Font.d.ts",
+          "sha256": "35c36f02a6afa6e5ec3e570eb46077c1f7e39a08b84ecf02dd26add5ba9b7bad"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Font.js",
+          "sha256": "d763a04bf5e1ced74dc7c9f35184ce3c5214f5af168225181681318eaee20d0b"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Helvetica-Bold.compressed.json",
+          "sha256": "b806722742735b44f673e07a4698c80ee30df16aef68bb7032140d6eff818a40"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Helvetica-BoldOblique.compressed.json",
+          "sha256": "cd4a6591a193059164867a6d6beb6040e991eed8457e9d4a61b3cdf7c35b3a50"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Helvetica-Oblique.compressed.json",
+          "sha256": "7689493749ecf7cc43203151ac29a8e868d6c35acd5105721ab38a69b434ea1e"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Helvetica.compressed.json",
+          "sha256": "8cd283eb0e8ecdd37239770e05edb2102a70aea0afc57774826a76482d3249e9"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Symbol.compressed.json",
+          "sha256": "4c8ca8a84a4f94f46dd6b0595bee948b354a3b1df55ca809c7f0235efaac2ab7"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Times-Bold.compressed.json",
+          "sha256": "dffb01c66e4b60353831f727e2f6d8d820a29b59e6b776c433ea1c04dd9e11e0"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Times-BoldItalic.compressed.json",
+          "sha256": "e0e68d85d2a41d25948cd249ae3db72dad9199fec759656e2716bafdb179bcb0"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Times-Italic.compressed.json",
+          "sha256": "2134529f8bbceeaf9357142d321fd515a45f2956a58feeed3e00ea16c8cf3554"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/Times-Roman.compressed.json",
+          "sha256": "7b67c960348d002298a7e6c6f6a2c8dbcf6ec2d7307bf03cdd4afe90b242e442"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/ZapfDingbats.compressed.json",
+          "sha256": "f806e691a8c4e4d04423f45d7bc23c2f77fd54998ea262d9cef77c2cd9ab90dd"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/all-encodings.compressed.json",
+          "sha256": "61667dd159c305128c2c3fe7422dc775aaa6dce0254e52b968e13350c26e44a1"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/index.d.ts",
+          "sha256": "3a58767eb60591d2c1558c74f57d47ac1dd1e283e3bde0283647b906eca1aebc"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/index.js",
+          "sha256": "cb9d86c7e8d2e049e8b20390113c0d635469dab2fce0f0be86ed76da0ec74f1e"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/utils.d.ts",
+          "sha256": "858f2ba21a0b9ffcd47b61a8ac61ab9bbfe6d35a8754f11336f09d576df0d741"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/lib/utils.js",
+          "sha256": "9b2621d73b603671b9f9680abb1290a2972f79a0f5388ee2e2723c8c9c2fa82e"
+        },
+        {
+          "path": "task_support/deps/standard-fonts/package.json",
+          "sha256": "55f26afbf621e1993e6e4828fd3ef4570acef13dcb8e3878b43a14adbb43f944"
+        }
+      ],
+      "closure": "Full published package"
+    },
+    {
+      "package": "upng",
+      "version": "1.0.1",
+      "url": "https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz",
+      "archive_sha256": "737ffe924e0e207173427b7fe30a610144c93b27a1c894ac006b6ff70fc84f6c",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "task_support/deps/upng/LICENSE",
+          "sha256": "c1fb8861eca211bf5aea574358aba7039396c0c1824c2a1477cc126d398efd89"
+        },
+        {
+          "path": "task_support/deps/upng/README.md",
+          "sha256": "dc8741bc002dd8301d7afdec4835f6e57824923a3e30866a16d66ca5d11e2dc0"
+        },
+        {
+          "path": "task_support/deps/upng/UPNG.js",
+          "sha256": "d9d16f6766c3fdc0cbc5ff61a3256829f33f42c05b4a045a018e83319f162289"
+        },
+        {
+          "path": "task_support/deps/upng/cjs/UPNG.js",
+          "sha256": "060961c6b8072903cabdb84c6e8ac6f6064fd404cc58803909b2907ac8fba74a"
+        },
+        {
+          "path": "task_support/deps/upng/dist/UPNG.js",
+          "sha256": "911872ae298adadf47d9ae29f21441e6a5c823f6e550445da5bb2a03840239c2"
+        },
+        {
+          "path": "task_support/deps/upng/dist/UPNG.min.js",
+          "sha256": "911872ae298adadf47d9ae29f21441e6a5c823f6e550445da5bb2a03840239c2"
+        },
+        {
+          "path": "task_support/deps/upng/index.d.ts",
+          "sha256": "358fbb5e0eb7b1d81e783e7342518049247640f56f83d8a375006c07630ccc6a"
+        },
+        {
+          "path": "task_support/deps/upng/package.json",
+          "sha256": "11e3bde19c32d4b61feadb43a301f23477b217fc7f44394194988a98b95851aa"
+        },
+        {
+          "path": "task_support/deps/upng/yarn.lock",
+          "sha256": "a516ea81668c4fcb51e6dceface69add958b25a16b39ba503272b975a5026ef1"
+        }
+      ],
+      "closure": "Full published package"
+    },
+    {
+      "package": "pako",
+      "version": "1.0.11",
+      "url": "https://registry.npmjs.org/pako/-/pako-1.0.11.tgz",
+      "archive_sha256": "0d4028dc0352a740c30cbfd772917f2744986d42bfa0b06ec7642bffe7ad3941",
+      "license": "MIT AND Zlib",
+      "files": [
+        {
+          "path": "task_support/deps/pako/CHANGELOG.md",
+          "sha256": "8d3b2a5ff30f052a33ff5a2a0d32fea9c22228a2eff08deb76856eac3bd31090"
+        },
+        {
+          "path": "task_support/deps/pako/LICENSE",
+          "sha256": "a04665b3b2de56c66730c1f720f528175739e4104f79073614aa611da1e85539"
+        },
+        {
+          "path": "task_support/deps/pako/README.md",
+          "sha256": "8174ca473d9df9da15064d199064e8e3ff88d46beb66b545e048756e6f0fb469"
+        },
+        {
+          "path": "task_support/deps/pako/dist/pako.js",
+          "sha256": "f407f7f15b7a0fc3af813a8cc526869e088c70801cadc31132a195fcb6f7b133"
+        },
+        {
+          "path": "task_support/deps/pako/dist/pako.min.js",
+          "sha256": "29cfa0542b9864b6640cfdcc8f15b184db6431b532db2702a3ce97e5f2a7fc1c"
+        },
+        {
+          "path": "task_support/deps/pako/dist/pako_deflate.js",
+          "sha256": "da1738ff3bc96b16f25390d329f4cf90f409f73c2a3fc9ef00a14fa0240d7f9f"
+        },
+        {
+          "path": "task_support/deps/pako/dist/pako_deflate.min.js",
+          "sha256": "2494cd81fab386095b70c85be95e06432733f828c4ba02f940ed05c54087114b"
+        },
+        {
+          "path": "task_support/deps/pako/dist/pako_inflate.js",
+          "sha256": "ec7e5936c652800e132c63cc1fcd00c23103a6a10a294ed3736bab70e38fc592"
+        },
+        {
+          "path": "task_support/deps/pako/dist/pako_inflate.min.js",
+          "sha256": "2ca27e9a8dae569cdeac42752ed1aed1afeff7f19282d3cc12c0aaa54a08bc04"
+        },
+        {
+          "path": "task_support/deps/pako/index.js",
+          "sha256": "e7ec4e35d94d01a2e4ee5dca62b8fb08ac7411596edb54b398651f4eb563561d"
+        },
+        {
+          "path": "task_support/deps/pako/lib/deflate.js",
+          "sha256": "a19a5dee5ac13a5bec54c15629bcd3449a0a7f15410d0ab582c1efc797a01bb0"
+        },
+        {
+          "path": "task_support/deps/pako/lib/inflate.js",
+          "sha256": "18b7dd3b012a1105f3280737107a5a6f32a97c7036849dba7bd1f1e54cda9f53"
+        },
+        {
+          "path": "task_support/deps/pako/lib/utils/common.js",
+          "sha256": "6e7878274f7e0f42e7cfb379933b447df3045b9139501f797ed29adf1affde14"
+        },
+        {
+          "path": "task_support/deps/pako/lib/utils/strings.js",
+          "sha256": "bf827ddd52c2e998196adb640ae1192f7dc49ce5e6e5926e86198feeb94542a8"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/README",
+          "sha256": "d8b499598e43d755ea8918448128259ff01820c50d94d5a48c8883d0a594ddb1"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/adler32.js",
+          "sha256": "99618eb68a96858148e2dd56f478aa7e4321c434f5f2ee6c57f59c0c568f0596"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/constants.js",
+          "sha256": "e0c4148ed267a27f03aba9f9a34cba4bade2090c0f12905907539e38c842abbc"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/crc32.js",
+          "sha256": "213f85e8b2e52e2cf6f7634897197400f7ddaed587274f160045f0b548ec21da"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/deflate.js",
+          "sha256": "4b9b71ae7f42e506fe1fb134f1c21b944ef2b7ef79667ba1fe59eb963c353d22"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/gzheader.js",
+          "sha256": "8fa0b4995cea477be96b8783a7d6c7cf5fec96765c2108c3bd52e77104bfdbd3"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/inffast.js",
+          "sha256": "b1beb3b55270e8338f23fc397132d179942d5866153ca4e9be264200b00c0d44"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/inflate.js",
+          "sha256": "d31799a23f2ae87f0c52d21241c92278b41d23bb5365b452f2706d41b00c4245"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/inftrees.js",
+          "sha256": "75f75d8ae4a7bed86f90a4a38f70c5d95e807515e9326801f9a073a7f2bf8bc7"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/messages.js",
+          "sha256": "eec5f5d6b8120ada9cd48a3ca0a253c64777906e835477b090e053434d38cf6c"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/trees.js",
+          "sha256": "718adbbf68f4343bf17d61edffd9d0788a96a93e4e191d857459d95257e614cf"
+        },
+        {
+          "path": "task_support/deps/pako/lib/zlib/zstream.js",
+          "sha256": "5fa10c7a59ca99113cf92d1260e56cbd6282e15afa85dc8a0eb8e8d6d2321298"
+        },
+        {
+          "path": "task_support/deps/pako/package.json",
+          "sha256": "0014f350a6834ed6a2d1211e0a2e3aa471cb426edf63379c785f9647ea2b4e01"
+        }
+      ],
+      "closure": "Full published package"
+    },
+    {
+      "package": "typescript",
+      "version": "5.9.3",
+      "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+      "archive_sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "task_support/deps/typescript/LICENSE.txt",
+          "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47"
+        },
+        {
+          "path": "task_support/deps/typescript/ThirdPartyNoticeText.txt",
+          "sha256": "1af3c68039c57e539422da82a4faada506ce6d0ea6f90e0b699d02dbcdb7a90c"
+        },
+        {
+          "path": "task_support/deps/typescript/lib/typescript.js",
+          "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+        },
+        {
+          "path": "task_support/deps/typescript/package.json",
+          "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+        }
+      ],
+      "closure": "lib/typescript.js standalone compiler API plus package.json, LICENSE.txt, ThirdPartyNoticeText.txt; transpileModule needs only Node builtins, no tsc CLI or type libraries."
+    }
+  ],
+  "source_subset_reason": "Avoid large upstream PDF sample assets and legacy development toolchain. Use original complete production src tree with a fixed offline transpiler and runtime dependencies.",
+  "support_files": [
+    "task_support/load-source.cjs",
+    "task_support/baseline.cjs",
+    "README.md",
+    "package.json"
+  ],
+  "generated_support_outputs_in_seed": false
+}

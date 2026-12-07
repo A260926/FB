@@ -1,0 +1,7 @@
+{
+  "name": "pdf-lib-workbench-offline-source",
+  "private": true,
+  "version": "1.17.1",
+  "description": "Unmodified Hopding/pdf-lib source with offline author baseline harness",
+  "type": "commonjs"
+}
