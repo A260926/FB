@@ -1,0 +1,20 @@
+*rc*
+!*.in
+!ftyperc
+Makefile.in
+
+# Explicit source-snapshot inputs, including nested generated build inputs.
+!/.gitignore
+!/Makefile.am
+!/Makefile.in
+!/ftyperc
+!/jicerc.ru.in
+!/jmacsrc.in
+!/joerc.in
+!/joerc.zh_TW.in
+!/jpicorc.in
+!/jstarrc.in
+!/rjoerc.in
+!/shell.csh
+!/shell.sh
+/.task-build/

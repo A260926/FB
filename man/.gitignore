@@ -1,0 +1,12 @@
+*.1
+
+# Explicit source-snapshot inputs, including nested generated build inputs.
+!/ru/
+!/.gitignore
+!/Makefile.am
+!/Makefile.in
+!/joe.1.in
+!/ru/Makefile.am
+!/ru/Makefile.in
+!/ru/joe.1.in
+/.task-build/
