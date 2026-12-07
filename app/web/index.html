@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>速录词码 · 候选路径观察台</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --panel: #ffffff; --ink: #1c2430; --muted: #667085;
+    --line: #d7dde8; --accent: #2456d6; --accent-soft: #e8eefc;
+    --ok: #117a37; --ok-soft: #e6f6ec; --err: #b42318; --err-soft: #fdecea;
+    --warn: #9a6700; --warn-soft: #fdf3df; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 60px; }
+  header h1 { margin: 0 0 4px; font-size: 24px; }
+  .provenance { color: var(--muted); font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-top: 16px;
+    box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+  .panel h2 { margin: 0 0 10px; font-size: 17px; }
+  .session-bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  .session-bar .chip-info { background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  .session-bar b { font-family: var(--mono); }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; padding: 7px 14px; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:hover { filter: brightness(1.05); }
+  button:disabled { opacity: .5; cursor: default; }
+  .committed-text { font-size: 26px; letter-spacing: 2px; min-height: 40px; padding: 6px 12px;
+    background: var(--ok-soft); border: 1px dashed #9bd3b0; border-radius: 10px; color: var(--ok);
+    user-select: all; word-break: break-all; }
+  .chips { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .batch-chip { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    background: #f0f7f2; border: 1px solid #bfe3cd; border-radius: 10px; padding: 4px 10px; font-size: 14px; }
+  .batch-label { color: var(--muted); font-size: 12px; }
+  .chip-word { font-size: 18px; color: var(--ok); }
+  .chip-word small { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: 4px; }
+  .batch-consumed { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .keys-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  #keys-input { flex: 1 1 320px; font-family: var(--mono); font-size: 22px; letter-spacing: 3px;
+    padding: 10px 14px; border: 2px solid var(--line); border-radius: 10px; outline: none; min-width: 240px; }
+  #keys-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .key-caps { display: flex; gap: 6px; flex-wrap: wrap; min-height: 38px; align-items: center; }
+  .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 34px;
+    padding: 0 8px; font-family: var(--mono); font-size: 18px; font-weight: 700;
+    background: #fff; border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 8px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .counter { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .status { margin-top: 14px; border-radius: 10px; padding: 0; font-size: 14px; white-space: pre-wrap; }
+  .status.info, .status.ok, .status.error, .status.warn { padding: 10px 14px; border: 1px solid transparent; }
+  .status.info { background: var(--accent-soft); border-color: #c4d4f7; color: #1e40af; }
+  .status.ok { background: var(--ok-soft); border-color: #b7e2c6; color: var(--ok); }
+  .status.error { background: var(--err-soft); border-color: #f3c2bd; color: var(--err); }
+  .status.warn { background: var(--warn-soft); border-color: #ecd39a; color: var(--warn); }
+  .cand-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 14px; background: #fff; }
+  .cand-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .cand-rank { background: var(--ink); color: #fff; border-radius: 6px; padding: 1px 8px; font-family: var(--mono); font-size: 13px; }
+  .cand-text { font-size: 26px; font-weight: 700; letter-spacing: 1px; word-break: break-all; }
+  .cand-cost { margin-left: auto; font-size: 14px; color: var(--muted); }
+  .cand-cost b { font-size: 22px; color: var(--accent); font-family: var(--mono); }
+  .coverage { display: flex; gap: 4px; margin: 12px 0 6px; }
+  .cov-block { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-radius: 8px; padding: 6px 4px; font-family: var(--mono); font-weight: 700; color: #fff; font-size: 16px;
+    background: #5b7cfa; min-width: 44px; overflow: hidden; }
+  .cov-block small { font-size: 10px; font-weight: 400; opacity: .85; }
+  .cov-block:nth-child(6n+1) { background: #2456d6; }
+  .cov-block:nth-child(6n+2) { background: #0e9f8a; }
+  .cov-block:nth-child(6n+3) { background: #d97706; }
+  .cov-block:nth-child(6n+4) { background: #7c3aed; }
+  .cov-block:nth-child(6n+5) { background: #be185d; }
+  .cov-block:nth-child(6n+6) { background: #475569; }
+  .seg-list { list-style: none; margin: 8px 0 0; padding: 0; }
+  .seg { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px; }
+  .seg:nth-child(odd) { background: #f7f9fc; }
+  .seg-idx { width: 20px; height: 20px; border-radius: 50%; background: var(--line); color: var(--ink);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-family: var(--mono); }
+  .seg-id { color: var(--muted); font-size: 12px; min-width: 96px; word-break: break-all; }
+  .seg-map { font-size: 16px; }
+  .code-chip { font-family: var(--mono); background: var(--accent-soft); color: var(--accent); padding: 1px 7px; border-radius: 6px; }
+  .text-chip { color: var(--ink); }
+  .seg-off { font-size: 12px; color: var(--muted); }
+  .seg-cost { font-size: 12px; color: var(--muted); margin-left: auto; font-family: var(--mono); }
+  .cost-formula { margin-top: 8px; font-size: 12.5px; color: var(--muted); font-family: var(--mono);
+    background: #f7f9fc; border-radius: 8px; padding: 6px 10px; }
+  .cand-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px;
+    border-top: 1px dashed var(--line); padding-top: 12px; }
+  .cand-actions label { font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  .consume-preview { font-size: 13px; color: var(--warn); }
+  .consume-preview b { font-family: var(--mono); }
+  .empty-box, .error-box { border-radius: 12px; padding: 16px 18px; margin-top: 14px; border: 1px solid; }
+  .empty-box { background: var(--warn-soft); border-color: #ecd39a; }
+  .error-box { background: var(--err-soft); border-color: #f3c2bd; }
+  .empty-box h3, .error-box h3 { margin: 0 0 6px; font-size: 16px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); }
+  details { margin-top: 16px; }
+  summary { cursor: pointer; font-size: 16px; font-weight: 600; padding: 8px 0; }
+  .dict-table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; font-size: 13px; }
+  .dict-table th, .dict-table td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
+  .dict-table th { background: #f7f9fc; }
+  .log { margin-top: 10px; max-height: 180px; overflow: auto; font-family: var(--mono); font-size: 12px;
+    background: #101828; color: #d0d5dd; border-radius: 10px; padding: 10px 12px; }
+  .log div { white-space: pre-wrap; word-break: break-all; padding: 1px 0; }
+  .log .log-error { color: #fda29b; } .log .log-ok { color: #86e0a8; } .log .log-info { color: #b2ccff; }
+  .row-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  code.inline { font-family: var(--mono); background: #eef2f7; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>速录词码 · 候选路径观察台</h1>
+    <div id="provenance" class="provenance">正在读取 /input 场景…</div>
+  </header>
+
+  <section class="panel" aria-label="会话状态">
+    <div class="session-bar">
+      <span class="chip-info">revision <b id="st-rev">0</b></span>
+      <span class="chip-info">K <b id="st-k">3</b>（取自场景，确认按此列表取索引）</span>
+      <span class="chip-info">bigram 上下文 context <b id="st-context">&lt;s&gt;</b></span>
+      <span class="counter" id="keys-counter">0/16</span>
+      <span class="row-actions" style="margin-left:auto">
+        <button type="button" class="secondary" id="btn-redecode">重新解码</button>
+        <button type="button" id="btn-undo">↩ 撤回最近一次确认</button>
+      </span>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="已确认前缀">
+    <h2>已确认前缀（不可编辑）</h2>
+    <div id="committed" class="committed-text">（空）</div>
+    <div id="confirm-chips" class="chips"></div>
+  </section>
+
+  <section class="panel" aria-label="未确认键串">
+    <h2>未确认原始键串（只接受 a–z）</h2>
+    <div class="keys-row">
+      <input id="keys-input" type="text" maxlength="16" autocomplete="off" autocapitalize="off"
+             autocorrect="off" spellcheck="false" autofocus
+             aria-label="未确认原始键串，仅 a 到 z">
+      <div id="key-caps" class="key-caps" aria-hidden="true"></div>
+    </div>
+    <p class="hint">直接敲击 <code class="inline">a–z</code> 追加原始按键；普通 <b>Backspace</b> 只删除下方未确认键串末尾。
+      每次修改按 revision 同步到会话；确认后被消费的键码会从该串前端删除，最后一个已确认词成为后续 bigram 上下文，
+      剩余键码全部重新解码（不会沿用跨越确认边界的旧路径）。撤回会把该次消费的键码接回当前键串前端，并保留确认后对后缀的编辑。</p>
+  </section>
+
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+
+  <section class="panel" aria-label="候选列表">
+    <h2>候选（先按完整输出字符串去重、保留最低成本代表路径，再按 总成本 ↑ / 输出 Unicode 标量序 ↑ 取精确 topK）</h2>
+    <div id="candidates"></div>
+  </section>
+
+  <section class="panel">
+    <details>
+      <summary>词表 / bigram / 原始输入（GET /input，人工构造公开合成输入）</summary>
+      <div id="dict-panel"><p class="muted">加载中…</p></div>
+    </details>
+    <details>
+      <summary>操作日志（revision 与拒绝原因可追溯）</summary>
+      <div id="event-log" class="log"></div>
+    </details>
+  </section>
+</div>
+
+<script>
+'use strict';
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const keysInput = $('keys-input');
+  const candidatesBox = $('candidates');
+  const statusBox = $('status');
+  const logBox = $('event-log');
+
+  const state = {
+    revision: 0, keys: '', k: 3, committed: '', context: '<s>',
+    candidates: [], batches: [], scenario: null
+  };
+  let lastSyncedKeys = null;
+  let syncChain = Promise.resolve();
+  let syncTimer = null;
+  let decodeGeneration = 0;
+
+  // ---------- tiny utilities ----------
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function logEvent(kind, msg) {
+    const line = document.createElement('div');
+    line.className = 'log-' + kind;
+    const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    line.textContent = '[' + t + '] ' + msg;
+    logBox.prepend(line);
+    while (logBox.children.length > 40) logBox.lastChild.remove();
+  }
+  function setStatus(kind, msg) {
+    statusBox.className = 'status' + (kind ? ' ' + kind : '');
+    statusBox.textContent = msg || '';
+  }
+  async function api(method, path, body) {
+    const opts = { method: method, headers: {} };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(path, opts);
+    const text = await res.text();
+    let data = null;
+    if (text) { try { data = JSON.parse(text); } catch (_) { data = { raw: text }; } }
+    if (!res.ok) {
+      const err = new Error((data && (data.message || data.error)) || ('HTTP ' + res.status));
+      err.status = res.status; err.code = data && data.error; err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  // ---------- rendering: session ----------
+  function renderKeyCaps(keys) {
+    const box = $('key-caps');
+    box.innerHTML = '';
+    if (!keys) {
+      const s = document.createElement('span');
+      s.className = 'muted'; s.textContent = '（空键串）';
+      box.appendChild(s);
+      return;
+    }
+    for (const ch of keys) {
+      const cap = document.createElement('span');
+      cap.className = 'keycap'; cap.textContent = ch;
+      box.appendChild(cap);
+    }
+  }
+  function renderChips() {
+    const box = $('confirm-chips');
+    box.innerHTML = '';
+    if (!state.batches.length) {
+      box.innerHTML = '<span class="muted">尚未确认任何前缀；确认后这里显示已提交的词与消费键码。</span>';
+      return;
+    }
+    state.batches.forEach(function (b, bi) {
+      const wrap = document.createElement('span');
+      wrap.className = 'batch-chip';
+      const words = b.segments.map(function (s) {
+        return '<span class="chip-word" title="id=' + esc(s.id) + '；code=' + esc(s.code) +
+          '；键位 [' + s.start + ',' + s.end + ')">' + esc(s.text) +
+          '<small>' + esc(s.code) + '</small></span>';
+      }).join('');
+      wrap.innerHTML = '<span class="batch-label">第 ' + (bi + 1) + ' 次确认</span>' + words +
+        '<span class="batch-consumed">消费键码 ' + esc(b.consumed) + '</span>';
+      box.appendChild(wrap);
+    });
+  }
+  function renderSession() {
+    $('st-rev').textContent = state.revision;
+    $('st-k').textContent = state.k;
+    $('st-context').textContent = state.context;
+    $('committed').textContent = state.committed || '（空）';
+    $('keys-counter').textContent = keysInput.value.length + '/16';
+    renderChips();
+    renderKeyCaps(keysInput.value);
+  }
+
+  // ---------- dictionary panel + cost breakdown ----------
+  function renderScenario(scn) {
+    state.scenario = scn;
+    $('provenance').textContent = 'provenance：' + (scn.provenance || '（未标注）') +
+      ' —— 人工构造的公开合成输入，数值与约束为产品内部示例，不声称来自行业标准。';
+    let html = '<p>词条 <b>' + scn.dictionary.length + '</b> 条（上限 64）；bigram <b>' +
+      scn.bigrams.length + '</b> 条；defaultBigram=<code class="inline">' + scn.defaultBigram +
+      '</code>；场景初始 keys=<code class="inline">' + esc(scn.keys) + '</code>，k=' + scn.k + '。</p>';
+    html += '<table class="dict-table"><thead><tr><th>id</th><th>code</th><th>text</th><th>cost</th></tr></thead><tbody>';
+    scn.dictionary.forEach(function (d) {
+      html += '<tr><td class="mono">' + esc(d.id) + '</td><td class="mono">' + esc(d.code) +
+        '</td><td>' + esc(d.text) + '</td><td>' + d.cost + '</td></tr>';
+    });
+    html += '</tbody></table><table class="dict-table"><thead><tr><th>previous</th><th>next</th><th>cost</th></tr></thead><tbody>';
+    scn.bigrams.forEach(function (b) {
+      html += '<tr><td class="mono">' + esc(b.previous) + '</td><td class="mono">' + esc(b.next) +
+        '</td><td>' + b.cost + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    $('dict-panel').innerHTML = html;
+  }
+  function bigramCost(prev, next) {
+    const scn = state.scenario;
+    if (scn) {
+      for (const b of scn.bigrams) {
+        if (b.previous === prev && b.next === next) return b.cost;
+      }
+      return scn.defaultBigram;
+    }
+    return 0;
+  }
+  function breakdown(cand, context) {
+    const byId = new Map((state.scenario && state.scenario.dictionary || []).map(function (d) { return [d.id, d]; }));
+    let entrySum = 0, bgSum = 0, prev = context;
+    const rows = [];
+    cand.segments.forEach(function (s) {
+      const e = byId.get(s.id);
+      const ec = e ? e.cost : 0;
+      const bg = bigramCost(prev, s.text);
+      entrySum += ec; bgSum += bg;
+      rows.push({ s: s, ec: ec, bg: bg, prev: prev });
+      prev = s.text;
+    });
+    return { rows: rows, entrySum: entrySum, bgSum: bgSum };
+  }
+
+  // ---------- candidates ----------
+  function explainEmpty(keys) {
+    const scn = state.scenario;
+    const notes = [];
+    if (scn) {
+      const codes = scn.dictionary.map(function (d) { return d.code; });
+      const unknown = [];
+      Array.prototype.forEach.call(new Set(keys.split('')), function (ch) {
+        if (!codes.some(function (c) { return c.indexOf(ch) !== -1; }) && unknown.indexOf(ch) === -1) unknown.push(ch);
+      });
+      if (unknown.length) notes.push('键串含词表所有 code 都没出现过的字符（未知键码）：' + unknown.map(function (c) { return '"' + c + '"'; }).join('、') + '。');
+      const badPos = [];
+      for (let i = 0; i < keys.length; i++) {
+        const hit = codes.some(function (c) { return keys.startsWith(c, i); });
+        if (!hit) badPos.push(i);
+      }
+      if (badPos.length) notes.push('位置 ' + badPos.join('、') + ' 起的键片段没有任何词条 code 能作为前缀匹配。');
+    }
+    notes.push('服务器未找到正好消费全部 ' + keys.length + ' 个键的完整分词，返回 candidates=[]；页面不会挑选或展示近似候选。');
+    return notes.join(' ');
+  }
+
+  function renderCandidates() {
+    candidatesBox.innerHTML = '';
+    if (!state.candidates.length) {
+      const box = document.createElement('div');
+      box.className = 'empty-box';
+      box.innerHTML = '<h3>无完整分词候选</h3><p>' + esc(explainEmpty(state.keys || keysInput.value)) + '</p>';
+      candidatesBox.appendChild(box);
+      return;
+    }
+    state.candidates.forEach(function (c, i) {
+      candidatesBox.appendChild(renderCandidateCard(c, i));
+    });
+  }
+
+  function renderCandidateCard(c, i) {
+    const card = document.createElement('article');
+    card.className = 'cand-card';
+    card.dataset.index = String(i);
+    const bd = state.scenario ? breakdown(c, state.context) : null;
+
+    let options = '';
+    for (let n = 1; n <= c.segments.length; n++) {
+      options += '<option value="' + n + '"' + (n === 1 ? ' selected' : '') + '>前 ' + n + ' 词</option>';
+    }
+    const coverage = c.segments.map(function (s) {
+      const span = Math.max(1, s.end - s.start);
+      return '<span class="cov-block" style="flex-grow:' + span + '" title="code=' + esc(s.code) +
+        '，键位 [' + s.start + ',' + s.end + ')，消费 ' + (s.end - s.start) + ' 键">' + esc(s.code) +
+        '<small>[' + s.start + ',' + s.end + ']</small></span>';
+    }).join('');
+
+    const segRows = c.segments.map(function (s, idx) {
+      const r = bd ? bd.rows[idx] : null;
+      return '<li class="seg">' +
+        '<span class="seg-idx">' + (idx + 1) + '</span>' +
+        '<span class="seg-id mono" title="词条 ID（同输出同成本时按 ID 序列字典序选代表）">' + esc(s.id) + '</span>' +
+        '<span class="seg-map"><span class="code-chip">' + esc(s.code) + '</span> → <span class="text-chip">' + esc(s.text) + '</span></span>' +
+        '<span class="seg-off mono">keys[' + s.start + ':' + s.end + ']</span>' +
+        (r ? '<span class="seg-cost">词条 cost ' + r.ec + ' ＋ bigram(' + esc(r.prev) + '→' + esc(s.text) + ') ' + r.bg + '</span>' : '') +
+        '</li>';
+    }).join('');
+
+    card.innerHTML =
+      '<header class="cand-head">' +
+        '<span class="cand-rank">#' + i + '</span>' +
+        '<span class="cand-text">' + (c.text === '' ? '（空输出）' : esc(c.text)) + '</span>' +
+        '<span class="cand-cost">总成本 <b>' + c.cost + '</b></span>' +
+      '</header>' +
+      '<div class="coverage" aria-label="该代表路径的键码覆盖（块宽=消费键数）">' + coverage + '</div>' +
+      '<ul class="seg-list">' + segRows + '</ul>' +
+      (bd ? '<div class="cost-formula">核算：词条成本合计 ' + bd.entrySum + ' ＋ 前后词 bigram 合计 ' + bd.bgSum +
+        ' ＝ ' + (bd.entrySum + bd.bgSum) + '；服务端返回总成本 ' + c.cost + '（排序与确认均以服务端为准）</div>' : '') +
+      '<footer class="cand-actions">' +
+        '<label>只确认前 <select class="word-count" aria-label="确认该候选的前几个词条">' + options + '</select> 个词条</label>' +
+        '<button type="button" class="btn-confirm" data-confirm="1">确认前 1 个词条</button>' +
+        '<span class="consume-preview"></span>' +
+      '</footer>';
+    updateConsumePreview(card);
+    return card;
+  }
+
+  function updateConsumePreview(card) {
+    const i = Number(card.dataset.index);
+    const sel = card.querySelector('select.word-count');
+    const n = Number(sel.value);
+    const cand = state.candidates[i];
+    const preview = card.querySelector('.consume-preview');
+    const btn = card.querySelector('.btn-confirm');
+    btn.textContent = '确认前 ' + n + ' 个词条';
+    if (!cand) { preview.textContent = ''; return; }
+    const prefix = cand.segments.slice(0, n);
+    const codes = prefix.map(function (s) { return s.code; }).join('');
+    const end = prefix.length ? prefix[prefix.length - 1].end : 0;
+    const nextContext = prefix.length ? prefix[prefix.length - 1].text : state.context;
+    preview.innerHTML = '本前缀消费键码 <b>' + esc(codes) + '</b>＝<b>' + end + '</b> 个原始键；' +
+      '确认后键串变为 <b class="mono">' + esc(state.keys.slice(end)) + '</b>，上下文变为 <b>' + esc(nextContext) + '</b>';
+  }
+
+  function renderDecodeError(err) {
+    candidatesBox.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = err.status === 422 ? 'error-box' : 'empty-box';
+    let msg;
+    if (err.status === 422 && err.code === 'too_complex') {
+      msg = '搜索保留/展开状态达到 300000 上限（HTTP 422 too_complex）。为避免返回截断的近似候选，本次搜索被整体拒绝；' +
+        '请缩短键串（≤16）、减少同码词条或精简词表后重试。';
+      setStatus('error', 'too_complex：复杂度超限，未返回候选，也不会静默选近似路径。');
+    } else if (err.status === 400) {
+      msg = '请求或词典非法（HTTP 400）：' + (err.message || err) + '。请根据 /input 中的词表约束修正。';
+      setStatus('error', 'HTTP 400：' + (err.message || err));
+    } else {
+      msg = '解码请求失败：' + (err.message || err);
+      setStatus('error', msg);
+    }
+    box.innerHTML = '<h3>无法给出候选</h3><p>' + esc(msg) + '</p>';
+    candidatesBox.appendChild(box);
+    logEvent('error', 'decode 失败: ' + (err.code || err.status) + ' ' + (err.message || ''));
+  }
+
+  async function refreshDecode() {
+    const my = ++decodeGeneration;
+    try {
+      const r = await api('POST', '/api/decode', {
+        keys: state.keys, k: state.k, context: state.context
+      });
+      if (my !== decodeGeneration) return;
+      state.candidates = r.candidates || [];
+      if (!state.candidates.length) {
+        setStatus('warn', '当前键串没有完整分词候选（200 candidates=[]），原因见候选区说明。');
+      } else {
+        setStatus('', '');
+      }
+      renderCandidates();
+      logEvent('info', 'decode keys=' + JSON.stringify(state.keys) + ' ctx=' + state.context +
+        ' -> ' + state.candidates.length + ' 个去重候选');
+    } catch (err) {
+      if (my !== decodeGeneration) return;
+      state.candidates = [];
+      renderDecodeError(err);
+    }
+  }
+
+  // ---------- keys editing + revision sync ----------
+  function sanitizeKeys(v) {
+    return String(v == null ? '' : v).toLowerCase().replace(/[^a-z]/g, '').slice(0, 16);
+  }
+  keysInput.addEventListener('input', function () {
+    const clean = sanitizeKeys(keysInput.value);
+    if (keysInput.value !== clean) keysInput.value = clean;
+    $('keys-counter').textContent = clean.length + '/16';
+    renderKeyCaps(clean);
+    scheduleSync();
+  });
+  keysInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(syncTimer);
+      syncChain = syncChain.then(syncKeysOnce).catch(function () {});
+    }
+  });
+
+  // Physical keyboard forwarding when focus is on buttons/body: letters and
+  // Backspace always edit the PENDING key string only.
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = document.activeElement;
+    const tag = el ? el.tagName : '';
+    if (tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (el === keysInput) return; // the input's own events handle it
+    if (/^[a-zA-Z]$/.test(e.key)) {
+      e.preventDefault();
+      keysInput.focus();
+      keysInput.value = sanitizeKeys(keysInput.value + e.key);
+      keysInput.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      keysInput.focus();
+      keysInput.value = keysInput.value.slice(0, -1);
+      keysInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+
+  function scheduleSync() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () {
+      syncChain = syncChain.then(syncKeysOnce).catch(function () {});
+    }, 140);
+  }
+  async function flushKeysSync() {
+    clearTimeout(syncTimer);
+    const run = syncChain.then(syncKeysOnce);
+    syncChain = run.catch(function () {});
+    await syncChain;
+  }
+  async function syncKeysOnce() {
+    const keys = keysInput.value;
+    if (keys === lastSyncedKeys) return;
+    try {
+      const s = await api('PUT', '/api/keys', { revision: state.revision, keys: keys });
+      lastSyncedKeys = keys;
+      state.revision = s.revision; state.keys = s.keys; state.k = s.k;
+      state.committed = s.committed; state.context = s.context;
+      renderSession();
+      logEvent('info', 'PUT keys revision -> ' + state.revision + ' keys=' + JSON.stringify(state.keys));
+      await refreshDecode();
+    } catch (err) {
+      await handleMutationError(err, '同步键串');
+    }
+  }
+
+  // ---------- confirm / unconfirm ----------
+  candidatesBox.addEventListener('click', function (e) {
+    const btn = e.target.closest('button[data-confirm]');
+    if (!btn) return;
+    const card = btn.closest('.cand-card');
+    const i = Number(card.dataset.index);
+    const n = Number(card.querySelector('select.word-count').value);
+    confirmCandidate(i, n);
+  });
+  candidatesBox.addEventListener('change', function (e) {
+    const sel = e.target.closest('select.word-count');
+    if (!sel) return;
+    updateConsumePreview(sel.closest('.cand-card'));
+  });
+
+  async function confirmCandidate(i, n) {
+    await flushKeysSync();
+    // Re-fetch the canonical list for the current session revision so the
+    // index is never interpreted against a stale or edited rendering.
+    await refreshDecode();
+    const cand = state.candidates[i];
+    if (!cand) {
+      setStatus('error', '候选索引 #' + i + ' 在当前会话列表中不存在，确认已拒绝；请重新选择。');
+      logEvent('error', 'confirm aborted: candidateIndex ' + i + ' out of range after refresh');
+      return;
+    }
+    if (n < 1 || n > cand.segments.length) {
+      setStatus('error', 'wordCount=' + n + ' 超出该路径词条数 1..' + cand.segments.length + '，确认已拒绝。');
+      return;
+    }
+    const prefix = cand.segments.slice(0, n);
+    const consumed = prefix.map(function (s) { return s.code; }).join('');
+    try {
+      const r = await api('POST', '/api/confirm', {
+        revision: state.revision, candidateIndex: i, wordCount: n
+      });
+      state.revision = r.revision; state.committed = r.committed;
+      state.keys = r.keys; state.context = r.context;
+      state.batches.push({ segments: prefix, consumed: consumed });
+      lastSyncedKeys = r.keys; // the input now shows the server's remaining suffix
+      keysInput.value = r.keys;
+      renderSession();
+      await refreshDecode();
+      setStatus('ok', '已确认前 ' + n + ' 个词条：「' + prefix.map(function (s) { return s.text; }).join('') +
+        '」。消费键码 ' + consumed + '（' + prefix[prefix.length - 1].end + ' 键）；剩余未确认键串 "' +
+        r.keys + '"；后续 bigram 上下文 = "' + r.context + '"。剩余键码已重新解码。');
+      logEvent('ok', 'confirm #' + i + ' n=' + n + ' revision -> ' + r.revision +
+        ' committed=' + r.committed + ' keys=' + JSON.stringify(r.keys) + ' ctx=' + r.context);
+    } catch (err) {
+      await handleMutationError(err, '确认候选');
+    }
+  }
+
+  $('btn-undo').addEventListener('click', undoLast);
+  async function undoLast() {
+    await flushKeysSync();
+    try {
+      const r = await api('POST', '/api/unconfirm', { revision: state.revision });
+      state.revision = r.revision; state.committed = r.committed;
+      state.keys = r.keys; state.context = r.context;
+      state.batches.pop();
+      lastSyncedKeys = r.keys;
+      keysInput.value = r.keys;
+      renderSession();
+      await refreshDecode();
+      setStatus('ok', '已撤回最近一次确认（revision ' + r.revision + '）：该次消费的键码已接回当前键串前端，' +
+        '确认后对剩余键码的编辑予以保留；committed 恢复为 "' + r.committed + '"，上下文恢复为 "' + r.context + '"。');
+      logEvent('ok', 'unconfirm revision -> ' + r.revision + ' keys=' + JSON.stringify(r.keys) +
+        ' committed=' + r.committed + ' ctx=' + r.context);
+    } catch (err) {
+      await handleMutationError(err, '撤回确认');
+    }
+  }
+
+  $('btn-redecode').addEventListener('click', function () { refreshDecode(); });
+
+  async function handleMutationError(err, action) {
+    logEvent('error', action + ' 失败: ' + (err.code || err.status) + ' ' + (err.message || ''));
+    if (err.status === 409 && err.code === 'revision_conflict') {
+      setStatus('error', action + '被拒绝：' + (err.message || 'revision 不匹配') +
+        '。已重新读取会话并刷新候选，请按最新 revision 重试。');
+      try {
+        const s = await api('GET', '/api/state');
+        state.revision = s.revision; state.keys = s.keys; state.k = s.k;
+        state.committed = s.committed; state.context = s.context;
+        lastSyncedKeys = s.keys;
+        keysInput.value = s.keys;
+        renderSession();
+        await refreshDecode();
+      } catch (e2) {
+        setStatus('error', '修订冲突后重新读取会话也失败：' + (e2.message || e2));
+      }
+      return;
+    }
+    if (err.status === 409 && err.code === 'no_confirmation') {
+      setStatus('warn', '当前没有可撤回的确认（HTTP 409 no_confirmation）。');
+      return;
+    }
+    if (err.status === 422 && err.code === 'too_complex') {
+      setStatus('error', action + '被拒绝：搜索复杂度超过 300000 状态上限（too_complex），未做任何会话修改。请缩短键串或精简词表。');
+      return;
+    }
+    setStatus('error', action + '被拒绝：' + (err.message || err) + '（会话未改变）。');
+  }
+
+  // ---------- boot ----------
+  async function boot() {
+    logEvent('info', '页面启动，读取 GET /api/state');
+    try {
+      const s = await api('GET', '/api/state');
+      state.revision = s.revision; state.keys = s.keys; state.k = s.k;
+      state.committed = s.committed; state.context = s.context;
+      lastSyncedKeys = s.keys;
+      keysInput.value = s.keys;
+      renderSession();
+    } catch (e) {
+      setStatus('error', '读取会话失败：' + (e.message || e));
+      logEvent('error', 'GET /api/state 失败: ' + (e.message || e));
+    }
+    try {
+      const scn = await api('GET', '/input');
+      renderScenario(scn);
+    } catch (e) {
+      $('dict-panel').innerHTML = '<p class="error-text" style="color:var(--err)">无法读取 /input 原始场景：' +
+        esc(e.message || e) + '。若场景 JSON 或词典约束非法，/api 会返回 400 并在上方解释。</p>';
+      logEvent('error', 'GET /input 失败: ' + (e.message || e));
+    }
+    await refreshDecode();
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
