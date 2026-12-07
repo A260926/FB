@@ -452,6 +452,24 @@ Sends the text to the given targets as a PRIVMSG.`,
 Removes the message of the target msgid from the chat history of a channel
 or target user.`,
 	},
+	"msgedit": {
+		text: `MSGEDIT <#channel> <msgid> <expected-revision> :<new-text>
+
+Edits one of your own ordinary single-line channel PRIVMSG messages that is
+still in history. Requires the ergo.chat/message-edit and message-tags
+capabilities. The original message has revision 0; each successful edit
+increments the revision by one. If <expected-revision> does not match the
+current revision, the server returns FAIL MSGEDIT REVISION_MISMATCH and the
+description includes the current revision; retry with the new revision.
+
+On success, every channel session that negotiated ergo.chat/message-edit
+receives one MSGEDIT <#channel> <msgid> <new-revision> :<new-text> event,
+including the originating session (independent of echo-message). The edited
+message keeps its original msgid, timestamp, author, account and history
+position; history replay (CHATHISTORY and join replay) returns the latest
+body and, for edit-capable sessions, the ergo.chat/revision and
+ergo.chat/edited-at tags.`,
+	},
 	"relaymsg": {
 		text: `RELAYMSG <channel> <spoofed nick> :<message>
 

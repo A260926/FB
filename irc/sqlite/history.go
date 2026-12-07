@@ -63,6 +63,7 @@ type SQLite struct {
 }
 
 var _ history.Database = (*SQLite)(nil)
+var _ history.Editor = (*SQLite)(nil)
 
 func NewSQLiteDatabase(logger *logger.Manager, config Config) (*SQLite, error) {
 	var sqlite SQLite
@@ -758,6 +759,104 @@ func (s *SQLite) LoadMsgid(msgid string) (channel string, item history.Item, err
 	}
 
 	err = history.UnmarshalItem(data, &item)
+	return
+}
+
+// EditMessage atomically updates the body and revision metadata of the message
+// with the given msgid, preserving the history row id and every indexing row
+// (and therefore the original timeline position, msgid and timestamp). The
+// compare-and-swap on the revision is performed inside an immediate write
+// transaction so concurrent edits cannot both succeed.
+func (s *SQLite) EditMessage(msgid, accountName string, expectedRevision int, newText string, editedAt time.Time) (result history.EditResult, currentRevision int, err error) {
+	if s.db == nil {
+		err = history.ErrNotFound
+		return
+	}
+
+	ctx := context.Background()
+
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		err = fmt.Errorf("could not acquire sqlite connection for edit: %w", err)
+		return
+	}
+	defer conn.Close()
+
+	// BEGIN IMMEDIATE takes the write lock up front, serializing concurrent edits
+	// (and failing with SQLITE_BUSY after busy_timeout under external lock contention)
+	if _, err = conn.ExecContext(ctx, `BEGIN IMMEDIATE;`); err != nil {
+		err = fmt.Errorf("could not begin edit transaction: %w", err)
+		return
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK;`)
+		}
+	}()
+
+	var id int64
+	var data []byte
+	err = conn.QueryRowContext(ctx, `SELECT id, data FROM history WHERE msgid = ? LIMIT 1;`, msgid).Scan(&id, &data)
+	if err == sql.ErrNoRows {
+		err = history.ErrNotFound
+		return
+	} else if err != nil {
+		err = fmt.Errorf("could not load message for edit: %w", err)
+		return
+	}
+
+	var item history.Item
+	if err = history.UnmarshalItem(data, &item); err != nil {
+		err = fmt.Errorf("could not unmarshal message for edit: %w", err)
+		return
+	}
+
+	// only ordinary single-line PRIVMSG records are editable
+	if item.Type != history.Privmsg || item.Message.Split != nil || item.Message.Message == "" {
+		err = history.ErrNotFound
+		return
+	}
+
+	if accountName == "*" || accountName == "" || item.AccountName != accountName {
+		err = history.ErrDisallowed
+		return
+	}
+
+	currentRevision = item.Revision
+	if item.Revision != expectedRevision {
+		err = history.ErrRevisionMismatch
+		return
+	}
+
+	// mutate only the body and edit metadata; Message.Msgid and Message.Time,
+	// the original tags and all indexing rows remain untouched
+	item.Message.Message = newText
+	item.Revision++
+	item.EditedAt = editedAt.UTC()
+
+	newData, err := history.MarshalItem(&item)
+	if err != nil {
+		err = fmt.Errorf("could not marshal edited item: %w", err)
+		return
+	}
+
+	if _, err = conn.ExecContext(ctx, `UPDATE history SET data = ? WHERE id = ?;`, newData, id); err != nil {
+		err = fmt.Errorf("could not update edited message: %w", err)
+		return
+	}
+
+	if _, err = conn.ExecContext(ctx, `COMMIT;`); err != nil {
+		err = fmt.Errorf("could not commit edited message: %w", err)
+		return
+	}
+	committed = true
+
+	result = history.EditResult{
+		Item:     item,
+		Revision: item.Revision,
+		EditedAt: item.EditedAt,
+	}
 	return
 }
 

@@ -230,6 +230,10 @@ func init() {
 			handler:   motdHandler,
 			minParams: 0,
 		},
+		"MSGEDIT": {
+			handler:   msgeditHandler,
+			minParams: 0, // handler emits FAIL MSGEDIT INVALID_PARAMS itself
+		},
 		"NAMES": {
 			handler:   namesHandler,
 			minParams: 0,

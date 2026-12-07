@@ -12,7 +12,43 @@ import (
 var (
 	ErrDisallowed = errors.New("disallowed")
 	ErrNotFound   = errors.New("not found")
+
+	// ErrRevisionMismatch is returned by atomic message edits when the caller's
+	// expected revision does not match the record's current revision. The current
+	// revision is returned alongside the error.
+	ErrRevisionMismatch = errors.New("revision mismatch")
+
+	// ErrUnsupportedStorage is returned when a persistent history backend does
+	// not implement message editing (e.g., MySQL or PostgreSQL in this build).
+	ErrUnsupportedStorage = errors.New("message editing is not supported by this storage backend")
 )
+
+// EditResult describes the outcome of a successful atomic message edit.
+type EditResult struct {
+	// Item is the updated history item (body, revision and edit timestamp updated;
+	// msgid, original time, author, account, position and original tags preserved).
+	Item Item
+	// Revision is the new (post-edit) revision number.
+	Revision int
+	// EditedAt is the timestamp recorded for this edit.
+	EditedAt time.Time
+}
+
+// Editor is implemented by history backends that support atomic in-place message
+// editing with optimistic revision concurrency control.
+type Editor interface {
+	// EditMessage atomically replaces the body of the ordinary single-line
+	// PRIVMSG identified by msgid. accountName is the uncasefolded account name
+	// of the requesting session ("*" for anonymous sessions); the edit is only
+	// allowed when it matches the sender's account. expectedRevision is the
+	// revision the caller believes the message currently has (the original
+	// message is revision 0). On success it returns the updated result and the
+	// new revision. On a revision conflict it returns ErrRevisionMismatch and
+	// the current revision. ErrNotFound means the msgid is absent or is not an
+	// editable channel PRIVMSG (redacted, expired or evicted); ErrDisallowed
+	// means the requester is not the sender. Any other error is a storage failure.
+	EditMessage(msgid, accountName string, expectedRevision int, newText string, editedAt time.Time) (result EditResult, currentRevision int, err error)
+}
 
 // Database is an interface for persistent history storage backends.
 type Database interface {

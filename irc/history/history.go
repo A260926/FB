@@ -48,6 +48,14 @@ type Item struct {
 	// required by CHATHISTORY:
 	CfCorrespondent string `json:"CfCorrespondent,omitempty"`
 	IsBot           bool   `json:"IsBot,omitempty"`
+
+	// Revision is the message-edit revision. The original message is revision 0;
+	// each successful MSGEDIT increments it by one. Records persisted before the
+	// message-edit feature (or never edited) deserialize with the zero value.
+	Revision int `json:"Revision,omitempty"`
+	// EditedAt is the UTC timestamp of the most recent successful edit; the zero
+	// value means the message has never been edited.
+	EditedAt time.Time `json:"EditedAt,omitempty"`
 }
 
 // HasMsgid tests whether a message has the message id `msgid`.
@@ -361,6 +369,69 @@ func (list *Buffer) Delete(predicate Predicate) (count int) {
 		pos = list.next(pos)
 	}
 
+	return
+}
+
+// EditMessage atomically edits the body of the ordinary single-line PRIVMSG
+// with the given msgid, applying optimistic revision concurrency control.
+// The record is mutated in place: its msgid, original timestamp, author,
+// account, ring position and original tags are preserved. The revision starts
+// at 0 for the original message and increments by one on every successful edit.
+func (list *Buffer) EditMessage(msgid, accountName string, expectedRevision int, newText string, editedAt time.Time) (result EditResult, currentRevision int, err error) {
+	list.Lock()
+	defer list.Unlock()
+
+	if list.start == -1 || len(list.buffer) == 0 {
+		err = ErrNotFound
+		return
+	}
+
+	pos := list.start
+	stop := list.prev(list.end)
+	var found *Item
+	for {
+		if list.buffer[pos].Message.Msgid == msgid {
+			found = &list.buffer[pos]
+			break
+		}
+		if pos == stop {
+			break
+		}
+		pos = list.next(pos)
+	}
+
+	if found == nil {
+		err = ErrNotFound // redacted, expired, or evicted from the ring
+		return
+	}
+
+	// only ordinary single-line PRIVMSG records are editable
+	if found.Type != Privmsg || found.Message.Split != nil || found.Message.Message == "" {
+		err = ErrNotFound
+		return
+	}
+
+	if accountName == "*" || accountName == "" || found.AccountName != accountName {
+		err = ErrDisallowed
+		return
+	}
+
+	currentRevision = found.Revision
+	if found.Revision != expectedRevision {
+		err = ErrRevisionMismatch
+		return
+	}
+
+	// replace only the body; identity and position stay untouched
+	found.Message.Message = newText
+	found.Revision++
+	found.EditedAt = editedAt.UTC()
+
+	result = EditResult{
+		Item:     *found,
+		Revision: found.Revision,
+		EditedAt: found.EditedAt,
+	}
 	return
 }
 

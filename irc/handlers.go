@@ -2945,6 +2945,11 @@ func redactHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 			rb.Add(nil, server.name, "FAIL", "REDACT", "INVALID_TARGET", utils.SafeErrorParam(target), client.t("No such channel"))
 			return false
 		}
+		// Serialize the delete-commit-and-broadcast with MSGEDIT so that
+		// receivers never see a REDACT followed by a late edit of the same
+		// message, and vice versa in the wrong order.
+		channel.historyEventMu.Lock()
+		defer channel.historyEventMu.Unlock()
 		members = channel.Members()
 		canDelete = deletionPolicy(server, client, target)
 	} else {

@@ -72,6 +72,14 @@ const (
 	AuthToken005       = "draft/AUTHTOKEN"
 
 	MetadataSyncAllTarget = "*ALL"
+
+	// Ergo vendor message-edit extension:
+	// MessageEditCapName is the capability that enables MSGEDIT.
+	MessageEditCapName = "ergo.chat/message-edit"
+	// RevisionTagName carries the current (0-based) revision of an edited message.
+	RevisionTagName = "ergo.chat/revision"
+	// EditedAtTagName carries the UTC RFC3339Nano timestamp of the last successful edit.
+	EditedAtTagName = "ergo.chat/edited-at"
 )
 
 func init() {

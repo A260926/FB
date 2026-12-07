@@ -51,13 +51,19 @@ type Channel struct {
 	userLimit         int
 	accountToUMode    map[string]modes.Mode
 	history           history.Buffer
-	stateMutex        sync.RWMutex // tier 1
-	writebackLock     sync.Mutex   // tier 1.5
-	joinPartMutex     sync.Mutex   // tier 3
-	dirtyBits         uint
-	settings          ChannelSettings
-	uuid              utils.UUID
-	metadata          map[string]string
+	// historyEventMu serializes the commit-and-broadcast critical sections of
+	// channel history events that mutate an existing record (MSGEDIT and REDACT).
+	// It establishes a single per-channel order so that receivers supporting both
+	// extensions never observe a redaction followed by a late edit of the same
+	// message. Lock order: historyEventMu -> stateMutex -> history.Buffer locks.
+	historyEventMu sync.Mutex
+	stateMutex     sync.RWMutex // tier 1
+	writebackLock  sync.Mutex   // tier 1.5
+	joinPartMutex  sync.Mutex   // tier 3
+	dirtyBits      uint
+	settings       ChannelSettings
+	uuid           utils.UUID
+	metadata       map[string]string
 	// these caches are paired to allow iteration over channel members without holding the lock
 	membersCache    []*Client
 	memberDataCache []*memberData
@@ -1125,9 +1131,9 @@ func (channel *Channel) replayHistoryItems(rb *ResponseBuffer, items []history.I
 		nick := NUHToNick(item.Nick)
 		switch item.Type {
 		case history.Privmsg:
-			rb.AddSplitMessageFromClient(item.Nick, item.AccountName, item.IsBot, item.Tags, "PRIVMSG", chname, item.Message)
+			rb.AddSplitMessageFromClient(item.Nick, item.AccountName, item.IsBot, historyReplayTags(rb.session, &item), "PRIVMSG", chname, item.Message)
 		case history.Notice:
-			rb.AddSplitMessageFromClient(item.Nick, item.AccountName, item.IsBot, item.Tags, "NOTICE", chname, item.Message)
+			rb.AddSplitMessageFromClient(item.Nick, item.AccountName, item.IsBot, historyReplayTags(rb.session, &item), "NOTICE", chname, item.Message)
 		case history.Tagmsg:
 			if eventPlayback {
 				rb.AddSplitMessageFromClient(item.Nick, item.AccountName, item.IsBot, item.Tags, "TAGMSG", chname, item.Message)

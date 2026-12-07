@@ -114,6 +114,94 @@ Once you have registered your nickname, you can use it to register channels:
 After this, your channel will remember the fact that you're the owner, the topic, and any modes set on it!
 
 
+## Editing your own channel messages (`ergo.chat/message-edit`)
+
+Ergo includes the vendor extension `ergo.chat/message-edit`, which lets a
+logged-in account edit ordinary single-line `PRIVMSG` messages it previously
+sent to a channel. The extension is negotiated together with the standard
+`message-tags` capability:
+
+```irc
+CAP REQ :message-tags ergo.chat/message-edit
+```
+
+Once both capabilities are acknowledged, send:
+
+```irc
+MSGEDIT <#channel> <msgid> <expected-revision> :<new-text>
+```
+
+* The original message has revision `0`. Each successful edit increments the
+  revision by one, so the first edit uses `<expected-revision> 0`, the next
+  uses `1`, and so on. The `<msgid>` is the original message id (from the
+  `msgid` tag of the live message or of CHATHISTORY/join replay); it never
+  changes.
+* Only messages still present in channel history (in-memory ring history or
+  SQLite persistent history), sent by the currently logged-in account, and of
+  type ordinary single-line `PRIVMSG` are editable. Private messages,
+  `NOTICE`, `TAGMSG`, multiline messages and status-prefixed targets such as
+  `@#channel` are not extended. The editor must still be joined to the channel
+  and allowed to speak (channel modes such as `+m`, mutes and `+M` apply).
+* The new body must be non-empty, must not be a CTCP message, and must pass
+  the same 512-byte relay line-length check as a normal `PRIVMSG`.
+* The edit replaces only the body in place: the original `msgid`, send time
+  (`time` tag), author/account, history position and other original tags are
+  preserved; no delete-and-reinsert timeline record is created. Legacy SQLite
+  rows without edit fields are read as revision `0`, and committed bodies and
+  revisions survive server restarts. MySQL and PostgreSQL history backends
+  return `UNSUPPORTED_STORAGE`.
+
+On success, the server sends exactly one event to every session in the
+channel that negotiated `ergo.chat/message-edit` — including the originating
+session, regardless of the `echo-message` setting:
+
+```irc
+:alice!alice@127.0.0.1 MSGEDIT #channel <msgid> <new-revision> :<new-text>
+```
+
+Sessions that did not negotiate the edit capability receive no edit event
+and are never sent a duplicate `PRIVMSG`. Edit-capable sessions also see the
+`ergo.chat/revision` tag (the current revision) and the
+`ergo.chat/edited-at` tag (UTC RFC3339Nano time of the last successful edit)
+on the `MSGEDIT` event and on CHATHISTORY/join-replay copies of edited
+messages; unedited messages carry neither tag.
+
+Failures use the unified reply form:
+
+```irc
+FAIL MSGEDIT <code> <#channel> <msgid> :<description>
+```
+
+| Code | Meaning |
+| --- | --- |
+| `CAP_REQUIRED` | `ergo.chat/message-edit` and/or `message-tags` was not negotiated on the session. |
+| `INVALID_PARAMS` | Wrong number/shape of parameters, bad revision integer, empty or CTCP body, overlong text, or a non-plain-channel target. |
+| `FORBIDDEN` | Not logged in, not the sender of the message, no longer on the channel, or not allowed to speak. |
+| `UNKNOWN_MSGID` | The message id does not exist in history, or the record was redacted, expired or evicted from the ring buffer. |
+| `REVISION_MISMATCH` | The supplied `<expected-revision>` is stale. The description includes the server's current revision; retry the command with that revision. |
+| `STORAGE_ERROR` | The history backend failed to commit the edit; nothing is broadcast and the revision is unchanged. |
+| `UNSUPPORTED_STORAGE` | The configured persistent backend (MySQL/PostgreSQL) does not support in-place editing. |
+
+### Revision conflicts and concurrent edits
+
+Revisions are compared atomically against the stored record, so two sessions
+(or two connections of the same account) issuing the same
+`<expected-revision>` concurrently have exactly one winner: the first
+commits the new revision and broadcasts the `MSGEDIT` event; the loser gets
+`FAIL MSGEDIT REVISION_MISMATCH ...` whose description contains the current
+revision, and its attempt neither modifies history nor broadcasts. Clients
+should treat `REVISION_MISMATCH` as an optimistic-concurrency conflict: read
+the current revision from the failure description (or from the latest
+`ergo.chat/revision` tag / `MSGEDIT` event), merge or replace the intended
+text, and resend with the new expected revision. Successful edit commits are
+serialized per channel and ordered with `REDACT`: a session supporting both
+extensions can never see a redaction followed by a late edit of the same
+message, and redacted, expired or ring-evicted records cannot be revived by
+an edit.
+
+The command is also documented in-server via `HELP MSGEDIT`.
+
+
 # Credits
 
 * Jeremy Latt (2012-2014)

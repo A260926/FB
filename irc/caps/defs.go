@@ -7,7 +7,7 @@ package caps
 
 const (
 	// number of recognized capabilities:
-	numCapabs = 41
+	numCapabs = 42
 	// length of the uint32 array that represents the bitset:
 	bitsetLen = 2
 )
@@ -176,6 +176,10 @@ const (
 	// ZNCSelfMessage is the ZNC vendor capability named "znc.in/self-message":
 	// https://wiki.znc.in/Query_buffers
 	ZNCSelfMessage Capability = iota
+
+	// MessageEdit is the Ergo vendor capability named "ergo.chat/message-edit":
+	// it enables the MSGEDIT command for editing a user's own channel messages.
+	MessageEdit Capability = iota
 )
 
 // `capabilityNames[capab]` is the string name of the capability `capab`
@@ -222,5 +226,6 @@ var (
 		"userhost-in-names",
 		"znc.in/playback",
 		"znc.in/self-message",
+		"ergo.chat/message-edit",
 	}
 )
