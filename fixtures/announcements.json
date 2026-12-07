@@ -1,0 +1,45 @@
+{
+  "notices": [
+    {
+      "id": "a1",
+      "entity": "upload-a",
+      "revision": 1,
+      "kind": "progress",
+      "text": "处理中",
+      "priority": "polite",
+      "at": 0,
+      "source": "upload"
+    },
+    {
+      "id": "b1",
+      "entity": "upload-b",
+      "revision": 1,
+      "kind": "progress",
+      "text": "处理中",
+      "priority": "polite",
+      "at": 1,
+      "source": "upload"
+    },
+    {
+      "id": "e1",
+      "entity": "form",
+      "revision": 1,
+      "kind": "error",
+      "text": "请选择格式",
+      "priority": "assertive",
+      "at": 2,
+      "source": "form",
+      "errorId": "format"
+    },
+    {
+      "id": "a2",
+      "entity": "upload-a",
+      "revision": 2,
+      "kind": "success",
+      "text": "处理完成",
+      "priority": "polite",
+      "at": 3,
+      "source": "upload"
+    }
+  ]
+}
