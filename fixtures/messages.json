@@ -1,0 +1,17 @@
+{
+  "messages": {
+    "en": "{n, plural, offset:1 =0 {Nobody} one {You and # other} other {You and <b>#</b> others}}",
+    "ru": "{n, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}"
+  },
+  "values": {
+    "n": 3
+  },
+  "slots": {
+    "b": {
+      "tag": "strong"
+    }
+  },
+  "variableTypes": {
+    "n": "number"
+  }
+}
