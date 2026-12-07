@@ -1,0 +1,9 @@
+import {createController} from '../app/drafts.mjs';
+export async function run({check}){
+let accepted=new Map(),sent=[],lose=true;
+const transport=async op=>{sent.push(structuredClone(op));let reply=accepted.get(op.opId);if(!reply){reply={serverId:'server-1',revision:sent.length};accepted.set(op.opId,reply);}if(lose){lose=false;throw Error('lost response');}return reply;};
+const dbName='chain-'+crypto.randomUUID();let c=createController({account:'alice',dbName,transport});await c.createDraft('local-1','first');let fail=false;try{await c.flush();}catch{fail=true;}check(fail,'lost reply reported');
+c=createController({account:'alice',dbName,transport});await c.editDraft('local-1','second');await c.flush();await c.flush();check(sent.filter(x=>x.kind==='create').every(x=>x.opId===sent[0].opId&&x.body==='first'),'immutable replay');check(accepted.size===2,'one create and one patch');check(sent.find(x=>x.kind==='patch').serverId==='server-1','dependency bound');check((await c.list())[0].body==='second','latest text retained');
+const m=createController({account:'guest',dbName:'adopt-'+crypto.randomUUID(),transport});await m.createDraft('x','guest-x');await m.createDraft('y','guest-y');await m.setAccount('alice');await m.createDraft('x','account-x');await m.createDraft('y','account-y');
+fail=false;try{await m.adoptDrafts([{localId:'x',decision:'replace-target'},{localId:'y',decision:'rename',newLocalId:'x'}]);}catch{fail=true;}check(fail,'collision rejects whole plan');check((await m.list()).find(r=>r.localId==='x').body==='account-x','target atomic');await m.setAccount('guest');check((await m.list()).length===2,'source atomic');await m.setAccount('alice');const result=await m.adoptDrafts([{localId:'x',decision:'keep-target'},{localId:'y',decision:'rename',newLocalId:'z'}]);check(result.moved===1&&result.discarded===1,'migration counts');await m.setAccount('guest');check((await m.list()).length===0,'source cleared on success');
+}

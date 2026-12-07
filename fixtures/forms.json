@@ -1,0 +1,10 @@
+{
+  "alice": [
+    {
+      "serverId": "form-10",
+      "body": "已提交的巡检",
+      "revision": 1
+    }
+  ],
+  "bob": []
+}
