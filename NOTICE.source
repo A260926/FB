@@ -1,0 +1,1 @@
+This seed combines unmodified graphql-go/graphql source at 6acef3563ff762c0f5cd14b759ed2cca405ac8fa (MIT) with local app/catalog, fixtures, cmd, TASK.md and task_support. No batch executor implementation is included.
