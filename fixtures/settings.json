@@ -1,0 +1,69 @@
+{
+  "schema": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "local",
+        "remote"
+      ],
+      "layers": [
+        "default",
+        "user"
+      ],
+      "effect": "restart"
+    },
+    "workers": {
+      "type": "number",
+      "min": 1,
+      "max": 8,
+      "layers": [
+        "default",
+        "machine",
+        "user"
+      ],
+      "effect": "live"
+    },
+    "endpoint": {
+      "type": "string",
+      "layers": [
+        "default",
+        "user",
+        "window"
+      ],
+      "effect": "restart",
+      "when": {
+        "key": "mode",
+        "equals": "remote"
+      }
+    }
+  },
+  "layers": {
+    "default": {
+      "mode": "remote",
+      "workers": 2,
+      "endpoint": "http://127.0.0.1:9010"
+    },
+    "machine": {
+      "workers": 4
+    },
+    "user": {
+      "workers": 6
+    },
+    "window": {
+      "endpoint": "http://127.0.0.1:9020"
+    }
+  },
+  "constraints": [
+    {
+      "id": "remote-workers",
+      "when": {
+        "key": "mode",
+        "equals": "remote"
+      },
+      "require": {
+        "key": "workers",
+        "max": 6
+      }
+    }
+  ]
+}
