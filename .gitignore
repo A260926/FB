@@ -5,3 +5,9 @@ _nogit
 lib
 dist
 test/output
+
+# height-drag test build artifacts
+test/height-drag/.build
+.npm-cache
+.chrome-profile*
+.cypress-cache

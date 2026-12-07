@@ -175,6 +175,54 @@ const Example = () => {
 
   This first argument passed to this callback is an object containing `newHeight`, the pixel value of the height at which the animation ended.
 
+- **dragHandleRef**: `React.RefObject<HTMLElement | null>`, optional
+
+  Reference to a DOM element (owned by the page, rendered **outside** of the
+  collapsible content) that acts as a drag handle for previewing the panel
+  height. Dragging the handle previews a height in pixels without committing it:
+
+  - The preview starts from the panel's currently visible frame height (so it
+    can take over an unfinished height transition without jumping) and is
+    clamped between `0` and the content's current natural height.
+  - It follows the pointer directly (`clientY` distance) with no `duration`,
+    `delay` or CSS transition, and `onHeightAnimationStart`/`End` are not
+    called while previewing.
+  - Only the primary pointer with its primary button starts a preview.
+  - `Escape`, `pointercancel` and `lost pointercapture` cancel it without
+    calling `onHeightDragEnd` and animate back to the controlled height.
+  - If the page changes `height` while dragging, the preview ends immediately
+    and the page's value wins; a later release does not submit.
+  - The content's natural height is re-measured (with `ResizeObserver` when
+    available, and on every pointer move regardless). If content shrinks below
+    the preview, the preview shrinks with it; growing content does not expand
+    the preview on its own.
+
+  When omitted, the component behaves exactly as before.
+
+- **onHeightDragEnd**: `(height: number) => void`, optional
+
+  Called exactly once when the drag preview is released, after the pointer
+  session is stopped, with the candidate height in pixels. Update the controlled
+  `height` synchronously here to adopt it - the component will then animate
+  from the preview to the new value. If the page doesn't, the component animates
+  back to the current controlled height. Passing `dragHandleRef` without
+  `onHeightDragEnd` previews, then restores the controlled height on release.
+
+  ```tsx
+    const handleRef = useRef<HTMLButtonElement | null>(null);
+    const [height, setHeight] = useState<Height>(0);
+
+    <button ref={handleRef}>Drag me</button>
+
+    <AnimateHeight
+      height={height}
+      dragHandleRef={handleRef}
+      onHeightDragEnd={(candidate) => setHeight(candidate)}
+    >
+      <h1>Your content goes here</h1>
+    </AnimateHeight>
+  ```
+
 - **applyInlineTransitions**: boolean, default: `true`
 
   If this flag is set to `false` only CSS classes will be applied to the element and inline

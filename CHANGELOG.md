@@ -1,6 +1,18 @@
 # Changelog
 
 
+### Unreleased
+
+**Added**
+
+- `dragHandleRef` and `onHeightDragEnd(height)` props for dragging a page-owned handle (rendered outside the collapsible content) to preview the panel height. Preview follows the primary pointer's `clientY`, starts from the visible frame height (taking over in-flight transitions without a jump), is clamped to the content's natural height, and commits only if the page adopts the reported candidate.
+
+**Fixed**
+
+- Height transition cleanup now only cancels timers of the transition that owns them, so a drag takeover can't have an older cleanup drop the new transition's completion callbacks.
+
+---
+
 ### v3.2.4
 
 06.05.2026.

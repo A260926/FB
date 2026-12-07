@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import AnimateHeight, { Height } from '../src/index';
 import AutoHeight from './auto-height';
+import SidebarExample from './sidebar-drag';
 
 const DemoContent = ({ index }) => {
   return (
@@ -253,6 +254,19 @@ const Example = () => {
           <DemoContent index={3} />
         </AnimateHeight>
       </div>
+
+      {/* ---------- DEMO 5 ---------- */}
+      <h3 id="demo-5">Sidebar detail with a drag handle</h3>
+      <p>
+        The <code>dragHandleRef</code> handle sits outside the collapsible
+        content, so the panel can be previewed even when it is collapsed to{' '}
+        <code>0</code>. While dragging, the panel follows the pointer; on
+        release, <code>onHeightDragEnd(height)</code> reports the candidate in
+        pixels and the page decides whether to adopt it. Try collapsing the
+        detail and dragging the handle, or shrinking the detail mid-drag by
+        editing the text.
+      </p>
+      <SidebarExample />
     </div>
   );
 };

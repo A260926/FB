@@ -29,6 +29,8 @@
     "build:docs": "esbuild docs/docs.tsx --bundle --tsconfig=tsconfig-demo.json --outdir=docs --minify --sourcemap",
     "prepublishOnly": "npm run test && npm run build",
     "test": "node server-render-test.cjs && node test.js",
+    "test:height-drag": "node test/height-drag/run.mjs",
+    "test:height-drag:browser": "node test/height-drag-browser.js",
     "cypress:run": "cypress run",
     "cypress:open": "cypress open"
   },
@@ -54,6 +56,7 @@
     "@types/react-dom": "^19.2.3",
     "cypress": "^15.18.1",
     "esbuild": "^0.28.1",
+    "jsdom": "^26.1.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "typescript": "^7.0.2"
