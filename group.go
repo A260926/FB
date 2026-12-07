@@ -11,6 +11,7 @@ type RouteGroup struct {
 	prefix   string
 	router   *Router
 	handlers []Handler
+	host     *hostScope // host condition shared by the routes of this group; the router's default scope means no host condition
 }
 
 // newRouteGroup creates a new RouteGroup with the given path prefix, router, and handlers.
@@ -90,13 +91,35 @@ func (rg *RouteGroup) To(methods, path string, handlers ...Handler) *Route {
 // Group creates a RouteGroup with the given route path prefix and handlers.
 // The new group will combine the existing path prefix with the new one.
 // If no handler is provided, the new group will inherit the handlers registered
-// with the current group.
+// with the current group. The host condition of the current group is always inherited.
 func (rg *RouteGroup) Group(prefix string, handlers ...Handler) *RouteGroup {
 	if len(handlers) == 0 {
 		handlers = make([]Handler, len(rg.handlers))
 		copy(handlers, rg.handlers)
 	}
-	return newRouteGroup(rg.prefix+prefix, rg.router, handlers)
+	g := newRouteGroup(rg.prefix+prefix, rg.router, handlers)
+	g.host = rg.host
+	return g
+}
+
+// HostGroup creates a RouteGroup whose routes only match requests sent to the given host.
+// The new group keeps the path prefix and the handler chain of the group it is created from.
+// The pattern is either an exact ASCII DNS domain name, e.g. "admin.example.test",
+// or a domain with a single parameterized leftmost label, e.g. "<tenant>.example.test".
+// The host parameter captures one non-empty label (dots are not matched) and becomes
+// available via Context.Param. Subsequent Group calls inherit the host condition,
+// while sibling groups keep their own conditions. Host groups cannot be nested.
+// A panic is raised on an illegal pattern, a duplicate host condition, or a host
+// parameter name that is also used by a path parameter of a route registered on the group.
+func (rg *RouteGroup) HostGroup(pattern string) *RouteGroup {
+	if rg.host != nil && rg.host != rg.router.defaultScope() {
+		panic("ozzo-routing: a host group cannot be created within another host group")
+	}
+	handlers := make([]Handler, len(rg.handlers))
+	copy(handlers, rg.handlers)
+	g := newRouteGroup(rg.prefix, rg.router, handlers)
+	g.host = rg.router.registerHostScope(pattern)
+	return g
 }
 
 // Use registers one or multiple handlers to the current route group.
@@ -107,6 +130,13 @@ func (rg *RouteGroup) Use(handlers ...Handler) {
 
 func (rg *RouteGroup) add(method, path string, handlers []Handler) *Route {
 	r := rg.newRoute(method, path)
+	if rg.host != nil && rg.host.kind == hostParam {
+		for _, name := range pathParamNames(rg.prefix + path) {
+			if name == rg.host.param {
+				panic("ozzo-routing: host parameter \"" + rg.host.param + "\" duplicates a path parameter of route " + rg.prefix + path)
+			}
+		}
+	}
 	rg.router.addRoute(r, combineHandlers(rg.handlers, handlers))
 	return r
 }

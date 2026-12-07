@@ -25,8 +25,8 @@ type (
 		pool                sync.Pool
 		routes              []*Route
 		namedRoutes         map[string]*Route
-		stores              map[string]routeStore
-		maxParams           int
+		hostScopes          []*hostScope // all host-conditional scopes; the default group lives in RouteGroup.host
+		maxParams           int          // maximum number of parameters (path plus host) among all routes
 		notFound            []Handler
 		notFoundHandlers    []Handler
 	}
@@ -56,9 +56,9 @@ var Methods = []string{
 func New() *Router {
 	r := &Router{
 		namedRoutes: make(map[string]*Route),
-		stores:      make(map[string]routeStore),
 	}
 	r.RouteGroup = *newRouteGroup("", r, make([]Handler, 0))
+	r.RouteGroup.host = newHostScope(hostExact, "", "", "")
 	r.NotFound(MethodNotAllowedHandler, NotFoundHandler)
 	r.pool.New = func() interface{} {
 		return &Context{
@@ -73,19 +73,53 @@ func New() *Router {
 // It is required by http.Handler
 func (r *Router) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	c := r.pool.Get().(*Context)
+	if len(c.pvalues) < r.maxParams {
+		// routes may have been registered after this context was pooled
+		c.pvalues = make([]string, r.maxParams)
+	}
 	c.init(res, req)
+	scope, hostParamValue := r.scopeForHost(req.Host)
+	path := req.URL.Path
 	if r.UseEscapedPath {
-		c.handlers, c.pnames = r.find(req.Method, r.normalizeRequestPath(req.URL.EscapedPath()), c.pvalues)
+		path = r.normalizeRequestPath(req.URL.EscapedPath())
+	} else {
+		path = r.normalizeRequestPath(path)
+	}
+	c.handlers, c.pnames = scope.find(req.Method, path, c.pvalues, r.notFoundHandlers)
+	if r.UseEscapedPath {
 		for i, v := range c.pvalues {
 			c.pvalues[i], _ = url.QueryUnescape(v)
 		}
-	} else {
-		c.handlers, c.pnames = r.find(req.Method, r.normalizeRequestPath(req.URL.Path), c.pvalues)
 	}
+	if scope.kind == hostParam && hostParamValue != "" {
+		// the host parameter is appended after the path parameters; the name slice is
+		// rebuilt per request so a pooled context never keeps parameters of a previous request
+		c.pnames = r.withHostParamName(c.pnames, scope.param)
+		c.pvalues[len(c.pnames)-1] = hostParamValue
+	} else {
+		c.pnames = r.copyParamNames(c.pnames)
+	}
+	c.hostScope = scope
+	c.requestPath = path
 	if err := c.Next(); err != nil {
 		r.handleError(c, err)
 	}
 	r.pool.Put(c)
+}
+
+// withHostParamName returns a fresh parameter-name slice consisting of pnames plus name.
+func (r *Router) withHostParamName(pnames []string, name string) []string {
+	names := make([]string, 0, len(pnames)+1)
+	names = append(names, pnames...)
+	return append(names, name)
+}
+
+// copyParamNames returns a fresh copy of pnames so that the store-owned
+// parameter-name slice is never retained by a pooled context.
+func (r *Router) copyParamNames(pnames []string) []string {
+	names := make([]string, len(pnames))
+	copy(names, pnames)
+	return names
 }
 
 // Route returns the named route.
@@ -113,9 +147,10 @@ func (r *Router) NotFound(handlers ...Handler) {
 }
 
 // Find determines the handlers and parameters to use for a specified method and path.
+// Only the default host group (routes without a host condition) is queried.
 func (r *Router) Find(method, path string) (handlers []Handler, params map[string]string) {
-	pvalues := make([]string, r.maxParams)
-	handlers, pnames := r.find(method, path, pvalues)
+	pvalues := make([]string, r.defaultScope().maxParams)
+	handlers, pnames := r.defaultScope().find(method, path, pvalues, r.notFoundHandlers)
 	params = make(map[string]string, len(pnames))
 	for i, n := range pnames {
 		params[n] = pvalues[i]
@@ -137,10 +172,14 @@ func (r *Router) addRoute(route *Route, handlers []Handler) {
 
 	r.routes = append(r.routes, route)
 
-	store := r.stores[route.method]
+	scope := r.defaultScope()
+	if route.group.host != nil {
+		scope = route.group.host
+	}
+	store := scope.stores[route.method]
 	if store == nil {
 		store = newStore()
-		r.stores[route.method] = store
+		scope.stores[route.method] = store
 	}
 
 	// an asterisk at the end matches any number of characters
@@ -148,33 +187,31 @@ func (r *Router) addRoute(route *Route, handlers []Handler) {
 		path = path[:len(path)-1] + "<:.*>"
 	}
 
-	if n := store.Add(path, handlers); n > r.maxParams {
-		r.maxParams = n
+	if n := store.Add(path, handlers); n > scope.maxParams {
+		scope.maxParams = n
+	}
+	// the host parameter occupies one more value slot in the pooled context
+	total := scope.maxParams
+	if scope.kind == hostParam {
+		total++
+	}
+	if total > r.maxParams {
+		r.maxParams = total
+		r.resetPool()
 	}
 }
 
-func (r *Router) find(method, path string, pvalues []string) (handlers []Handler, pnames []string) {
-	var hh interface{}
-	if store := r.stores[method]; store != nil {
-		hh, pnames = store.Get(path, pvalues)
-	}
-	if hh != nil {
-		return hh.([]Handler), pnames
-	}
-	return r.notFoundHandlers, pnames
-}
-
-func (r *Router) findAllowedMethods(path string) map[string]bool {
-	methods := make(map[string]bool)
-	pvalues := make([]string, r.maxParams)
-	for m, store := range r.stores {
-		if handlers, _ := store.Get(path, pvalues); handlers != nil {
-			methods[m] = true
+// resetPool drops pooled contexts whose parameter value arrays are too small.
+func (r *Router) resetPool() {
+	r.pool = sync.Pool{New: func() interface{} {
+		return &Context{
+			pvalues: make([]string, r.maxParams),
+			router:  r,
 		}
-	}
-	return methods
+	}}
 }
 
+// normalizeRequestPath normalizes the request path according to the router options.
 func (r *Router) normalizeRequestPath(path string) string {
 	if r.IgnoreTrailingSlash && len(path) > 1 && path[len(path)-1] == '/' {
 		for i := len(path) - 2; i > 0; i-- {
@@ -195,8 +232,9 @@ func NotFoundHandler(*Context) error {
 // MethodNotAllowedHandler handles the situation when a request has matching route without matching HTTP method.
 // In this case, the handler will respond with an Allow HTTP header listing the allowed HTTP methods.
 // Otherwise, the handler will do nothing and let the next handler (usually a NotFoundHandler) to handle the problem.
+// Only routes within the host scope selected for the request are considered.
 func MethodNotAllowedHandler(c *Context) error {
-	methods := c.Router().findAllowedMethods(c.Request.URL.Path)
+	methods := c.Router().findAllowedMethods(c)
 	if len(methods) == 0 {
 		return nil
 	}
@@ -214,6 +252,15 @@ func MethodNotAllowedHandler(c *Context) error {
 	}
 	c.Abort()
 	return nil
+}
+
+// findAllowedMethods returns the methods matching the current request path within
+// the host scope selected for the request.
+func (r *Router) findAllowedMethods(c *Context) map[string]bool {
+	if c.hostScope != nil {
+		return c.hostScope.findAllowedMethods(c.requestPath)
+	}
+	return r.defaultScope().findAllowedMethods(c.requestPath)
 }
 
 // HTTPHandlerFunc adapts a http.HandlerFunc into a routing.Handler.

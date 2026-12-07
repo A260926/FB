@@ -10,15 +10,17 @@ import (
 
 // Context represents the contextual data and environment while processing an incoming HTTP request.
 type Context struct {
-	Request  *http.Request       // the current request
-	Response http.ResponseWriter // the response writer
-	router   *Router
-	pnames   []string               // list of route parameter names
-	pvalues  []string               // list of parameter values corresponding to pnames
-	data     map[string]interface{} // data items managed by Get and Set
-	index    int                    // the index of the currently executing handler in handlers
-	handlers []Handler              // the handlers associated with the current route
-	writer   DataWriter
+	Request     *http.Request       // the current request
+	Response    http.ResponseWriter // the response writer
+	router      *Router
+	pnames      []string               // list of route parameter names
+	pvalues     []string               // list of parameter values corresponding to pnames
+	data        map[string]interface{} // data items managed by Get and Set
+	index       int                    // the index of the currently executing handler in handlers
+	handlers    []Handler              // the handlers associated with the current route
+	writer      DataWriter
+	hostScope   *hostScope // host scope selected for the current request
+	requestPath string     // normalized request path used for route matching
 }
 
 // NewContext creates a new Context object with the given response, request, and the handlers.
@@ -194,6 +196,8 @@ func (c *Context) init(response http.ResponseWriter, request *http.Request) {
 	c.data = nil
 	c.index = -1
 	c.writer = DefaultDataWriter
+	c.hostScope = nil
+	c.requestPath = ""
 }
 
 func getContentType(req *http.Request) string {
