@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Browser replay</title><div id="root"></div>
+<script>globalThis.process={env:{NODE_ENV:'production'}};</script>
+<script type="module">
+try {
+  const mod = await import('./'+new URL(location.href).searchParams.get('mode')+'.browser.mjs');
+  window.__result = await mod.run();
+} catch(error) { window.__result={ok:false,error:String(error.stack || error)}; }
+</script>

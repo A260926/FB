@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Document preview</title>
+<style>body{font:18px system-ui;max-width:48rem;margin:3rem auto}textarea{width:100%;height:7rem}#preview{border:1px solid #aaa;min-height:5rem;padding:1rem}button,select{margin:1rem .3rem}</style>
+<h1>文档预览</h1><p><a href="/?latest">异步预览</a> · <a href="/">现有同步预览</a></p>
+<textarea id="text">Design review</textarea><select id="theme"><option>light</option><option>dark</option></select>
+<button id="toggle">卸载 / 重挂载</button><div id="preview"></div><pre id="errors"></pre>
+<script>globalThis.process={env:{NODE_ENV:'production'}};</script>
+<script type="module">
+import {createDocumentStores} from './app/stores.mjs';
+const latest=location.search.includes('latest');
+const {mountLatestPreview,mountSyncPreview}=await import(latest?'./app/latest-preview.mjs':'./app/sync-preview.mjs');
+const stores=createDocumentStores(),root=document.querySelector('#preview');
+const mount=()=>latest?mountLatestPreview(root,stores,{report:error=>document.querySelector('#errors').textContent+=error.message+'\n'}):mountSyncPreview(root,stores);
+let panel=mount();
+document.querySelector('#text').oninput=event=>stores[0].set(event.target.value);
+document.querySelector('#theme').onchange=event=>stores[1].set(event.target.value);
+document.querySelector('#toggle').onclick=()=>{if(panel){panel.stop();panel=null}else panel=mount()};
+window.previewPage={stores,get panel(){return panel}};
+</script>

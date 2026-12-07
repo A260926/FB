@@ -1,0 +1,1 @@
+{"name":"document-preview-panel","private":true,"type":"module","scripts":{"baseline":"node tools/run.mjs baseline","demo":"node tools/run.mjs target","start":"node server/http.mjs"},"engines":{"node":">=24"}}
