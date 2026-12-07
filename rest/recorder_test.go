@@ -1,6 +1,8 @@
 package rest
 
 import (
+	"bytes"
+	"compress/gzip"
 	"testing"
 
 	"github.com/ant0ine/go-json-rest/rest/test"
@@ -68,8 +70,20 @@ func TestRecorderAndGzipMiddleware(t *testing.T) {
 			}
 			bytesWritten := r.Env["BYTES_WRITTEN"].(int64)
 			// Yes, the gzipped version actually takes more space.
-			if bytesWritten != 41 {
-				t.Errorf("BYTES_WRITTEN 41 expected, got %d", bytesWritten)
+			// The exact compressed size of this 12-byte payload depends on
+			// the compress/gzip implementation of the Go toolchain (the
+			// upstream hardcoded 41 was produced by older Go releases; newer
+			// ones frame the flushed block differently). The invariant under
+			// test is that Recorder counts the compressed bytes it accepted
+			// at its position, including the gzip trailer written on close.
+			var expectedBuf bytes.Buffer
+			gz := gzip.NewWriter(&expectedBuf)
+			_, _ = gz.Write([]byte(`{"Id":"123"}`))
+			_ = gz.Flush()
+			_ = gz.Close()
+			expectedBytes := int64(expectedBuf.Len())
+			if bytesWritten != expectedBytes {
+				t.Errorf("BYTES_WRITTEN %d expected, got %d", expectedBytes, bytesWritten)
 			}
 		}
 	}))
@@ -93,7 +107,7 @@ func TestRecorderAndGzipMiddleware(t *testing.T) {
 	recorded.ContentTypeIsJson()
 }
 
-//Underlying net/http only allows you to set the status code once
+// Underlying net/http only allows you to set the status code once
 func TestRecorderMiddlewareReportsSameStatusCodeAsResponse(t *testing.T) {
 	api := NewApi()
 	const firstCode = 400

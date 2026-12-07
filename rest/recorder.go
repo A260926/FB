@@ -2,6 +2,7 @@ package rest
 
 import (
 	"bufio"
+	"context"
 	"net"
 	"net/http"
 )
@@ -97,4 +98,26 @@ func (w *recorderResponseWriter) Write(b []byte) (int, error) {
 	written, err := writer.Write(b)
 	w.bytesWritten += int64(written)
 	return written, err
+}
+
+// WriteJsonStream implements the optional JsonStreamWriter interface. The
+// records are written through the local Write above, so BYTES_WRITTEN keeps
+// counting exactly the bytes accepted at the recorder's position (compressed
+// wire bytes when the recorder wraps gzip on the connection side, plain
+// record bytes when it sits on the handler side of gzip).
+func (w *recorderResponseWriter) WriteJsonStream(ctx context.Context, values <-chan interface{}) error {
+	return writeJsonStream(ctx, w, values)
+}
+
+// UnwrapResponseWriter exposes the wrapped writer for chain inspection.
+func (w *recorderResponseWriter) UnwrapResponseWriter() ResponseWriter {
+	return w.ResponseWriter
+}
+
+// markStreamAborted propagates the abort signal towards the connection so
+// that a resource-owning layer (gzip) can skip its finalization.
+func (w *recorderResponseWriter) markStreamAborted() {
+	if aware, ok := w.ResponseWriter.(streamAbortAware); ok {
+		aware.markStreamAborted()
+	}
 }

@@ -2,6 +2,7 @@ package rest
 
 import (
 	"bufio"
+	"context"
 	"net"
 	"net/http"
 )
@@ -113,4 +114,27 @@ func (w *jsonpResponseWriter) Write(b []byte) (int, error) {
 	writer := w.ResponseWriter.(http.ResponseWriter)
 
 	return writer.Write(b)
+}
+
+// WriteJsonStream implements the optional JsonStreamWriter interface but
+// refuses NDJSON streaming on a JSONP response: a callback response is a
+// single padded JavaScript document and cannot be mixed with a stream of
+// independent records. It returns an error wrapping http.ErrNotSupported
+// without reading values or writing any status/body. The JsonpMiddleware
+// chain check in writeJsonStream covers the same rejection when this wrapper
+// sits further out in the stack than the writer the handler received.
+func (w *jsonpResponseWriter) WriteJsonStream(ctx context.Context, values <-chan interface{}) error {
+	return jsonpStreamUnsupportedError()
+}
+
+// UnwrapResponseWriter exposes the wrapped writer for chain inspection.
+func (w *jsonpResponseWriter) UnwrapResponseWriter() ResponseWriter {
+	return w.ResponseWriter
+}
+
+// markStreamAborted propagates the abort signal towards the connection.
+func (w *jsonpResponseWriter) markStreamAborted() {
+	if aware, ok := w.ResponseWriter.(streamAbortAware); ok {
+		aware.markStreamAborted()
+	}
 }

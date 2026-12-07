@@ -2,6 +2,7 @@ package rest
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -95,6 +96,16 @@ func (w *responseWriter) WriteJson(v interface{}) error {
 		return err
 	}
 	return nil
+}
+
+// WriteJsonStream implements the optional JsonStreamWriter interface on the
+// base response writer. The NDJSON protocol loop writes through w itself,
+// so the response headers, Write and Flush behave exactly like a regular
+// response. Middleware wrappers provide their own WriteJsonStream that run
+// the same loop against themselves, keeping the full wrapping chain in the
+// write path.
+func (w *responseWriter) WriteJsonStream(ctx context.Context, values <-chan interface{}) error {
+	return writeJsonStream(ctx, w, values)
 }
 
 // Provided in order to implement the http.ResponseWriter interface.

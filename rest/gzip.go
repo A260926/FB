@@ -3,6 +3,7 @@ package rest
 import (
 	"bufio"
 	"compress/gzip"
+	"context"
 	"net"
 	"net/http"
 	"strings"
@@ -20,11 +21,19 @@ func (mw *GzipMiddleware) MiddlewareFunc(h HandlerFunc) HandlerFunc {
 		// gzip support enabled
 		canGzip := strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
 		// client accepts gzip ?
-		writer := &gzipResponseWriter{w, false, canGzip, nil}
+		writer := &gzipResponseWriter{
+			ResponseWriter: w,
+			canGzip:        canGzip,
+		}
 		defer func() {
-			// need to close gzip writer
-			if writer.gzipWriter != nil {
-				writer.gzipWriter.Close()
+			// need to close gzip writer, unless the response stream was
+			// aborted (context cancellation or a write/short-write error):
+			// in that case writing the gzip trailer would append bytes after
+			// the failure and violate the stream boundary. An encoding
+			// failure of a later value does not set the flag, so the gzip
+			// body over the already complete records is still finalized.
+			if writer.gzipWriter != nil && !writer.streamAborted {
+				_ = writer.gzipWriter.Close()
 			}
 		}()
 		// call the handler with the wrapped writer
@@ -42,9 +51,10 @@ func (mw *GzipMiddleware) MiddlewareFunc(h HandlerFunc) HandlerFunc {
 // http.Hijacker
 type gzipResponseWriter struct {
 	ResponseWriter
-	wroteHeader bool
-	canGzip     bool
-	gzipWriter  *gzip.Writer
+	wroteHeader   bool
+	canGzip       bool
+	gzipWriter    *gzip.Writer
+	streamAborted bool
 }
 
 // Set the right headers for gzip encoded responses.
@@ -129,4 +139,24 @@ func (w *gzipResponseWriter) Write(b []byte) (int, error) {
 	}
 
 	return writer.Write(b)
+}
+
+// WriteJsonStream implements the optional JsonStreamWriter interface. Each
+// record goes through the local Write, so it is gzip compressed and flushed
+// per record; the gzip trailer is written by the middleware defer only on
+// normal completion (or after a later encoding failure, which is still a
+// clean end for the records already sent).
+func (w *gzipResponseWriter) WriteJsonStream(ctx context.Context, values <-chan interface{}) error {
+	return writeJsonStream(ctx, w, values)
+}
+
+// UnwrapResponseWriter exposes the wrapped writer for chain inspection.
+func (w *gzipResponseWriter) UnwrapResponseWriter() ResponseWriter {
+	return w.ResponseWriter
+}
+
+// markStreamAborted records that the stream failed mid-flight; the middleware
+// defer then skips gzip.Close so that no compression trailer is appended.
+func (w *gzipResponseWriter) markStreamAborted() {
+	w.streamAborted = true
 }

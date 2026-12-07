@@ -2,6 +2,7 @@ package rest
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -110,4 +111,25 @@ func (w *jsonIndentResponseWriter) Write(b []byte) (int, error) {
 	}
 	writer := w.ResponseWriter.(http.ResponseWriter)
 	return writer.Write(b)
+}
+
+// WriteJsonStream implements the optional JsonStreamWriter interface. The
+// shared NDJSON loop encodes each value with compact json.Marshal and writes
+// the records through the local Write, so JsonIndent's MarshalIndent is
+// deliberately not applied: every record stays a single compact line even
+// when this middleware is active.
+func (w *jsonIndentResponseWriter) WriteJsonStream(ctx context.Context, values <-chan interface{}) error {
+	return writeJsonStream(ctx, w, values)
+}
+
+// UnwrapResponseWriter exposes the wrapped writer for chain inspection.
+func (w *jsonIndentResponseWriter) UnwrapResponseWriter() ResponseWriter {
+	return w.ResponseWriter
+}
+
+// markStreamAborted propagates the abort signal towards the connection.
+func (w *jsonIndentResponseWriter) markStreamAborted() {
+	if aware, ok := w.ResponseWriter.(streamAbortAware); ok {
+		aware.markStreamAborted()
+	}
 }
