@@ -1,0 +1,1 @@
+import {createServer} from './http.mjs';const s=await createServer({root:process.env.UPLOAD_ROOT||'var'});s.listen(Number(process.env.PORT||8081),'127.0.0.1',()=>console.log('http://127.0.0.1:'+s.address().port));
