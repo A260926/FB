@@ -20,6 +20,7 @@
 var entries = require('./vendor/native.cjs').entries;
 var warning = require('./vendor/native.cjs').warning;
 var has = require('./vendor/native.cjs').has;
+var catalogStore = require('./catalog-store.cjs');
 
 var warn = function warn(message) {
   warning(false, message);
@@ -457,6 +458,24 @@ Polyglot.prototype.has = function (key) {
 // export transformPhrase
 Polyglot.transformPhrase = function transform(phrase, substitutions, locale) {
   return transformPhrase(phrase, substitutions, locale);
+};
+
+// ### Polyglot.createCatalogStore({catalogs, fallbackLocale})
+//
+// Catalog directories live in catalog-store.cjs. The store factory and
+// hydrate are attached here so the browser bundle (which enters through
+// index.js) exposes them next to Polyglot. transformPhrase is injected so
+// source-locale pluralization/interpolation stays Polyglot's own logic.
+Polyglot.createCatalogStore = function createStore(options) {
+  return catalogStore.createCatalogStore(transformPhrase, options);
+};
+
+// ### Polyglot.hydrate(packet)
+//
+// Rebuild the read-only view a server rendered with (serializeUsed output,
+// already JSON.parsed). Only the capsule's keys are readable.
+Polyglot.hydrate = function hydrate(packet) {
+  return catalogStore.hydrate(transformPhrase, packet);
 };
 
 module.exports = Polyglot;

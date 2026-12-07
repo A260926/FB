@@ -12,3 +12,5 @@ app/server.cjs新增renderSnapshot(view,count)，通过共享renderCards真实�
 
 # 回归及示例
 新增tests/snapshot.test.cjs，导出snapshotIsolation/sourcePlural/capsuleReplay函数，每个接收{check,equal,throws}并作真实断言，不提供skip；错误抛出。固定driver独立调用新生产API和SSR函数，再运行三组。例程examples/ssr.cjs用真实store/view/renderSnapshot生成out/ssr-example.html，浏览器运行真实client后核对不同数量和来源复数，把SNAPSHOT_DEMO_OK写入output#demo-result，保留按钮可操作。node task_support/run.cjs target清空out后运行当前基线、固定消费者、新增测试、bundle与例程，再由真实Chrome核对固定页面和示例。CHROME可指定运行时路径。缺/空文件、零断言、提前exit、全skip、异常或无新输出均不能成功。
+
+输出位置（均在out/）：固定消费者页面 out/target-page.html 标记 browser-result=CAPSULE_BROWSER_OK；例程页面 out/ssr-example.html 标记 demo-result=SNAPSHOT_DEMO_OK；driver 断言清单 out/checks.json（含 token、ok、checks）。三组回归接口 tests/snapshot.test.cjs 的导出：snapshotIsolation（两次交错请求跨目录替换的版本隔离）、sourcePlural（同一key不同数量及来源语言复数）、capsuleReplay（capsule 恢复与浏览器续传）。
