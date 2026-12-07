@@ -1,0 +1,11 @@
+{
+  "name": "workbench-upload-service",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "http-errors": "2.0.0",
+    "safe-buffer": "5.2.1",
+    "uid-safe": "2.1.5"
+  }
+}
