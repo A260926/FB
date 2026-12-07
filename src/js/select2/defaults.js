@@ -10,6 +10,7 @@ define([
   './selection/search',
   './selection/selectionCss',
   './selection/eventRelay',
+  './selection/orderedSelection',
 
   './utils',
   './translation',
@@ -48,6 +49,7 @@ define([
   SelectionSearch,
   SelectionCSS,
   EventRelay,
+  OrderedSelection,
 
   Utils,
   Translation,
@@ -229,6 +231,16 @@ define([
         options.selectionAdapter,
         EventRelay
       );
+
+      // Interaction ordering only applies to multiple selection. It must wrap
+      // the other selection decorators so its keyboard handler is bound before
+      // the inline search handler and it can reorder current() results.
+      if (options.selectionOrder === 'interaction') {
+        options.selectionAdapter = Utils.Decorate(
+          options.selectionAdapter,
+          OrderedSelection
+        );
+      }
     }
 
     // If the defaults were not previously applied from an element, it is
@@ -328,6 +340,9 @@ define([
       minimumResultsForSearch: 0,
       selectOnClose: false,
       scrollAfterSelect: false,
+      // 'dom' preserves the native option order (the historical behaviour);
+      // 'interaction' orders multiple-selection tokens by user interaction.
+      selectionOrder: 'dom',
       sorter: function (data) {
         return data;
       },

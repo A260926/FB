@@ -13,7 +13,8 @@ define(['jquery'], function ($) {
       'unselect',
       'unselecting',
       'clear',
-      'clearing'
+      'clearing',
+      'reorder'
     ];
 
     var preventableEvents = [

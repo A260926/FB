@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Select2 interaction-ordered multiple selection</title>
+    <style>
+      /* Minimal styling so the example works without a build step. The feature
+         itself lives in the Select2 sources; this only mirrors the default
+         theme closely enough to see the tokens and the active token. */
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        margin: 24px;
+        color: #222;
+      }
+      h1 { font-size: 20px; }
+      h2 { font-size: 15px; margin-top: 28px; }
+      .field { margin: 12px 0; max-width: 560px; }
+      .help {
+        background: #f6f8fa;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        padding: 10px 14px;
+        font-size: 13px;
+        line-height: 1.5;
+        max-width: 640px;
+      }
+      code { background: #eef1f4; padding: 1px 4px; border-radius: 3px; }
+      .select2.select2-container { display: inline-block; position: relative; }
+      .select2-selection {
+        box-sizing: border-box;
+        display: block;
+        user-select: none;
+      }
+      .select2-selection--multiple {
+        background: #fff;
+        border: 1px solid #aaa;
+        border-radius: 4px;
+        cursor: text;
+        min-height: 32px;
+        padding-bottom: 5px;
+        padding-right: 5px;
+      }
+      .select2-container--focus .select2-selection--multiple {
+        border-color: #000;
+      }
+      .select2-selection__rendered {
+        display: inline;
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      .select2-selection__choice {
+        background: #e4e4e4;
+        border: 1px solid #aaa;
+        border-radius: 4px;
+        display: inline-block;
+        margin-left: 5px;
+        margin-top: 5px;
+        max-width: 100%;
+        overflow: hidden;
+        padding: 0;
+        padding-left: 20px;
+        position: relative;
+        text-overflow: ellipsis;
+        vertical-align: bottom;
+        white-space: nowrap;
+      }
+      .select2-selection__choice--active {
+        background: #cfe3ff;
+        border-color: #1c6dd0;
+        box-shadow: 0 0 0 2px rgba(28, 109, 208, 0.35);
+      }
+      .select2-selection__choice__display {
+        cursor: default;
+        padding-left: 2px;
+        padding-right: 5px;
+      }
+      .select2-selection__choice__remove {
+        background: transparent;
+        border: none;
+        border-right: 1px solid #aaa;
+        border-top-left-radius: 4px;
+        border-bottom-left-radius: 4px;
+        color: #777;
+        cursor: pointer;
+        font-size: 1em;
+        font-weight: bold;
+        left: 0;
+        padding: 0 4px;
+        position: absolute;
+        top: 0;
+      }
+      .select2-search--inline { display: inline-block; }
+      .select2-search__field {
+        border: none;
+        box-sizing: border-box;
+        font-family: sans-serif;
+        font-size: 100%;
+        height: 20px;
+        margin-left: 5px;
+        margin-top: 5px;
+        max-width: 100%;
+        overflow: hidden;
+        padding: 0;
+        resize: none;
+        vertical-align: bottom;
+      }
+      .select2-dropdown {
+        background: #fff;
+        border: 1px solid #aaa;
+        border-radius: 4px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+        margin-top: 4px;
+        position: absolute;
+        z-index: 1051;
+      }
+      .select2-results__option {
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+      .select2-results__option--highlighted {
+        background: #5897fb;
+        color: #fff;
+      }
+      .select2-results__option--selected { background: #eef4ff; }
+      .select2-results__option[aria-selected='true']::after {
+        content: ' \2713';
+      }
+      #log {
+        background: #111;
+        border-radius: 6px;
+        color: #b7f0c0;
+        font-family: ui-monospace, Menlo, monospace;
+        font-size: 12px;
+        height: 150px;
+        max-width: 640px;
+        overflow: auto;
+        padding: 10px 14px;
+      }
+      button { font: inherit; padding: 4px 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Select2 <code>selectionOrder: 'interaction'</code></h1>
+    <p>
+      Multiple-selection tokens keep the order in which you selected them and
+      can be rearranged entirely from the keyboard. The underlying
+      <code>&lt;option&gt;</code> nodes and the submitted form value keep their
+      native HTML order; only the displayed tokens and
+      <code>.select2('data')</code> are reordered.
+    </p>
+
+    <div class="help">
+      <strong>Keyboard:</strong> with the dropdown closed and an empty search
+      box, press <code>←</code> (LTR; <code>→</code> in RTL) at the token-facing
+      caret edge to enter the last token. Focus stays in the search box; the
+      active token is announced via <code>aria-activedescendant</code>.
+      <br />
+      <code>←</code>/<code>→</code> move between tokens,
+      <code>Ctrl+←</code>/<code>Ctrl+→</code> swap the active token with its
+      neighbor, <code>Backspace</code>/<code>Delete</code> remove it,
+      <code>Esc</code> or walking back into the search box leaves token
+      navigation.
+    </div>
+
+    <h2>Native &lt;select&gt; (in a form, with reset)</h2>
+    <form id="demo-form">
+      <div class="field">
+        <select id="native" name="items" multiple style="width: 100%">
+          <option value="a">Alpha</option>
+          <option value="b">Bravo</option>
+          <option value="c">Charlie</option>
+          <option value="d">Delta</option>
+        </select>
+      </div>
+      <button type="reset">Reset form</button>
+    </form>
+
+    <h2>ArrayAdapter data with identical labels</h2>
+    <div class="field">
+      <select id="array" multiple style="width: 100%"></select>
+    </div>
+
+    <h2>RTL</h2>
+    <div class="field">
+      <select id="rtl" dir="rtl" multiple style="width: 100%">
+        <option value="a">Alpha</option>
+        <option value="b">Bravo</option>
+        <option value="c">Charlie</option>
+      </select>
+    </div>
+
+    <h2>select2:reorder event log</h2>
+    <div id="log" aria-live="polite"></div>
+
+    <script src="../tests/vendor/jquery-3.7.1.js"></script>
+    <script>
+      // Tiny AMD loader, mirroring checks/run.cjs, so the unbuilt Select2
+      // sources can be opened directly from disk with no build step.
+      (function () {
+        var definitions = new Map();
+        var instances = new Map();
+
+        function resolve(id, from) {
+          if (id.charAt(0) !== '.') {
+            return id;
+          }
+          var parts = from.split('/');
+          parts.pop();
+          id.split('/').forEach(function (segment) {
+            if (segment === '..') {
+              parts.pop();
+            } else if (segment !== '.') {
+              parts.push(segment);
+            }
+          });
+          return parts.join('/');
+        }
+
+        function load(id, from) {
+          id = resolve(id, from || '');
+          if (id === 'jquery' || id === 'jquery-mousewheel') {
+            return window.jQuery;
+          }
+          if (instances.has(id)) {
+            return instances.get(id);
+          }
+          var definition = definitions.get(id);
+          if (!definition) {
+            throw new Error('Missing AMD module: ' + id);
+          }
+          var localRequire = function (keys) {
+            return load(keys, id);
+          };
+          var value = definition.factory.apply(
+            null,
+            definition.deps.map(function (dep) {
+              return dep === 'require' ? localRequire : load(dep, id);
+            })
+          );
+          instances.set(id, value);
+          return value;
+        }
+
+        window.define = function (deps, factory) {
+          if (typeof deps === 'function') {
+            factory = deps;
+            deps = [];
+          }
+          definitions.set(window.define.__loading, { deps: deps, factory: factory });
+        };
+        window.define.amd = {};
+        window.__select2Require = load;
+        window.__select2SetLoading = function (id) {
+          window.define.__loading = id;
+        };
+      })();
+    </script>
+
+    <!-- Select2 sources (same files the checks load). -->
+    <script>window.__select2SetLoading('select2/utils');</script>
+    <script src="../src/js/select2/utils.js"></script>
+    <script>window.__select2SetLoading('select2/keys');</script>
+    <script src="../src/js/select2/keys.js"></script>
+    <script>window.__select2SetLoading('select2/diacritics');</script>
+    <script src="../src/js/select2/diacritics.js"></script>
+    <script>window.__select2SetLoading('select2/translation');</script>
+    <script src="../src/js/select2/translation.js"></script>
+    <script>window.__select2SetLoading('select2/options');</script>
+    <script src="../src/js/select2/options.js"></script>
+    <script>window.__select2SetLoading('select2/defaults');</script>
+    <script src="../src/js/select2/defaults.js"></script>
+    <script>window.__select2SetLoading('select2/core');</script>
+    <script src="../src/js/select2/core.js"></script>
+    <script>window.__select2SetLoading('select2/results');</script>
+    <script src="../src/js/select2/results.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown');</script>
+    <script src="../src/js/select2/dropdown.js"></script>
+
+    <script>window.__select2SetLoading('select2/data/base');</script>
+    <script src="../src/js/select2/data/base.js"></script>
+    <script>window.__select2SetLoading('select2/data/select');</script>
+    <script src="../src/js/select2/data/select.js"></script>
+    <script>window.__select2SetLoading('select2/data/array');</script>
+    <script src="../src/js/select2/data/array.js"></script>
+    <script>window.__select2SetLoading('select2/data/ajax');</script>
+    <script src="../src/js/select2/data/ajax.js"></script>
+    <script>window.__select2SetLoading('select2/data/tags');</script>
+    <script src="../src/js/select2/data/tags.js"></script>
+    <script>window.__select2SetLoading('select2/data/tokenizer');</script>
+    <script src="../src/js/select2/data/tokenizer.js"></script>
+    <script>window.__select2SetLoading('select2/data/minimumInputLength');</script>
+    <script src="../src/js/select2/data/minimumInputLength.js"></script>
+    <script>window.__select2SetLoading('select2/data/maximumInputLength');</script>
+    <script src="../src/js/select2/data/maximumInputLength.js"></script>
+    <script>window.__select2SetLoading('select2/data/maximumSelectionLength');</script>
+    <script src="../src/js/select2/data/maximumSelectionLength.js"></script>
+
+    <script>window.__select2SetLoading('select2/selection/base');</script>
+    <script src="../src/js/select2/selection/base.js"></script>
+    <script>window.__select2SetLoading('select2/selection/single');</script>
+    <script src="../src/js/select2/selection/single.js"></script>
+    <script>window.__select2SetLoading('select2/selection/multiple');</script>
+    <script src="../src/js/select2/selection/multiple.js"></script>
+    <script>window.__select2SetLoading('select2/selection/placeholder');</script>
+    <script src="../src/js/select2/selection/placeholder.js"></script>
+    <script>window.__select2SetLoading('select2/selection/allowClear');</script>
+    <script src="../src/js/select2/selection/allowClear.js"></script>
+    <script>window.__select2SetLoading('select2/selection/search');</script>
+    <script src="../src/js/select2/selection/search.js"></script>
+    <script>window.__select2SetLoading('select2/selection/selectionCss');</script>
+    <script src="../src/js/select2/selection/selectionCss.js"></script>
+    <script>window.__select2SetLoading('select2/selection/eventRelay');</script>
+    <script src="../src/js/select2/selection/eventRelay.js"></script>
+    <script>window.__select2SetLoading('select2/selection/orderedSelection');</script>
+    <script src="../src/js/select2/selection/orderedSelection.js"></script>
+
+    <script>window.__select2SetLoading('select2/dropdown/search');</script>
+    <script src="../src/js/select2/dropdown/search.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/hidePlaceholder');</script>
+    <script src="../src/js/select2/dropdown/hidePlaceholder.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/infiniteScroll');</script>
+    <script src="../src/js/select2/dropdown/infiniteScroll.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/attachBody');</script>
+    <script src="../src/js/select2/dropdown/attachBody.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/minimumResultsForSearch');</script>
+    <script src="../src/js/select2/dropdown/minimumResultsForSearch.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/selectOnClose');</script>
+    <script src="../src/js/select2/dropdown/selectOnClose.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/closeOnSelect');</script>
+    <script src="../src/js/select2/dropdown/closeOnSelect.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/dropdownCss');</script>
+    <script src="../src/js/select2/dropdown/dropdownCss.js"></script>
+    <script>window.__select2SetLoading('select2/dropdown/tagsSearchHighlight');</script>
+    <script src="../src/js/select2/dropdown/tagsSearchHighlight.js"></script>
+
+    <script>window.__select2SetLoading('select2/i18n/en');</script>
+    <script src="../src/js/select2/i18n/en.js"></script>
+    <script>window.__select2SetLoading('jquery.select2');</script>
+    <script src="../src/js/jquery.select2.js"></script>
+
+    <script>
+      window.__select2Require('jquery.select2');
+      jQuery(function ($) {
+        var log = $('#log');
+
+        function record(message) {
+          var line = $('<div></div>').text(new Date().toLocaleTimeString() + '  ' + message);
+          log.append(line);
+          log.scrollTop(log[0].scrollHeight);
+        }
+
+        $('#native').select2({
+          closeOnSelect: false,
+          selectionOrder: 'interaction'
+        });
+        $('#native').on('select2:reorder', function (evt) {
+          var dataOrder = $('#native')
+            .select2('data')
+            .map(function (d) {
+              return d.id;
+            })
+            .join(',');
+          record(
+            'reorder ids=[' +
+              evt.params.ids.join(',') +
+              ']  .select2("data")=[' +
+              dataOrder +
+              ']  native val=[' +
+              ($('#native').val() || []).join(',') +
+              ']'
+          );
+        });
+
+        $('#array').select2({
+          closeOnSelect: false,
+          selectionOrder: 'interaction',
+          data: [
+            { id: 'p1', text: 'Same label' },
+            { id: 'p2', text: 'Same label' },
+            { id: 'p3', text: 'Unique' }
+          ]
+        });
+
+        $('#rtl').select2({
+          closeOnSelect: false,
+          selectionOrder: 'interaction'
+        });
+      });
+    </script>
+  </body>
+</html>
