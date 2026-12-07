@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="A friendly, interactive DC circuit simulator from OpenCircuitLabs." />
+  <meta name="theme-color" content="#162033" />
+  <title>OpenCircuit — DC Circuit Simulator</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="OpenCircuit home">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span><strong>OpenCircuit</strong><small>LABS / SIMULATOR</small></span>
+    </a>
+    <div class="project-title">
+      <span class="status-dot"></span>
+      <input id="projectName" value="Untitled circuit" aria-label="Project name" />
+      <span class="saved-state" id="savedState">Local draft</span>
+    </div>
+    <nav class="top-actions" aria-label="Project actions">
+      <button class="icon-button" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button class="icon-button" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      <button class="quiet-button" id="importBtn">Import</button>
+      <button class="quiet-button" id="exportBtn">Export</button>
+      <button class="quiet-button" id="shareBtn">Share</button>
+      <button class="primary-button" id="saveBtn">Save locally</button>
+      <input id="fileInput" type="file" accept="application/json,.json" hidden />
+    </nav>
+  </header>
+
+  <main class="app-shell">
+    <aside class="library-panel">
+      <div class="panel-heading">
+        <p class="eyebrow">Component library</p>
+        <h1>Build a circuit</h1>
+        <p>Choose a part, then click the canvas to place it.</p>
+      </div>
+
+      <div class="component-grid" id="componentGrid">
+        <button class="component-tile active" data-type="resistor"><span class="symbol resistor-symbol">—▰—</span><b>Resistor</b><small>Limits current</small></button>
+        <button class="component-tile" data-type="voltage"><span class="symbol voltage-symbol">＋│−</span><b>Battery</b><small>DC voltage source</small></button>
+        <button class="component-tile" data-type="led"><span class="symbol led-symbol">▷│ ✦</span><b>LED</b><small>Light emitting diode</small></button>
+        <button class="component-tile" data-type="lamp"><span class="symbol lamp-symbol">⊗</span><b>Lamp</b><small>Resistive load</small></button>
+        <button class="component-tile" data-type="switch"><span class="symbol switch-symbol">—/ —</span><b>Switch</b><small>Open or close a path</small></button>
+      </div>
+
+      <section class="learn-card">
+        <span class="learn-icon">?</span>
+        <div><b>How to connect</b><p>Click one terminal, then another. Click a wire to remove it.</p></div>
+      </section>
+
+      <section class="examples-section">
+        <div class="section-title"><span>Starter circuits</span><button id="newBtn">New</button></div>
+        <button class="example-card" data-example="ohm">
+          <span class="example-art">+ ─ /\/\/ ─ −</span><span><b>Ohm's law</b><small>9 V · 1 kΩ</small></span><em>→</em>
+        </button>
+        <button class="example-card" data-example="led">
+          <span class="example-art led-art">+ ─ ▷│ ─ −</span><span><b>LED starter</b><small>5 V · 330 Ω</small></span><em>→</em>
+        </button>
+        <button class="example-card" data-example="divider">
+          <span class="example-art">R₁ ─ ● ─ R₂</span><span><b>Voltage divider</b><small>Two resistors</small></span><em>→</em>
+        </button>
+      </section>
+    </aside>
+
+    <section class="workspace-panel">
+      <div class="workspace-toolbar">
+        <div class="tool-mode"><span class="mode-dot"></span><b id="toolLabel">Place resistor</b><span>Click empty space to add</span></div>
+        <div class="toolbar-actions"><button class="snap-button active" id="snapBtn" aria-pressed="true">Snap</button><div class="zoom-controls"><button id="zoomOut" aria-label="Zoom out">−</button><span id="zoomLabel">100%</span><button id="zoomIn" aria-label="Zoom in">＋</button><button id="fitBtn">Fit</button></div></div>
+      </div>
+      <div class="canvas-wrap" id="canvasWrap">
+        <svg id="circuitCanvas" viewBox="0 0 1000 680" role="application" aria-label="Circuit design canvas">
+          <defs>
+            <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#c8ced8" /></pattern>
+            <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#172033" flood-opacity=".12" /></filter>
+          </defs>
+          <rect class="canvas-bg" width="1000" height="680" fill="url(#dotGrid)" />
+          <g id="wireLayer"></g>
+          <g id="componentLayer"></g>
+          <g id="emptyState" class="empty-state">
+            <circle cx="500" cy="273" r="48" />
+            <path d="M478 274h17m10 0h17M495 259v30m10-30v30" />
+            <text x="500" y="346" text-anchor="middle" class="empty-title">Your workbench is ready</text>
+            <text x="500" y="374" text-anchor="middle" class="empty-copy">Choose a component or load a starter circuit</text>
+          </g>
+        </svg>
+        <div class="canvas-hint" id="canvasHint"><kbd>Esc</kbd> cancel connection · <kbd>Del</kbd> remove selection</div>
+      </div>
+      <div class="run-bar">
+        <div class="run-status"><span class="pulse"></span><div><b>Live analysis</b><small id="analysisStatus">Add a source and a closed path</small></div></div>
+        <button class="run-button" id="runBtn"><span>▶</span> Run simulation</button>
+      </div>
+    </section>
+
+    <aside class="inspector-panel">
+      <div class="tabs" role="tablist"><button class="active" data-tab="inspect">Inspector</button><button data-tab="results">Results</button></div>
+      <div id="inspectTab" class="tab-content">
+        <div class="no-selection" id="noSelection"><span>⌁</span><h2>No component selected</h2><p>Select a component on the canvas to edit its properties.</p></div>
+        <form id="propertiesForm" class="properties hidden">
+          <div class="inspector-head"><span id="selectedIcon">R</span><div><p class="eyebrow">Selected component</p><h2 id="selectedTitle">Resistor</h2></div></div>
+          <label>Label<input id="propLabel" maxlength="18" /></label>
+          <label id="valueField"><span id="valueLabel">Resistance</span><div class="input-unit"><input id="propValue" type="number" min="0.01" step="any" /><select id="propUnit"></select></div></label>
+          <button type="button" class="switch-control hidden" id="switchControl"><span>Switch state</span><b id="switchState">Open</b></button>
+          <div class="measurement-card"><span>Calculated current</span><strong id="selectedCurrent">—</strong><small id="selectedVoltage">Voltage drop —</small></div>
+          <button type="button" class="danger-button" id="deleteBtn">Remove component</button>
+        </form>
+      </div>
+      <div id="resultsTab" class="tab-content hidden">
+        <div class="results-summary"><p class="eyebrow">Simulation summary</p><strong id="totalPower">0 W</strong><span>Total power</span></div>
+        <div id="resultList" class="result-list"></div>
+        <div class="safety-note" id="safetyNote"><b>Workbench note</b><p>Results use an idealized linear DC model for learning and prototyping.</p></div>
+      </div>
+      <footer class="inspector-footer"><span>OpenCircuit v1.1</span><a href="https://github.com/opencircuitlabs/circuit-simulator" target="_blank" rel="noreferrer">View source ↗</a></footer>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
