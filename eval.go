@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"sort"
@@ -336,27 +337,44 @@ func (st *Runtime) executeLetList(set *SetNode) {
 	}
 }
 
-func (st *Runtime) executeYieldBlock(block *BlockNode, blockParam, yieldParam *BlockParameterList, expression Expression, content *ListNode) {
+func (st *Runtime) executeYieldBlock(block *BlockNode, blockParam, yieldParam *BlockParameterList, expression Expression, content *ListNode, callSite *YieldNode) {
+	strict := st.set != nil && st.set.strictBlockCalls
 
-	needNewScope := len(blockParam.List) > 0 || len(yieldParam.List) > 0
+	blockParams, yieldParams := 0, 0
+	if blockParam != nil {
+		blockParams = len(blockParam.List)
+	}
+	if yieldParam != nil {
+		yieldParams = len(yieldParam.List)
+	}
+
+	needNewScope := blockParams > 0 || yieldParams > 0
 	if needNewScope {
 		st.newScope()
-		for i := 0; i < len(yieldParam.List); i++ {
-			p := &yieldParam.List[i]
+		// Strict argument validation/panic happens inside the new scope, so
+		// unwind it on the way out; otherwise a caught error would leave the
+		// sibling nodes running in the failed call's scope.
+		defer st.releaseScope()
+		if strict {
+			st.bindStrictBlockParameters(block, blockParam, yieldParam, callSite)
+		} else {
+			for i := 0; i < yieldParams; i++ {
+				p := &yieldParam.List[i]
 
-			if p.Expression == nil {
-				block.errorf("missing name for block parameter '%s'", blockParam.List[i].Identifier)
-			}
-
-			st.variables[p.Identifier] = st.evalPrimaryExpressionGroup(p.Expression)
-		}
-		for i := 0; i < len(blockParam.List); i++ {
-			p := &blockParam.List[i]
-			if _, found := st.variables[p.Identifier]; !found {
 				if p.Expression == nil {
-					st.variables[p.Identifier] = valueBoolFALSE
-				} else {
-					st.variables[p.Identifier] = st.evalPrimaryExpressionGroup(p.Expression)
+					block.errorf("missing name for block parameter '%s'", blockParam.List[i].Identifier)
+				}
+
+				st.variables[p.Identifier] = st.evalPrimaryExpressionGroup(p.Expression)
+			}
+			for i := 0; i < blockParams; i++ {
+				p := &blockParam.List[i]
+				if _, found := st.variables[p.Identifier]; !found {
+					if p.Expression == nil {
+						st.variables[p.Identifier] = valueBoolFALSE
+					} else {
+						st.variables[p.Identifier] = st.evalPrimaryExpressionGroup(p.Expression)
+					}
 				}
 			}
 		}
@@ -396,8 +414,160 @@ func (st *Runtime) executeYieldBlock(block *BlockNode, blockParam, yieldParam *B
 	}
 
 	st.content = mycontent
-	if needNewScope {
-		st.releaseScope()
+}
+
+// bindStrictBlockParameters validates a yield call against the effective block
+// declaration and binds its parameters in the current (fresh) scope.
+//
+// The whole call shape is validated before any argument expression is
+// evaluated. Explicit expressions are then evaluated once, in written order,
+// while the caller's scope/context is still active. Omitted defaults are
+// evaluated afterwards, in declaration order, so they can reference previously
+// bound parameters. Parameters that precede the last supplied positional
+// argument are bound in declaration order so a shorter caller expression can
+// still see prior values.
+func (st *Runtime) bindStrictBlockParameters(block *BlockNode, blockParam, yieldParam *BlockParameterList, callSite *YieldNode) {
+	if yieldParam == nil {
+		// A block definition node invokes itself. Its own parameter list is not
+		// a call site, so bind it positionally without validating it.
+		st.bindStrictDeclarationParameters(block, blockParam)
+		return
+	}
+
+	sig := signatureOf(blockParam)
+
+	type callArg struct {
+		expr  Expression
+		index int
+	}
+	explicit := make([]callArg, 0, len(yieldParam.List))
+	seenNamed := make(map[string]bool)
+	positional := 0
+	maxProvided := -1
+
+	callLine := block.signatureLine()
+	callPath := block.TemplatePath
+	if callSite != nil {
+		callLine = callSite.callLine()
+		callPath = callSite.TemplatePath
+	}
+	errorf := func(format string, args ...interface{}) {
+		panic(fmt.Errorf("Jet Runtime Error (%q:%d): block %q (%s:%d): %s",
+			filepath.ToSlash(callPath), callLine, block.Name,
+			filepath.ToSlash(block.TemplatePath), block.signatureLine(),
+			fmt.Sprintf(format, args...)))
+	}
+
+	// Validate the call shape without evaluating anything.
+	sawNamed := false
+	for i := 0; i < len(yieldParam.List); i++ {
+		p := &yieldParam.List[i]
+		if p.Identifier == "" {
+			if sawNamed {
+				errorf("positional argument supplied after a named argument")
+			}
+			if positional >= len(sig.names) {
+				errorf("too many positional arguments (block declares %d)", len(sig.names))
+			}
+			index := positional
+			positional++
+			explicit = append(explicit, callArg{expr: p.Expression, index: index})
+			if index > maxProvided {
+				maxProvided = index
+			}
+			continue
+		}
+
+		sawNamed = true
+		idx := -1
+		for j := 0; j < len(sig.names); j++ {
+			if sig.names[j] == p.Identifier {
+				idx = j
+				break
+			}
+		}
+		if idx < 0 {
+			errorf("unknown parameter %q", p.Identifier)
+		}
+		if seenNamed[p.Identifier] {
+			errorf("parameter %q supplied more than once", p.Identifier)
+		}
+		if idx < positional {
+			errorf("parameter %q supplied by both a positional and a named argument", p.Identifier)
+		}
+		seenNamed[p.Identifier] = true
+		explicit = append(explicit, callArg{expr: p.Expression, index: idx})
+		if idx > maxProvided {
+			maxProvided = idx
+		}
+	}
+
+	provided := make([]bool, len(sig.names))
+	for i := 0; i < positional; i++ {
+		provided[i] = true
+	}
+	for name := range seenNamed {
+		for j := 0; j < len(sig.names); j++ {
+			if sig.names[j] == name {
+				provided[j] = true
+			}
+		}
+	}
+	for i := 0; i < len(sig.names); i++ {
+		if sig.required(i) && !provided[i] {
+			errorf("missing required parameter %q", sig.names[i])
+		}
+	}
+
+	// Evaluate explicit expressions, in written order, in the caller's
+	// variables and dot context.
+	values := make([]reflect.Value, maxProvided+1)
+	bound := make([]bool, maxProvided+1)
+	for _, a := range explicit {
+		values[a.index] = st.evalPrimaryExpressionGroup(a.expr)
+		bound[a.index] = true
+	}
+
+	// Bind parameters up to the last supplied position (which may include
+	// parameters that were not explicit arguments but precede them).
+	for i := 0; i <= maxProvided && i < len(sig.names); i++ {
+		if bound[i] {
+			st.variables[sig.names[i]] = values[i]
+			continue
+		}
+		p := &blockParam.List[i]
+		if p.Expression == nil {
+			st.variables[p.Identifier] = valueBoolFALSE
+			continue
+		}
+		st.variables[p.Identifier] = st.evalPrimaryExpressionGroup(p.Expression)
+	}
+
+	// Evaluate and bind defaults for the remaining parameters in declaration
+	// order, allowing them to reference already bound parameters.
+	for i := maxProvided + 1; i < len(sig.names); i++ {
+		p := &blockParam.List[i]
+		if p.Expression == nil {
+			st.variables[p.Identifier] = valueBoolFALSE
+			continue
+		}
+		st.variables[p.Identifier] = st.evalPrimaryExpressionGroup(p.Expression)
+	}
+}
+
+// bindStrictDeclarationParameters binds a block's own parameter list when a
+// block definition is executed in place (no call site to validate).
+func (st *Runtime) bindStrictDeclarationParameters(block *BlockNode, blockParam *BlockParameterList) {
+	if blockParam == nil {
+		return
+	}
+	for i := range blockParam.List {
+		p := &blockParam.List[i]
+		if p.Expression == nil {
+			st.variables[p.Identifier] = valueBoolFALSE
+			continue
+		}
+		st.variables[p.Identifier] = st.evalPrimaryExpressionGroup(p.Expression)
 	}
 }
 
@@ -545,9 +715,9 @@ func (st *Runtime) executeList(list *ListNode) (returnValue reflect.Value) {
 			} else {
 				block, found := st.getBlock(node.Name)
 				if !found || block == nil {
-					node.errorf("unresolved block %q!", node.Name)
+					panic(fmt.Errorf("Jet Runtime Error (%q:%d): unresolved block %q!", filepath.ToSlash(node.TemplatePath), node.callLine(), node.Name))
 				}
-				st.executeYieldBlock(block, block.Parameters, node.Parameters, node.Expression, node.Content)
+				st.executeYieldBlock(block, block.Parameters, node.Parameters, node.Expression, node.Content, node)
 			}
 		case NodeBlock:
 			node := node.(*BlockNode)
@@ -555,7 +725,13 @@ func (st *Runtime) executeList(list *ListNode) (returnValue reflect.Value) {
 			if !found {
 				block = node
 			}
-			st.executeYieldBlock(block, block.Parameters, block.Parameters, block.Expression, block.Content)
+			yieldParams := block.Parameters
+			if st.set != nil && st.set.strictBlockCalls {
+				// A block definition is not a call site: bind its own declared
+				// parameters instead of validating it like a yield call.
+				yieldParams = nil
+			}
+			st.executeYieldBlock(block, block.Parameters, yieldParams, block.Expression, block.Content, nil)
 		case NodeInclude:
 			node := node.(*IncludeNode)
 			returnValue = st.executeInclude(node)

@@ -1,0 +1,14 @@
+./cache.go
+./constructors.go
+./default.go
+./dump.go
+./eval.go
+./exec.go
+./func.go
+./lex.go
+./loader.go
+./node.go
+./parse.go
+./ranger.go
+./set.go
+./strict.go

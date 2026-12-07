@@ -569,6 +569,69 @@ will produce
 
     <strong>Batman</strong>
 
+#### Strict block calls
+
+By default, Jet keeps the historical, permissive block-call behavior: missing
+required parameters fall back to `false`, and unknown parameters are accepted.
+Create the set with the `WithStrictBlockCalls()` option to make calls and
+overrides checked early instead:
+
+    set := jet.NewSet(loader, jet.WithStrictBlockCalls())
+
+Strict mode changes how `yield` calls are validated and evaluated; block
+definitions keep rendering exactly as before.
+
+A `yield` call may combine positional and named arguments, as long as positional
+arguments come first:
+
+    {{ yield inputField("text", "First name", "firstname", required=true) }}
+    {{ yield card(title=title) }}
+
+Bare identifiers in a strict `yield` argument list are positional argument
+expressions (evaluated in the caller's scope), not parameter names.
+
+The whole call is checked before any argument expression is evaluated. These
+are errors, reported at the `yield` site:
+
+- a required parameter (one declared without a default) is missing
+- an unknown parameter name is passed
+- the same parameter is supplied both positionally and by name
+- more positional arguments are passed than the block declares
+- a positional argument follows a named argument
+
+Explicit argument expressions are then evaluated exactly once, in the order they
+are written, in the caller's variables and dot context. Only after that are the
+parameters bound in the block's scope and the omitted defaults evaluated, in
+declaration order. This means defaults may reference earlier parameters of the
+same block, while explicit expressions do not see the block's parameters:
+
+    {{ block pair(x, y=x, z=y) }}{{ x }}|{{ y }}|{{ z }}{{ end }}
+
+With the caller's variable `x` set to `"caller"`:
+
+    {{ yield pair(x="callee", y=x) }}   -> callee|caller|caller
+    {{ yield pair(x="callee") }}        -> callee|callee|callee
+
+Parameters that are omitted but precede supplied positional arguments use their
+declared default (or `false` when they have none), while named parameters that
+follow the last supplied positional argument may omit their defaults entirely.
+
+Strict mode also validates block signatures while templates are parsed and
+merged (before `GetTemplate`/`Parse` returns). A block declaration must not
+repeat a parameter name. Following the merging order used for `extends`, then
+`import`, then local definitions, every overriding declaration of the same block
+must:
+
+- keep the previous declaration's parameter names, in the same order,
+- keep optional parameters optional (they may be given a new default expression),
+- only append new parameters, and every appended parameter must have a default.
+
+Every declaration in the chain is checked, so a later override cannot hide an
+incompatible middle declaration. Errors name the block, the offending file and
+line, for example:
+
+    block "card" (/lib.jet:3): optional parameter "subtitle" (position 2, declared in /lib.jet:1) must not become required
+
 ### content
 
 When defining a block, use the special `{{ yield content }}` statement to designate where any inner content should be rendered. Then, when you invoke the block with yield, use the keyword content at the end of the `yield`. For example:

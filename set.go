@@ -14,16 +14,17 @@ import (
 // Set is responsible to load, parse and cache templates.
 // Every Jet template is associated with a Set.
 type Set struct {
-	loader          Loader
-	cache           Cache
-	escapee         SafeWriter    // escapee to use at runtime
-	globals         VarMap        // global scope for this template set
-	gmx             *sync.RWMutex // global variables map mutex
-	extensions      []string
-	developmentMode bool
-	leftDelim       string
-	rightDelim      string
-	leftComment       string
+	loader           Loader
+	cache            Cache
+	escapee          SafeWriter    // escapee to use at runtime
+	globals          VarMap        // global scope for this template set
+	gmx              *sync.RWMutex // global variables map mutex
+	extensions       []string
+	developmentMode  bool
+	strictBlockCalls bool
+	leftDelim        string
+	rightDelim       string
+	leftComment      string
 	rightComment     string
 }
 
@@ -122,13 +123,29 @@ func DevelopmentMode(mode bool) Option {
 	}
 }
 
+// WithStrictBlockCalls returns an option function that enables strict checking of block/yield calls.
+//
+// When enabled, block declarations must not repeat a parameter name, and every yield call is validated
+// against the effective block signature before any argument expression is evaluated. Required parameters
+// (those without a default value) must be provided, unknown parameters and duplicate positional/named
+// parameters are rejected, and parameters can no longer be turned from optional into required by an
+// overriding declaration.
+//
+// Strict mode is disabled by default, preserving the behavior of existing templates.
+func WithStrictBlockCalls() Option {
+	return func(s *Set) {
+		s.strictBlockCalls = true
+	}
+}
+
 // GetTemplate tries to find (and parse, if not yet parsed) the template at the specified path.
 //
 // For example, GetTemplate("catalog/products.list") with extensions set to []string{"", ".html.jet",".jet"}
 // will try to look for:
-//     1. catalog/products.list
-//     2. catalog/products.list.html.jet
-//     3. catalog/products.list.jet
+//  1. catalog/products.list
+//  2. catalog/products.list.html.jet
+//  3. catalog/products.list.jet
+//
 // in the set's templates cache, and if it can't find the template it will try to load the same paths via
 // the loader, and, if parsed successfully, cache the template (unless running in development mode).
 func (s *Set) GetTemplate(templatePath string) (t *Template, err error) {

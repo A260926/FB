@@ -497,11 +497,26 @@ type BlockNode struct {
 	NodeBase        //The line number in the input. Deprecated: Kept for compatibility.
 	Name     string //The name of the template (unquoted).
 
+	// DeclLine is the line of the `block` keyword itself (the NodeBase Line
+	// currently points at the end of the block body).
+	DeclLine int
+	// DeclSeq is the order in which block declarations were parsed inside their
+	// own template (used for strict signature validation).
+	DeclSeq int
+
 	Parameters *BlockParameterList
 	Expression Expression //The command to evaluate as dot for the template.
 
 	List    *ListNode
 	Content *ListNode
+}
+
+// signatureLine returns the best available line for the block declaration.
+func (t *BlockNode) signatureLine() int {
+	if t.DeclLine > 0 {
+		return t.DeclLine
+	}
+	return t.Line
 }
 
 func (t *BlockNode) String() string {
@@ -525,6 +540,18 @@ type YieldNode struct {
 	Expression Expression //The command to evaluate as dot for the template.
 	Content    *ListNode
 	IsContent  bool
+
+	// CallLine is the line of the `yield` keyword itself (the NodeBase Line
+	// currently points at the end of the yield invocation).
+	CallLine int
+}
+
+// callLine returns the best available line for the yield invocation.
+func (t *YieldNode) callLine() int {
+	if t.CallLine > 0 {
+		return t.CallLine
+	}
+	return t.Line
 }
 
 func (t *YieldNode) String() string {

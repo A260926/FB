@@ -1,0 +1,2 @@
+./loader.go
+./embedfs_test.go

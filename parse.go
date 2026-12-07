@@ -16,6 +16,7 @@ package jet
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"runtime"
 	"strconv"
@@ -37,7 +38,20 @@ type Template struct {
 
 	processedBlocks map[string]*BlockNode
 	passedBlocks    map[string]*BlockNode
-	Root            *ListNode // top-level root of the tree.
+
+	// blockChains records, for every block name, the ordered declarations that
+	// ended up effective after applying extends, imports and local definitions.
+	// Only populated in strict block-call mode. It is read-only after parsing.
+	blockChains map[string][]*BlockNode
+
+	// passedChains records the ordered local declarations per block name.
+	passedChains map[string][]*BlockNode
+
+	// blockDeclSeq counts the block declarations parsed in this template so that
+	// strict-mode error messages can point at the last declaration of a block.
+	blockDeclSeq int
+
+	Root *ListNode // top-level root of the tree.
 
 	text string // text parsed to create the template (or its parent)
 
@@ -74,7 +88,7 @@ func (t *Template) String() (template string) {
 	return
 }
 
-func (t *Template) addBlocks(blocks map[string]*BlockNode) {
+func (t *Template) addBlocks(blocks map[string]*BlockNode, chains map[string][]*BlockNode) {
 	if len(blocks) == 0 {
 		return
 	}
@@ -83,6 +97,24 @@ func (t *Template) addBlocks(blocks map[string]*BlockNode) {
 	}
 	for key, value := range blocks {
 		t.processedBlocks[key] = value
+	}
+	if len(chains) == 0 {
+		return
+	}
+	if t.blockChains == nil {
+		t.blockChains = make(map[string][]*BlockNode)
+	}
+	for key, value := range chains {
+		// The chain is owned by the source template and must never be appended
+		// to in place: sibling/layering merges would otherwise leak between
+		// templates sharing imported parents.
+		if len(value) == 0 {
+			continue
+		}
+		merged := make([]*BlockNode, 0, len(t.blockChains[key])+len(value))
+		merged = append(merged, t.blockChains[key]...)
+		merged = append(merged, value...)
+		t.blockChains[key] = merged
 	}
 }
 
@@ -139,6 +171,14 @@ func (t *Template) peekNonSpace() (token item) {
 	}
 	t.backup()
 	return token
+}
+
+// reportStrictError turns a strict-mode validation error into a parse error
+// anchored at the template being parsed. The error already carries the
+// offending block/file/line, so it is not prefixed again.
+func (t *Template) reportStrictError(err error) {
+	t.Root = nil
+	panic("jet:strict-parse: " + err.Error())
 }
 
 // errorf formats the error and terminates processing.
@@ -199,6 +239,10 @@ func (t *Template) recover(errp *error) {
 			t.lex.drain()
 			t.stopParse()
 		}
+		if msg, ok := e.(string); ok && strings.HasPrefix(msg, "jet:strict-parse: ") {
+			*errp = errors.New(strings.TrimPrefix(msg, "jet:strict-parse: "))
+			return
+		}
 		*errp = e.(error)
 	}
 }
@@ -211,6 +255,9 @@ func (s *Set) parse(name, text string, cacheAfterParsing bool) (t *Template, err
 		set:          s,
 		passedBlocks: make(map[string]*BlockNode),
 	}
+	if s != nil && s.strictBlockCalls {
+		t.passedChains = make(map[string][]*BlockNode)
+	}
 	defer t.recover(&err)
 
 	lexer := lex(name, text, false)
@@ -219,17 +266,42 @@ func (s *Set) parse(name, text string, cacheAfterParsing bool) (t *Template, err
 	lexer.run()
 	t.startParse(lexer)
 	t.parseTemplate(cacheAfterParsing)
-	t.stopParse()
 
 	if t.extends != nil {
-		t.addBlocks(t.extends.processedBlocks)
+		t.addBlocks(t.extends.processedBlocks, t.extends.blockChains)
 	}
 
 	for _, _import := range t.imports {
-		t.addBlocks(_import.processedBlocks)
+		t.addBlocks(_import.processedBlocks, _import.blockChains)
 	}
 
-	t.addBlocks(t.passedBlocks)
+	t.addBlocks(t.passedBlocks, t.passedChains)
+
+	if s != nil && s.strictBlockCalls {
+		// Validate every effective chain, including chains assembled purely
+		// from imports: the last import must not hide an incompatible earlier
+		// declaration just because the final signature looks compatible. Each
+		// parse validates its own merge in isolation, so a template that fails
+		// here cannot be cached and hide the problem from its importers.
+		if err := validateBlockChains(t.blockChains); err != nil {
+			t.reportStrictError(err)
+		}
+	}
+
+	if s != nil && s.strictBlockCalls {
+		// A yield call resolves against the last declaration in the chain; it
+		// must itself be a valid declaration (duplicates, etc.).
+		for _, chain := range t.blockChains {
+			if len(chain) == 0 {
+				continue
+			}
+			if err := validateBlockDeclaration(chain[len(chain)-1]); err != nil {
+				t.reportStrictError(err)
+			}
+		}
+	}
+
+	t.stopParse()
 
 	return t, err
 }
@@ -346,7 +418,13 @@ func (t *Template) blockParametersList(isDeclaring bool, context string) *BlockP
 			next2 := t.nextNonSpace()
 			switch next2.typ {
 			case itemComma, itemRightParen:
-				block.List = append(block.List, BlockParameter{Identifier: identifier})
+				if !isDeclaring && t.set != nil && t.set.strictBlockCalls {
+					// In strict yield calls a bare identifier is a positional
+					// argument expression, not a parameter name.
+					block.List = append(block.List, BlockParameter{Expression: t.newIdentifier(identifier, next.pos, t.lex.lineNumber())})
+				} else {
+					block.List = append(block.List, BlockParameter{Identifier: identifier})
+				}
 				next = next2
 			case itemAssign:
 				expression, next = t.parseExpression(context)
@@ -387,6 +465,7 @@ func (t *Template) parseBlock() Node {
 	const context = "block clause"
 	var pipe Expression
 
+	declLine := t.lex.lineNumber()
 	name := t.expect(itemIdentifier, context, "name")
 	bplist := t.blockParametersList(true, context)
 
@@ -404,6 +483,15 @@ func (t *Template) parseBlock() Node {
 	}
 
 	block := t.newBlock(name.pos, t.lex.lineNumber(), name.val, bplist, pipe, list, contentList)
+	block.DeclLine = declLine
+	if t.set != nil && t.set.strictBlockCalls {
+		t.blockDeclSeq++
+		block.DeclSeq = t.blockDeclSeq
+		if err := validateBlockDeclaration(block); err != nil {
+			t.errorf("%s", err)
+		}
+		t.passedChains[block.Name] = append(t.passedChains[block.Name], block)
+	}
 	t.passedBlocks[block.Name] = block
 	return block
 }
@@ -412,10 +500,11 @@ func (t *Template) parseYield() Node {
 	const context = "yield clause"
 
 	var (
-		pipe    Expression
-		name    item
-		bplist  *BlockParameterList
-		content *ListNode
+		pipe     Expression
+		name     item
+		bplist   *BlockParameterList
+		content  *ListNode
+		callLine = t.lex.lineNumber()
 	)
 
 	// parse block name
@@ -426,7 +515,9 @@ func (t *Template) parseYield() Node {
 			pipe = t.expression(context, "content context")
 		}
 		t.expectRightDelim(context)
-		return t.newYield(name.pos, t.lex.lineNumber(), "", nil, pipe, nil, true)
+		yield := t.newYield(name.pos, t.lex.lineNumber(), "", nil, pipe, nil, true)
+		yield.CallLine = callLine
+		return yield
 	} else if name.typ != itemIdentifier {
 		t.unexpected(name, context, "block name")
 	}
@@ -457,7 +548,9 @@ func (t *Template) parseYield() Node {
 		}
 	}
 
-	return t.newYield(name.pos, t.lex.lineNumber(), name.val, bplist, pipe, content, false)
+	yield := t.newYield(name.pos, t.lex.lineNumber(), name.val, bplist, pipe, content, false)
+	yield.CallLine = callLine
+	return yield
 }
 
 func (t *Template) parseInclude() Node {
