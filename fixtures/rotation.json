@@ -1,0 +1,52 @@
+{
+  "seasons": 3,
+  "nitrogenCap": 6,
+  "plots": [
+    {
+      "id": "A",
+      "nitrogen": 2,
+      "previousFamilies": []
+    },
+    {
+      "id": "B",
+      "nitrogen": 2,
+      "previousFamilies": []
+    }
+  ],
+  "crops": [
+    {
+      "id": "cereal",
+      "family": "grain",
+      "minNitrogen": 2,
+      "nitrogenDelta": -2,
+      "water": 2,
+      "yield": 5
+    },
+    {
+      "id": "fallow",
+      "family": null,
+      "minNitrogen": 0,
+      "nitrogenDelta": 1,
+      "water": 0,
+      "yield": 0
+    },
+    {
+      "id": "legume",
+      "family": "bean",
+      "minNitrogen": 0,
+      "nitrogenDelta": 2,
+      "water": 1,
+      "yield": 2
+    }
+  ],
+  "familyRest": {
+    "grain": 1,
+    "bean": 1
+  },
+  "waterBudget": [
+    2,
+    2,
+    2
+  ],
+  "fixed": []
+}
