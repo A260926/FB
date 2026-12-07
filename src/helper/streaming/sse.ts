@@ -1,7 +1,6 @@
 import type { Context } from '../../context'
 import { HtmlEscapedCallbackPhase, resolveCallback } from '../../utils/html'
 import { StreamingApi } from '../../utils/stream'
-import { isOldBunVersion } from './utils'
 
 export interface SSEMessage {
   data: string | Promise<string>
@@ -11,8 +10,8 @@ export interface SSEMessage {
 }
 
 export class SSEStreamingApi extends StreamingApi {
-  constructor(writable: WritableStream, readable: ReadableStream) {
-    super(writable, readable)
+  constructor(writable: WritableStream, readable: ReadableStream, signal?: AbortSignal) {
+    super(writable, readable, signal)
   }
 
   async writeSSE(message: SSEMessage) {
@@ -53,7 +52,10 @@ const run = async (
   try {
     await cb(stream)
   } catch (e) {
-    if (e instanceof Error && onError) {
+    if (stream.aborted) {
+      // Cancellation is not a business error: do not call onError and do not
+      // emit an extra SSE error event on a stream that is already torn down.
+    } else if (e instanceof Error && onError) {
       await onError(e, stream)
 
       await stream.writeSSE({
@@ -76,16 +78,8 @@ export const streamSSE = (
   onError?: (e: Error, stream: SSEStreamingApi) => void | Promise<void>
 ): Response => {
   const { readable, writable } = new TransformStream()
-  const stream = new SSEStreamingApi(writable, readable)
-
-  // Until Bun v1.1.27, Bun didn't call cancel() on the ReadableStream for Response objects from Bun.serve()
-  if (isOldBunVersion()) {
-    c.req.raw.signal.addEventListener('abort', () => {
-      if (!stream.closed) {
-        stream.abort()
-      }
-    })
-  }
+  // Every runtime honors the request signal, not just old Bun builds.
+  const stream = new SSEStreamingApi(writable, readable, c.req.raw.signal)
 
   // in bun, `c` is destroyed when the request is returned, so hold it until the end of streaming
   contextStash.set(stream.responseReadable, c)

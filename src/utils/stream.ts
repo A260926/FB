@@ -3,11 +3,26 @@
  * Stream utility.
  */
 
+type AbortHandler = (reason: unknown) => void | Promise<void>
+
+interface AbortSubscription {
+  handler: AbortHandler
+  promise: Promise<void>
+  resolve: () => void
+  running: boolean
+}
+
+/**
+ * Create the reason shared by a cancellation whose caller did not provide one.
+ */
+const createAbortError = (): DOMException =>
+  new DOMException('The operation was aborted.', 'AbortError')
+
 export class StreamingApi {
   private writer: WritableStreamDefaultWriter<Uint8Array>
   private encoder: TextEncoder
   private writable: WritableStream
-  private abortSubscribers: (() => void | Promise<void>)[] = []
+  private abortSubscribers: AbortSubscription[] = []
   responseReadable: ReadableStream
   /**
    * Whether the stream has been aborted.
@@ -17,32 +32,128 @@ export class StreamingApi {
    * Whether the stream has been closed normally.
    */
   closed: boolean = false
+  /**
+   * The reason of the first observed cancellation. The same value is passed
+   * to every cleanup handler and to the cancel of any stream being piped.
+   * Later cancellation sources cannot replace it.
+   */
+  private _abortReason: unknown = undefined
+  get abortReason(): unknown {
+    return this._abortReason
+  }
 
-  constructor(writable: WritableStream, _readable: ReadableStream) {
+  private reader: ReadableStreamDefaultReader
+  private outerController: ReadableStreamDefaultController | undefined
+  private readonly activePulls: Set<Promise<void>> = new Set()
+  private abortPromise: Promise<void> | undefined
+  private readonly runningCleanups: Set<Promise<void>> = new Set()
+  private detachSignal: (() => void) | undefined
+
+  constructor(
+    writable: WritableStream,
+    readable: ReadableStream,
+    signal?: AbortSignal
+  ) {
     this.writable = writable
     this.writer = writable.getWriter()
     this.encoder = new TextEncoder()
 
-    const reader = _readable.getReader()
+    const reader = readable.getReader()
+    this.reader = reader
 
-    // in case the user disconnects, let the reader know to cancel
-    // this in-turn results in responseReadable being closed
-    // and writeSSE method no longer blocks indefinitely
-    this.abortSubscribers.push(async () => {
-      await reader.cancel()
-    })
+    // In case the user disconnects, cancel the transform's readable side with
+    // the same reason. This errors the writable side, so pending writes settle
+    // and a piped upstream receives the cancel exactly once.
+    this.abortSubscribers.push(
+      this.createSubscription((reason) => reader.cancel(reason))
+    )
 
     this.responseReadable = new ReadableStream({
-      async pull(controller) {
-        const { done, value } = await reader.read()
-        done ? controller.close() : controller.enqueue(value)
+      start: (controller) => {
+        this.outerController = controller
       },
-      cancel: () => {
-        if (!this.closed) {
-          this.abort()
+      pull: (controller) => {
+        // A pull must never reject: the abort promise waits on these, and a
+        // controller that is already errored or closed makes further ops throw.
+        const pull = (async () => {
+          try {
+            const { done, value } = await reader.read()
+            try {
+              if (done) {
+                controller.close()
+              } else {
+                controller.enqueue(value)
+              }
+            } catch {
+              // The controller was already errored by a cancellation.
+            }
+          } catch (reason) {
+            // The transform was errored: surface the same reason instead of
+            // leaving a pending consumer read waiting forever.
+            try {
+              controller.error(reason)
+            } catch {
+              // The controller is already closed, errored or canceled.
+            }
+          }
+        })()
+        this.activePulls.add(pull)
+        pull.finally(() => this.activePulls.delete(pull))
+        return pull
+      },
+      cancel: (reason) => {
+        if (this.closed) {
+          return
         }
+        // The returned promise makes Response.body.cancel() wait until the
+        // whole cleanup has settled.
+        return this.abort(reason)
       },
     })
+
+    if (signal) {
+      const onSignalAbort = () => {
+        this.abort(signal.reason)
+      }
+      if (signal.aborted) {
+        // A request that was already canceled still runs the business
+        // callback, but the stream it receives is already aborted.
+        this.abort(signal.reason)
+      } else {
+        signal.addEventListener('abort', onSignalAbort)
+        this.detachSignal = () => signal.removeEventListener('abort', onSignalAbort)
+      }
+    }
+  }
+
+  private createSubscription(handler: AbortHandler): AbortSubscription {
+    let resolve: () => void
+    const promise = new Promise<void>((res) => {
+      resolve = res
+    })
+    return { handler, promise, resolve: resolve!, running: false }
+  }
+
+  /**
+   * Start a registered cleanup once, with the first cancellation reason.
+   * Failures never reject the subscription promise or block other cleanups.
+   */
+  private startSubscriber(entry: AbortSubscription, reason: unknown): void {
+    if (entry.running) {
+      return
+    }
+    entry.running = true
+    const task = Promise.resolve()
+      .then(() => entry.handler(reason))
+      .catch(() => {
+        // Ignore both synchronous throws and asynchronous rejections so a
+        // failing cleanup cannot surface as an unhandled rejection.
+      })
+      .then(() => {
+        this.runningCleanups.delete(task)
+        entry.resolve()
+      })
+    this.runningCleanups.add(task)
   }
 
   async write(input: Uint8Array | string): Promise<StreamingApi> {
@@ -67,7 +178,18 @@ export class StreamingApi {
   }
 
   async close() {
+    if (this.closed || this.aborted) {
+      return
+    }
     this.closed = true
+    this.detachSignal?.()
+    // Subscriptions that never ran do not run on a normal close; settle their
+    // promises so awaiting callers are released.
+    for (const entry of this.abortSubscribers) {
+      if (!entry.running) {
+        entry.resolve()
+      }
+    }
     try {
       await this.writer.close()
     } catch {
@@ -79,29 +201,104 @@ export class StreamingApi {
     this.writer.releaseLock()
     try {
       await body.pipeTo(this.writable, { preventClose: true, preventAbort: true })
+    } catch (err) {
+      if (this.aborted) {
+        // The destination was canceled: always surface the first cancellation
+        // reason, even if the upstream failed around the same time.
+        throw this.abortReason
+      }
+      throw err
     } finally {
-      this.writer = this.writable.getWriter()
+      if (!this.aborted) {
+        this.writer = this.writable.getWriter()
+      }
     }
   }
 
-  onAbort(listener: () => void | Promise<void>) {
-    this.abortSubscribers.push(listener)
+  /**
+   * Register a cleanup handler.
+   *
+   * Returns a promise that fulfills when this subscription's run has finished.
+   * Before cancellation it waits; after a normal close it fulfills without
+   * running the handler; after an abort it runs once with the abort reason,
+   * even when the abort cleanup has already settled.
+   */
+  onAbort(listener: AbortHandler): Promise<void> {
+    if (this.closed) {
+      return Promise.resolve()
+    }
+    const entry = this.createSubscription(listener)
+    this.abortSubscribers.push(entry)
+    if (this.aborted) {
+      this.startSubscriber(entry, this.abortReason)
+    }
+    return entry.promise
   }
 
   /**
    * Abort the stream.
-   * You can call this method when stream is aborted by external event.
+   *
+   * Request.signal, Response.body.cancel(reason) and explicit calls compete
+   * for the same cancellation: the first observed reason wins, is shared by
+   * every cleanup handler and piped upstream, and cannot be overridden.
+   * Repeated calls return the same promise, which fulfills once every cleanup
+   * (including cleanups registered while this one is running) has settled.
+   * Cleanup failures are never rethrown to the caller.
    */
-  abort() {
-    if (!this.aborted) {
-      this.aborted = true
-      this.abortSubscribers.forEach((subscriber) => {
-        try {
-          void Promise.resolve(subscriber()).catch(() => {})
-        } catch {
-          // Ignore synchronous listener errors.
-        }
-      })
+  abort(reason?: unknown): Promise<void> {
+    if (this.closed) {
+      return (this.abortPromise ??= Promise.resolve())
     }
+    if (this.abortPromise !== undefined) {
+      return this.abortPromise
+    }
+
+    this.aborted = true
+    this._abortReason = reason === undefined ? createAbortError() : reason
+    const abortReason = this._abortReason
+
+    // Tear the response side down deterministically with the winning reason.
+    // Erroring discards any chunk buffered ahead of a disconnected consumer,
+    // ends pending reads, and guarantees no pull runs against a released lock.
+    try {
+      this.outerController?.error(abortReason)
+    } catch {
+      // The controller was already closed or canceled by the consumer.
+    }
+
+    // Start the already registered handlers synchronously, in registration order.
+    for (const entry of this.abortSubscribers) {
+      this.startSubscriber(entry, abortReason)
+    }
+
+    this.abortPromise = (async () => {
+      try {
+        // Handlers registered while cleanup is still running join this wait.
+        while (this.runningCleanups.size > 0) {
+          await Promise.all([...this.runningCleanups])
+        }
+        // Let any pull whose read settled with the cancel in the same turn
+        // finish, so the reader lock is released only after it is done.
+        while (this.activePulls.size > 0) {
+          await Promise.allSettled([...this.activePulls])
+        }
+      } finally {
+        this.detachSignal?.()
+        // Release the framework locks. While a pipe is running this only
+        // touches the detached writer, so the pipe keeps its lock; pipe() then
+        // skips re-acquiring one after cancellation.
+        try {
+          this.writer.releaseLock()
+        } catch {
+          // The lock is no longer held.
+        }
+        try {
+          this.reader.releaseLock()
+        } catch {
+          // A pull is still settling or the lock was already released.
+        }
+      }
+    })()
+    return this.abortPromise
   }
 }

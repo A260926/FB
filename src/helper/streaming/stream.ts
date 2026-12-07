@@ -1,6 +1,5 @@
 import type { Context } from '../../context'
 import { StreamingApi } from '../../utils/stream'
-import { isOldBunVersion } from './utils'
 
 const contextStash: WeakMap<ReadableStream, Context> = new WeakMap<ReadableStream, Context>()
 
@@ -10,16 +9,8 @@ export const stream = (
   onError?: (e: Error, stream: StreamingApi) => void | Promise<void>
 ): Response => {
   const { readable, writable } = new TransformStream()
-  const stream = new StreamingApi(writable, readable)
-
-  // Until Bun v1.1.27, Bun didn't call cancel() on the ReadableStream for Response objects from Bun.serve()
-  if (isOldBunVersion()) {
-    c.req.raw.signal.addEventListener('abort', () => {
-      if (!stream.closed) {
-        stream.abort()
-      }
-    })
-  }
+  // Every runtime honors the request signal, not just old Bun builds.
+  const stream = new StreamingApi(writable, readable, c.req.raw.signal)
 
   // in bun, `c` is destroyed when the request is returned, so hold it until the end of streaming
   contextStash.set(stream.responseReadable, c)
@@ -27,7 +18,9 @@ export const stream = (
     try {
       await cb(stream)
     } catch (e) {
-      if (e === undefined) {
+      if (stream.aborted) {
+        // Cancellation is not a business error: skip onError and any logging.
+      } else if (e === undefined) {
         // If reading is canceled without a reason value (e.g. by StreamingApi)
         // then the .pipeTo() promise will reject with undefined.
         // In this case, do nothing because the stream is already closed.
@@ -37,6 +30,7 @@ export const stream = (
         console.error(e)
       }
     } finally {
+      // Idempotent after an abort: it keeps the aborted terminal state.
       stream.close()
     }
   })()
