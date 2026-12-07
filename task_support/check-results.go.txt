@@ -1,0 +1,54 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	want := map[string]bool{"TestDraftPreservation": false, "TestDraftCoverage": false, "TestDraftFailures": false}
+	marks := map[string]bool{}
+	f, e := os.Open(os.Args[1])
+	if e != nil {
+		panic(e)
+	}
+	defer f.Close()
+	s := bufio.NewScanner(f)
+	for s.Scan() {
+		var ev struct{ Action, Test, Output string }
+		if e = json.Unmarshal(s.Bytes(), &ev); e != nil {
+			panic(e)
+		}
+		if _, ok := want[ev.Test]; ok {
+			if ev.Action == "skip" || ev.Action == "fail" {
+				panic("group did not pass: " + ev.Test)
+			}
+			if ev.Action == "pass" {
+				want[ev.Test] = true
+			}
+			if ev.Action == "output" {
+				needle := "TASK_GROUP_DONE " + ev.Test + " checks="
+				p := strings.Index(ev.Output, needle)
+				if p >= 0 {
+					var n int
+					_, e := fmt.Sscanf(ev.Output[p+len(needle):], "%d", &n)
+					if e == nil && n > 0 {
+						marks[ev.Test] = true
+					}
+				}
+			}
+		}
+	}
+	if e = s.Err(); e != nil {
+		panic(e)
+	}
+	for name, pass := range want {
+		if !pass || !marks[name] {
+			panic("missing executed assertions: " + name)
+		}
+	}
+	fmt.Println("GROUPS nonzero assertions and normal completion PASS")
+}

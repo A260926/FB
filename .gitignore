@@ -1,0 +1,5 @@
+/.task-cache/
+/reports/
+/task_support/generated/
+!vendor/
+!vendor/**

@@ -1,0 +1,171 @@
+// Fixed caller of the future production API. This is not its implementation.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	message "github.com/emersion/go-message"
+	"github.com/emersion/go-message/draft"
+	fc "github.com/emersion/go-message/task_support/fixturecheck"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+)
+
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func check(b bool, s string) {
+	if !b {
+		panic(s)
+	}
+}
+func read(raw []byte) *draft.Document { d, e := draft.Read(bytes.NewReader(raw)); must(e); return d }
+func output(d *draft.Document) []byte {
+	var b bytes.Buffer
+	n, e := d.WriteTo(&b)
+	must(e)
+	check(n == int64(b.Len()), "WriteTo count")
+	first := append([]byte(nil), b.Bytes()...)
+	b.Reset()
+	n, e = d.WriteTo(&b)
+	must(e)
+	check(n == int64(b.Len()) && bytes.Equal(first, b.Bytes()), "repeatable WriteTo")
+	return first
+}
+func primary(raw []byte) []byte { return fc.MustPart(raw, "envelope-boundary", 0) }
+func inner(raw []byte) []byte {
+	return fc.MustPart(fc.MustPart(primary(raw), "outer-boundary", 0), "bundle-boundary", 1)
+}
+func textAt(raw []byte, path []int) string {
+	p, e := message.Read(bytes.NewReader(raw))
+	must(e)
+	for _, i := range path {
+		r := p.MultipartReader()
+		check(r != nil, "not multipart")
+		for j := 0; j <= i; j++ {
+			p, e = r.NextPart()
+			must(e)
+		}
+	}
+	b, e := io.ReadAll(p.Body)
+	must(e)
+	return string(b)
+}
+func assertInnerEdited(raw, orig []byte) {
+	check(fc.Type(primary(raw)) == "multipart/mixed", "outer signature must be removed")
+	check(fc.Type(inner(raw)) == "multipart/mixed", "inner signature must be removed")
+	check(fc.Header(primary(raw), "Content-Type") == "" || !bytes.Contains([]byte(fc.Header(primary(raw), "Content-Type")), []byte("protocol")), "stale signature protocol")
+	_, e := fc.Part(primary(raw), "outer-boundary", 1)
+	check(e != nil, "outer signature part remains")
+	_, e = fc.Part(inner(raw), "inner-boundary", 1)
+	check(e != nil, "inner signature part remains")
+	check(textAt(raw, []int{0, 0, 1, 0}) == "<p>updated inner</p>", "edited inner text")
+	check(bytes.Equal(fc.MustPart(raw, "envelope-boundary", 2), fc.MustPart(orig, "envelope-boundary", 2)), "unrelated signed sibling changed")
+	must(fc.Verify(fc.MustPart(raw, "envelope-boundary", 2), "sibling-boundary", "fixtures/public-cert.pem"))
+	bundle := fc.MustPart(primary(raw), "outer-boundary", 0)
+	originalBundle := fc.MustPart(primary(orig), "outer-boundary", 0)
+	check(bytes.Equal(fc.MustPart(bundle, "bundle-boundary", 2), fc.MustPart(originalBundle, "bundle-boundary", 2)), "attachment changed")
+	check(bytes.Contains(raw, []byte("Preamble outer")) && bytes.Contains(raw, []byte("Epilogue inner")), "preamble/epilogue lost")
+}
+
+type brokenWriter struct{ n int }
+
+var errBroken = errors.New("fixed writer failure")
+
+func (w *brokenWriter) Write(p []byte) (int, error) {
+	if w.n == 0 {
+		return 0, errBroken
+	}
+	n := len(p)
+	if n > w.n {
+		n = w.n
+	}
+	w.n -= n
+	if n < len(p) {
+		return n, errBroken
+	}
+	return n, nil
+}
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return 0, nil }
+func main() {
+	raw, e := os.ReadFile("fixtures/draft.eml")
+	must(e)
+	if len(os.Args) > 1 && os.Args[1] == "examples" {
+		outside, e := os.ReadFile("reports/example/subject.eml")
+		must(e)
+		check(fc.Header(outside, "Subject") == "Reviewed draft", "example subject")
+		must(fc.VerifyAll(outside, "fixtures/public-cert.pem"))
+		check(bytes.Equal(primary(outside), primary(raw)), "example signed entity changed")
+		changed, e := os.ReadFile("reports/example/inner.eml")
+		must(e)
+		assertInnerEdited(changed, raw)
+		fmt.Println("EXAMPLES fresh subject and inner CMS outputs PASS")
+		return
+	}
+	must(fc.VerifyAll(raw, "fixtures/public-cert.pem"))
+	d := read(raw)
+	check(bytes.Equal(output(d), raw), "no-edit byte roundtrip")
+	must(d.SetHeader(nil, "Subject", "Reviewed draft"))
+	outside := output(d)
+	check(fc.Header(outside, "Subject") == "Reviewed draft", "subject header")
+	must(fc.VerifyAll(outside, "fixtures/public-cert.pem"))
+	check(bytes.Equal(primary(outside), primary(raw)), "subject edit changed protected entity")
+	must(d.SetText([]int{1}, "outside revised"))
+	outside = output(d)
+	check(textAt(outside, []int{1}) == "outside revised", "outside note")
+	check(len(d.Invalidated()) == 0, "outside edit invalidated signatures")
+	must(fc.VerifyAll(outside, "fixtures/public-cert.pem"))
+	must(d.SetHeader([]int{0, 0, 1}, "X-Review", "seen"))
+	check(reflect.DeepEqual(d.Invalidated(), [][]int{{0}}), "inner wrapper header must invalidate outer only")
+	middle := output(d)
+	check(fc.Type(primary(middle)) == "multipart/mixed", "outer not converted")
+	check(fc.Type(inner(middle)) == "multipart/signed", "inner incorrectly stripped")
+	must(fc.Verify(inner(middle), "inner-boundary", "fixtures/public-cert.pem"))
+	check(fc.Header(inner(middle), "X-Review") == "seen", "inner wrapper header lost")
+	snap := d.Invalidated()
+	snap[0][0] = 99
+	check(reflect.DeepEqual(d.Invalidated(), [][]int{{0}}), "snapshot aliases document")
+	must(d.SetText([]int{0, 0, 1, 0}, "<p>updated inner</p>"))
+	check(reflect.DeepEqual(d.Invalidated(), [][]int{{0}, {0, 0, 1}}), "nested coverage invalidation")
+	changed := output(d)
+	assertInnerEdited(changed, raw)
+	must(d.SetText([]int{0, 0, 0}, "second edit after conversion"))
+	changed = output(d)
+	check(textAt(changed, []int{0, 0, 0}) == "second edit after conversion", "original paths not stable")
+	must(d.SetHeader([]int{1}, "X-Outside", "ok"))
+	check(len(d.Invalidated()) == 2, "duplicate or unrelated invalidation")
+	before := output(d)
+	for _, op := range []func() error{
+		func() error { return d.SetHeader([]int{0, 1}, "X-Invalid", "no") },
+		func() error { return d.SetHeader(nil, "Content-Type", "text/plain") },
+		func() error { return d.SetHeader(nil, "X-Bad", "one\r\ntwo") },
+		func() error { return d.SetText([]int{77}, "bad") },
+		func() error { return d.SetText([]int{0, 0, 2}, "bad") },
+	} {
+		check(op() != nil, "invalid edit accepted")
+		check(bytes.Equal(before, output(d)), "failed edit mutated output")
+	}
+	w := &brokenWriter{n: 31}
+	n, e := d.WriteTo(w)
+	check(errors.Is(e, errBroken) && n == 31, "writer error/count lost")
+	_, e = d.WriteTo(shortWriter{})
+	check(e != nil, "short write accepted")
+	check(bytes.Equal(before, output(d)), "writer failure consumed document")
+	must(os.MkdirAll("reports", 0755))
+	must(os.WriteFile("reports/subject.eml", outside, 0644))
+	must(os.WriteFile("reports/inner.eml", changed, 0644))
+	summary := map[string]interface{}{"signature_entities": 3, "outer_and_inner_invalidated": true, "unrelated_signature_valid": true, "stable_paths": true, "repeatable_write": true}
+	b, e := json.MarshalIndent(summary, "", "  ")
+	must(e)
+	must(os.WriteFile(filepath.Join("reports", "consumer.json"), b, 0644))
+	fmt.Println("CONSUMER raw preservation, nested coverage, stable paths and writer recovery PASS")
+}
