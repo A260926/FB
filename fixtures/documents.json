@@ -1,0 +1,50 @@
+[
+  {
+    "id": "A",
+    "cards": [
+      {
+        "id": "A-1",
+        "title": "A card",
+        "x": 10,
+        "y": 20,
+        "revision": 0
+      }
+    ]
+  },
+  {
+    "id": "B",
+    "cards": [
+      {
+        "id": "B-1",
+        "title": "B card",
+        "x": 10,
+        "y": 20,
+        "revision": 0
+      }
+    ]
+  },
+  {
+    "id": "C",
+    "cards": [
+      {
+        "id": "C-1",
+        "title": "C card",
+        "x": 10,
+        "y": 20,
+        "revision": 0
+      }
+    ]
+  },
+  {
+    "id": "D",
+    "cards": [
+      {
+        "id": "D-1",
+        "title": "D card",
+        "x": 10,
+        "y": 20,
+        "revision": 0
+      }
+    ]
+  }
+]
