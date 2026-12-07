@@ -12,11 +12,35 @@ export const GLOBAL_TIMESCALE = 1000;
 export const SUPPORTED_VIDEO_CODECS = ['avc', 'hevc', 'vp9', 'av1'] as const;
 export const SUPPORTED_AUDIO_CODECS = ['aac', 'opus'] as const;
 const TIMESTAMP_OFFSET = 2_082_844_800; // Seconds between Jan 1 1904 and Jan 1 1970
-const FIRST_TIMESTAMP_BEHAVIORS = ['strict',  'offset', 'cross-track-offset'] as const;
+const FIRST_TIMESTAMP_BEHAVIORS = ['strict',  'offset', 'cross-track-offset', 'preserve'] as const;
 
 export type SupportedVideoCodec = (typeof SUPPORTED_VIDEO_CODECS)[number];
 export type SupportedAudioCodec = (typeof SUPPORTED_AUDIO_CODECS)[number];
 type FirstTimestampBehavior = (typeof FIRST_TIMESTAMP_BEHAVIORS)[number];
+
+/**
+ * One entry in an edit list. `durationUs` is the movie-timeline duration of the segment; `mediaTimeUs` is the media
+ * time (in the track's input PTS coordinate system) where the segment begins, or `null` for an empty segment. All
+ * edit list playback has rate 1.
+ */
+export interface Edit {
+	durationUs: number,
+	mediaTimeUs: number | null
+}
+
+/** Edit lists for each configured track. Every configured track must have a non-empty list. */
+export interface EditLists {
+	video?: Edit[],
+	audio?: Edit[]
+}
+
+/** A validated, value-frozen edit together with the times it was resolved to while inside the Muxer constructor. */
+export interface ResolvedEdit {
+	durationUs: number,
+	mediaTimeUs: number | null,
+	/** `mediaTimeUs` in the track's media timescale, pre-zeroing (i.e. still on the source PTS axis). */
+	mediaTimeUnits: number | null
+}
 
 interface VideoOptions {
 	codec: SupportedVideoCodec,
@@ -41,7 +65,8 @@ type Mp4MuxerOptions<T extends Target> =  {
 		expectedAudioChunks?: number
 	},
 	firstTimestampBehavior?: FirstTimestampBehavior,
-	minFragmentDuration?: number
+	minFragmentDuration?: number,
+	editLists?: EditLists
 };
 
 export interface Track {
@@ -66,6 +91,15 @@ export interface Track {
 	firstDecodeTimestamp: number,
 	lastDecodeTimestamp: number,
 
+	/** In 'preserve' mode: first DTS on the source axis (microseconds) and PTS upper bound on the media tick axis. */
+	firstDecodeTimestampUs?: number,
+	maxPresentationTick?: number,
+
+	/** When set (only in 'preserve' mode), the resolved edit list to serialize for this track. */
+	editList?: ResolvedEdit[],
+	/** Whether the composition offset table may legally contain negative entries (preserve mode only). */
+	usesSignedCompositionOffsets?: boolean,
+
 	timeToSampleTable: { sampleCount: number, sampleDelta: number }[];
 	compositionTimeOffsetTable: { sampleCount: number, sampleCompositionTimeOffset: number }[];
 	lastTimescaleUnits: number,
@@ -89,7 +123,15 @@ export interface Sample {
 	data: Uint8Array,
 	size: number,
 	type: 'key' | 'delta',
-	timescaleUnitsToNextSample: number
+	timescaleUnitsToNextSample: number,
+	/** In 'preserve' mode: exact composition offset in media ticks, kept to avoid float rounding in ctts. */
+	preserveCompositionOffsetUnits?: number,
+	/** In 'preserve' mode: exact zeroed presentation/decode positions and duration, in media ticks. */
+	preservePresentationUnits?: number,
+	preserveDecodeUnits?: number,
+	preserveDurationUnits?: number,
+	/** In 'preserve' mode: the leading delta (in media ticks) until the next sample, used as the last stts entry. */
+	preserveNextSampleDelta?: number
 }
 
 interface Chunk {
@@ -145,6 +187,16 @@ export class Muxer<T extends Target> {
 		}
 
 		this.#prepareTracks();
+
+		// Resolve and value-freeze the edit list before any byte reaches the target. It only makes sense in
+		// 'preserve' mode, where the media timeline keeps the source PTS axis intact.
+		if (this.#options.firstTimestampBehavior === 'preserve') {
+			for (let track of [this.#videoTrack, this.#audioTrack]) {
+				if (track) track.usesSignedCompositionOffsets = true;
+			}
+			this.#resolveEditLists();
+		}
+
 		this.#writeHeader();
 	}
 
@@ -210,6 +262,34 @@ export class Muxer<T extends Target> {
 
 		if (options.firstTimestampBehavior && !FIRST_TIMESTAMP_BEHAVIORS.includes(options.firstTimestampBehavior)) {
 			throw new TypeError(`Invalid first timestamp behavior: ${options.firstTimestampBehavior}`);
+		}
+
+		if (options.editLists !== undefined) {
+			if (options.firstTimestampBehavior !== 'preserve') {
+				throw new TypeError(`'editLists' can only be used together with firstTimestampBehavior 'preserve'.`);
+			}
+
+			if (options.fastStart === 'fragmented') {
+				throw new TypeError(`'editLists' cannot be used with fastStart 'fragmented'.`);
+			}
+
+			if (typeof options.editLists !== 'object' || options.editLists === null) {
+				throw new TypeError(`'editLists' must be an object with optional 'video' and 'audio' arrays.`);
+			}
+
+			for (let key of Object.keys(options.editLists)) {
+				if (key !== 'video' && key !== 'audio') {
+					throw new TypeError(`Unknown track '${key}' in 'editLists'; only 'video' and 'audio' are supported.`);
+				}
+			}
+
+			if (options.editLists.video !== undefined && !options.video) {
+				throw new TypeError(`'editLists.video' was provided but no video track is configured.`);
+			}
+
+			if (options.editLists.audio !== undefined && !options.audio) {
+				throw new TypeError(`'editLists.audio' was provided but no audio track is configured.`);
+			}
 		}
 
 		if (typeof options.fastStart === 'object') {
@@ -300,7 +380,87 @@ export class Muxer<T extends Target> {
 
 		upperBound += 4096; // Assume a generous 4 kB for everything else: Track metadata, codec descriptors, etc.
 
+		// Reserve the actual space the edit lists will take up. elst entries are either version 0 (12 bytes) or
+		// version 1 (20 bytes); using the larger width keeps the estimate valid for either. The outer boxes are
+		// elst header (12 bytes: size, type, version+flags, entry count) inside elts header (8 bytes) inside edts
+		// header (8 bytes), which is exactly what edts() emits.
+		for (let track of [this.#videoTrack, this.#audioTrack]) {
+			if (!track || !track.editList) continue;
+
+			const entrySize = 20;
+			upperBound += 8 /* edts */ + 8 /* elst header part */ + 4 /* version+flags */ + 4 /* entry count */
+				+ entrySize * track.editList.length;
+		}
+
 		return upperBound;
+	}
+
+	#resolveEditLists() {
+		const editLists = this.#options.editLists;
+		if (editLists === undefined) return;
+
+		const tracks: { key: 'video' | 'audio', track: Track }[] = [];
+		if (this.#options.video) tracks.push({ key: 'video', track: this.#videoTrack });
+		if (this.#options.audio) tracks.push({ key: 'audio', track: this.#audioTrack });
+
+		for (let { key, track } of tracks) {
+			const edits = editLists[key];
+			if (!Array.isArray(edits)) {
+				throw new TypeError(
+					`'editLists.${key}' must be a non-empty array of edit segments for the configured ${key} track.`
+				);
+			}
+			if (edits.length === 0) {
+				throw new TypeError(
+					`'editLists.${key}' must contain at least one edit segment for the configured ${key} track.`
+				);
+			}
+
+			// Every configured track gets its own array which is copied and frozen, so later mutations of the caller's
+			// arrays or entries cannot affect what is being written.
+			const frozen = edits.map(edit => this.#resolveEdit(edit, track, key));
+			track.editList = Object.freeze(frozen) as ResolvedEdit[];
+		}
+	}
+
+	#resolveEdit(edit: Edit, track: Track, key: 'video' | 'audio'): ResolvedEdit {
+		if (typeof edit !== 'object' || edit === null) {
+			throw new TypeError(`Each edit in 'editLists.${key}' must be an object.`);
+		}
+
+		const { durationUs, mediaTimeUs } = edit;
+
+		if (
+			!Number.isSafeInteger(durationUs)
+			|| durationUs <= 0
+			|| durationUs % 1000 !== 0
+		) {
+			throw new TypeError(
+				`Edit duration ${durationUs} is invalid: it must be a positive safe integer of microseconds and a `
+				+ `multiple of 1000 (the movie timescale is 1000).`
+			);
+		}
+
+		if (mediaTimeUs === null) {
+			return Object.freeze({ durationUs, mediaTimeUs: null, mediaTimeUnits: null });
+		}
+
+		if (!Number.isSafeInteger(mediaTimeUs) || mediaTimeUs < 0) {
+			throw new TypeError(
+				`Edit media time ${mediaTimeUs} is invalid: it must be a non-negative safe integer of microseconds.`
+			);
+		}
+
+		// Must land exactly on a media tick, without rounding.
+		const mediaTimeUnits = mediaTimeUs * track.timescale / 1e6;
+		if (!Number.isSafeInteger(mediaTimeUnits)) {
+			throw new TypeError(
+				`Edit media time ${mediaTimeUs}us does not land exactly on the ${track.timescale} Hz media timescale `
+				+ `of the ${key} track.`
+			);
+		}
+
+		return Object.freeze({ durationUs, mediaTimeUs, mediaTimeUnits });
 	}
 
 	#prepareTracks() {
@@ -443,19 +603,42 @@ export class Muxer<T extends Target> {
 		if (type !== 'key' && type !== 'delta') {
 			throw new TypeError("addVideoChunkRaw's second argument (type) must be either 'key' or 'delta'.");
 		}
-		if (!Number.isFinite(timestamp) || timestamp < 0) {
-			throw new TypeError("addVideoChunkRaw's third argument (timestamp) must be a non-negative real number.");
-		}
-		if (!Number.isFinite(duration) || duration < 0) {
-			throw new TypeError("addVideoChunkRaw's fourth argument (duration) must be a non-negative real number.");
+		if (this.#options.firstTimestampBehavior === 'preserve') {
+			if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+				throw new TypeError(
+					"addVideoChunkRaw's third argument (timestamp) must be a non-negative safe integer in 'preserve' mode."
+				);
+			}
+			if (!Number.isSafeInteger(duration) || duration <= 0) {
+				throw new TypeError(
+					"addVideoChunkRaw's fourth argument (duration) must be a positive safe integer in 'preserve' mode."
+				);
+			}
+			if (compositionTimeOffset !== undefined && !Number.isSafeInteger(compositionTimeOffset)) {
+				throw new TypeError(
+					"addVideoChunkRaw's sixth argument (compositionTimeOffset), when provided, must be a safe integer "
+					+ "in 'preserve' mode."
+				);
+			}
+		} else {
+			if (!Number.isFinite(timestamp) || timestamp < 0) {
+				throw new TypeError(
+					"addVideoChunkRaw's third argument (timestamp) must be a non-negative real number."
+				);
+			}
+			if (!Number.isFinite(duration) || duration < 0) {
+				throw new TypeError(
+					"addVideoChunkRaw's fourth argument (duration) must be a non-negative real number."
+				);
+			}
+			if (compositionTimeOffset !== undefined && !Number.isFinite(compositionTimeOffset)) {
+				throw new TypeError(
+					"addVideoChunkRaw's sixth argument (compositionTimeOffset), when provided, must be a real number."
+				);
+			}
 		}
 		if (meta && typeof meta !== 'object') {
 			throw new TypeError("addVideoChunkRaw's fifth argument (meta), when provided, must be an object.");
-		}
-		if (compositionTimeOffset !== undefined && !Number.isFinite(compositionTimeOffset)) {
-			throw new TypeError(
-				"addVideoChunkRaw's sixth argument (compositionTimeOffset), when provided, must be a real number."
-			);
 		}
 
 		this.#ensureNotFinalized();
@@ -528,11 +711,28 @@ export class Muxer<T extends Target> {
 		if (type !== 'key' && type !== 'delta') {
 			throw new TypeError("addAudioChunkRaw's second argument (type) must be either 'key' or 'delta'.");
 		}
-		if (!Number.isFinite(timestamp) || timestamp < 0) {
-			throw new TypeError("addAudioChunkRaw's third argument (timestamp) must be a non-negative real number.");
-		}
-		if (!Number.isFinite(duration) || duration < 0) {
-			throw new TypeError("addAudioChunkRaw's fourth argument (duration) must be a non-negative real number.");
+		if (this.#options.firstTimestampBehavior === 'preserve') {
+			if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+				throw new TypeError(
+					"addAudioChunkRaw's third argument (timestamp) must be a non-negative safe integer in 'preserve' mode."
+				);
+			}
+			if (!Number.isSafeInteger(duration) || duration <= 0) {
+				throw new TypeError(
+					"addAudioChunkRaw's fourth argument (duration) must be a positive safe integer in 'preserve' mode."
+				);
+			}
+		} else {
+			if (!Number.isFinite(timestamp) || timestamp < 0) {
+				throw new TypeError(
+					"addAudioChunkRaw's third argument (timestamp) must be a non-negative real number."
+				);
+			}
+			if (!Number.isFinite(duration) || duration < 0) {
+				throw new TypeError(
+					"addAudioChunkRaw's fourth argument (duration) must be a non-negative real number."
+				);
+			}
 		}
 		if (meta && typeof meta !== 'object') {
 			throw new TypeError("addAudioChunkRaw's fifth argument (meta), when provided, must be an object.");
@@ -583,6 +783,12 @@ export class Muxer<T extends Target> {
 		meta?: EncodedVideoChunkMetadata | EncodedAudioChunkMetadata,
 		compositionTimeOffset?: number
 	) {
+		if (this.#options.firstTimestampBehavior === 'preserve') {
+			return this.#createPreservedSample(
+				track, data, type, timestamp, duration, meta, compositionTimeOffset
+			);
+		}
+
 		let presentationTimestampInSeconds = timestamp / 1e6;
 		let decodeTimestampInSeconds = (timestamp - (compositionTimeOffset ?? 0)) / 1e6;
 		let durationInSeconds = duration / 1e6;
@@ -613,6 +819,142 @@ export class Muxer<T extends Target> {
 		return sample;
 	}
 
+	/**
+	 * Builds a sample on the preserved media axis: each track keeps its own source DTS/PTS, only shifted so the first
+	 * sample's DTS (D0) becomes zero. The composition offset stays the original PTS-DTS, and the edit list later
+	 * re-maps these zeroed media coordinates into movie time. This never copies, reorders or retimes mdat payloads.
+	 */
+	#createPreservedSample(
+		track: Track,
+		data: Uint8Array,
+		type: 'key' | 'delta',
+		timestamp: number,
+		duration: number,
+		meta?: EncodedVideoChunkMetadata | EncodedAudioChunkMetadata,
+		compositionTimeOffset?: number
+	): Sample {
+		const cto = compositionTimeOffset ?? 0;
+		const decodeTimestampUs = timestamp - cto;
+
+		if (!Number.isSafeInteger(decodeTimestampUs)) {
+			throw new TypeError(
+				`The derived decode timestamp (PTS ${timestamp} minus composition offset ${cto}) is outside the safe `
+				+ `integer range.`
+			);
+		}
+
+		// Exact unit conversions; never accept a value that only matches after rounding.
+		const decodeUnitsExact = decodeTimestampUs * track.timescale / 1e6;
+		const durationUnitsExact = duration * track.timescale / 1e6;
+		const ctoUnitsExact = cto * track.timescale / 1e6;
+		const presentationUnitsExact = timestamp * track.timescale / 1e6;
+
+		for (let units of [decodeUnitsExact, durationUnitsExact, ctoUnitsExact, presentationUnitsExact]) {
+			if (!Number.isSafeInteger(units)) {
+				throw new TypeError(
+					`A timestamp on the ${track.info.type} track does not land exactly on its ${track.timescale} Hz `
+					+ `media timescale.`
+				);
+			}
+		}
+
+		// Monotonic decode order and contiguity. D0 is only committed once every validation below has passed.
+		const isFirstSample = track.firstDecodeTimestampUs === undefined;
+		if (!isFirstSample) {
+			if (decodeTimestampUs < track.lastDecodeTimestamp) {
+				throw new Error(
+					`Timestamps must be monotonically increasing (DTS went from ${track.lastDecodeTimestamp} to `
+					+ `${decodeTimestampUs} microseconds).`
+				);
+			}
+			if (decodeTimestampUs !== track.lastDecodeTimestamp + track.preserveLastDurationUs) {
+				throw new Error(
+					`Decode timestamps must be contiguous: expected DTS `
+					+ `${track.lastDecodeTimestamp + track.preserveLastDurationUs} but received `
+					+ `${decodeTimestampUs} microseconds.`
+				);
+			}
+		}
+
+		const d0Us = isFirstSample ? decodeTimestampUs : track.firstDecodeTimestampUs;		const decodeShiftUnits = (decodeTimestampUs - d0Us) * track.timescale / 1e6;
+		const presentationShiftUnits = (timestamp - d0Us) * track.timescale / 1e6;
+		if (!Number.isSafeInteger(decodeShiftUnits) || !Number.isSafeInteger(presentationShiftUnits)) {
+			throw new TypeError(
+				`Zeroing the timestamps of the ${track.info.type} track does not land exactly on its media timescale.`
+			);
+		}
+
+		// Validate the display span this sample contributes before touching any track state.
+		const maxTick = presentationShiftUnits + durationUnitsExact;
+		if (!Number.isSafeInteger(maxTick)) {
+			throw new TypeError(`The ${track.info.type} presentation span is outside the safe integer range.`);
+		}
+
+		if (meta?.decoderConfig) {
+			if (track.info.decoderConfig === null) {
+				track.info.decoderConfig = meta.decoderConfig;
+			} else {
+				Object.assign(track.info.decoderConfig, meta.decoderConfig);
+			}
+		}
+
+		const sample: Sample = {
+			presentationTimestamp: presentationShiftUnits / track.timescale,
+			decodeTimestamp: decodeShiftUnits / track.timescale,
+			duration: duration / 1e6,
+			data: data,
+			size: data.byteLength,
+			type: type,
+			// Will be refined once the next sample comes in
+			timescaleUnitsToNextSample: durationUnitsExact,
+			preserveCompositionOffsetUnits: ctoUnitsExact,
+			preservePresentationUnits: presentationShiftUnits,
+			preserveDecodeUnits: decodeShiftUnits,
+			preserveDurationUnits: durationUnitsExact
+		};
+
+		// Commit all state only after every validation passed. A rejected add therefore leaves the previous DTS,
+		// sample count, decoder config and write position untouched, and the caller can correct and resubmit.
+		if (isFirstSample) track.firstDecodeTimestampUs = decodeTimestampUs;
+		track.lastDecodeTimestamp = decodeTimestampUs;
+		track.preserveLastDurationUs = duration;
+		if (track.maxPresentationTick === undefined || maxTick > track.maxPresentationTick) {
+			track.maxPresentationTick = maxTick;
+		}
+
+		return sample;
+	}
+
+	/**
+	 * Builds stts/ctts for a preserved track. Samples are contiguous on the media axis, so every sample's delta to the
+	 * next one is exactly its own duration (and the final sample's delta is its own duration too, so its full display
+	 * span is covered). The composition offset remains the original (PTS-DTS) converted to media ticks.
+	 */
+	#updatePreservedSampleTables(track: Track, sample: Sample) {
+		const durationUnits = intoTimescale(sample.duration, track.timescale);
+		const ctoUnits = sample.preserveCompositionOffsetUnits;
+
+		let lastTableEntry = last(track.timeToSampleTable);
+		if (lastTableEntry && lastTableEntry.sampleDelta === durationUnits) {
+			lastTableEntry.sampleCount++;
+		} else {
+			track.timeToSampleTable.push({ sampleCount: 1, sampleDelta: durationUnits });
+		}
+
+		let lastCompositionTimeOffsetTableEntry = last(track.compositionTimeOffsetTable);
+		if (
+			lastCompositionTimeOffsetTableEntry &&
+			lastCompositionTimeOffsetTableEntry.sampleCompositionTimeOffset === ctoUnits
+		) {
+			lastCompositionTimeOffsetTableEntry.sampleCount++;
+		} else {
+			track.compositionTimeOffsetTable.push({
+				sampleCount: 1,
+				sampleCompositionTimeOffset: ctoUnits
+			});
+		}
+	}
+
 	#addSampleToTrack(
 		track: Track,
 		sample: Sample
@@ -624,7 +966,9 @@ export class Muxer<T extends Target> {
 		const sampleCompositionTimeOffset =
 			intoTimescale(sample.presentationTimestamp - sample.decodeTimestamp, track.timescale);
 
-		if (track.lastTimescaleUnits !== null) {
+		if (this.#options.firstTimestampBehavior === 'preserve') {
+			this.#updatePreservedSampleTables(track, sample);
+		} else if (track.lastTimescaleUnits !== null) {
 			let timescaleUnits = intoTimescale(sample.decodeTimestamp, track.timescale, false);
 			let delta = Math.round(timescaleUnits - track.lastTimescaleUnits);
 			track.lastTimescaleUnits += delta;
@@ -683,7 +1027,6 @@ export class Muxer<T extends Target> {
 			beginNewChunk = true;
 		} else {
 			let currentChunkDuration = sample.presentationTimestamp - track.currentChunk.startTimestamp;
-
 			if (this.#options.fastStart === 'fragmented') {
 				let mostImportantTrack = this.#videoTrack ?? this.#audioTrack;
 				const chunkDuration = this.#options.minFragmentDuration ?? 1;
@@ -692,7 +1035,11 @@ export class Muxer<T extends Target> {
 					this.#finalizeFragment();
 				}
 			} else {
-				beginNewChunk = currentChunkDuration >= 0.5; // Chunk is long enough, we need a new one
+				if (this.#options.firstTimestampBehavior === 'preserve') {
+					beginNewChunk = true; // One sample per chunk keeps every payload address exact
+				} else {
+					beginNewChunk = currentChunkDuration >= 0.5; // Chunk is long enough, we need a new one
+				}
 			}
 		}
 
@@ -766,6 +1113,14 @@ export class Muxer<T extends Target> {
 		}
 
 		if (!track.currentChunk) return;
+
+		// In 'preserve' mode, every sample's bytes are its own chunk so each chunk's start and end are tied to real
+		// sample payloads and every edit maps onto actual sample addresses. Nothing is copied or reordered.
+		if (this.#options.firstTimestampBehavior === 'preserve' && track.currentChunk.samples.length > 1) {
+			throw new Error(
+				`Each chunk must hold a single sample in 'preserve' mode (got ${track.currentChunk.samples.length}).`
+			);
+		}
 
 		track.finalizedChunks.push(track.currentChunk);
 		this.#finalizedChunks.push(track.currentChunk);
@@ -874,6 +1229,65 @@ export class Muxer<T extends Target> {
 		}
 	}
 
+	/**
+	 * In 'preserve' mode, the last stts entry cannot be inferred from a following sample. Once all samples are known,
+	 * give the final sample a delta equal to its own duration so the media duration covers its full display span.
+	 */
+	#finalizePreserveSampleTables() {
+		// stts already has one delta per sample (each sample's own duration, including the final one), so there is
+		// nothing left to infer once all samples are known.
+	}
+
+	/**
+	 * Verifies that the union of every non-empty edit's media range is fully covered by the track's input PTS ranges.
+	 * Runs before finalize touches any bytes so a missing tail can still be appended and finalize retried.
+	 */
+	#validateEditListCoverage() {
+		for (let track of [this.#videoTrack, this.#audioTrack]) {
+			if (!track) continue;
+
+			const ranges = track.samples.map(sample => {
+				const start = sample.preservePresentationUnits;
+				return {
+					start,
+					end: start + sample.preserveDurationUnits
+				};
+			});
+			ranges.sort((a, b) => a.start - b.start);
+
+			const normalized: { start: number, end: number }[] = [];
+			for (let range of ranges) {
+				const previous = last(normalized);
+				if (previous && range.start <= previous.end) {
+					previous.end = Math.max(previous.end, range.end);
+				} else {
+					normalized.push({ start: range.start, end: range.end });
+				}
+			}
+
+			const d0Units = Math.round(track.firstDecodeTimestampUs * track.timescale / 1e6);
+			for (let edit of track.editList ?? []) {
+				if (edit.mediaTimeUnits === null) continue;
+
+				// The edit media time is on the source PTS axis; the samples live on the zeroed axis.
+				const start = edit.mediaTimeUnits - d0Units;
+				const end = start + edit.durationUs * track.timescale / 1e6;
+
+				// The range must sit inside one contiguous run of the union.
+				const covered = normalized.some(
+					run => run.start <= start && end <= run.end
+				);
+				if (!covered) {
+					throw new Error(
+						`The ${track.info.type} edit list is not covered by the input samples: the segment `
+						+ `[${start}, ${end}) (media ticks) is not inside the union of the sample PTS ranges. Add more `
+						+ `samples covering this range before finalizing.`
+					);
+				}
+			}
+		}
+	}
+
 	#ensureNotFinalized() {
 		if (this.#finalized) {
 			throw new Error('Cannot add new video or audio chunks after the file has been finalized.');
@@ -886,12 +1300,20 @@ export class Muxer<T extends Target> {
 			throw new Error('Cannot finalize a muxer more than once.');
 		}
 
+		// The edit list must be fully covered by the input samples. This is only knowable once everything was added,
+		// so check it before closing the current chunk, clearing cached payloads or appending anything to the target.
+		// On failure the muxer stays appendable: more samples can be added and finalize() retried.
+		if (this.#options.firstTimestampBehavior === 'preserve') {
+			this.#validateEditListCoverage();
+		}
+
 		if (this.#options.fastStart === 'fragmented') {
 			for (let videoSample of this.#videoSampleQueue) this.#addSampleToTrack(this.#videoTrack, videoSample);
 			for (let audioSample of this.#audioSampleQueue) this.#addSampleToTrack(this.#audioTrack, audioSample);
 
 			this.#finalizeFragment(false); // Don't flush the last fragment as we will flush it with the mfra box soon
 		} else {
+			this.#finalizePreserveSampleTables();
 			if (this.#videoTrack) this.#finalizeCurrentChunk(this.#videoTrack);
 			if (this.#audioTrack) this.#finalizeCurrentChunk(this.#audioTrack);
 		}

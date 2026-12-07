@@ -38,6 +38,15 @@ export const u64 = (value: number) => {
 	return [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]];
 };
 
+/** 64-bit signed, used by edit list version 1 media_time fields. */
+export const i64 = (value: number) => {
+	if (!Number.isSafeInteger(value)) {
+		throw new TypeError(`Value ${value} does not fit in a signed 64-bit MP4 field.`);
+	}
+	view.setBigInt64(0, BigInt(value), false);
+	return [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]];
+};
+
 export const fixed_8_8 = (value: number) => {
 	view.setInt16(0, 2**8 * value, false);
 	return [bytes[0], bytes[1]];

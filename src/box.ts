@@ -16,6 +16,7 @@ import {
 	lastPresentedSample,
 	u16,
 	u64,
+	i64,
 	u8,
 	u32,
 	fixed_16_16,
@@ -111,18 +112,27 @@ export const mvhd = (
 	creationTime: number,
 	tracks: Track[]
 ) => {
-	let duration = intoTimescale(Math.max(
-		0,
-		...tracks.
-			filter(x => x.samples.length > 0).
-			map(x => {
-				const lastSample = lastPresentedSample(x.samples);
-				return lastSample.presentationTimestamp + lastSample.duration;
-			})
-	), GLOBAL_TIMESCALE);
+	let duration: number;
+	if (tracks.some(track => track.editList)) {
+		// With edit lists, the movie duration is the longest track's movie duration.
+		duration = Math.max(0, ...tracks.filter(x => x.samples.length > 0).map(editListDuration));
+	} else {
+		duration = intoTimescale(Math.max(
+			0,
+			...tracks.
+				filter(x => x.samples.length > 0).
+				map(x => {
+					const lastSample = lastPresentedSample(x.samples);
+					return lastSample.presentationTimestamp + lastSample.duration;
+				})
+		), GLOBAL_TIMESCALE);
+	}
 	let nextTrackId = Math.max(...tracks.map(x => x.id)) + 1;
 
 	// Conditionally use u64 if u32 isn't enough
+	if (!Number.isSafeInteger(duration) || duration < 0) {
+		throw new TypeError(`The movie duration ${duration} (movie ticks) is outside the safe integer range.`);
+	}
 	let needsU64 = !isU32(creationTime) || !isU32(duration);
 	let u32OrU64 = needsU64 ? u64 : u32;
 
@@ -147,21 +157,122 @@ export const mvhd = (
  */
 export const trak = (track: Track, creationTime: number) => box('trak', null, [
 	tkhd(track, creationTime),
-	mdia(track, creationTime)
+	mdia(track, creationTime),
+	track.editList ? edts(track) : null
 ]);
+
+/** Movie duration of an edited track (sum of its edit segment durations, in the 1000 Hz movie timescale). */
+const editListDuration = (track: Track) => {
+	if (!track.editList) {
+		const lastSample = lastPresentedSample(track.samples);
+		return intoTimescale(lastSample ? lastSample.presentationTimestamp + lastSample.duration : 0, GLOBAL_TIMESCALE);
+	}
+
+	if (track.editList.length === 0) {
+		throw new TypeError(
+			`The edit list for the ${track.info.type} track must not be empty; each configured track needs at least one `
+			+ `edit segment.`
+		);
+	}
+
+	let totalUs = 0;
+	for (let edit of track.editList) totalUs += edit.durationUs;
+	const units = totalUs / 1000; // Movie timescale is 1000 Hz and durations are multiples of 1000us.
+	if (!Number.isSafeInteger(units)) {
+		throw new TypeError(`The ${track.info.type} edit list duration is outside the safe integer range.`);
+	}
+	return units;
+};
+
+/**
+ * Edit Box: Signals the presence of an edit list, which re-maps the media timeline into movie time without touching
+ * the samples in mdat.
+ */
+export const edts = (track: Track) => box('edts', null, [
+	elst(track)
+]);
+
+/** Edit List Box: Ordered segments mapping movie time onto the media. Rate is fixed at 1 for every segment. */
+export const elst = (track: Track) => {
+	const edits = track.editList;
+	if (!edits || edits.length === 0) {
+		throw new TypeError(
+			`The edit list for the ${track.info.type} track must not be empty; each configured track needs at least `
+			+ `one edit segment.`
+		);
+	}
+
+	const d0 = track.firstDecodeTimestampUs;
+	if (d0 === undefined) {
+		throw new TypeError(
+			`No samples were added to the ${track.info.type} track, so its edit list cannot be mapped onto media time.`
+		);
+	}
+
+	// media_time is encoded on the track's media timescale after zeroing out the track's own first DTS. The first
+	// pass determines the version, the second builds the contents with the same values.
+	const entries = edits.map(edit => {
+		if (edit.mediaTimeUs === null) {
+			return { duration: edit.durationUs / 1000, mediaTime: -1 };
+		}
+
+		const mediaTimeUnits = edit.mediaTimeUnits - d0 * track.timescale / 1e6;
+		if (!Number.isSafeInteger(mediaTimeUnits) || mediaTimeUnits < 0) {
+			throw new TypeError(
+				`The ${track.info.type} edit media time maps to ${mediaTimeUnits} media ticks after zeroing the `
+				+ `timeline, which must be a non-negative safe integer.`
+			);
+		}
+
+		const duration = edit.durationUs / 1000;
+		if (!Number.isSafeInteger(duration)) {
+			throw new TypeError(`The ${track.info.type} edit duration is outside the safe integer range.`);
+		}
+
+		return { duration, mediaTime: mediaTimeUnits };
+	});
+
+	// Version 1 is needed when either field does not fit in the 32-bit signed version 0 representation.
+	const needsVersion1 = entries.some(entry =>
+		!isU32(entry.duration)
+		|| entry.mediaTime < -(2**31)
+		|| entry.mediaTime >= 2**31
+	);
+
+	return fullBox('elst', +needsVersion1, 0, [
+		u32(entries.length), // Entry count
+		entries.map(entry => [
+			needsVersion1 ? u64(entry.duration) : u32(entry.duration), // Segment duration (movie timescale)
+			needsVersion1 ? i64(entry.mediaTime) : (entry.mediaTime === -1 ? i32(-1) : u32(entry.mediaTime)), // Media time
+			i16(1), // Media rate integer
+			i16(0) // Media rate fraction
+		])
+	]);
+};
 
 /** Track Header Box: Specifies the characteristics of a single track within a movie. */
 export const tkhd = (
 	track: Track,
 	creationTime: number
 ) => {
-	let lastSample = lastPresentedSample(track.samples);
-	let durationInGlobalTimescale = intoTimescale(
-		lastSample ? lastSample.presentationTimestamp + lastSample.duration : 0,
-		GLOBAL_TIMESCALE
-	);
+	let durationInGlobalTimescale: number;
+	if (track.editList) {
+		durationInGlobalTimescale = editListDuration(track);
+	} else {
+		let lastSample = lastPresentedSample(track.samples);
+		durationInGlobalTimescale = intoTimescale(
+			lastSample ? lastSample.presentationTimestamp + lastSample.duration : 0,
+			GLOBAL_TIMESCALE
+		);
+	}
 
 	let needsU64 = !isU32(creationTime) || !isU32(durationInGlobalTimescale);
+	if (!Number.isSafeInteger(durationInGlobalTimescale) || durationInGlobalTimescale < 0) {
+		throw new TypeError(
+			`The ${track.info.type} track duration ${durationInGlobalTimescale} (movie ticks) is outside the safe `
+			+ `integer range.`
+		);
+	}
 	let u32OrU64 = needsU64 ? u64 : u32;
 
 	let matrix: TransformationMatrix;
@@ -200,13 +311,30 @@ export const mdhd = (
 	track: Track,
 	creationTime: number
 ) => {
-	let lastSample = lastPresentedSample(track.samples);
-	let localDuration = intoTimescale(
-		lastSample ? lastSample.presentationTimestamp + lastSample.duration : 0,
-		track.timescale
-	);
+	let localDuration: number;
+	if (track.editList) {
+		// Zero-aligned decode end and every display end, whichever is larger (in the track's media timescale).
+		const decodeEnd = last(track.samples).decodeTimestamp * track.timescale
+			+ last(track.samples).timescaleUnitsToNextSample;
+		const tableDuration = track.timeToSampleTable.reduce(
+			(acc, entry) => acc + entry.sampleCount * entry.sampleDelta,
+			0
+		);
+		localDuration = Math.max(decodeEnd, track.maxPresentationTick ?? 0, tableDuration);
+	} else {
+		let lastSample = lastPresentedSample(track.samples);
+		localDuration = intoTimescale(
+			lastSample ? lastSample.presentationTimestamp + lastSample.duration : 0,
+			track.timescale
+		);
+	}
 
 	let needsU64 = !isU32(creationTime) || !isU32(localDuration);
+	if (!Number.isSafeInteger(localDuration) || localDuration < 0) {
+		throw new TypeError(
+			`The ${track.info.type} media duration ${localDuration} (media ticks) is outside the safe integer range.`
+		);
+	}
 	let u32OrU64 = needsU64 ? u64 : u32;
 
 	return fullBox('mdhd', +needsU64, 0, [
@@ -513,6 +641,14 @@ export const dOps = (track: AudioTrack) => {
  * will be grouped.
  */
 export const stts = (track: Track) => {
+	for (let entry of track.timeToSampleTable) {
+		if (!isU32(entry.sampleCount) || !isU32(entry.sampleDelta)) {
+			throw new TypeError(
+				`A time-to-sample entry (${entry.sampleCount}x${entry.sampleDelta}) does not fit in its 32-bit MP4 field.`
+			);
+		}
+	}
+
 	return fullBox('stts', 0, 0, [
 		u32(track.timeToSampleTable.length), // Number of entries
 		track.timeToSampleTable.map(x => [ // Time-to-sample table
@@ -577,11 +713,26 @@ export const stco = (track: Track) => {
  * media's samples. The table is compact, meaning that consecutive samples with the same time
  * composition time offset will be grouped. */
 export const ctts = (track: Track) => {
-	return fullBox('ctts', 0, 0, [
+	// Only the 'preserve' path can produce negative composition offsets, and only there do we switch to the signed
+	// version 1. All non-negative tables stay on version 0, keeping existing output unchanged.
+	const hasNegativeOffset = track.usesSignedCompositionOffsets
+		&& track.compositionTimeOffsetTable.some(entry => entry.sampleCompositionTimeOffset < 0);
+
+	for (let entry of track.compositionTimeOffsetTable) {
+		const value = entry.sampleCompositionTimeOffset;
+		const fits = hasNegativeOffset ? (value >= -(2**31) && value < 2**31) : isU32(value);
+		if (!isU32(entry.sampleCount) || !fits) {
+			throw new TypeError(
+				`A composition time offset entry (${entry.sampleCount}x${value}) does not fit in its MP4 field.`
+			);
+		}
+	}
+
+	return fullBox('ctts', hasNegativeOffset ? 1 : 0, 0, [
 		u32(track.compositionTimeOffsetTable.length), // Number of entries
 		track.compositionTimeOffsetTable.map(x => [ // Time-to-sample table
 			u32(x.sampleCount), // Sample count
-			u32(x.sampleCompositionTimeOffset) // Sample offset
+			hasNegativeOffset ? i32(x.sampleCompositionTimeOffset) : u32(x.sampleCompositionTimeOffset) // Sample offset
 		])
 	]);
 };
