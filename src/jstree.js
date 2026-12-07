@@ -4092,11 +4092,15 @@
 			var tmp = chk.match(/^(move_node|copy_node|create_node)$/i) ? par : obj,
 				chc = this.settings.core.check_callback;
 			if(chk === "move_node" || chk === "copy_node") {
-				if((!more || !more.is_multi) && (chk === "move_node" && $.inArray(obj.id, par.children) === pos)) {
+				// batch moves validate against the planned final sibling layout,
+				// so the single-move "already at this index" guards do not apply
+				var batch_check = !!(more && more.batch),
+					at_current_pos = chk === "move_node" && $.inArray(obj.id, par.children) === pos;
+				if(!batch_check && (!more || !more.is_multi) && at_current_pos) {
 					this._data.core.last_error = { 'error' : 'check', 'plugin' : 'core', 'id' : 'core_08', 'reason' : 'Moving node to its current position', 'data' : JSON.stringify({ 'chk' : chk, 'pos' : pos, 'obj' : obj && obj.id ? obj.id : false, 'par' : par && par.id ? par.id : false }) };
 					return false;
 				}
-				if((!more || !more.is_multi) && (obj.id === par.id || (chk === "move_node" && $.inArray(obj.id, par.children) === pos) || $.inArray(par.id, obj.children_d) !== -1)) {
+				if((!more || !more.is_multi) && (obj.id === par.id || (!batch_check && chk === "move_node" && at_current_pos) || $.inArray(par.id, obj.children_d) !== -1)) {
 					this._data.core.last_error = { 'error' : 'check', 'plugin' : 'core', 'id' : 'core_01', 'reason' : 'Moving parent inside child', 'data' : JSON.stringify({ 'chk' : chk, 'pos' : pos, 'obj' : obj && obj.id ? obj.id : false, 'par' : par && par.id ? par.id : false }) };
 					return false;
 				}
@@ -4294,6 +4298,419 @@
 			 */
 			this.trigger('move_node', { "node" : obj, "parent" : new_par.id, "position" : pos, "old_parent" : old_par, "old_position" : old_pos, 'is_multi' : (old_ins && old_ins._id && old_ins._id !== this._id), 'is_foreign' : (!old_ins || !old_ins._id), 'old_instance' : old_ins, 'new_instance' : this });
 			return obj.id;
+		},
+		/**
+		 * Move a group of already loaded nodes as one contiguous block immediately
+		 * before the visible pre-order row identified by `rowIndex`, or append the
+		 * group to the virtual root when `rowIndex` equals the visible row count.
+		 *
+		 * `rowIndex` is the zero-based visible pre-order row number of the whole
+		 * tree captured at call start: the virtual root is not counted, hidden
+		 * nodes (and their descendants) are not counted, and descendants of
+		 * collapsed nodes are not counted. The node bound to the row is resolved
+		 * to its real parent up front and the whole group is inserted into that
+		 * parent's children array immediately before the bound anchor; sources are
+		 * never removed and then re-located by row number.
+		 *
+		 * `ids` are deduplicated by node identity. When both an ancestor and a
+		 * descendant are supplied only the ancestor is moved (the descendant travels
+		 * with its subtree). The actual top-level sources are ordered by the full
+		 * pre-call tree pre-order, independent of the input array order and of
+		 * collapsed state. Original model node objects, ids, data, open states and
+		 * the complete selection set are preserved.
+		 *
+		 * The whole group is validated before anything is committed: the core check
+		 * chain (including `core.check_callback`) runs once per top-level node while
+		 * the tree still shows its pre-call state, and the enabled unique and types
+		 * rules are evaluated against the final sibling sets, final capacities and
+		 * final ancestor depths. On any rejection parent/child relations,
+		 * parents/children_d, selection, open states and the DOM stay unchanged and
+		 * no `move_node.jstree` event is fired. After all checks pass the model and
+		 * the real DOM are updated together, then the original `move_node.jstree`
+		 * events are emitted one by one in final source order; every listener -
+		 * including the first one - can already read the completed group structure.
+		 *
+		 * This only handles nodes already loaded in this instance and never triggers
+		 * lazy loading. Search/sort plugins, cross-instance moves and drag preview
+		 * are out of scope; the original `move_node` interface and behavior remain
+		 * untouched.
+		 *
+		 * @name move_nodes_before(ids, rowIndex)
+		 * @param {Array} ids node ids or model node objects to move (deduped by identity)
+		 * @param {Number} rowIndex zero-based visible pre-order row at call start;
+		 *        a value equal to the visible row count appends the group to the
+		 *        end of the virtual root's children
+		 * @return {Array|Boolean} the actual moved top-level ids in pre-order on
+		 *         success (an empty id list returns `[]` with no events); `false`
+		 *         when the request is invalid or the whole group is rejected
+		 * @trigger move_node.jstree (one event per moved top-level node, in pre-order)
+		 */
+		move_nodes_before : function (ids, rowIndex) {
+			var m = this._model.data,
+				rootId = $.jstree.root,
+				i, j, k,
+				raw, node,
+				seen = {},
+				sources = [],
+				rows = [],
+				rank = {},
+				preorder = [],
+				G = [],
+				gids = [],
+				anchor, tpId, TP,
+				append, visibleCount,
+				remaining, insAt, finalTP,
+				finalPos = {},
+				plan = [],
+				more,
+				ei, mv, obj, err;
+
+			// normalize and dedupe sources by node identity; only this instance's
+			// already loaded model nodes are accepted (no lazy loading is started)
+			if(ids === undefined || ids === null) { ids = []; }
+			if(!$.vakata.is_array(ids)) { ids = [ids]; }
+			for(i = 0; i < ids.length; i++) {
+				raw = ids[i];
+				node = this.get_node(raw);
+				if(!node || node.id === rootId) {
+					return this._batch_move_reject('core', 'core_batch_01', 'move_nodes_before rejected an unknown node or the virtual root: ' + (raw && raw.id !== undefined ? raw.id : raw));
+				}
+				if(seen[node.id]) { continue; }
+				seen[node.id] = true;
+				sources.push(node);
+			}
+			if(sources.length === 0) { return []; }
+
+			// snapshot the zero-based visible pre-order rows exactly as they are at
+			// call start (virtual root, hidden subtrees and collapsed descendants
+			// are excluded)
+			(function collectVisible(pid) {
+				var p = m[pid], nid, n, x;
+				if(!p) { return; }
+				for(x = 0; x < p.children.length; x++) {
+					nid = p.children[x];
+					n = m[nid];
+					if(!n || n.state.hidden) { continue; }
+					rows.push(nid);
+					if(n.state.opened) { collectVisible(nid); }
+				}
+			})(rootId);
+			visibleCount = rows.length;
+
+			// rowIndex must be an integer inside [0, visibleCount]
+			if(typeof rowIndex !== 'number' || !isFinite(rowIndex) || rowIndex % 1 !== 0 || rowIndex < 0 || rowIndex > visibleCount) {
+				return this._batch_move_reject('core', 'core_batch_02', 'move_nodes_before received an out-of-range or non-integer rowIndex: ' + rowIndex);
+			}
+			append = rowIndex === visibleCount;
+			if(append) {
+				anchor = null;
+				tpId = rootId;
+			}
+			else {
+				anchor = m[rows[rowIndex]];
+				if(!anchor) {
+					return this._batch_move_reject('core', 'core_batch_02', 'move_nodes_before could not bind visible row ' + rowIndex);
+				}
+				tpId = (anchor.parent || rootId).toString();
+			}
+			TP = m[tpId];
+			if(!TP || !TP.children) {
+				return this._batch_move_reject('core', 'core_batch_03', 'move_nodes_before could not resolve the target parent for row ' + rowIndex);
+			}
+
+			// pre-order rank of the complete loaded tree at call start (model
+			// order also covers hidden and collapsed descendants)
+			(function collectPreorder(pid) {
+				var p = m[pid], nid, x;
+				if(!p) { return; }
+				for(x = 0; x < p.children.length; x++) {
+					nid = p.children[x];
+					if(!m[nid] || rank[nid] !== undefined) { continue; }
+					rank[nid] = preorder.length;
+					preorder.push(nid);
+					collectPreorder(nid);
+				}
+			})(rootId);
+
+			// keep only top-level sources: a selected ancestor absorbs its selected
+			// descendants, which travel with the ancestor's subtree
+			for(i = 0; i < sources.length; i++) {
+				node = sources[i];
+				var covered = false,
+					pars = node.parents || [];
+				for(j = 0; j < pars.length; j++) {
+					if(pars[j] !== node.id && seen[pars[j]]) { covered = true; break; }
+				}
+				if(!covered) { G.push(node); }
+			}
+			G.sort(function (a, b) {
+				return (rank[a.id] === undefined ? Number.MAX_VALUE : rank[a.id]) - (rank[b.id] === undefined ? Number.MAX_VALUE : rank[b.id]);
+			});
+			for(i = 0; i < G.length; i++) { gids.push(G[i].id); }
+
+			// the bound anchor and the real target parent must lie outside every
+			// moved subtree (the moved root itself counts as inside its subtree)
+			function insideMovedSubtree(id) {
+				var gi, gn;
+				for(gi = 0; gi < G.length; gi++) {
+					gn = G[gi];
+					if(id === gn.id || $.inArray(id, gn.children_d || []) !== -1) { return true; }
+				}
+				return false;
+			}
+			if(!append && insideMovedSubtree(anchor.id)) {
+				return this._batch_move_reject('core', 'core_batch_04', 'move_nodes_before target anchor ' + anchor.id + ' is inside a moved subtree');
+			}
+			if(insideMovedSubtree(TP.id)) {
+				return this._batch_move_reject('core', 'core_batch_04', 'move_nodes_before target parent ' + TP.id + ' is inside a moved subtree');
+			}
+
+			// resolve the final sibling layout of the real target parent: drop the
+			// group's current direct children, then insert the ordered block
+			// immediately before the bound anchor (or at the very end)
+			remaining = [];
+			for(i = 0; i < TP.children.length; i++) {
+				if($.inArray(TP.children[i], gids) === -1) { remaining.push(TP.children[i]); }
+			}
+			if(append) {
+				insAt = remaining.length;
+			}
+			else {
+				insAt = $.inArray(anchor.id, remaining);
+				if(insAt === -1) {
+					return this._batch_move_reject('core', 'core_batch_05', 'move_nodes_before anchor ' + anchor.id + ' is not a direct child of target parent ' + tpId);
+				}
+			}
+			finalTP = remaining.slice(0, insAt).concat(gids).concat(remaining.slice(insAt));
+			for(i = 0; i < G.length; i++) {
+				finalPos[G[i].id] = $.inArray(G[i].id, finalTP);
+			}
+
+			// capture the per-node commit plan and the pre-call positions used by
+			// the move_node event payloads
+			for(i = 0; i < G.length; i++) {
+				node = G[i];
+				var oldParId = (node.parent || rootId).toString(),
+					oldPar = m[oldParId] || m[rootId],
+					oldPos = oldPar && oldPar.children ? $.inArray(node.id, oldPar.children) : -1;
+				plan.push({
+					node : node,
+					id : node.id,
+					oldParId : oldParId,
+					oldPos : oldPos,
+					sameParent : oldParId === tpId,
+					finalPos : finalPos[node.id]
+				});
+			}
+
+			// validation phase 1 - the core check chain (and therefore
+			// core.check_callback) decides per top-level node while the model is
+			// still in its pre-call state; `batch` only relaxes the single-move
+			// position-equality guards, because positions here are final group slots
+			more = { 'core' : true, 'batch' : true, 'is_multi' : false, 'is_foreign' : false };
+			for(i = 0; i < G.length; i++) {
+				node = G[i];
+				if(!this.check('move_node', node, TP, finalPos[node.id], more)) {
+					this.settings.core.error.call(this, this._data.core.last_error);
+					return false;
+				}
+			}
+
+			// validation phase 2 - unique / types rules that only become decidable
+			// against the combined final sibling set, capacity and ancestor depth
+			err = this._batch_validate_final(G, TP, finalTP, finalPos);
+			if(err) {
+				this._data.core.last_error = err;
+				this.settings.core.error.call(this, err);
+				return false;
+			}
+
+			// commit phase - mutate the model as one transaction. The same node
+			// objects are kept; ids, data, state (opened/selected) and the global
+			// selection set are never rebuilt or cleared.
+			TP.children = finalTP;
+
+			// remove the group from every other current parent's children list
+			for(i = 0; i < plan.length; i++) {
+				mv = plan[i];
+				if(mv.sameParent) { continue; }
+				var op = m[mv.oldParId];
+				if(op && op.children) {
+					var keptChildren = [];
+					for(k = 0; k < op.children.length; k++) {
+						if($.inArray(op.children[k], gids) === -1) { keptChildren.push(op.children[k]); }
+					}
+					op.children = keptChildren;
+				}
+			}
+
+			// rebuild children_d and parents chains for every cross-parent move;
+			// same-parent reorders leave ancestry data untouched
+			for(i = 0; i < plan.length; i++) {
+				mv = plan[i];
+				obj = mv.node;
+				if(mv.sameParent) { continue; }
+				var subtree = obj.children_d.concat();
+				subtree.push(obj.id);
+				for(j = 0; j < obj.parents.length; j++) {
+					var anc = m[obj.parents[j]];
+					if(!anc || !anc.children_d) { continue; }
+					var keptD = [];
+					for(k = 0; k < anc.children_d.length; k++) {
+						if($.inArray(anc.children_d[k], subtree) === -1) { keptD.push(anc.children_d[k]); }
+					}
+					anc.children_d = keptD;
+				}
+				for(j = 0; j < TP.parents.length; j++) {
+					var danc = m[TP.parents[j]];
+					if(danc && danc.children_d) {
+						danc.children_d = danc.children_d.concat(subtree);
+					}
+				}
+				TP.children_d.push(obj.id);
+				TP.children_d = TP.children_d.concat(obj.children_d);
+
+				var newParents = TP.parents.concat();
+				newParents.unshift(tpId);
+				var oldChainLen = obj.parents.length;
+				obj.parent = tpId;
+				obj.parents = newParents;
+				for(j = 0; j < obj.children_d.length; j++) {
+					var dn = m[obj.children_d[j]];
+					if(!dn || !dn.parents) { continue; }
+					dn.parents = dn.parents.slice(0, oldChainLen * -1);
+					Array.prototype.push.apply(dn.parents, newParents);
+				}
+			}
+
+			// synchronize the real DOM with the committed model in one full redraw;
+			// selection classes and aria-selected are derived from node.state
+			this._model.force_full_redraw = true;
+			this.redraw();
+
+			// emit the original move_node events in final source order. The model
+			// and DOM already show the complete new group, so the first listener can
+			// read the final structure
+			for(ei = 0; ei < plan.length; ei++) {
+				mv = plan[ei];
+				this.trigger('move_node', {
+					"node" : mv.node,
+					"parent" : tpId,
+					"position" : mv.finalPos,
+					"old_parent" : mv.oldParId,
+					"old_position" : mv.oldPos,
+					'is_multi' : false,
+					'is_foreign' : false,
+					'old_instance' : this,
+					'new_instance' : this
+				});
+			}
+			return gids.slice();
+		},
+		/**
+		 * Record a batch-move rejection in `last_error` and return false. Used for
+		 * structural / argument failures; check-chain and plugin rejections are
+		 * routed through the normal check / core.error path.
+		 * @private
+		 */
+		_batch_move_reject : function (plugin, id, reason, data) {
+			this._data.core.last_error = {
+				'error' : 'check', 'plugin' : plugin, 'id' : id, 'reason' : reason,
+				'data' : JSON.stringify(data || {})
+			};
+			return false;
+		},
+		/**
+		 * Validate the enabled unique and types rules against the planned final
+		 * sibling sets, capacities and ancestor depths. Pure: it never mutates the
+		 * model. Returns a last_error-shaped object or null when the group passes.
+		 * @private
+		 */
+		_batch_validate_final : function (G, TP, finalChildren, finalPos) {
+			var m = this._model.data,
+				plugins = this.settings.plugins || [],
+				uniqueOn = $.inArray('unique', plugins) !== -1,
+				typesOn = $.inArray('types', plugins) !== -1,
+				i, j, g, sid, sib, n, clash,
+				us, norm, rules, d, parNode, depth, pr, errData;
+
+			if(uniqueOn) {
+				us = this.settings.unique || {};
+				norm = function (text) {
+					var s = text === undefined || text === null ? '' : String(text);
+					if(us.case_sensitive !== true) { s = s.toLowerCase(); }
+					if(us.trim_whitespace === true) {
+						s = s.replace(/^[\s\uFEFF\xA0]+|[\s\uFEFF\xA0]+$/g, '');
+					}
+					return s;
+				};
+				for(i = 0; i < G.length; i++) {
+					g = G[i];
+					n = norm(g.text);
+					clash = false;
+					for(j = 0; j < finalChildren.length; j++) {
+						sid = finalChildren[j];
+						if(sid === g.id) { continue; }
+						sib = m[sid];
+						if(sib && norm(sib.text) === n) { clash = true; break; }
+					}
+					if(clash) {
+						errData = { 'chk' : 'move_node', 'pos' : finalPos[g.id], 'obj' : g.id, 'par' : TP.id, 'batch' : true };
+						return { 'error' : 'check', 'plugin' : 'unique', 'id' : 'unique_03', 'reason' : 'Child with name ' + g.text + ' already exists. Preventing: move_node', 'data' : JSON.stringify(errData) };
+					}
+				}
+			}
+
+			if(typesOn && $.vakata.is_function(this.get_rules)) {
+				rules = this.get_rules(TP);
+				if(rules) {
+					if(rules.max_children !== undefined && rules.max_children !== -1 && finalChildren.length > rules.max_children) {
+						errData = { 'chk' : 'move_node', 'pos' : finalPos[G[0].id], 'obj' : G[0].id, 'par' : TP.id, 'batch' : true, 'final_children' : finalChildren.length, 'max_children' : rules.max_children };
+						return { 'error' : 'check', 'plugin' : 'types', 'id' : 'types_01', 'reason' : 'max_children prevents function: move_node', 'data' : JSON.stringify(errData) };
+					}
+					for(i = 0; i < G.length; i++) {
+						g = G[i];
+						if(rules.valid_children !== undefined && rules.valid_children !== -1 && $.inArray((g.type || 'default'), rules.valid_children) === -1) {
+							errData = { 'chk' : 'move_node', 'pos' : finalPos[g.id], 'obj' : g.id, 'par' : TP.id, 'batch' : true };
+							return { 'error' : 'check', 'plugin' : 'types', 'id' : 'types_02', 'reason' : 'valid_children prevents function: move_node', 'data' : JSON.stringify(errData) };
+						}
+					}
+				}
+				for(i = 0; i < G.length; i++) {
+					g = G[i];
+					d = this._batch_subtree_height(g);
+					parNode = TP;
+					depth = d;
+					while(parNode) {
+						pr = this.get_rules(parNode);
+						if(pr && pr.max_depth !== undefined && pr.max_depth !== -1 && pr.max_depth < depth) {
+							errData = { 'chk' : 'move_node', 'pos' : finalPos[g.id], 'obj' : g.id, 'par' : parNode.id, 'batch' : true, 'depth' : depth, 'max_depth' : pr.max_depth };
+							return { 'error' : 'check', 'plugin' : 'types', 'id' : 'types_03', 'reason' : 'max_depth prevents function: move_node', 'data' : JSON.stringify(errData) };
+						}
+						parNode = parNode.parent ? m[parNode.parent] : null;
+						depth++;
+					}
+				}
+			}
+			return null;
+		},
+		/**
+		 * Longest root-to-leaf node count of a loaded subtree - the moved subtree
+		 * height used by the types `max_depth` rule.
+		 * @private
+		 */
+		_batch_subtree_height : function (node) {
+			var m = this._model.data,
+				height = 1;
+			(function walk(nid, depth) {
+				var n = m[nid], x;
+				if(!n) { return; }
+				if(depth > height) { height = depth; }
+				for(x = 0; x < n.children.length; x++) {
+					walk(n.children[x], depth + 1);
+				}
+			})(node.id, 1);
+			return height;
 		},
 		/**
 		 * copy a node to a new parent
