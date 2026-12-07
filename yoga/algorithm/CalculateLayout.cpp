@@ -24,6 +24,7 @@
 #include <yoga/algorithm/CalculateLayout.h>
 #include <yoga/algorithm/FlexDirection.h>
 #include <yoga/algorithm/FlexLine.h>
+#include <yoga/algorithm/GridLayout.h>
 #include <yoga/algorithm/PixelGrid.h>
 #include <yoga/algorithm/SizingMode.h>
 #include <yoga/algorithm/TrailingPosition.h>
@@ -2232,6 +2233,27 @@ static void calculateLayoutImpl(
       paddingAndBorderAxisColumn,
       ownerHeight,
       ownerWidth);
+
+  // Grid containers lay out their children on resolved column and row tracks
+  // rather than on flex lines.
+  if (node->style().display() == Display::Grid) {
+    calculateGridLayout(
+        node,
+        availableWidth,
+        availableHeight,
+        direction,
+        widthSizingMode,
+        heightSizingMode,
+        ownerWidth,
+        ownerHeight,
+        availableInnerWidth,
+        availableInnerHeight,
+        performLayout,
+        layoutMarkerData,
+        depth,
+        generationCount);
+    return;
+  }
 
   float availableInnerMainDim =
       isMainAxisRow ? availableInnerWidth : availableInnerHeight;

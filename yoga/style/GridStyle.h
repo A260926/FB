@@ -24,6 +24,12 @@ struct GridStyle {
   GridTrackList autoColumns{};
   GridTrackList autoRows{};
 
+  // Whether this grid's columns are a subgrid: it does not resolve its own
+  // column track sizes but shares the continuous column tracks (and column
+  // gaps) of its parent grid that its grid area spans, with local line
+  // numbering restarting at 1. Its rows are still its own.
+  bool subgridColumns{false};
+
   // Grid item properties
   GridLine columnStart{};
   GridLine columnEnd{};

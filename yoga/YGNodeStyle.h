@@ -243,4 +243,11 @@ YG_EXPORT void YGNodeStyleSetGridAutoRowMinMax(
     YGGridTrackType maxType,
     float maxValue);
 
+// Whether a grid container shares the column tracks of the parent grid it is
+// placed in (subgrid columns) instead of resolving its own. Defaults to false.
+YG_EXPORT void YGNodeStyleSetGridSubgridColumns(
+    YGNodeRef node,
+    bool subgridColumns);
+YG_EXPORT bool YGNodeStyleGetGridSubgridColumns(YGNodeConstRef node);
+
 YG_EXTERN_C_END

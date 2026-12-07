@@ -8,6 +8,8 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <vector>
 
 #include <yoga/YGMacros.h>
 #include <yoga/debug/AssertFatal.h>
@@ -19,6 +21,23 @@
 #include <yoga/numeric/FloatOptional.h>
 
 namespace facebook::yoga {
+
+// Column tracks a grid container resolved for one of its subgrid-columns
+// children, written to the child's layout results right before the child is
+// laid out. The child shares the spanned parent column tracks and gaps
+// instead of resolving its own. `generation` is the layout generation the
+// tracks were shared in; a value from an earlier layout is stale and ignored.
+struct InheritedGridColumns {
+  std::vector<float> sizes{};
+  float gap = 0.0f;
+  uint32_t generation = 0;
+
+  // Identity for change detection covers the shared geometry only; the
+  // generation is a validity stamp, refreshed on every share.
+  bool operator==(const InheritedGridColumns& other) const {
+    return sizes == other.sizes && gap == other.gap;
+  }
+};
 
 struct LayoutResults {
   // This value was chosen based on empirical data:
@@ -59,6 +78,11 @@ struct LayoutResults {
   std::array<CachedMeasurement, MaxCachedMeasurements> cachedMeasurements = {};
 
   CachedMeasurement cachedLayout{};
+
+  // Column tracks shared by the parent grid when this node lays out as a
+  // column subgrid. Transient input to the next layout of this node, so it is
+  // not part of `operator==`.
+  InheritedGridColumns inheritedGridColumns{};
 
   Direction direction() const {
     return direction_;

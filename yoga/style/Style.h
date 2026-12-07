@@ -302,6 +302,13 @@ class YG_EXPORT Style {
     grid_.ensure().rowEnd = value;
   }
 
+  bool gridSubgridColumns() const {
+    return grid_.get().subgridColumns;
+  }
+  void setGridSubgridColumns(bool value) {
+    grid_.ensure().subgridColumns = value;
+  }
+
   FloatOptional resolvedMinDimension(
       Direction direction,
       Dimension axis,

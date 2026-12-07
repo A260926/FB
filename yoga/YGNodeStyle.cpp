@@ -789,3 +789,14 @@ void YGNodeStyleSetGridAutoRowMinMax(
           styleSizeLengthFromTypeAndValue(maxType, maxValue)));
   resolveRef(node)->markDirtyAndPropagate();
 }
+
+// Grid Subgrid
+
+void YGNodeStyleSetGridSubgridColumns(YGNodeRef node, bool subgridColumns) {
+  updateStyle<&Style::gridSubgridColumns, &Style::setGridSubgridColumns>(
+      node, subgridColumns);
+}
+
+bool YGNodeStyleGetGridSubgridColumns(YGNodeConstRef node) {
+  return resolveRef(node)->style().gridSubgridColumns();
+}
