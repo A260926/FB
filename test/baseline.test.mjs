@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createForm } from '../src/index.ts';
+const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+const drain=()=>new Promise(resolve=>setImmediate(resolve));
+test('real cross-field validators feed field and form subscriptions',()=>{
+  const form=createForm({initialValues:{address:{country:'US',region:'CA',postcode:'94105'}},onSubmit:()=>{}});
+  let postcode; const formErrors=[];
+  const offForm=form.subscribe(s=>formErrors.push(s.errors),{errors:true});
+  const offCountry=form.registerField('address.country',()=>{},{value:true},{validateFields:['address.postcode']});
+  const offRegion=form.registerField('address.region',()=>{},{value:true},{validateFields:['address.postcode']});
+  const offPost=form.registerField('address.postcode',s=>postcode=s,{value:true,error:true,valid:true},{getValidator:()=> (value,values)=>values.address.country==='US'&&values.address.region==='CA'&&value==='94105'?undefined:'country-region-postcode mismatch'});
+  form.change('address.country','JP');
+  assert.equal(postcode.error,'country-region-postcode mismatch');assert.equal(postcode.valid,false);
+  assert.equal(form.getState().errors.address.postcode,postcode.error);
+  form.batch(()=>{form.change('address.country','US');form.change('address.region','CA');form.change('address.postcode','94105');});
+  assert.equal(postcode.error,undefined);assert.equal(form.getState().valid,true);
+  assert.ok(formErrors.some(e=>e.address?.postcode==='country-region-postcode mismatch'));
+  console.log('BASELINE_CROSS_FIELD_SUBSCRIPTIONS',JSON.stringify(form.getState().values));
+  offPost();offRegion();offCountry();offForm();
+});
+test('last field subscriber controls registration while values may survive',()=>{
+  const form=createForm({destroyOnUnregister:false,initialValues:{address:{region:'CA'}},onSubmit:()=>{}});
+  const one=form.registerField('address.region',()=>{},{value:true});
+  const two=form.registerField('address.region',()=>{},{value:true});
+  one();assert.deepEqual(form.getRegisteredFields(),['address.region']);
+  two();assert.deepEqual(form.getRegisteredFields(),[]);
+  assert.equal(form.getState().values.address.region,'CA');assert.equal(form.getFieldState('address.region'),undefined);
+  const three=form.registerField('address.region',()=>{},{value:true});
+  assert.equal(form.getFieldState('address.region').value,'CA');
+  console.log('BASELINE_DYNAMIC_REGISTRATION',form.getRegisteredFields().length,form.getState().values.address.region);
+  three();
+});
+test('async field validation gates the actual submit path',async()=>{
+  const jobs=new Map();const calls=[];let field;
+  const form=createForm({initialValues:{code:''},onSubmit:values=>{calls.push(structuredClone(values));}});
+  const off=form.registerField('code',s=>field=s,{validating:true,error:true,value:true},{getValidator:()=>value=>{if(!value)return undefined;const job=deferred();jobs.set(value,job);return job.promise;}});
+  form.change('code','bad');assert.equal(field.validating,true);assert.equal(calls.length,0);
+  jobs.get('bad').resolve('reserved');await jobs.get('bad').promise;await drain();
+  assert.equal(form.getFieldState('code').error,'reserved');assert.equal(form.getState().valid,false);
+  await form.submit();assert.equal(calls.length,0);
+  form.change('code','good');const submitted=form.submit();assert.equal(calls.length,0);
+  jobs.get('good').resolve(undefined);await submitted;
+  assert.deepEqual(calls,[{code:'good'}]);assert.equal(form.getState().validating,false);
+  assert.equal(form.getFieldState('code').error,undefined);assert.equal(form.getState().submitSucceeded,true);
+  console.log('BASELINE_ASYNC_SUBMIT',JSON.stringify(calls));
+  off();
+});
+test('batch observers see final values and reset uses the production path',()=>{
+  const form=createForm({initialValues:{address:{country:'US',postcode:'94105'}},onSubmit:()=>{}});
+  const views=[];const off=form.subscribe(s=>views.push(structuredClone(s.values)),{values:true});
+  views.length=0;
+  form.batch(()=>{form.change('address.country','JP');form.batch(()=>form.change('address.postcode','1000001'));});
+  assert.deepEqual(views,[{address:{country:'JP',postcode:'1000001'}}]);
+  form.reset();assert.deepEqual(form.getState().values,{address:{country:'US',postcode:'94105'}});
+  console.log('BASELINE_BATCH_RESET',views.length,JSON.stringify(form.getState().values));
+  off();
+});
