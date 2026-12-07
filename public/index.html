@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>合成交通票价解释台 · 票组合与封顶核对</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark" aria-hidden="true">票</div>
+      <div>
+        <h1>合成交通票价解释台</h1>
+        <p class="sub">核对“这几次乘车为何这样计价” · 票制完全虚构 · 金额以整数分表示 · 不接支付 / 售票 / 路线规划</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <label class="field-label" for="recordSelect">核对记录
+        <select id="recordSelect" aria-label="选择核对记录"></select>
+      </label>
+      <button id="newRecordBtn" class="btn btn-primary" type="button">＋ 用 fixture 新建记录</button>
+      <button id="reloadBtn" class="btn btn-ghost" type="button">刷新</button>
+    </div>
+  </header>
+
+  <nav class="modebar" aria-label="版本与视图">
+    <div class="version-chips" id="versionChips"></div>
+    <div class="mode-switch" role="tablist">
+      <button type="button" class="btn mode-btn" data-mode="view" role="tab">版本解释</button>
+      <button type="button" class="btn mode-btn" data-mode="edit" role="tab">增删 / 更正乘次</button>
+      <button type="button" class="btn mode-btn" data-mode="compare" role="tab">并排对比两版</button>
+    </div>
+  </nav>
+
+  <main id="main" class="main" aria-live="polite"></main>
+
+  <footer class="footer">
+    <span>核心算法 <code>src/core.mjs</code>（穷举合法连续票组合 + 稳定平局）</span>
+    <span>服务 <code>server.mjs</code> · 版本与解释保存在 <code>data/store.json</code></span>
+    <span>服务日分界：每天 04:00（按输入 <code>serviceDayStartMinute</code> 计算，不调用时区）</span>
+  </footer>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
