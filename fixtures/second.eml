@@ -1,0 +1,8 @@
+From: reader@example.invalid
+To: author@example.invalid
+Subject: follow-up
+
+The following is message content, not an IMAP command:
+A99 NOOP
+{4+}
+DONE
