@@ -1,1 +1,61 @@
-<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><title>织造草图反向设计台</title><main><h1>织造草图反向设计台</h1><pre id="project"></pre><p>只读输入起点，编辑功能尚未实现。</p></main><script type="module" src="/app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>织造草图反向设计台</title>
+<link rel="stylesheet" href="/styles.css">
+<main>
+  <header>
+    <h1>织造草图反向设计台</h1>
+    <div class="toolbar">
+      <button id="btn-solve" type="button">求解最小改动候选</button>
+      <button id="btn-apply" type="button" disabled>应用候选</button>
+      <button id="btn-cancel" type="button" disabled>取消预览</button>
+      <button id="btn-lock-mode" type="button" aria-pressed="false">锁定模式：关</button>
+      <button id="btn-export" type="button">导出 JSON</button>
+      <button id="btn-import" type="button">导入 JSON</button>
+      <input id="file-import" type="file" accept="application/json,.json" hidden>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden" role="status"></div>
+
+  <section class="workspace">
+    <section class="panel" id="panel-threading">
+      <h2>穿综（每根经线的综框）</h2>
+      <p class="hint">点按或 ↑↓/数字键改综框；列号即经线编号，与成布列对齐。</p>
+      <div id="grid-threading" class="grid threading-grid"></div>
+    </section>
+
+    <section class="panel" id="panel-tieup">
+      <h2>踏盘矩阵 tieup[treadle][shaft]</h2>
+      <p class="hint">点按翻转 0/1，Shift+点击 / 右键 / L 键切换锁定；锁定格不可改。</p>
+      <div id="grid-tieup" class="grid tieup-grid"></div>
+    </section>
+
+    <section class="panel" id="panel-treadling">
+      <h2>逐纬踏板 treadling[pick]</h2>
+      <p class="hint">点按或 ↑↓/数字键改踏板；Shift+点击 / 右键 / L 键锁定该纬次。</p>
+      <div id="grid-treadling" class="grid treadling-grid"></div>
+    </section>
+
+    <section class="panel wide" id="panel-cloth">
+      <h2>实际成布（计算所得，非图片）</h2>
+      <p class="hint">点选一格查看它由哪根经线、综框与本纬踏板共同决定；方向键移动选区。</p>
+      <div class="dual">
+        <div>
+          <h3>目标层（1 经在上 / 0 纬在上 / 空 不约束）</h3>
+          <div id="grid-target" class="grid cloth-grid"></div>
+        </div>
+        <div>
+          <h3>实际成布 cloth[pick][warp]</h3>
+          <div id="grid-cloth" class="grid cloth-grid"></div>
+        </div>
+      </div>
+      <div id="explanation" class="explanation">未选中成布格。</div>
+      <div id="legend" class="legend"></div>
+    </section>
+  </section>
+</main>
+<script type="module" src="/app.js"></script>
+</html>

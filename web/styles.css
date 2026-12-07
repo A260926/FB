@@ -1,0 +1,148 @@
+:root {
+  --bg: #f4f1ea;
+  --panel: #fffdf7;
+  --ink: #24211c;
+  --muted: #6f675c;
+  --line: #d8d0c2;
+  --warp: #b5562e;   /* 经在上 */
+  --weft: #2f6f8f;   /* 纬在上 */
+  --accent: #8a5a16;
+  --lock: #e0a92b;
+  --bad: #a32d2d;
+  --preview: #2e7d4f;
+  --cell: 30px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 48px; }
+
+h1 { font-size: 22px; margin: 8px 0; }
+h2 { font-size: 15px; margin: 0 0 6px; }
+h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+
+button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: default; }
+button[aria-pressed="true"] {
+  background: var(--lock);
+  border-color: var(--accent);
+  color: #2a2010;
+}
+
+.banner {
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  white-space: pre-wrap;
+}
+.banner.info { border-color: var(--preview); }
+.banner.error { border-color: var(--bad); color: var(--bad); }
+.hidden { display: none; }
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr);
+  gap: 14px;
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+.panel.wide { grid-column: 1 / -1; }
+.hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+
+.grid {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+}
+.threading-grid { grid-auto-flow: column; grid-template-rows: repeat(var(--shafts), var(--cell)); }
+.tieup-grid { grid-template-columns: repeat(var(--shafts), var(--cell)); }
+.treadling-grid { grid-auto-flow: column; grid-template-rows: repeat(var(--treadles), var(--cell)); }
+.cloth-grid { grid-template-columns: repeat(var(--warps), var(--cell)); }
+.dual { display: flex; flex-wrap: wrap; gap: 24px; }
+
+.cell {
+  width: var(--cell);
+  height: var(--cell);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #efe9dd;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  padding: 0;
+  color: var(--ink);
+}
+.cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.cell.warp-up { background: var(--warp); color: #fff7ef; border-color: #7d3a1d; }
+.cell.weft-up { background: var(--weft); color: #eef7fb; border-color: #1d4a61; }
+.cell.choice-on { background: var(--accent); color: #fff8ea; border-color: #5c3c0e; }
+.cell.target-null {
+  background: repeating-linear-gradient(45deg, #e7e0d3, #e7e0d3 5px, #ddd4c4 5px, #ddd4c4 10px);
+  color: var(--muted);
+}
+.cell.locked::after {
+  content: "🔒";
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  font-size: 11px;
+}
+.cell.locked { border-color: var(--lock); }
+.cell.selected { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 2; }
+.cell.dimmed { opacity: 0.55; }
+
+.explanation {
+  margin-top: 12px;
+  padding: 10px;
+  background: #f6f0e3;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 2.5em;
+}
+.legend { margin-top: 8px; color: var(--muted); font-size: 12px; display: flex; gap: 16px; flex-wrap: wrap; }
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 12px; height: 12px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  border: 1px solid var(--line);
+}
+.legend .lg-warp::before { background: var(--warp); }
+.legend .lg-weft::before { background: var(--weft); }
+.legend .lg-null::before {
+  background: repeating-linear-gradient(45deg, #e7e0d3, #e7e0d3 3px, #ddd4c4 3px, #ddd4c4 6px);
+}
+
+.previewing .grid { outline: 2px dashed var(--preview); outline-offset: 4px; border-radius: 6px; }

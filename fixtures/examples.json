@@ -1,0 +1,166 @@
+{
+  "comment": "交互样例集：每个场景自带完整 project、请求 target/locks 与期望结果，供人工复查与 TestExampleScenarios 自动验证。null 表示该成布格不约束。",
+  "scenarios": [
+    {
+      "name": "lock-feasible",
+      "description": "锁定后仍可实现：锁住 tieup[0][0]=1 与纬次 2 的踏板 0，README 最小改动样例依然成立。",
+      "project": {
+        "id": "loom-demo", "format": 1, "shafts": 2, "treadles": 2,
+        "threading": [0, 1, 0, 1],
+        "tieup": [[1, 0], [0, 1]],
+        "treadling": [0, 1, 0, 1],
+        "target": [
+          [1, 1, 1, 1],
+          [0, 1, 0, 1],
+          [1, 1, 1, 1],
+          [0, 1, 0, 1]
+        ],
+        "locks": { "tieup": [], "treadling": [] }
+      },
+      "request": {
+        "target": [
+          [1, 1, 1, 1],
+          [0, 1, 0, 1],
+          [1, 1, 1, 1],
+          [0, 1, 0, 1]
+        ],
+        "locks": {
+          "tieup": [{ "treadle": 0, "shaft": 0, "value": 1 }],
+          "treadling": [{ "pick": 2, "treadle": 0 }]
+        }
+      },
+      "expect": {
+        "feasible": true,
+        "cost": 1,
+        "proposal": { "tieup": [[1, 1], [0, 1]], "treadling": [0, 1, 0, 1] }
+      }
+    },
+    {
+      "name": "locked-infeasible",
+      "description": "锁定导致无解：两个踏板都被锁成不提升综框 0，但目标第 0 纬要求综框 0 的经线在上。",
+      "project": {
+        "id": "loom-demo", "format": 1, "shafts": 2, "treadles": 2,
+        "threading": [0, 1, 0, 1],
+        "tieup": [[1, 0], [0, 1]],
+        "treadling": [0, 1, 0, 1],
+        "target": [
+          [null, null, null, null],
+          [null, null, null, null],
+          [null, null, null, null],
+          [null, null, null, null]
+        ],
+        "locks": { "tieup": [], "treadling": [] }
+      },
+      "request": {
+        "target": [
+          [1, 1, 1, 1],
+          [null, null, null, null],
+          [null, null, null, null],
+          [null, null, null, null]
+        ],
+        "locks": {
+          "tieup": [
+            { "treadle": 0, "shaft": 0, "value": 0 },
+            { "treadle": 1, "shaft": 0, "value": 0 }
+          ],
+          "treadling": []
+        }
+      },
+      "expect": {
+        "feasible": false,
+        "reasonContains": "no treadle raises shaft 0",
+        "contradictionRows": [0]
+      }
+    },
+    {
+      "name": "equal-cost-tie",
+      "description": "两个同代价候选：1 综框 3 踏板，原踏板被锁为经在上，踏板 1、2 都能给出纬在上，代价同为 1，按字典序取踏板 1。",
+      "project": {
+        "id": "tie", "format": 1, "shafts": 1, "treadles": 3,
+        "threading": [0],
+        "tieup": [[1], [0], [0]],
+        "treadling": [0],
+        "target": [[0]],
+        "locks": { "tieup": [], "treadling": [] }
+      },
+      "request": {
+        "target": [[0]],
+        "locks": {
+          "tieup": [{ "treadle": 0, "shaft": 0, "value": 1 }],
+          "treadling": []
+        }
+      },
+      "expect": {
+        "feasible": true,
+        "cost": 1,
+        "proposal": { "tieup": [[1], [0], [0]], "treadling": [1] }
+      }
+    },
+    {
+      "name": "same-shaft-contradiction",
+      "description": "同综框矛盾：经线 0 与 2 同属综框 0，目标第 0 纬却要求一个经在上、一个纬在上。",
+      "project": {
+        "id": "loom-demo", "format": 1, "shafts": 2, "treadles": 2,
+        "threading": [0, 1, 0, 1],
+        "tieup": [[1, 0], [0, 1]],
+        "treadling": [0, 1, 0, 1],
+        "target": [
+          [null, null, null, null],
+          [null, null, null, null],
+          [null, null, null, null],
+          [null, null, null, null]
+        ],
+        "locks": { "tieup": [], "treadling": [] }
+      },
+      "request": {
+        "target": [
+          [1, 0, 0, 0],
+          [null, null, null, null],
+          [null, null, null, null],
+          [null, null, null, null]
+        ],
+        "locks": { "tieup": [], "treadling": [] }
+      },
+      "expect": {
+        "feasible": false,
+        "reasonContains": "share shaft 0 but demand opposite bits",
+        "contradictionRows": [0]
+      }
+    },
+    {
+      "name": "non-rectangular",
+      "description": "非方形尺寸：5 经线 x 3 纬次、2 综框 3 踏板，含 null 目标与两类锁定，候选必须满足全部非 null 格。",
+      "project": {
+        "id": "rect", "format": 1, "shafts": 2, "treadles": 3,
+        "threading": [0, 1, 0, 1, 0],
+        "tieup": [[1, 0], [0, 1], [1, 1]],
+        "treadling": [0, 2, 1],
+        "target": [
+          [1, null, 1, null, null],
+          [null, 1, null, 1, 1],
+          [0, 1, null, null, 0]
+        ],
+        "locks": { "tieup": [], "treadling": [] }
+      },
+      "request": {
+        "target": [
+          [1, null, 1, null, null],
+          [null, 1, null, 1, 1],
+          [0, 1, null, null, 0]
+        ],
+        "locks": {
+          "tieup": [{ "treadle": 2, "shaft": 0, "value": 1 }],
+          "treadling": [{ "pick": 1, "treadle": 2 }]
+        }
+      },
+      "expect": {
+        "feasible": true,
+        "cloth": [
+          [1, 0, 1, 0, 1],
+          [1, 1, 1, 1, 1],
+          [0, 1, 0, 1, 0]
+        ]
+      }
+    }
+  ]
+}
