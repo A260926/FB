@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+import wmrPlugin,{getWmrClient} from '../packages/wmr/src/plugins/wmr/plugin.js';
+const runtime=await getWmrClient();
+assert.equal(runtime,await fs.readFile(new URL('../packages/wmr/src/plugins/wmr/client.js',import.meta.url),'utf8'));
+const sockets=[];const events=[];const imports=[];
+class Socket {OPEN=1;readyState=1;listeners={}; constructor(){sockets.push(this)} addEventListener(k,v){this.listeners[k]=v} send(data){events.push(['send',JSON.parse(data)])}}
+const context=vm.createContext({WebSocket:Socket,URL,location:{origin:'http://app.test',pathname:'/',reload(){throw Error('unexpected reload')}},navigator:{},console,setTimeout,clearTimeout});
+let seq=0;
+const module=new vm.SourceTextModule(runtime,{context,identifier:'wmr',importModuleDynamically:async id=>{imports.push(id);let m=new vm.SyntheticModule(['version'],function(){this.setExport('version',++seq)},{context});await m.link(()=>{});await m.evaluate();return m;}});
+await module.link(()=>{});await module.evaluate();
+const plugin=wmrPlugin({hot:true});const transformed=plugin.transform('\nexport const value=7;','/app/view.js');assert.ok(transformed.code.includes('createHotContext'));
+const app=new vm.SourceTextModule(transformed.code,{context,initializeImportMeta(meta){meta.url='http://app.test/view.js'}});
+await app.link(spec=>{assert.equal(spec,'wmr');return module});await app.evaluate();assert.equal(app.namespace.value,7);
+const api=module.namespace;const hot=api.createHotContext('http://app.test/view.js');let done;const gate=new Promise(r=>done=r);
+hot.accept(async({module:m})=>{assert.equal(m.version,1);events.push('accept-start');await gate;events.push('accept-done')});hot.dispose(()=>events.push('dispose'));
+sockets[0].listeners.message({data:JSON.stringify({type:'update',changes:['/view.js']})});
+for(let i=0;i<20&&!events.includes('dispose');i++) await new Promise(r=>setTimeout(r,0));
+assert.equal(imports.length,1);assert.ok(imports[0].startsWith('http://app.test/view.js?t='));assert.ok(events.includes('accept-start'));assert.ok(events.includes('dispose'));assert.ok(!events.includes('accept-done'));
+console.log('BASELINE plugin transform and browser HMR import/accept/dispose PASS');
+console.log('GAP dispose occurs before asynchronous accept settles');
+assert.equal(plugin.transform('\nexport const value=7;','/app/view.js?view=compact'),undefined);
+console.log('GAP query-qualified transform is skipped');
+done();await new Promise(r=>setTimeout(r,0));assert.ok(events.includes('accept-done'));
