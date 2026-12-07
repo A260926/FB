@@ -595,6 +595,27 @@ void nvgFontFace(NVGcontext* ctx, const char* font);
 // Draws text string at specified location. If end is specified only the sub-string up to the end is drawn.
 float nvgText(NVGcontext* ctx, float x, float y, const char* string, const char* end);
 
+// Appends the real vector outlines of a single line of UTF-8 text to the
+// current path. The glyph contours come from the loaded TrueType outlines
+// (including cubic/quadratic curves and their hole contours); no glyph
+// bitmap atlas is created, uploaded or drawn by this call.
+//
+// Layout (font size, letter spacing, kerning, font fallback and horizontal /
+// vertical alignment) is identical to nvgText() and is computed in local
+// text coordinates; the outline points are then submitted through the normal
+// path command stream, so the current transform (scale, skew, rotation,
+// reflection) is applied exactly as for nvgMoveTo()/nvgBezierTo() etc.
+// Existing sub-paths in the current path are kept; call nvgFill() and/or
+// nvgStroke() afterwards to render the appended outlines.
+//
+// Returns the local X coordinate where the laid out line ends, i.e. the same
+// advance cursor nvgText() returns for identical settings (within the layout
+// rounding). If end is NULL the whole NUL-terminated string is processed,
+// otherwise only [string, end) is handled. Spaces advance the pen but produce
+// no contour. This entry ignores nvgFontBlur() and does not change the saved
+// text/font state.
+float nvgTextPath(NVGcontext* ctx, float x, float y, const char* string, const char* end);
+
 // Draws multi-line text string at specified location wrapped at the specified width. If end is specified only the sub-string up to the end is drawn.
 // White space is stripped at the beginning of the rows, the text is split at word boundaries or when new-line characters are encountered.
 // Words longer than the max width are slit at nearest character (i.e. no hyphenation).

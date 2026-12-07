@@ -59,6 +59,92 @@ nvgFillColor(vg, nvgRGBA(255,192,0,255));
 nvgFill(vg);
 ```
 
+## Vector text outlines: nvgTextPath
+
+`nvgText()` draws text as cached glyph texture quadrilaterals, so a glyph's
+holes and curved edges cannot be used as path geometry. `nvgTextPath()` appends
+the **real TrueType glyph outlines** of one single line of UTF-8 text to the
+current path instead:
+
+``` C
+float nvgTextPath(NVGcontext* ctx, float x, float y, const char* string, const char* end);
+```
+
+Each glyph contour (outer shapes and counters, including quadratic/cubic
+curves and their control points) is converted into ordinary NanoVG path
+commands (`nvgMoveTo` / `nvgLineTo` / `nvgQuadTo` / `nvgBezierTo` /
+`nvgClosePath`); counters nested inside an outer contour are emitted with
+`nvgPathWinding(vg, NVG_HOLE)`. The curves then go through the same adaptive
+subdivision chain as every other path when `nvgFill()` / `nvgStroke()` is
+called, so the result is genuine vector geometry -- never a bitmap border, a
+pixel grid or a handful of fixed straight segments. The intended use is to
+compose the line and icons in one path and fill it with a gradient before
+stroking the real outlines:
+
+``` C
+nvgBeginPath(vg);
+nvgRect(vg, 40, 40, 120, 80);          // existing icon/sub-path is kept
+nvgTextPath(vg, 60, 110, "B O", NULL); // append glyph outlines
+NVGpaint grad = nvgLinearGradient(vg, 60, 70, 60, 120,
+                                  nvgRGBA(255, 40, 40, 255),
+                                  nvgRGBA(30, 60, 255, 255));
+nvgFillPaint(vg, grad);
+nvgFill(vg);                            // gradient fill over outlines + icon
+nvgStrokeColor(vg, nvgRGBA(0, 0, 0, 255));
+nvgStrokeWidth(vg, 2.0f);
+nvgStroke(vg);                          // stroke along the real glyph edges
+```
+
+### Coordinate and layout conventions
+
+- `(x, y)` use exactly the same local text origin and alignment rules as
+  `nvgText()`: the current font face, font size, letter spacing, kerning and
+  fallback fonts apply, and the horizontal (`LEFT`/`CENTER`/`RIGHT`) and
+  vertical (`TOP`/`MIDDLE`/`BOTTOM`/`BASELINE`) align flags are honored.
+- Layout is computed in **local text coordinates** first. The returned float is
+  the local X cursor where the laid-out line ends -- the same advance
+  `nvgText()` returns for identical settings; at unit transform and
+  device-pixel-ratio 1 the two results agree within 0.01 local units (they use
+  the same text iterator). The outline vertices themselves are **not**
+  pixel-snapped.
+- The outline points are submitted as path commands in local space, and the
+  current transformation matrix is applied when those commands are appended,
+  exactly as for `nvgMoveTo()`/`nvgBezierTo()`. Non-uniform scaling, skewing,
+  rotation and reflection therefore transform the outlines (including curve
+  controls and hole relationships) and still fill/stroke correctly. The
+  device pixel ratio only affects curve tessellation tolerance and the AA
+  fringe, not the local outline coordinates.
+- If `end` is `NULL`, the NUL-terminated `string` is processed to its end;
+  otherwise only the byte range `[string, end)` is handled (pass a UTF-8
+  character boundary for well-formed text). Spaces advance the pen but emit
+  no contour; a codepoint with no glyph in the base font or any configured
+  fallback appends nothing.
+- Scope is the fonts understood by the bundled `stb_truetype` parser and
+  left-to-right single-line text; no complex text shaping is performed.
+
+### Path and state conventions
+
+- `nvgTextPath()` never calls `nvgBeginPath()` and never clears the path: all
+  sub-paths already defined in the current path are preserved, and the glyph
+  contours are appended after them. It also does not fill or stroke -- the
+  caller invokes `nvgFill()` and/or `nvgStroke()` afterwards.
+- It does not modify the saved text/font state (`nvgFontSize`,
+  `nvgTextLetterSpacing`, `nvgTextAlign`, `nvgFontFaceId`, ...). It ignores
+  `nvgFontBlur()` for the outlines.
+- Appending outlines does not create glyph-atlas rectangles, rasterize glyph
+  bitmaps, upload textures or draw triangles. It is safe to interleave
+  `nvgTextPath()` with `nvgText()`: bitmap text still renders normally and
+  reuses the cached atlas glyphs, while vector outlines never touch the
+  texture path. (The context's initial font-atlas texture created by
+  `nvgCreateInternal()` is unrelated.)
+
+The behavior is exercised by `task_support/text_path_test.c` (built and run
+through `sh task_support/check.sh target`), which records the actual fill and
+stroke geometry through the render callbacks and checks B/O inner/outer
+contours and hole winding numbers, the position after a space, UTF-8 `end`
+cutoff, the NotoEmoji `U+1F600` fallback outline, combined sub-paths, two
+appends, transforms and DPRs, interleaved bitmap text and texture events.
+
 ## Rendering is wrong, what to do?
 
 - make sure you have created NanoVG context using one of the `nvgCreatexxx()` calls

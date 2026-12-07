@@ -2539,6 +2539,247 @@ float nvgText(NVGcontext* ctx, float x, float y, const char* string, const char*
 	return iter.nextx / scale;
 }
 
+// --- Vector text outlines (nvgTextPath) -----------------------------------
+//
+// nvgText() submits rasterized glyph quads from the font atlas. nvgTextPath()
+// instead walks the same FONS text iterator (so size, letter spacing,
+// kerning, fallback fonts and alignment are laid out by the existing single
+// line rules) and appends the real stb_truetype contour vertices to the
+// current NanoVG path. Quadratic outlines go through nvgQuadTo() (which turns
+// them into cubic beziers) and cubic outlines through nvgBezierTo(); the
+// existing curve subdivision chain handles flattening at fill/stroke time.
+// No atlas rect is allocated, no glyph bitmap is rasterized and no texture
+// event is produced by this entry.
+
+typedef struct NVGtextContour {
+	int first;			// Index of the STBTT_vmove vertex in the shape array.
+	int count;			// Number of shape vertices belonging to this contour.
+	float area;			// Signed shoelace area of the mapped endpoint polygon.
+	int hole;			// Set when the contour is a counter nested in an outer contour.
+} NVGtextContour;
+
+static FONSfont* nvg__textPathResolveFont(FONScontext* fs, FONSfont* base,
+										   unsigned int codepoint, int* glyphIndex)
+{
+	int g = fons__tt_getGlyphIndex(&base->font, codepoint);
+	if (g != 0) {
+		*glyphIndex = g;
+		return base;
+	}
+	// Mirror fons__getGlyph() fallback resolution.
+	for (int i = 0; i < base->nfallbacks; ++i) {
+		FONSfont* fallback = fs->fonts[base->fallbacks[i]];
+		int fg = fons__tt_getGlyphIndex(&fallback->font, codepoint);
+		if (fg != 0) {
+			*glyphIndex = fg;
+			return fallback;
+		}
+	}
+	*glyphIndex = 0;
+	return base;
+}
+
+static float nvg__textPathPolyArea(const float* xs, const float* ys, int n)
+{
+	float area = 0.0f;
+	int i;
+	for (i = 0; i < n; ++i) {
+		int j = (i + 1) % n;
+		area += xs[i]*ys[j] - ys[i]*xs[j];
+	}
+	return area * 0.5f;
+}
+
+static int nvg__textPathPointInPoly(float px, float py,
+									const float* xs, const float* ys, int n)
+{
+	int inside = 0;
+	int i, j;
+	for (i = 0, j = n - 1; i < n; j = i++) {
+		float xi = xs[i], yi = ys[i];
+		float xj = xs[j], yj = ys[j];
+		if (((yi > py) != (yj > py)) &&
+			(px < (xj - xi) * (py - yi) / (yj - yi) + xi))
+			inside = !inside;
+	}
+	return inside;
+}
+
+float nvgTextPath(NVGcontext* ctx, float x, float y, const char* string, const char* end)
+{
+	NVGstate* state = nvg__getState(ctx);
+	FONStextIter iter;
+	FONSquad q;
+	FONSfont* baseFont;
+	float scale;
+	float invScale;
+	float originX, originY;
+	float localScale;
+	int ncontours = 0, ccap = 0, i, j;
+	NVGtextContour* contours = NULL;
+	float* mx = NULL;
+	float* my = NULL;
+
+	if (end == NULL)
+		end = string + strlen(string);
+
+	if (state->fontId == FONS_INVALID)
+		return x;
+
+	// Same layout scale and FONS state setup as nvgText(). The transform
+	// scale only reconciles the iterator's working resolution with local
+	// user coordinates; the outline geometry is mapped back to local space
+	// and the current transform is applied once by the command stream.
+	scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	if (scale <= 0.0f)
+		scale = 1.0f;
+	invScale = 1.0f / scale;
+
+	fonsSetSize(ctx->fs, state->fontSize*scale);
+	fonsSetSpacing(ctx->fs, state->letterSpacing*scale);
+	// Vector outlines have no blur effect; this entry deliberately ignores
+	// the saved font blur instead of baking it into the contours.
+	fonsSetBlur(ctx->fs, 0.0f);
+	fonsSetAlign(ctx->fs, state->textAlign);
+	fonsSetFont(ctx->fs, state->fontId);
+
+	baseFont = ctx->fs->fonts[state->fontId];
+
+	fonsTextIterInit(ctx->fs, &iter, x*scale, y*scale, string, end,
+					 FONS_GLYPH_BITMAP_OPTIONAL);
+
+	while (fonsTextIterNext(ctx->fs, &iter, &q)) {
+		FONSfont* rf;
+		stbtt_vertex* verts = NULL;
+		int nv, gi = 0;
+
+		// The iterator only exposes the base font; resolve the actual font
+		// that covers the codepoint (including fallback) for the outline.
+		rf = nvg__textPathResolveFont(ctx->fs, baseFont, iter.codepoint, &gi);
+		if (rf == NULL || gi <= 0)
+			continue;
+
+		nv = stbtt_GetGlyphShape(&rf->font.font, gi, &verts);
+		if (nv <= 0 || verts == NULL)
+			continue;
+
+		// Pen origin in local coordinates: iter.originX/Y are in the
+		// iterator's scaled space and already include kerning/spacing and
+		// alignment. Font outline coordinates are unscaled font units with
+		// Y pointing up; NanoVG local space has Y pointing down.
+		originX = iter.originX * invScale;
+		originY = iter.originY * invScale;
+		localScale = stbtt_ScaleForMappingEmToPixels(&rf->font.font, state->fontSize);
+
+		mx = (float*)malloc((size_t)nv * sizeof(float));
+		my = (float*)malloc((size_t)nv * sizeof(float));
+		if (mx == NULL || my == NULL) {
+			free(mx); free(my);
+			stbtt_FreeShape(&rf->font.font, verts);
+			break;
+		}
+		for (i = 0; i < nv; ++i) {
+			mx[i] = originX + verts[i].x * localScale;
+			my[i] = originY - verts[i].y * localScale;
+		}
+
+		// Split the shape stream into contours (each starts with a move).
+		ncontours = 0;
+		for (i = 0; i < nv; ++i) {
+			if (verts[i].type != STBTT_vmove)
+				continue;
+			if (ncontours >= ccap) {
+				int ncap = ccap == 0 ? 8 : ccap * 2;
+				NVGtextContour* nc = (NVGtextContour*)realloc(contours, (size_t)ncap * sizeof(NVGtextContour));
+				if (nc == NULL) { ncontours = 0; goto done_glyph; }
+				contours = nc;
+				ccap = ncap;
+			}
+			{
+				NVGtextContour* c = &contours[ncontours++];
+				int end = i + 1;
+				c->first = i;
+				while (end < nv && verts[end].type != STBTT_vmove)
+					end++;
+				c->count = end - i;
+				c->hole = 0;
+				c->area = nvg__textPathPolyArea(&mx[i], &my[i], c->count);
+			}
+		}
+
+		// Identify counters: if most of a contour's own vertices lie inside
+		// another contour and its winding is opposite to that containing
+		// contour, it is a hole. Testing the contour's vertices (rather than
+		// its bbox center) keeps ring outers such as O from being classified
+		// as holes of their own counters. Separate solid contours (e.g. an
+		// acute accent or emoji features) are never nested and stay ordinary
+		// sub-paths.
+		for (i = 0; i < ncontours; ++i) {
+			NVGtextContour* c = &contours[i];
+			for (j = 0; j < ncontours; ++j) {
+				NVGtextContour* d = &contours[j];
+				int inside = 0;
+				int ck;
+				if (i == j)
+					continue;
+				for (ck = c->first; ck < c->first + c->count; ++ck) {
+					if (nvg__textPathPointInPoly(mx[ck], my[ck],
+												 &mx[d->first], &my[d->first], d->count))
+						inside++;
+				}
+				if (inside * 2 >= c->count) {
+					c->hole = (c->area * d->area < 0.0f);
+					break;
+				}
+			}
+		}
+
+		// Append every contour to the current path. Coordinates are in local
+		// text space; nvg__appendCommands() applies the current transform.
+		for (i = 0; i < ncontours; ++i) {
+			NVGtextContour* c = &contours[i];
+			int m = c->first;
+			int end = m + c->count;
+			nvgMoveTo(ctx, mx[m], my[m]);
+			for (j = m + 1; j < end; ++j) {
+				stbtt_vertex* v = &verts[j];
+				float ex = mx[j];
+				float ey = my[j];
+				if (v->type == STBTT_vline) {
+					nvgLineTo(ctx, ex, ey);
+				} else if (v->type == STBTT_vcurve) {
+					float ccx = originX + v->cx * localScale;
+					float ccy = originY - v->cy * localScale;
+					nvgQuadTo(ctx, ccx, ccy, ex, ey);
+				} else if (v->type == STBTT_vcubic) {
+					float c1x = originX + v->cx  * localScale;
+					float c1y = originY - v->cy  * localScale;
+					float c2x = originX + v->cx1 * localScale;
+					float c2y = originY - v->cy1 * localScale;
+					nvgBezierTo(ctx, c1x, c1y, c2x, c2y, ex, ey);
+				} else {
+					nvgLineTo(ctx, ex, ey);
+				}
+			}
+			nvgClosePath(ctx);
+			if (c->hole)
+				nvgPathWinding(ctx, NVG_HOLE);
+		}
+
+	done_glyph:
+		free(mx);
+		free(my);
+		mx = NULL;
+		my = NULL;
+		stbtt_FreeShape(&rf->font.font, verts);
+	}
+
+	free(contours);
+
+	// Same cursor nvgText() returns for the identical layout configuration.
+	return iter.nextx / scale;
+}
+
 void nvgTextBox(NVGcontext* ctx, float x, float y, float breakRowWidth, const char* string, const char* end)
 {
 	NVGstate* state = nvg__getState(ctx);
