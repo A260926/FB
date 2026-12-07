@@ -105,6 +105,22 @@ inherit(TapRecognizer, Recognizer, {
         clearTimeout(this._timer);
     },
 
+    /**
+     * Suspend support: clear every pending tap/double-tap timer and discard
+     * the multi-tap history (previous time, center and count). The next contact
+     * group therefore starts its own counting and timing instead of chaining
+     * onto taps that happened before the manager was suspended.
+     */
+    abort: function() {
+        this.reset();
+        this._timer = null;
+        this._input = null;
+        this.pTime = false;
+        this.pCenter = false;
+        this.count = 0;
+        this.state = STATE_POSSIBLE;
+    },
+
     emit: function() {
         if (this.state == STATE_RECOGNIZED) {
             this._input.tapCount = this.count;

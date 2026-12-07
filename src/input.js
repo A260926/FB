@@ -136,6 +136,13 @@ function inputHandler(manager, eventType, input) {
     // like 'touchstart, mouseup, pointerdown'
     input.eventType = eventType;
 
+    // Keep the suspend/contact-isolation group current even while recognition
+    // is paused: ends and cancels of contacts on the input target must be
+    // tracked so the group can drain and a fresh contact can start again.
+    if (manager.noteIsolationInput) {
+        manager.noteIsolationInput(eventType, input);
+    }
+
     // compute scale, rotation etc
     computeInputData(manager, input);
 

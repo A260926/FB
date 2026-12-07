@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Hammer Manager suspend / resume 手势弹窗演示</title>
+<style>
+  :root {
+    --bg: #0f1220;
+    --panel: #1b2033;
+    --panel-2: #232a44;
+    --ink: #eef1ff;
+    --muted: #9aa3c7;
+    --accent: #6c8cff;
+    --accent-2: #41d6c3;
+    --warn: #ffb454;
+    --danger: #ff6b81;
+    --ok: #4ade80;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #232a44 0%, var(--bg) 60%);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+  }
+  .phone {
+    width: 100%;
+    max-width: 560px;
+    padding: 16px 16px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  header.app-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.5; }
+
+  .pill {
+    flex: none;
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; font-weight: 600;
+    padding: 7px 12px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.12);
+    background: rgba(255,255,255,.06);
+    white-space: nowrap;
+  }
+  .pill .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .pill.suspended { color: #1a1405; background: var(--warn); border-color: var(--warn); }
+  .pill.suspended .dot { background: #5b3d00; box-shadow: none; }
+  .pill.draining { color: #06222b; background: var(--accent-2); border-color: var(--accent-2); }
+  .pill.draining .dot { background: #04303a; box-shadow: none; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button.btn {
+    appearance: none; border: 1px solid rgba(255,255,255,.14);
+    background: var(--panel-2); color: var(--ink);
+    font-size: 13px; font-weight: 600;
+    padding: 10px 14px; border-radius: 12px; cursor: pointer;
+    transition: transform .05s ease, background .15s ease, opacity .15s;
+    touch-action: manipulation;
+  }
+  button.btn:active { transform: scale(.96); }
+  button.btn.primary { background: linear-gradient(135deg, var(--accent), #8a6cff); border-color: transparent; }
+  button.btn.ghost { background: transparent; }
+  button.btn:disabled { opacity: .45; cursor: default; }
+
+  label.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+  label.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .track { width: 38px; height: 22px; border-radius: 999px; background: #3a4266; position: relative; transition: background .15s; flex: none; }
+  .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  label.switch input:checked + .track { background: var(--accent); }
+  label.switch input:checked + .track::after { transform: translateX(16px); }
+
+  .card-panel {
+    background: var(--panel);
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: var(--radius);
+    padding: 12px;
+  }
+  .panel-title { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 10px; }
+  .panel-title h2 { font-size: 14px; margin: 0; }
+  .panel-title span { font-size: 11px; color: var(--muted); }
+
+  #pad {
+    position: relative;
+    height: 300px;
+    border-radius: 14px;
+    overflow: hidden;
+    background:
+      linear-gradient(rgba(108,140,255,.08) 1px, transparent 1px) 0 0 / 100% 28px,
+      linear-gradient(90deg, rgba(108,140,255,.08) 1px, transparent 1px) 0 0 / 28px 100%,
+      linear-gradient(160deg, #141a2e, #10142a);
+    border: 1px dashed rgba(108,140,255,.45);
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+  #pad:active { cursor: grabbing; }
+  #pad.pressing { border-color: var(--warn); box-shadow: inset 0 0 0 2px rgba(255,180,84,.35); }
+
+  #card {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 150px; height: 150px;
+    margin: -75px 0 0 -75px;
+    border-radius: 22px;
+    background: linear-gradient(150deg, #6c8cff, #8a6cff 55%, #41d6c3);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px;
+    color: #fff; font-weight: 700; text-align: center;
+    box-shadow: 0 18px 40px rgba(0,0,0,.45);
+    will-change: transform;
+    transition: box-shadow .15s;
+  }
+  #card .big { font-size: 34px; line-height: 1; }
+  #card .hint { font-size: 11px; font-weight: 500; opacity: .9; padding: 0 10px; line-height: 1.5; }
+  #card.flash { animation: flash .35s ease; }
+  @keyframes flash {
+    0% { box-shadow: 0 0 0 0 rgba(65,214,195,.8), 0 18px 40px rgba(0,0,0,.45); }
+    100% { box-shadow: 0 0 0 26px rgba(65,214,195,0), 0 18px 40px rgba(0,0,0,.45); }
+  }
+  #pressRing {
+    position: absolute; width: 84px; height: 84px; margin: -42px 0 0 -42px;
+    border-radius: 50%; border: 3px solid var(--warn);
+    opacity: 0; pointer-events: none;
+    transition: opacity .1s;
+  }
+  #pressRing.on { opacity: 1; animation: presspulse .5s ease-in-out infinite alternate; }
+  @keyframes presspulse { from { transform: scale(.85); } to { transform: scale(1.08); } }
+
+  .stats { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 72px; background: rgba(255,255,255,.045); border-radius: 10px; padding: 8px 10px; text-align: center; }
+  .stat b { display: block; font-size: 18px; }
+  .stat span { font-size: 11px; color: var(--muted); }
+
+  .log-panel { background: var(--panel); border: 1px solid rgba(255,255,255,.08); border-radius: var(--radius); padding: 12px; }
+  #log {
+    height: 168px; overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px; line-height: 1.65;
+    background: #0c1020; border-radius: 10px; padding: 10px 12px;
+    color: #b9c2e8;
+  }
+  #log .line { white-space: pre-wrap; word-break: break-all; }
+  #log .t { color: #6b759c; margin-right: 8px; }
+  #log .ev-pan { color: #8fb0ff; }
+  #log .ev-pinch { color: #7ef0dd; }
+  #log .ev-tap { color: #ffd479; }
+  #log .ev-press { color: #ff9db0; }
+  #log .ev-sys { color: #c79bff; font-weight: 700; }
+
+  /* Modal + mask */
+  #overlay {
+    position: fixed; inset: 0; z-index: 50;
+    display: none;
+    align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  #overlay.open { display: flex; }
+  #mask {
+    position: absolute; inset: 0;
+    background: rgba(6, 8, 20, .62);
+    backdrop-filter: blur(2px);
+    opacity: 1;
+    transition: opacity .18s ease;
+  }
+  #mask.off { opacity: 0; pointer-events: none; }
+  #modal {
+    position: relative;
+    width: 100%; max-width: 420px; max-height: 86vh;
+    background: var(--panel);
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 20px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.6);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    animation: pop .18s ease;
+  }
+  @keyframes pop { from { transform: translateY(14px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+  .modal-head { padding: 18px 18px 12px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .modal-head h3 { margin: 0 0 6px; font-size: 16px; }
+  .modal-head p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .modal-body { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .modal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .modal-actions button { flex: 1; }
+  #modalScroll {
+    max-height: 190px; overflow-y: auto;
+    background: #0c1020; border-radius: 12px; padding: 6px 0;
+    border: 1px solid rgba(255,255,255,.07);
+    touch-action: pan-y;
+  }
+  #modalScroll .item { padding: 11px 14px; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,.05); display: flex; justify-content: space-between; }
+  #modalScroll .item:last-child { border-bottom: none; }
+  #modalScroll .item small { color: var(--muted); }
+  .modal-foot { padding: 12px 18px 16px; border-top: 1px solid rgba(255,255,255,.08); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .hint-note { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+  .error-banner { display: none; background: var(--danger); color: #2a0710; font-weight: 700; padding: 10px 14px; border-radius: 12px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header class="app-head">
+    <div>
+      <h1>手势区域 · 弹窗输入交接</h1>
+      <div class="sub">Hammer Manager <code>suspend()</code> / <code>resume()</code> 演示：打开弹窗暂停手势，关闭后由同一个 Manager 继续。</div>
+    </div>
+    <span class="pill" id="statusPill"><span class="dot"></span><span id="statusText">运行中</span></span>
+  </header>
+
+  <div class="error-banner" id="errorBanner">未能加载 Hammer bundle，请先运行 <code>node tools/build-demo.cjs</code>。</div>
+
+  <div class="toolbar">
+    <button class="btn primary" id="openBtn" type="button">打开弹窗（suspend）</button>
+    <button class="btn" id="suspendBtn" type="button">手动 suspend</button>
+    <button class="btn" id="resumeBtn" type="button">手动 resume</button>
+    <button class="btn ghost" id="resetBtn" type="button">复位卡片</button>
+    <label class="switch" title="切换弹窗遮罩背景">
+      <input type="checkbox" id="maskToggleTop" checked>
+      <span class="track"></span>
+      <span>遮罩</span>
+    </label>
+  </div>
+
+  <section class="card-panel">
+    <div class="panel-title">
+      <h2>手势区域（PointerEventInput）</h2>
+      <span>拖动 / 双指缩放 / 点按 / 双击复位 / 长按</span>
+    </div>
+    <div id="pad" aria-label="Hammer gesture area">
+      <div id="pressRing"></div>
+      <div id="card">
+        <div class="big" id="cardIcon">✋</div>
+        <div class="hint" id="cardHint">在我身上拖动、缩放或长按</div>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="statPan">0</b><span>pan</span></div>
+      <div class="stat"><b id="statPinch">0</b><span>pinch</span></div>
+      <div class="stat"><b id="statTap">0</b><span>tap</span></div>
+      <div class="stat"><b id="statDbl">0</b><span>doubletap</span></div>
+      <div class="stat"><b id="statPress">0</b><span>press</span></div>
+      <div class="stat"><b id="statGroup">0</b><span>隔离触点</span></div>
+    </div>
+  </section>
+
+  <section class="log-panel">
+    <div class="panel-title">
+      <h2>事件日志</h2>
+      <button class="btn ghost" id="clearLogBtn" type="button" style="padding:5px 10px;font-size:12px;">清空</button>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <p class="hint-note">
+    提示：打开弹窗后，手势 Manager 立即取消进行中的 pan/pinch（各一次 cancel），清空等待中的 tap/press 计时与多击历史；
+    弹窗内的按钮和滚动列表正常接收输入。关闭弹窗时若仍有手指未抬起，接触组会继续隔离直到全部抬起，之后下一次新手势才会被识别。
+    直接用浏览器打开本文件即可运行（无需安装依赖）；也可执行 <code>node tools/demo-server.cjs</code> 后访问 <code>/demo/</code>。
+  </p>
+</div>
+
+<!-- Modal with toggleable mask -->
+<div id="overlay" aria-hidden="true">
+  <div id="mask" title="点击遮罩关闭弹窗"></div>
+  <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h3 id="modalTitle">弹窗：输入已交给弹窗</h3>
+      <p>此弹窗打开期间，底层 Hammer Manager 处于 suspended 状态；弹窗内的点击、滚动、输入都不会触发手势区域的识别。</p>
+    </div>
+    <div class="modal-body">
+      <div class="modal-actions">
+        <button class="btn primary" id="modalBtnA" type="button">弹窗按钮 A <b id="countA">0</b></button>
+        <button class="btn" id="modalBtnB" type="button">弹窗按钮 B <b id="countB">0</b></button>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="maskToggle" checked>
+        <span class="track"></span>
+        <span>显示遮罩背景（可开关）</span>
+      </label>
+      <input type="text" id="modalInput" placeholder="弹窗内文本输入（聚焦后可打字）"
+        style="width:100%;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:#0c1020;color:var(--ink);font-size:13px;">
+      <div id="modalScroll">
+        <div class="item"><span>弹窗滚动列表 · 1</span><small>原生滚动</small></div>
+        <div class="item"><span>弹窗滚动列表 · 2</span><small>不受 Hammer 影响</small></div>
+        <div class="item"><span>弹窗滚动列表 · 3</span><small>touch-action: pan-y</small></div>
+        <div class="item"><span>弹窗滚动列表 · 4</span><small>暂停期间抬指也会被跟踪</small></div>
+        <div class="item"><span>弹窗滚动列表 · 5</span><small>关闭后同组触点继续隔离</small></div>
+        <div class="item"><span>弹窗滚动列表 · 6</span><small>全部抬起后才开始新会话</small></div>
+        <div class="item"><span>弹窗滚动列表 · 7</span><small>下一组从自己的初始输入计算</small></div>
+        <div class="item"><span>弹窗滚动列表 · 8</span><small>无旧 pointerId / 双击时间污染</small></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="hint-note">关闭后调用同一个 <code>manager.resume()</code></span>
+      <button class="btn primary" id="closeBtn" type="button">关闭弹窗（resume）</button>
+    </div>
+  </div>
+</div>
+
+<script src="hammer.bundle.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

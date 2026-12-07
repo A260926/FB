@@ -279,7 +279,18 @@ Recognizer.prototype = {
      * like when another is being recognized or it is disabled
      * @virtual
      */
-    reset: function() { }
+    reset: function() { },
+
+    /**
+     * terminate every runtime piece of this recognizer without touching its
+     * options or event subscriptions: clear pending timers and return the
+     * state to POSSIBLE. Used by Manager.suspend() so a paused gesture can
+     * never resume or fire its deferred events later.
+     */
+    abort: function() {
+        this.reset();
+        this.state = STATE_POSSIBLE;
+    }
 };
 
 /**
