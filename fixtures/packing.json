@@ -1,0 +1,113 @@
+{
+  "boxes": [
+    {
+      "id": "b1",
+      "width": 10,
+      "height": 10,
+      "maxWeight": 10,
+      "balance": {
+        "x": 3,
+        "y": 1,
+        "width": 4,
+        "height": 6
+      },
+      "blocked": [
+        {
+          "x": 4,
+          "y": 0,
+          "width": 2,
+          "height": 4
+        }
+      ]
+    },
+    {
+      "id": "b2",
+      "width": 10,
+      "height": 10,
+      "maxWeight": 10,
+      "balance": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10
+      },
+      "blocked": []
+    }
+  ],
+  "items": [
+    {
+      "id": "a",
+      "width": 4,
+      "height": 4,
+      "weight": 4,
+      "gap": 1,
+      "group": "dry",
+      "candidates": [
+        {
+          "boxId": "b1",
+          "x": 0,
+          "y": 0,
+          "rotation": 0
+        },
+        {
+          "boxId": "b1",
+          "x": 6,
+          "y": 0,
+          "rotation": 0
+        },
+        {
+          "boxId": "b2",
+          "x": 0,
+          "y": 0,
+          "rotation": 0
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "width": 4,
+      "height": 4,
+      "weight": 4,
+      "gap": 1,
+      "group": "dry",
+      "candidates": [
+        {
+          "boxId": "b1",
+          "x": 6,
+          "y": 0,
+          "rotation": 0
+        },
+        {
+          "boxId": "b2",
+          "x": 6,
+          "y": 0,
+          "rotation": 0
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "width": 2,
+      "height": 4,
+      "weight": 2,
+      "gap": 1,
+      "group": "dry",
+      "candidates": [
+        {
+          "boxId": "b1",
+          "x": 4,
+          "y": 6,
+          "rotation": 0
+        },
+        {
+          "boxId": "b2",
+          "x": 4,
+          "y": 6,
+          "rotation": 0
+        }
+      ]
+    }
+  ],
+  "fixed": {},
+  "incompatibleGroups": []
+}
