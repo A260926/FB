@@ -1,0 +1,1 @@
+Author support builds the unmodified terminal core with a C99 compiler. Baseline covers existing ASCII input, linear selection and draw callbacks only. No DECCRA implementation or target test is included. Target mode requires rectangle-target.c and fails when absent. Optional upstream Check tests are separate.
