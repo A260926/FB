@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>retrosim</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header id="toolbar">
+    <div id="tools"></div>
+    <button id="nav-back" class="tool-btn" type="button" title="Back to parent sheet" hidden>← back</button>
+    <span id="project-name">(no project)</span>
+    <span id="design-name">unnamed schematic</span>
+    <span id="tool-mode">select</span>
+  </header>
+
+  <main id="workspace">
+    <aside id="palette" aria-label="component palette">
+      <div class="palette-half">
+        <div class="palette-heading">TTL Components</div>
+        <div id="palette-parts" aria-label="74-series parts"></div>
+      </div>
+      <div class="palette-half">
+        <div class="palette-heading">Built-In Components</div>
+        <div id="palette-builtins" aria-label="built-in objects"></div>
+      </div>
+    </aside>
+    <section id="canvas-area">
+      <div id="canvas-host">
+        <canvas id="canvas"></canvas>
+      </div>
+      <!-- The docked panel area (FR-123, §6.16a): a tab strip over one visible
+           tab body. dock.js fills .dock-tabs from the open tabs and hides every
+           host but the frontmost one; the whole area is hidden while no tab is
+           open. A hidden host keeps its DOM, which is how a background tab keeps
+           its rows, results, held run, console text, and scroll position. -->
+      <div id="dock" hidden>
+        <div class="dock-tabs" role="tablist" aria-label="docked panels"></div>
+        <div class="dock-body">
+          <div id="vec-panel" role="tabpanel" hidden></div>
+          <!-- Modeless Console panel (FR-122c): the magic UART's stdout surface. -->
+          <div id="console-panel" role="tabpanel" hidden>
+            <div class="console-header">
+              <div class="console-title">Console</div>
+              <button class="console-clear" type="button" title="Clear the console">Clear</button>
+            </div>
+            <div class="console-body" aria-label="console output"></div>
+          </div>
+          <!-- Design-rule-check report (FR-124g): built by drcpanel.js, like the
+               test-vector panel above, so this host starts empty. -->
+          <div id="drc-panel" role="tabpanel" hidden></div>
+          <!-- Design notes (FR-125): a header naming whose notes these are
+               (FR-125b) over one plain-text area, written here rather than built
+               in JS because the structure never varies — only the header's text
+               and the textarea's editability do. -->
+          <div id="notes-panel" role="tabpanel" hidden>
+            <div class="notes-header">
+              <div class="notes-title">Notes</div>
+              <div class="notes-readonly" hidden>read-only</div>
+            </div>
+            <textarea
+              class="notes-body"
+              spellcheck="false"
+              placeholder="Notes for this design — why it is built this way, what is provisional, what is next. Saved with the design."
+              aria-label="Design notes"
+            ></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
+    <aside id="properties" aria-label="properties"></aside>
+  </main>
+
+  <footer id="statusbar" aria-label="status bar"></footer>
+
+  <div id="loading-overlay">Loading component library…</div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

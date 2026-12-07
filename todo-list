@@ -1,0 +1,11 @@
+logic families with per-family delay
+
+Slow down and single step the clock in the slow simulator.
+
+Add a doc about giving the editor a spin.
+
+cmd-F for fit to screen.
+
+bus connection to apex point.
+
+busses should not propose to connect at single wire points. (?)

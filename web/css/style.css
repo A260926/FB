@@ -1,0 +1,1122 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+  background: #2b2b2b;
+  color: #eee;
+  border-bottom: 1px solid #000;
+}
+
+#tools { display: flex; align-items: center; gap: 0.25rem; }
+
+.tool-btn {
+  padding: 0.25rem 0.6rem;
+  background: #444;
+  color: #eee;
+  border: 1px solid #555;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.tool-btn:hover:not(:disabled) { background: #555; }
+.tool-btn.active { background: #4a90d9; border-color: #4a90d9; color: #fff; }
+.tool-btn:disabled { opacity: 0.4; cursor: default; }
+
+.tool-sep { width: 1px; height: 1.2rem; background: #555; margin: 0 0.35rem; }
+
+/* Pull-down menu widget (FR-004a). A .menu holds a .menu-trigger button and a
+   .menu-panel that drops below it; the panel is shown by toggling [hidden]. */
+.menu { position: relative; display: inline-block; }
+.menu-trigger {
+  padding: 0.25rem 0.6rem;
+  background: transparent;
+  color: #eee;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.menu-trigger:hover { background: #444; }
+.menu.open > .menu-trigger { background: #555; border-color: #555; }
+
+.menu-panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 10rem;
+  margin-top: 2px;
+  padding: 0.25rem 0;
+  background: #3a3a3a;
+  border: 1px solid #555;
+  border-radius: 3px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+.menu-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+  width: 100%;
+  padding: 0.3rem 1rem;
+  background: transparent;
+  color: #eee;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.menu-item:hover:not(:disabled) { background: #4a90d9; color: #fff; }
+.menu-item:disabled { opacity: 0.4; cursor: default; }
+/* Right-aligned keyboard accelerator hint in a menu row (FR-004b). */
+.menu-accel { color: #aaa; }
+.menu-item:hover:not(:disabled) .menu-accel { color: #dde; }
+
+/* Current-project indicator (FR-121b): the project's display name, or
+   "(no project)" before one is current (FR-121c). */
+#project-name { color: #9ab; margin-left: 0.5rem; }
+#design-name { font-weight: 600; margin-left: 0.5rem; }
+
+#tool-mode {
+  margin-left: auto;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.8;
+}
+
+#workspace {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+}
+
+#palette {
+  flex: 0 0 auto;
+  width: fit-content;
+  background: #f3f3f3;
+  border-right: 1px solid #ccc;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Two equal-height regions split by a midpoint divider (FR-006a): parts above,
+   built-in objects below. Each half is a flex column of a fixed heading bar over
+   an independently scrolling tile grid. */
+.palette-half {
+  flex: 1 1 50%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.palette-half + .palette-half { border-top: 2px solid #bbb; }
+
+/* Fixed (non-scrolling) heading bar in the tile-label font (FR-006a). */
+.palette-heading {
+  flex: 0 0 auto;
+  padding: 4px 6px;
+  background: #e7e7e7;
+  border-bottom: 1px solid #ccc;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+}
+
+#palette-parts,
+#palette-builtins {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  align-content: start;
+  gap: 2px;
+}
+
+.palette-tile {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 3px;
+  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+  user-select: none;
+  /* Small enough that a five-character display name (e.g. "74125") fits the
+     fixed tile width (FR-005); the full name is always in the tooltip. */
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.palette-tile:hover { border-color: #4a90d9; }
+
+.palette-tile.armed {
+  box-shadow: inset 1px 2px 3px rgba(0, 0, 0, 0.4);
+  background: #e7e7e7;
+}
+
+/* The New-GAL / New-MEM action tiles carry a two-word label ("NEW GAL",
+   "NEW MEM"). Let it wrap onto two lines so it fits the fixed tile width at
+   the same small font the part tiles ("74163", FR-005) use, rather than
+   clipping under .palette-tile's nowrap. */
+.galdlg-newtile {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.05;
+}
+
+/* A flex column: the canvas host fills it, and the test-vector panel (FR-115b),
+   when open, docks as a fixed bottom third. Shrinking the canvas host shrinks
+   the canvas box, which the ResizeObserver refits at the unchanged viewport
+   (§6.13) — content is not rescaled, only its visible extent (FR-115h). */
+/* position: relative anchors the dock grip (§6.16a, FR-115n), which is this
+   element's own absolutely-positioned child rather than the panel area's — a
+   panel rebuilds its host's children on every open, and the dock rebuilds the
+   tab strip, either of which would delete a grip parked inside. */
+#canvas-area {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Draggable divider at the panel area's top edge (FR-115n, §6.16a) — one grip,
+   since tabs never stack (FR-123). Transparent over #dock's own 2px border-top,
+   which stays the visible line; the dock positions it from the same fraction it
+   gives the area. No keyboard gesture — FR-115n asks for a drag and nothing more. */
+.dock-grip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  margin-bottom: -3px;
+  z-index: 3;
+  cursor: row-resize;
+  background: transparent;
+}
+.dock-grip:hover { background: rgba(74, 144, 217, 0.35); }
+.dock-grip[hidden] { display: none; }
+/* While dragging, the cursor must not flicker as the pointer crosses elements and
+   nothing may select under it. */
+body.dock-dragging { cursor: row-resize; user-select: none; }
+body.dock-dragging .dock-grip { background: rgba(74, 144, 217, 0.35); }
+
+#canvas-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: #fafafa;
+}
+
+/* The docked panel area (FR-123, §6.16a): a tab strip over the frontmost tab's
+   body, hidden entirely while no tab is open. The third is the FALLBACK and the
+   initial height only — the dock overrides flex-basis inline as the user drags
+   (FR-115n), and if it were never constructed this is a sane layout. The 2px
+   border-top is the visible divider line the .dock-grip sits transparently over. */
+#dock {
+  flex: 0 0 33.333%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 2px solid #bbb;
+}
+#dock[hidden] { display: none; }
+
+/* The strip. One row of chrome no matter how many tab kinds exist — the point of
+   FR-123. Tints are greys and the #4a90d9 accent: nothing here may resemble the
+   pass-green/fail-pink result palette (§6.16), which would read as a stuck run
+   result no re-run clears. */
+.dock-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0.2rem 0.4rem 0;
+  background: #dcdcdc;
+  border-bottom: 1px solid #bbb;
+}
+.dock-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.22rem 0.5rem;
+  margin-bottom: -1px; /* sit on the strip's bottom border */
+  border: 1px solid #bbb;
+  border-bottom: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background: #e7e7e7;
+  color: #444;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.dock-tab:hover { background: #efefef; }
+/* The frontmost tab joins the body below it: same fill, accent cap on top. */
+.dock-tab[aria-selected="true"] {
+  background: #f3f3f3;
+  color: #111;
+  font-weight: 600;
+  box-shadow: inset 0 2px 0 #4a90d9;
+}
+.dock-tab:focus-visible { outline: 2px solid #4a90d9; outline-offset: -2px; }
+/* Unseen-content marker (FR-123): a dot beside the label, never a focus change. */
+.dock-tab-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: #4a90d9;
+}
+/* The tab's ✕ — the close control the panels' own headers used to carry. */
+.dock-tab-close {
+  border: none;
+  background: transparent;
+  padding: 0 0.1rem;
+  color: #777;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.dock-tab-close:hover { color: #000; }
+
+/* The body holds every open tab's host; the dock hides all but the frontmost. */
+.dock-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+/* Docked test-vector panel (FR-115b): a tab of the area above, its own vertical
+   scroll. `display` here overrides the [hidden] UA rule, so the explicit
+   [hidden] selector below re-hides it when another tab is frontmost. */
+#vec-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #f3f3f3;
+}
+
+/* Header stays pinned (flex:0); the body below scrolls (§6.16). */
+.vec-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 0.5rem;
+  background: #e7e7e7;
+  border-bottom: 1px solid #ccc;
+}
+.vec-title { font-weight: 600; font-size: 0.9rem; }
+.vec-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  overflow: hidden;
+}
+
+#vec-panel[hidden] { display: none; }
+
+/* Docked, modeless Console panel (FR-122c): the magic UART's stdout surface, a
+   peer tab of the test-vector panel (FR-123) — never stacked with it, only ever
+   in front of or behind it. The [hidden] rule below re-hides it past the flex
+   display when the other tab is frontmost. The area's height is the dock's
+   (§6.16a, FR-115n). */
+#console-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #1e1e1e;
+}
+.console-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  background: #e7e7e7;
+  border-bottom: 1px solid #ccc;
+}
+.console-title { font-weight: 600; font-size: 0.9rem; margin-right: auto; }
+.console-clear { padding: 0 0.5rem; }
+/* Scrolling monospace output region; light-on-dark like a terminal. */
+.console-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.4rem 0.6rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #e6e6e6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+#console-panel[hidden] { display: none; }
+
+/* Docked design-notes editor (FR-125): a peer tab (FR-123) holding one plain-text
+   area and nothing else — no header row, since the tab already names it and there
+   is no document beside the design to name. Laid out like the Console above so the
+   textarea fills the tab at every dragged height (§6.16a, FR-115n). */
+#notes-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+/* Header naming the pane's subject (FR-125b) — always present, so the ordinary
+   case is labeled too and a borrowed one cannot be mistaken for it. Mirrors
+   .console-header above. */
+.notes-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  background: #e7e7e7;
+  border-bottom: 1px solid #ccc;
+}
+.notes-title {
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The visible cause for a disabled textarea when the subject is borrowed. */
+.notes-readonly {
+  font-size: 0.75rem;
+  color: #555;
+  border: 1px solid #bbb;
+  border-radius: 3px;
+  padding: 0 0.3rem;
+  background: #f6f6f6;
+}
+.notes-readonly[hidden] { display: none; }
+.notes-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
+  width: 100%;
+  resize: none; /* the dock's divider is the resize gesture (FR-115n) */
+  border: 0;
+  outline: 0;
+  padding: 0.4rem 0.6rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #222;
+  background: #fff;
+}
+/* Read-only while a simulation runs (FR-125/FR-087): greyed, still selectable. */
+.notes-body:disabled {
+  background: #f0f0f0;
+  color: #555;
+  cursor: not-allowed;
+}
+#notes-panel[hidden] { display: none; }
+
+/* Docked design-rule-check report (FR-124g): the third peer tab (FR-123), laid
+   out exactly like the test-vector panel above — pinned header, scrolling body,
+   the same [hidden] override — since it is the same kind of surface. The area's
+   height is the dock's (§6.16a, FR-115n). */
+#drc-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #f3f3f3;
+}
+#drc-panel[hidden] { display: none; }
+
+.drc-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  background: #e7e7e7;
+  border-bottom: 1px solid #ccc;
+}
+/* The design name, the check time, and "unsaved changes" (FR-124d). */
+.drc-title { font-weight: 600; font-size: 0.9rem; margin-right: auto; }
+.drc-copy { padding: 0 0.5rem; }
+
+/* Stale banner (FR-124i): prominent, and never re-rendered — the store
+   subscriber toggles only its [hidden], so the findings below keep their scroll
+   position while the user edits the design behind the report. */
+.drc-stale {
+  flex: 0 0 auto;
+  padding: 0.25rem 0.5rem;
+  background: #fff3cd;
+  border-bottom: 1px solid #e0c97f;
+  color: #664d03;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.drc-stale[hidden] { display: none; }
+
+/* Notice line: buildNets and probe warnings (§6.21) — about the FILE or the
+   server, never about the circuit, so they are never findings. */
+.drc-notices {
+  flex: 0 0 auto;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid #ddd;
+  font-size: 0.75rem;
+  color: #555;
+}
+.drc-notices[hidden] { display: none; }
+
+/* The work list: one row per finding, top to bottom, not grouped (FR-124d). */
+.drc-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.drc-empty { padding: 0.5rem; font-size: 0.85rem; color: #555; }
+
+.drc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  border-bottom: 1px solid #e6e6e6;
+}
+.drc-row:hover { background: #eef; }
+/* The whole message is the click target: select + reveal (FR-124f). */
+.drc-finding {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.15rem 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+.drc-finding:focus-visible { outline: 2px solid #4a90d9; outline-offset: -2px; }
+.drc-sev { flex: 0 0 3.2rem; font-weight: 600; font-size: 0.7rem; }
+.drc-rule { flex: 0 0 1.8rem; font-weight: 600; color: #555; }
+.drc-msg { flex: 1 1 auto; }
+
+/* Severity colours the row and nothing else (FR-124b): there is no verdict. */
+.drc-error .drc-sev { color: #b00; }
+.drc-warning .drc-sev { color: #a86400; }
+.drc-info .drc-sev { color: #555; }
+
+.drc-action {
+  flex: 0 0 auto;
+  padding: 0 0.4rem;
+  font-size: 0.7rem;
+}
+/* A waived finding stays visible and reversible (FR-124e), greyed with its note. */
+.drc-row-waived .drc-finding { color: #888; }
+.drc-note { flex: 0 0 auto; font-size: 0.75rem; font-style: italic; color: #777; }
+
+/* The collapsed "Waived (N)" section closing the report (FR-124e). */
+.drc-waived {
+  flex: 0 0 auto;
+  max-height: 40%;
+  overflow: auto;
+  border-top: 1px solid #ccc;
+  background: #ececec;
+}
+.drc-waived[hidden] { display: none; }
+.drc-waived > summary {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Checked menu item (FR-122c View ▸ Console): a leading check mark. */
+.menu-item.checked .menu-item-label::before { content: "✓ "; }
+
+#properties {
+  flex: 0 0 14rem;
+  overflow-y: auto;
+  padding: 0.6rem;
+  background: #f3f3f3;
+  border-left: 1px solid #ccc;
+  font-size: 0.85rem;
+}
+
+.prop-title { font-weight: 600; font-size: 1rem; margin-bottom: 0.4rem; }
+.prop-section {
+  margin: 0.6rem 0 0.3rem;
+  font-weight: 600;
+  color: #555;
+  border-bottom: 1px solid #ddd;
+}
+.prop-empty { color: #888; font-style: italic; }
+.prop-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0;
+}
+.prop-label { flex: 0 0 5rem; color: #444; }
+.prop-value { color: #111; }
+.prop-input { flex: 1 1 auto; width: 4rem; padding: 0.2rem; }
+/* A boolean per-instance field (the FR-094f clock-source mark): sits at its
+   natural size at the left of the value column instead of stretching. */
+.prop-check { flex: 0 0 auto; margin: 0.2rem auto 0.2rem 0; }
+.prop-row.overridden .prop-label { font-weight: 600; color: #1565c0; }
+/* A memory instance's file binding (FR-114i). The path sits on its own line
+   below its label/buttons row and wraps mid-token: it has no spaces to break at,
+   so in the row itself it would either widen the panel or shrink to one
+   character per line. */
+.prop-file {
+  margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: #111;
+}
+.prop-file-none { color: #888; font-style: italic; }
+/* Probe sheet (FR-087c): a tag marking the panel as a live reading rather than
+   a selection, and monospace values so a column of bits lines up. */
+.prop-probe-tag {
+  display: inline-block;
+  margin-bottom: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 3px;
+  background: #4a90d9;
+  color: #fff;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.prop-probe-value { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; }
+.prop-probe-conflict { margin-top: 0.4rem; color: #b00; font-size: 0.8rem; font-weight: 600; }
+.prop-reset {
+  flex: 0 0 auto;
+  border: 1px solid #bbb;
+  background: #fff;
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0.1rem 0.35rem;
+}
+.prop-reset:disabled { opacity: 0.35; cursor: default; }
+
+/* Documentation section (FR-104, FR-105): read-only datasheet-derived details. */
+.prop-doc-desc { margin: 0.4rem 0 0.2rem; color: #222; }
+.prop-doc-row { padding: 0.1rem 0; }
+.prop-doc-link { color: #1565c0; text-decoration: underline; word-break: break-word; }
+.prop-doc-rev { display: block; color: #888; font-size: 0.78rem; }
+.prop-doc-details { margin: 0.3rem 0 0.2rem; }
+.prop-doc-details > summary { cursor: pointer; color: #555; font-weight: 600; }
+.prop-doc-pins { margin: 0.3rem 0 0; }
+.prop-doc-pins dt { font-weight: 600; color: #111; }
+.prop-doc-pins dd { margin: 0 0 0.25rem 0.6rem; color: #333; }
+
+#canvas { display: block; width: 100%; height: 100%; }
+
+/* Status bar (FR-072..FR-074): bottom-docked flex row of raised trays. */
+#statusbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: #f3f3f3;
+  border-top: 1px solid #ccc;
+}
+
+.status-tray {
+  padding: 0.15rem 0.6rem;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 3px;
+  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.35);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+#status-state { flex: 0 0 auto; }
+
+#status-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 1.5em;
+}
+
+#status-conn { flex: 0 0 auto; }
+
+#status-conn.disconnected {
+  background: #b00020;
+  color: #fff;
+}
+
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.92);
+  color: #444;
+  font-size: 1rem;
+  z-index: 10;
+}
+
+#loading-overlay.hidden { display: none; }
+
+#loading-overlay.error { color: #b00020; }
+
+.toast {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #b00020;
+  color: #fff;
+  padding: 0.5rem 0.9rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  z-index: 20;
+}
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+}
+
+.dialog {
+  background: #fff;
+  width: 30rem;
+  max-width: 90vw;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+  padding: 0.75rem;
+  gap: 0.5rem;
+}
+
+.dialog-title { font-weight: 600; }
+.dialog-path {
+  font-size: 0.8rem;
+  color: #555;
+  word-break: break-all;
+  background: #f3f3f3;
+  padding: 0.25rem 0.4rem;
+  border-radius: 3px;
+}
+
+.dialog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  min-height: 8rem;
+}
+
+.dialog-entry {
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.dialog-entry:hover { background: #eef; }
+.dialog-entry.selected { background: #4a90d9; color: #fff; }
+.dialog-entry.dir { font-weight: 500; }
+
+.dialog-row { display: flex; align-items: center; gap: 0.5rem; }
+.dialog-label { font-size: 0.85rem; }
+.dialog-name { flex: 1 1 auto; padding: 0.3rem; }
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.dialog-buttons .tool-btn { background: #444; }
+
+/* New GAL part dialog (FR-066c) */
+.galdlg-pins { padding: 0.25rem 0.5rem; min-height: 10rem; }
+.galdlg-section {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #555;
+  margin: 0.4rem 0 0.2rem;
+}
+.galdlg-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.2rem;
+}
+.galdlg-pin {
+  flex: 0 0 3.5rem;
+  font-size: 0.75rem;
+  color: #777;
+  text-align: right;
+}
+.galdlg-dir { flex: 0 0 auto; }
+.galdlg-error {
+  color: #b00;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+/* Inline save-dialog rejection from the validate hook (§6.19, FR-121a/FR-121e). */
+.dialog-error { color: #b00; font-size: 0.85rem; margin-top: 0.4rem; }
+
+.galdlg-validate {
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+.galdlg-validate.ok { color: #1a7f37; }
+.galdlg-validate.err { color: #b00; }
+.galdlg-grouptext { font-size: 0.85rem; }
+
+/* GAL equation term table (FR-066g, §6.11): the clicked sum-of-products grid
+   that replaced the dialog's GALasm textarea. The box sizes to the grid — a
+   column per signal-bearing pin is wider than the standard 30rem dialog — and
+   the pin region above gives up height to it. */
+.galdlg-box { width: auto; min-width: 34rem; max-width: 96vw; max-height: 92vh; }
+/* Tabbed dialog body (FR-066h): a strip of three tabs over one visible body.
+   The body is the flex child that grows, so whichever tab is showing gets the
+   whole height the 92vh box has left after the title, status, and buttons —
+   which is the point of the change. */
+.galdlg-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.15rem;
+  border-bottom: 1px solid #ccc;
+  margin: 0.2rem 0 0.4rem;
+}
+.galdlg-tab {
+  padding: 0.25rem 0.9rem;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: none;
+  font-size: 0.85rem;
+  color: #444;
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+.galdlg-tab:hover { background: #eee; }
+.galdlg-tab.active {
+  background: #fff;
+  border-color: #ccc;
+  color: #000;
+  font-weight: 600;
+}
+.galdlg-tabbody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.galdlg-tabbody[hidden] { display: none; }
+/* The part's free-form notes (FR-125a); fills its tab, like the docked one. */
+.galdlg-notes {
+  flex: 1 1 auto;
+  min-height: 12rem;
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+/* The pin region owns the Part tab's height now that the grid lives on its own
+   tab (FR-066h): it still scrolls, but it no longer trades height with anything,
+   so the 9rem cap that squeezed it is gone. */
+.galdlg-box .galdlg-pins { flex: 1 1 auto; min-height: 8rem; overflow: auto; }
+.galeq-wrap {
+  overflow: auto;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  flex: 2 1 auto;
+  min-height: 10rem;
+}
+.galeq-table { border-collapse: collapse; font-size: 0.85rem; }
+.galeq-table th,
+.galeq-table td {
+  border: 1px solid #e2e2e2;
+  padding: 0.1rem 0.25rem;
+  text-align: center;
+  white-space: nowrap;
+}
+/* The column labels stay put while the terms scroll under them; an opaque
+   background and an inset bottom rule for the same reason the vector table's
+   sticky header needs them (border-collapse scrolls a real border away). */
+.galeq-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f3f3f3;
+  box-shadow: inset 0 -1px 0 #e2e2e2;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #555;
+}
+.galeq-col { font-family: monospace; }
+/* Pin 1 while any output is registered: its column heads no literal (FR-066g). */
+.galeq-blocked { color: #aaa; text-decoration: line-through; }
+.galeq-out { text-align: left; font-family: monospace; }
+.galeq-firstrow td { border-top: 1px solid #bbb; }
+.galeq-note { text-align: left; }
+.galeq-noteinput { width: 9rem; font-size: 0.75rem; padding: 0.1rem 0.2rem; }
+.galeq-cell { padding: 0.1rem; }
+.galeq-btn {
+  width: 1.5rem;
+  padding: 0.1rem 0;
+  font: inherit;
+  font-family: monospace;
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 2px;
+  color: #bbb;
+  cursor: pointer;
+}
+.galeq-btn.set { color: #111; font-weight: 600; background: #eef4fb; border-color: #9bb7d4; }
+.galeq-btn.bad { color: #b00; border-color: #b00; background: #fdecec; }
+/* An output whose comb/reg control disagrees with its declared type, or an
+   input-configured OLMC still holding equations (FR-066g/FR-066i). */
+.galeq-sel.mismatch { color: #b00; border-color: #b00; }
+.galeq-out.bad { color: #b00; }
+/* Equations the table cannot hold, kept as written (FR-066g). */
+.galeq-kept { flex: 0 1 auto; max-height: 8rem; overflow: auto; margin: 0.3rem 0; }
+.galeq-kept[hidden] { display: none; }
+.galeq-keptrow { display: flex; align-items: flex-start; gap: 0.4rem; }
+.galeq-keptrow pre { margin: 0; flex: 1 1 auto; font-size: 0.8rem; color: #555; white-space: pre; }
+/* Pin 1's clock checkbox (FR-066i). */
+.galdlg-clock { flex: 0 0 auto; font-size: 0.75rem; color: #555; display: flex; align-items: center; gap: 0.2rem; }
+/* Errors tab (FR-066k): definition errors, then load notes; read-only. */
+.galdlg-errors {
+  flex: 1 1 auto;
+  min-height: 12rem;
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  background: #fafafa;
+}
+/* The run/generate/test-vector refusal for GAL definition errors (FR-066m). */
+.defn-errors-msg { white-space: pre-wrap; font-size: 0.9rem; margin: 0.5rem 0; }
+.galeq-btn:disabled { cursor: default; background: #f6f6f6; color: #ccc; }
+.galeq-sel { font-size: 0.75rem; }
+.galeq-const { text-align: left; font-family: monospace; color: #555; }
+.galeq-empty { text-align: left; font-size: 0.85rem; color: #555; }
+.galeq-x { padding: 0 0.3rem; background: #666; }
+.galeq-preview {
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  background: #fafafa;
+  font-size: 0.8rem;
+  color: #333;
+  overflow: auto;
+  max-height: 7rem;
+  flex: 0 1 auto;
+  white-space: pre;
+}
+
+/* New memory device dialog (FR-114). */
+.memdlg-dyn { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.5rem 0; }
+.memdlg-radio { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.85rem; }
+.memdlg-num { width: 4rem; }
+.memdlg-sel { flex: 0 0 auto; }
+.memdlg-hint { font-size: 0.85rem; color: #555; }
+.memdlg-file { font-size: 0.85rem; color: #555; word-break: break-all; }
+
+/* Test-vector table editor (FR-115, §6.16). Wider than the standard dialog to
+   fit the grid; the table scrolls within when it overflows. */
+.vec-dialog { width: auto; min-width: 24rem; }
+.vec-empty { font-size: 0.85rem; color: #555; max-width: 26rem; }
+/* Scroll the grid within the flex-column dialog (min-height:0 lets the flex item
+   shrink so the button row stays visible) rather than overflowing it. */
+.vec-tablewrap { overflow: auto; border: 1px solid #ddd; border-radius: 3px; flex: 0 1 auto; min-height: 0; }
+.vec-table { border-collapse: collapse; font-size: 0.85rem; }
+.vec-table th,
+.vec-table td {
+  border: 1px solid #e2e2e2;
+  padding: 0.15rem 0.3rem;
+  text-align: center;
+}
+/* The column-label row stays put while the rows scroll under it (FR-115q). It is
+   the only header row now — the IN/OUT/IO band above it is gone — so sticking it
+   costs nothing and the labels are readable at any scroll position. Two details
+   this needs: an OPAQUE background (the default #f3f3f3 is what the untinted
+   cells already showed against the panel, so the look is unchanged, but a
+   transparent header would let the scrolling rows show through), and the bottom
+   rule drawn as an inset shadow — with `border-collapse: collapse` the table,
+   not the cell, paints the border, and it scrolls away from a sticky cell.
+   The .vec-out/.vec-io tints below outrank this one and still win. */
+.vec-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f3f3f3;
+  box-shadow: inset 0 -1px 0 #e2e2e2;
+}
+.vec-collabel { font-size: 0.75rem; color: #555; white-space: nowrap; }
+/* The row number doubles as the Run to Row selection handle (FR-115l). */
+.vec-rownum { font-size: 0.75rem; color: #999; cursor: pointer; user-select: none; }
+.vec-rownum:hover { color: #4a90d9; }
+/* Selected row (FR-115l): a left accent bar plus a bolder number, so the
+   highlight never competes with the pass/fail cell tints. */
+.vec-rowsel .vec-rownum { color: #4a90d9; font-weight: 600; }
+.vec-rowsel td:first-child { box-shadow: inset 3px 0 0 #4a90d9; }
+.vec-corner { background: #f3f3f3; }
+.vec-cell.vec-out { background: #fafcff; }
+.vec-table th.vec-out { background: #eef3f8; }
+/* Bidirectional (io) three-state bus group (FR-115i). Deliberately a COOL tint:
+   headers never carry result colors, so a header must not resemble one. The
+   former warm beige (#f5efe6) sat close enough to the fail pink (#fde7e9) that
+   an io header read as a stuck failure beside a passing green cell. */
+.vec-cell.vec-io { background: #fdfcff; }
+.vec-table th.vec-io { background: #ece9f7; }
+/* io cell role tints: driving (0/1), expected (H/L), inert (X). pass/fail below win. */
+.vec-cell.io-drive { background: #eaf4ea; }
+.vec-cell.io-expect { background: #fbf3df; }
+.vec-cell.io-inert { color: #999; }
+.vec-select { font-size: 0.85rem; padding: 0 0.1rem; }
+/* Cycling cell button (FR-115o): input, clock, and output cells advance through
+   their symbol set on click. Monospace at a fixed width sized to the widest
+   symbol, so a column never reflows as its value changes. The cell's own tints —
+   pass/fail and the io roles above — stay on the <td>, so the button is
+   deliberately transparent and borderless. */
+.vec-cycle {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  width: 1.5rem;
+  padding: 0.05rem 0;
+  text-align: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  user-select: none;
+  color: inherit;
+}
+.vec-cycle:hover { border-color: #ccc; background: #fff; }
+.vec-cycle:focus-visible { outline: 2px solid #4a90d9; outline-offset: -1px; }
+/* Grouped hexadecimal cells (FR-115k): a multi-bit port/indicator collapsed to
+   one MSB-first field, with a tiny header toggle back to individual bits. */
+.vec-hexinput {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  text-align: right;
+  padding: 0 0.15rem;
+}
+.vec-hexinput:disabled { background: #f3f3f3; color: #999; }
+.vec-hexrole { margin-right: 0.2rem; }
+.vec-radix {
+  font-size: 0.6rem;
+  line-height: 1;
+  padding: 0.05rem 0.2rem;
+  margin-left: 0.3rem;
+  vertical-align: middle;
+}
+.vec-status { font-size: 0.7rem; margin-left: 0.2rem; color: #b00; }
+.vec-cell.pass { background: #e7f6ec; }
+.vec-cell.fail { background: #fde7e9; }
+.vec-summary { font-size: 0.85rem; min-height: 1.1rem; }
+.vec-summary.ok { color: #1a7f37; }
+.vec-summary.err { color: #b00; }
+.vec-note { font-size: 0.8rem; color: #555; white-space: pre-wrap; }
+/* Sequential-mode notice (FR-115e): persistent, informational blue. */
+.vec-mode { font-size: 0.8rem; color: #1f5a96; background: #e8f1fb; border: 1px solid #b9d4ef; border-radius: 3px; padding: 0.25rem 0.5rem; }
+
+.context-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 10rem;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  padding: 0.25rem 0;
+  font-size: 0.9rem;
+  user-select: none;
+}
+
+.context-item {
+  padding: 0.3rem 0.9rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.context-item:hover { background: #4a90d9; color: #fff; }
+.context-item.danger { color: #b00020; }
+.context-item.danger:hover { background: #b00020; color: #fff; }
+
+.context-sep {
+  border: none;
+  border-top: 1px solid #e0e0e0;
+  margin: 0.25rem 0;
+}

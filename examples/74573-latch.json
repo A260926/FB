@@ -1,0 +1,1714 @@
+{
+  "formatVersion": 3,
+  "name": "74573-latch",
+  "components": [
+    {
+      "refdes": "U1",
+      "type": "type-74573",
+      "x": 6,
+      "y": 0,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-74573",
+        "name": "74573",
+        "renderType": "unit",
+        "width": 8,
+        "height": 12,
+        "pins": [
+          {
+            "name": "D0",
+            "side": "left",
+            "position": 2,
+            "direction": "in",
+            "number": 2,
+            "desc": "data input bit 0"
+          },
+          {
+            "name": "D1",
+            "side": "left",
+            "position": 3,
+            "direction": "in",
+            "number": 3,
+            "desc": "data input bit 1"
+          },
+          {
+            "name": "D2",
+            "side": "left",
+            "position": 4,
+            "direction": "in",
+            "number": 4,
+            "desc": "data input bit 2"
+          },
+          {
+            "name": "D3",
+            "side": "left",
+            "position": 5,
+            "direction": "in",
+            "number": 5,
+            "desc": "data input bit 3"
+          },
+          {
+            "name": "D4",
+            "side": "left",
+            "position": 6,
+            "direction": "in",
+            "number": 6,
+            "desc": "data input bit 4"
+          },
+          {
+            "name": "D5",
+            "side": "left",
+            "position": 7,
+            "direction": "in",
+            "number": 7,
+            "desc": "data input bit 5"
+          },
+          {
+            "name": "D6",
+            "side": "left",
+            "position": 8,
+            "direction": "in",
+            "number": 8,
+            "desc": "data input bit 6"
+          },
+          {
+            "name": "D7",
+            "side": "left",
+            "position": 9,
+            "direction": "in",
+            "number": 9,
+            "desc": "data input bit 7"
+          },
+          {
+            "name": "Q0",
+            "side": "right",
+            "position": 2,
+            "direction": "tristate",
+            "number": 19,
+            "desc": "3-state latch output bit 0"
+          },
+          {
+            "name": "Q1",
+            "side": "right",
+            "position": 3,
+            "direction": "tristate",
+            "number": 18,
+            "desc": "3-state latch output bit 1"
+          },
+          {
+            "name": "Q2",
+            "side": "right",
+            "position": 4,
+            "direction": "tristate",
+            "number": 17,
+            "desc": "3-state latch output bit 2"
+          },
+          {
+            "name": "Q3",
+            "side": "right",
+            "position": 5,
+            "direction": "tristate",
+            "number": 16,
+            "desc": "3-state latch output bit 3"
+          },
+          {
+            "name": "Q4",
+            "side": "right",
+            "position": 6,
+            "direction": "tristate",
+            "number": 15,
+            "desc": "3-state latch output bit 4"
+          },
+          {
+            "name": "Q5",
+            "side": "right",
+            "position": 7,
+            "direction": "tristate",
+            "number": 14,
+            "desc": "3-state latch output bit 5"
+          },
+          {
+            "name": "Q6",
+            "side": "right",
+            "position": 8,
+            "direction": "tristate",
+            "number": 13,
+            "desc": "3-state latch output bit 6"
+          },
+          {
+            "name": "Q7",
+            "side": "right",
+            "position": 9,
+            "direction": "tristate",
+            "number": 12,
+            "desc": "3-state latch output bit 7"
+          },
+          {
+            "name": "LE",
+            "side": "top",
+            "position": 2,
+            "direction": "in",
+            "number": 11,
+            "desc": "latch enable, active-high (transparent while HIGH)"
+          },
+          {
+            "name": "/OE",
+            "side": "top",
+            "position": 6,
+            "direction": "in",
+            "number": 1,
+            "desc": "active-low output enable"
+          }
+        ],
+        "pinGroups": [
+          {
+            "name": "D",
+            "pins": [
+              "D0",
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5",
+              "D6",
+              "D7"
+            ]
+          },
+          {
+            "name": "Q",
+            "pins": [
+              "Q0",
+              "Q1",
+              "Q2",
+              "Q3",
+              "Q4",
+              "Q5",
+              "Q6",
+              "Q7"
+            ]
+          }
+        ],
+        "delays": {
+          "tdis": 20,
+          "ten": 16,
+          "th": 5,
+          "tpd_d": 17,
+          "tpd_le": 18,
+          "tsu": 10
+        },
+        "behavior": "; 74573 — octal D-type transparent latch, 3-state, non-inverting. Derived\n; from the function table (datasheet Table 3):\n;   /OE  LE   Dn        Qn\n;    L   H    L / H     L / H     transparent: output follows data\n;    L   L    (l / h)   L / H     latched: holds the value from before LE fell\n;    H   X    X         Z         outputs high-Z; latch state unaffected\n;\n; TRANSPARENT-LATCH CONVENTION (FR-079d): a transparent latch is level-\n; sensitive, not edge-clocked, so it has NO clock: pin. Each output is a .L\n; latch output loaded from Dn, made transparent by a single-term .G gate. The\n; latch follows Dn while its .G term is true and holds when the term is false.\n; Here LE is the active-HIGH latch-enable pin, so the gate is simply \"LE\": the\n; latch is transparent while LE is HIGH and holds when LE is LOW.\n;\n; Equations are physical-level GALasm: '/' is the complement operator and\n; signal names are this file's pin names with any active-low '/' prefix\n; dropped (pin /OE is GAL signal OE, so '/OE' below means \"pin /OE is LOW\").\n; Each Qn is a transparent-latch output (.L) loaded from Dn, gated open by\n; .G = LE, and driven through a single-term tristate enable (.E) that drives\n; the pin only while /OE is LOW; when /OE is HIGH the .E term is false and Qn\n; is high-impedance, covering the disabled rows of the function table.\nQ0.L = D0\nQ0.G = LE\nQ0.E = /OE\nQ1.L = D1\nQ1.G = LE\nQ1.E = /OE\nQ2.L = D2\nQ2.G = LE\nQ2.E = /OE\nQ3.L = D3\nQ3.G = LE\nQ3.E = /OE\nQ4.L = D4\nQ4.G = LE\nQ4.E = /OE\nQ5.L = D5\nQ5.G = LE\nQ5.E = /OE\nQ6.L = D6\nQ6.G = LE\nQ6.E = /OE\nQ7.L = D7\nQ7.G = LE\nQ7.E = /OE\n",
+        "description": "Octal D-type transparent latch, active-high latch enable, 3-state",
+        "datasheet": {
+          "vendor": "Nexperia",
+          "title": "74HC573; 74HCT573 Octal D-type transparent latch; 3-state",
+          "rev": "Rev. 9, 5 August 2024",
+          "url": "https://assets.nexperia.com/documents/data-sheet/74HC_HCT573.pdf"
+        },
+        "physical": {
+          "package": "DIP-20",
+          "pincount": 20,
+          "power": [
+            {
+              "name": "VCC",
+              "number": 20
+            },
+            {
+              "name": "GND",
+              "number": 10
+            }
+          ]
+        }
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-1",
+      "type": "type-switch",
+      "x": -6,
+      "y": 1,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "1"
+    },
+    {
+      "refdes": "A-2",
+      "type": "type-switch",
+      "x": -6,
+      "y": 2,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "1"
+    },
+    {
+      "refdes": "A-3",
+      "type": "type-switch",
+      "x": -6,
+      "y": 3,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "1"
+    },
+    {
+      "refdes": "A-4",
+      "type": "type-switch",
+      "x": -6,
+      "y": 4,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "0"
+    },
+    {
+      "refdes": "A-5",
+      "type": "type-switch",
+      "x": -6,
+      "y": 5,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "0"
+    },
+    {
+      "refdes": "A-6",
+      "type": "type-switch",
+      "x": -6,
+      "y": 6,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "0"
+    },
+    {
+      "refdes": "A-7",
+      "type": "type-switch",
+      "x": -6,
+      "y": 7,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "1"
+    },
+    {
+      "refdes": "A-8",
+      "type": "type-switch",
+      "x": -6,
+      "y": 8,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "1"
+    },
+    {
+      "refdes": "A-9",
+      "type": "type-switch",
+      "x": 5,
+      "y": -3,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "1"
+    },
+    {
+      "refdes": "A-10",
+      "type": "type-switch",
+      "x": 6,
+      "y": -6,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-switch",
+        "name": "switch",
+        "builtin": true,
+        "title": "input switch",
+        "renderType": "switch",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "OUT",
+            "side": "right",
+            "position": 1,
+            "direction": "out"
+          }
+        ]
+      },
+      "overrides": {},
+      "switchState": "0"
+    },
+    {
+      "refdes": "A-11",
+      "type": "type-indicator",
+      "x": 20,
+      "y": -5,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-12",
+      "type": "type-indicator",
+      "x": 20,
+      "y": -4,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-13",
+      "type": "type-indicator",
+      "x": 20,
+      "y": -3,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-14",
+      "type": "type-indicator",
+      "x": 20,
+      "y": -2,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-15",
+      "type": "type-indicator",
+      "x": 21,
+      "y": 3,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-16",
+      "type": "type-indicator",
+      "x": 23,
+      "y": 4,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-17",
+      "type": "type-indicator",
+      "x": 25,
+      "y": 5,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-18",
+      "type": "type-indicator",
+      "x": 27,
+      "y": 6,
+      "rotation": 0,
+      "typeData": {
+        "id": "type-indicator",
+        "name": "indicator",
+        "builtin": true,
+        "title": "State indicator",
+        "renderType": "indicator",
+        "width": 2,
+        "height": 2,
+        "pins": [
+          {
+            "name": "IN",
+            "side": "bottom",
+            "position": 1,
+            "direction": "in"
+          }
+        ]
+      },
+      "overrides": {}
+    },
+    {
+      "refdes": "A-19",
+      "type": "type-indicator8",
+      "x": -4,
+      "y": 20,
+      "rotation": 180,
+      "typeData": {
+        "id": "type-indicator8",
+        "name": "indicator8",
+        "builtin": true,
+        "title": "state indicator (8-wide)",
+        "icon": "<svg width=\"36\" height=\"36\" viewBox=\"0 0 36 36\" aria-hidden=\"true\"><rect x=\"7\" y=\"3\" width=\"22\" height=\"30\" fill=\"#fff\" stroke=\"#333\" stroke-width=\"1.5\"/><rect x=\"10\" y=\"5\" width=\"16\" height=\"2.2\" fill=\"#222\"/><rect x=\"10\" y=\"8.4\" width=\"16\" height=\"2.2\" fill=\"#cfcfcf\"/><rect x=\"10\" y=\"11.8\" width=\"16\" height=\"2.2\" fill=\"#222\"/><rect x=\"10\" y=\"15.2\" width=\"16\" height=\"2.2\" fill=\"#cfcfcf\"/><rect x=\"10\" y=\"18.6\" width=\"16\" height=\"2.2\" fill=\"#222\"/><rect x=\"10\" y=\"22\" width=\"16\" height=\"2.2\" fill=\"#cfcfcf\"/><rect x=\"10\" y=\"25.4\" width=\"16\" height=\"2.2\" fill=\"#222\"/><rect x=\"10\" y=\"28.8\" width=\"16\" height=\"2.2\" fill=\"#cfcfcf\"/></svg>",
+        "renderType": "indicator8",
+        "width": 3,
+        "height": 9,
+        "pins": [
+          {
+            "name": "D0",
+            "side": "left",
+            "position": 1,
+            "direction": "in"
+          },
+          {
+            "name": "D1",
+            "side": "left",
+            "position": 2,
+            "direction": "in"
+          },
+          {
+            "name": "D2",
+            "side": "left",
+            "position": 3,
+            "direction": "in"
+          },
+          {
+            "name": "D3",
+            "side": "left",
+            "position": 4,
+            "direction": "in"
+          },
+          {
+            "name": "D4",
+            "side": "left",
+            "position": 5,
+            "direction": "in"
+          },
+          {
+            "name": "D5",
+            "side": "left",
+            "position": 6,
+            "direction": "in"
+          },
+          {
+            "name": "D6",
+            "side": "left",
+            "position": 7,
+            "direction": "in"
+          },
+          {
+            "name": "D7",
+            "side": "left",
+            "position": 8,
+            "direction": "in"
+          }
+        ],
+        "pinGroups": [
+          {
+            "name": "D",
+            "pins": [
+              "D0",
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5",
+              "D6",
+              "D7"
+            ]
+          }
+        ]
+      },
+      "overrides": {}
+    }
+  ],
+  "wires": [
+    {
+      "id": "w9",
+      "path": [
+        {
+          "t": "node",
+          "v": "v17"
+        },
+        {
+          "t": "bend",
+          "x": 8,
+          "y": -2
+        },
+        {
+          "t": "node",
+          "v": "v18"
+        }
+      ]
+    },
+    {
+      "id": "w10",
+      "path": [
+        {
+          "t": "node",
+          "v": "v19"
+        },
+        {
+          "t": "bend",
+          "x": 12,
+          "y": -5
+        },
+        {
+          "t": "node",
+          "v": "v20"
+        }
+      ]
+    },
+    {
+      "id": "w11",
+      "path": [
+        {
+          "t": "node",
+          "v": "v21"
+        },
+        {
+          "t": "node",
+          "v": "v22"
+        }
+      ]
+    },
+    {
+      "id": "w12",
+      "path": [
+        {
+          "t": "node",
+          "v": "v23"
+        },
+        {
+          "t": "node",
+          "v": "v24"
+        }
+      ]
+    },
+    {
+      "id": "w13",
+      "path": [
+        {
+          "t": "node",
+          "v": "v25"
+        },
+        {
+          "t": "node",
+          "v": "v26"
+        }
+      ]
+    },
+    {
+      "id": "w14",
+      "path": [
+        {
+          "t": "node",
+          "v": "v27"
+        },
+        {
+          "t": "node",
+          "v": "v28"
+        }
+      ]
+    },
+    {
+      "id": "w15",
+      "path": [
+        {
+          "t": "node",
+          "v": "v29"
+        },
+        {
+          "t": "bend",
+          "x": 22,
+          "y": 6
+        },
+        {
+          "t": "node",
+          "v": "v30"
+        }
+      ]
+    },
+    {
+      "id": "w16",
+      "path": [
+        {
+          "t": "node",
+          "v": "v31"
+        },
+        {
+          "t": "bend",
+          "x": 24,
+          "y": 7
+        },
+        {
+          "t": "node",
+          "v": "v32"
+        }
+      ]
+    },
+    {
+      "id": "w17",
+      "path": [
+        {
+          "t": "node",
+          "v": "v33"
+        },
+        {
+          "t": "bend",
+          "x": 26,
+          "y": 8
+        },
+        {
+          "t": "node",
+          "v": "v34"
+        }
+      ]
+    },
+    {
+      "id": "w18",
+      "path": [
+        {
+          "t": "node",
+          "v": "v35"
+        },
+        {
+          "t": "bend",
+          "x": 22,
+          "y": 9
+        },
+        {
+          "t": "bend",
+          "x": 28,
+          "y": 9
+        },
+        {
+          "t": "node",
+          "v": "v36"
+        }
+      ]
+    },
+    {
+      "id": "w19",
+      "path": [
+        {
+          "t": "node",
+          "v": "v39"
+        },
+        {
+          "t": "node",
+          "v": "v40"
+        }
+      ]
+    },
+    {
+      "id": "w20",
+      "path": [
+        {
+          "t": "node",
+          "v": "v41"
+        },
+        {
+          "t": "node",
+          "v": "v42"
+        }
+      ]
+    },
+    {
+      "id": "w21",
+      "path": [
+        {
+          "t": "node",
+          "v": "v43"
+        },
+        {
+          "t": "node",
+          "v": "v44"
+        }
+      ]
+    },
+    {
+      "id": "w22",
+      "path": [
+        {
+          "t": "node",
+          "v": "v45"
+        },
+        {
+          "t": "node",
+          "v": "v46"
+        }
+      ]
+    },
+    {
+      "id": "w23",
+      "path": [
+        {
+          "t": "node",
+          "v": "v47"
+        },
+        {
+          "t": "node",
+          "v": "v48"
+        }
+      ]
+    },
+    {
+      "id": "w24",
+      "path": [
+        {
+          "t": "node",
+          "v": "v49"
+        },
+        {
+          "t": "node",
+          "v": "v50"
+        }
+      ]
+    },
+    {
+      "id": "w25",
+      "path": [
+        {
+          "t": "node",
+          "v": "v51"
+        },
+        {
+          "t": "node",
+          "v": "v52"
+        }
+      ]
+    },
+    {
+      "id": "w26",
+      "path": [
+        {
+          "t": "node",
+          "v": "v53"
+        },
+        {
+          "t": "node",
+          "v": "v54"
+        }
+      ]
+    }
+  ],
+  "buses": [
+    {
+      "id": "b1",
+      "path": [
+        {
+          "t": "node",
+          "v": "v37"
+        },
+        {
+          "t": "bend",
+          "x": 1,
+          "y": 5
+        },
+        {
+          "t": "bend",
+          "x": 1,
+          "y": 1
+        },
+        {
+          "t": "bend",
+          "x": 0,
+          "y": 1
+        },
+        {
+          "t": "node",
+          "v": "v39"
+        },
+        {
+          "t": "node",
+          "v": "v41"
+        },
+        {
+          "t": "node",
+          "v": "v43"
+        },
+        {
+          "t": "node",
+          "v": "v45"
+        },
+        {
+          "t": "node",
+          "v": "v47"
+        },
+        {
+          "t": "node",
+          "v": "v49"
+        },
+        {
+          "t": "node",
+          "v": "v51"
+        },
+        {
+          "t": "node",
+          "v": "v53"
+        },
+        {
+          "t": "bend",
+          "x": 0,
+          "y": 16
+        },
+        {
+          "t": "node",
+          "v": "v38"
+        }
+      ],
+      "width": 8,
+      "name": null,
+      "groupConnections": [
+        {
+          "vertex": "v37",
+          "instance": "U1",
+          "group": "D",
+          "bitMap": [
+            "D0",
+            "D1",
+            "D2",
+            "D3",
+            "D4",
+            "D5",
+            "D6",
+            "D7"
+          ]
+        },
+        {
+          "vertex": "v38",
+          "instance": "A-19",
+          "group": "D",
+          "bitMap": [
+            "D0",
+            "D1",
+            "D2",
+            "D3",
+            "D4",
+            "D5",
+            "D6",
+            "D7"
+          ]
+        }
+      ],
+      "bitNames": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7"
+      ]
+    }
+  ],
+  "vertices": [
+    {
+      "id": "v17",
+      "kind": "pin",
+      "ref": "A-9",
+      "pin": "OUT",
+      "x": -5,
+      "y": 8
+    },
+    {
+      "id": "v18",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "LE",
+      "x": 5,
+      "y": 8
+    },
+    {
+      "id": "v19",
+      "kind": "pin",
+      "ref": "A-10",
+      "pin": "OUT",
+      "x": -5,
+      "y": 9
+    },
+    {
+      "id": "v20",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "/OE",
+      "x": 5,
+      "y": 9
+    },
+    {
+      "id": "v21",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q0",
+      "x": 15,
+      "y": 0
+    },
+    {
+      "id": "v22",
+      "kind": "pin",
+      "ref": "A-11",
+      "pin": "IN",
+      "x": 17,
+      "y": 0
+    },
+    {
+      "id": "v23",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q1",
+      "x": 15,
+      "y": 1
+    },
+    {
+      "id": "v24",
+      "kind": "pin",
+      "ref": "A-12",
+      "pin": "IN",
+      "x": 17,
+      "y": 1
+    },
+    {
+      "id": "v25",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q2",
+      "x": 15,
+      "y": 2
+    },
+    {
+      "id": "v26",
+      "kind": "pin",
+      "ref": "A-13",
+      "pin": "IN",
+      "x": 17,
+      "y": 2
+    },
+    {
+      "id": "v27",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q3",
+      "x": 15,
+      "y": 3
+    },
+    {
+      "id": "v28",
+      "kind": "pin",
+      "ref": "A-14",
+      "pin": "IN",
+      "x": 17,
+      "y": 3
+    },
+    {
+      "id": "v29",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q4",
+      "x": 15,
+      "y": 4
+    },
+    {
+      "id": "v30",
+      "kind": "pin",
+      "ref": "A-15",
+      "pin": "IN",
+      "x": 17,
+      "y": 4
+    },
+    {
+      "id": "v31",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q5",
+      "x": 15,
+      "y": 5
+    },
+    {
+      "id": "v32",
+      "kind": "pin",
+      "ref": "A-16",
+      "pin": "IN",
+      "x": 17,
+      "y": 5
+    },
+    {
+      "id": "v33",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q6",
+      "x": 15,
+      "y": 6
+    },
+    {
+      "id": "v34",
+      "kind": "pin",
+      "ref": "A-17",
+      "pin": "IN",
+      "x": 17,
+      "y": 6
+    },
+    {
+      "id": "v35",
+      "kind": "pin",
+      "ref": "U1",
+      "pin": "Q7",
+      "x": 15,
+      "y": 7
+    },
+    {
+      "id": "v36",
+      "kind": "pin",
+      "ref": "A-18",
+      "pin": "IN",
+      "x": 17,
+      "y": 7
+    },
+    {
+      "id": "v37",
+      "kind": "free",
+      "x": 4,
+      "y": 5
+    },
+    {
+      "id": "v38",
+      "kind": "free",
+      "x": -2,
+      "y": 16
+    },
+    {
+      "id": "v39",
+      "kind": "junction",
+      "x": 0,
+      "y": 2,
+      "bit": 0
+    },
+    {
+      "id": "v40",
+      "kind": "pin",
+      "ref": "A-1",
+      "pin": "OUT",
+      "x": -4,
+      "y": 2
+    },
+    {
+      "id": "v41",
+      "kind": "junction",
+      "x": 0,
+      "y": 3,
+      "bit": 1
+    },
+    {
+      "id": "v42",
+      "kind": "pin",
+      "ref": "A-2",
+      "pin": "OUT",
+      "x": -4,
+      "y": 3
+    },
+    {
+      "id": "v43",
+      "kind": "junction",
+      "x": 0,
+      "y": 4,
+      "bit": 2
+    },
+    {
+      "id": "v44",
+      "kind": "pin",
+      "ref": "A-3",
+      "pin": "OUT",
+      "x": -4,
+      "y": 4
+    },
+    {
+      "id": "v45",
+      "kind": "junction",
+      "x": 0,
+      "y": 5,
+      "bit": 3
+    },
+    {
+      "id": "v46",
+      "kind": "pin",
+      "ref": "A-4",
+      "pin": "OUT",
+      "x": -4,
+      "y": 5
+    },
+    {
+      "id": "v47",
+      "kind": "junction",
+      "x": 0,
+      "y": 6,
+      "bit": 4
+    },
+    {
+      "id": "v48",
+      "kind": "pin",
+      "ref": "A-5",
+      "pin": "OUT",
+      "x": -4,
+      "y": 6
+    },
+    {
+      "id": "v49",
+      "kind": "junction",
+      "x": 0,
+      "y": 7,
+      "bit": 5
+    },
+    {
+      "id": "v50",
+      "kind": "pin",
+      "ref": "A-6",
+      "pin": "OUT",
+      "x": -4,
+      "y": 7
+    },
+    {
+      "id": "v51",
+      "kind": "junction",
+      "x": 0,
+      "y": 8,
+      "bit": 6
+    },
+    {
+      "id": "v52",
+      "kind": "pin",
+      "ref": "A-7",
+      "pin": "OUT",
+      "x": -4,
+      "y": 8
+    },
+    {
+      "id": "v53",
+      "kind": "junction",
+      "x": 0,
+      "y": 9,
+      "bit": 7
+    },
+    {
+      "id": "v54",
+      "kind": "pin",
+      "ref": "A-8",
+      "pin": "OUT",
+      "x": -4,
+      "y": 9
+    }
+  ],
+  "refCounters": {
+    "U": 2,
+    "A": 20,
+    "N": 1,
+    "X": 1
+  },
+  "nets": [
+    {
+      "pins": [
+        "A-9.OUT",
+        "U1.LE"
+      ],
+      "members": [
+        "w9"
+      ],
+      "provenance": [],
+      "name": "OUT"
+    },
+    {
+      "pins": [
+        "A-10.OUT",
+        "U1./OE"
+      ],
+      "members": [
+        "w10"
+      ],
+      "provenance": [],
+      "name": "OUT"
+    },
+    {
+      "pins": [
+        "U1.Q0",
+        "A-11.IN"
+      ],
+      "members": [
+        "w11"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "U1.Q1",
+        "A-12.IN"
+      ],
+      "members": [
+        "w12"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "U1.Q2",
+        "A-13.IN"
+      ],
+      "members": [
+        "w13"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "U1.Q3",
+        "A-14.IN"
+      ],
+      "members": [
+        "w14"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "U1.Q4",
+        "A-15.IN"
+      ],
+      "members": [
+        "w15"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "U1.Q5",
+        "A-16.IN"
+      ],
+      "members": [
+        "w16"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "U1.Q6",
+        "A-17.IN"
+      ],
+      "members": [
+        "w17"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "U1.Q7",
+        "A-18.IN"
+      ],
+      "members": [
+        "w18"
+      ],
+      "provenance": [],
+      "name": "IN"
+    },
+    {
+      "pins": [
+        "A-1.OUT",
+        "U1.D0",
+        "A-19.D0"
+      ],
+      "members": [
+        "w19",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 0,
+          "name": "D0"
+        }
+      ],
+      "name": "D0"
+    },
+    {
+      "pins": [
+        "A-2.OUT",
+        "U1.D1",
+        "A-19.D1"
+      ],
+      "members": [
+        "w20",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 1,
+          "name": "D1"
+        }
+      ],
+      "name": "D1"
+    },
+    {
+      "pins": [
+        "A-3.OUT",
+        "U1.D2",
+        "A-19.D2"
+      ],
+      "members": [
+        "w21",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 2,
+          "name": "D2"
+        }
+      ],
+      "name": "D2"
+    },
+    {
+      "pins": [
+        "A-4.OUT",
+        "U1.D3",
+        "A-19.D3"
+      ],
+      "members": [
+        "w22",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 3,
+          "name": "D3"
+        }
+      ],
+      "name": "D3"
+    },
+    {
+      "pins": [
+        "A-5.OUT",
+        "U1.D4",
+        "A-19.D4"
+      ],
+      "members": [
+        "w23",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 4,
+          "name": "D4"
+        }
+      ],
+      "name": "D4"
+    },
+    {
+      "pins": [
+        "A-6.OUT",
+        "U1.D5",
+        "A-19.D5"
+      ],
+      "members": [
+        "w24",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 5,
+          "name": "D5"
+        }
+      ],
+      "name": "D5"
+    },
+    {
+      "pins": [
+        "A-7.OUT",
+        "U1.D6",
+        "A-19.D6"
+      ],
+      "members": [
+        "w25",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 6,
+          "name": "D6"
+        }
+      ],
+      "name": "D6"
+    },
+    {
+      "pins": [
+        "A-8.OUT",
+        "U1.D7",
+        "A-19.D7"
+      ],
+      "members": [
+        "w26",
+        "b1"
+      ],
+      "provenance": [
+        {
+          "bus": "b1",
+          "bit": 7,
+          "name": "D7"
+        }
+      ],
+      "name": "D7"
+    }
+  ]
+}
