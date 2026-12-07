@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>电测夹具针路规划 · 软件规划演示</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --panel:#ffffff; --ink:#16203a; --muted:#5d6b85; --line:#d8deea;
+    --drive:#1d4ed8; --drive-soft:#dbe7ff; --sense:#c2410c; --sense-soft:#ffe6d5;
+    --close:#15803d; --close-soft:#dcfce7; --open:#b91c1c; --open-soft:#fee2e2;
+    --witness:#7c3aed; --witness-soft:#ede9fe; --warn-bg:#fff7ed; --warn-line:#fdba74;
+    --ok:#15803d; --shadow:0 1px 3px rgba(20,32,58,.08),0 4px 16px rgba(20,32,58,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+  header{background:linear-gradient(120deg,#10245e,#1d4ed8);color:#fff;padding:14px 22px;display:flex;flex-wrap:wrap;align-items:baseline;gap:10px 18px}
+  header h1{font-size:19px;margin:0;letter-spacing:.5px}
+  .demo-badge{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:2px 12px;font-size:12px}
+  #provenance{font-size:12px;opacity:.85;width:100%}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 22px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{border:1px solid var(--line);background:#f0f3fa;color:var(--ink);border-radius:10px;padding:7px 14px;cursor:pointer;font-size:13px;font-weight:600}
+  .tab.active{background:var(--drive);border-color:var(--drive);color:#fff;box-shadow:var(--shadow)}
+  .tab .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-left:7px;vertical-align:middle}
+  .tab.active .dot{background:#86efac}
+  .actions{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button.btn{border:1px solid var(--drive);background:var(--drive);color:#fff;border-radius:9px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer}
+  button.btn.secondary{background:#fff;color:var(--drive)}
+  button.btn.ghost{background:#fff;color:var(--muted);border-color:var(--line)}
+  button.btn:disabled{opacity:.55;cursor:wait}
+  a.linkbtn{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:9px;padding:7px 12px;font-size:13px;text-decoration:none}
+  .global-msg{margin:10px 22px 0;padding:10px 14px;border-radius:10px;font-size:13px;white-space:pre-wrap}
+  .global-msg.error{background:var(--open-soft);border:1px solid #fca5a5;color:#7f1d1d}
+  .global-msg.info{background:var(--drive-soft);border:1px solid #bfdbfe;color:#1e3a8a}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;padding:16px 22px 28px;align-items:start}
+  @media (max-width:1100px){.layout{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px 16px;margin-bottom:16px}
+  .panel h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .panel h3{font-size:13px;margin:14px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  .graph-panel{padding:10px 12px 12px;position:sticky;top:64px}
+  @media (max-width:1100px){.graph-panel{position:static}}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:6px 6px 2px;font-size:12px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .swatch{width:22px;height:0;border-top:4px solid;border-radius:2px;display:inline-block}
+  .swatch.drive{border-color:var(--drive)} .swatch.sense{border-color:var(--sense)}
+  .swatch.close{border-color:var(--close);border-top-style:solid}
+  .swatch.open{border-color:var(--open);border-top-style:dashed}
+  .swatch.witness{border-color:var(--witness)}
+  #svgWrap{width:100%;overflow:auto}
+  svg#graph{width:100%;height:auto;display:block;min-width:640px}
+  .edge-line{fill:none;stroke:#b6c0d4;stroke-width:2.2;transition:stroke-width .12s,stroke .12s}
+  .edge-hit{fill:none;stroke:transparent;stroke-width:18px;cursor:pointer}
+  .edge-line.drive{stroke:var(--drive);stroke-width:5}
+  .edge-line.sense{stroke:var(--sense);stroke-width:5}
+  .edge-line.open{stroke:var(--open);stroke-width:3.4;stroke-dasharray:9 6;animation:march 1.1s linear infinite}
+  .edge-line.witness{stroke:var(--witness);stroke-width:5;stroke-dasharray:2 7;stroke-linecap:round;animation:march .8s linear infinite}
+  .edge-line.selected{stroke:#0f172a;stroke-width:6}
+  @keyframes march{to{stroke-dashoffset:-15}}
+  .edge-label rect{fill:rgba(255,255,255,.92);stroke:#c6cfe0;stroke-width:1}
+  .edge-label text{font-size:11px;fill:#33415c;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+  .edge-label .badge{font-weight:700}
+  .node-rect{stroke:#9aa7c2;stroke-width:1.6;fill:#eef2fa;cursor:pointer}
+  .node-text{font-size:13px;font-weight:700;fill:#1c2a4a;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+  .node-kind{font-size:9.5px;fill:#7484a3;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+  .node-g.drive-src .node-rect{fill:var(--drive-soft);stroke:var(--drive);stroke-width:2.4}
+  .node-g.sense-src .node-rect{fill:var(--sense-soft);stroke:var(--sense);stroke-width:2.4}
+  .node-g.terminal-tgt .node-rect{fill:var(--close-soft);stroke:var(--close);stroke-width:2.6}
+  .node-g.route-drive .node-rect{stroke:var(--drive);stroke-width:2.6}
+  .node-g.route-sense .node-rect{stroke:var(--sense);stroke-width:2.6}
+  .node-g.witness .node-rect{fill:var(--witness-soft);stroke:var(--witness);stroke-width:3}
+  .node-g.selected-edge-node .node-rect{stroke:#0f172a;stroke-width:3}
+  .graph-hint{font-size:12px;color:var(--muted);padding:4px 6px 0}
+  .big-num{font-size:34px;font-weight:800;color:var(--drive);line-height:1.1}
+  .big-num small{font-size:13px;font-weight:600;color:var(--muted);margin-left:6px}
+  .meta-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{display:inline-flex;align-items:center;gap:4px;border-radius:8px;padding:2px 9px;font-size:12px;font-weight:600;border:1px solid var(--line);background:#f6f8fd;color:#33415c;cursor:default}
+  button.chip{cursor:pointer;font-family:inherit}
+  .chip.drive{background:var(--drive-soft);border-color:#b9cdfb;color:var(--drive)}
+  .chip.sense{background:var(--sense-soft);border-color:#f6c9ab;color:var(--sense)}
+  .chip.close{background:var(--close-soft);border-color:#a7e3c0;color:var(--close)}
+  .chip.open{background:var(--open-soft);border-color:#f3b4b4;color:var(--open)}
+  .chip.witness{background:var(--witness-soft);border-color:#d6c6fb;color:var(--witness)}
+  .chip.keep{background:#eef2f7;border-color:var(--line);color:var(--muted)}
+  .chain{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:4px 0 2px}
+  .chain .node{font-weight:700;font-size:12.5px;padding:2px 7px;border-radius:7px;background:#eef2fa;border:1px solid var(--line)}
+  .chain .arrow{color:var(--muted);font-size:12px}
+  .chain .edgeid{font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:7px;cursor:pointer;border:1px solid transparent}
+  .chain .edgeid.drive{background:var(--drive-soft);color:var(--drive);border-color:#b9cdfb}
+  .chain .edgeid.sense{background:var(--sense-soft);color:var(--sense);border-color:#f6c9ab}
+  .switch-row{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:start;margin-top:8px}
+  .switch-row .lbl{font-size:12px;font-weight:700;padding-top:3px}
+  .switch-row .lbl.close{color:var(--close)} .switch-row .lbl.open{color:var(--open)}
+  table.ledger{width:100%;border-collapse:collapse;font-size:12.5px}
+  .ledger th,.ledger td{border-bottom:1px solid #e6ebf5;padding:7px 6px;text-align:left;vertical-align:top}
+  .ledger th{color:var(--muted);font-size:11.5px;white-space:nowrap}
+  .ledger tr{cursor:pointer} .ledger tr:hover td{background:#f5f8ff}
+  .ledger tr.active td{background:#eaf1ff}
+  .ledger .ids{display:flex;flex-wrap:wrap;gap:3px;max-width:210px}
+  .ledger .ids .chip{padding:0 6px;font-size:11px}
+  .tog{font-weight:800;color:var(--ink);text-align:center}
+  .fail-card{border-color:#f0a8a8;background:#fff5f5}
+  .fail-card h2{color:var(--open)}
+  .constraint-tag{display:inline-block;border-radius:999px;padding:3px 14px;font-weight:800;font-size:14px;color:#fff;background:var(--witness)}
+  .constraint-tag.方向{background:#b45309} .constraint-tag.电压{background:#0e7490}
+  .constraint-tag.互斥{background:#be185d} .constraint-tag.双路分离{background:var(--witness)}
+  .witness-block{margin-top:10px}
+  .witness-block .k{font-size:12px;color:var(--muted);font-weight:700;margin-bottom:4px}
+  form.editor .field{display:grid;grid-template-columns:86px 1fr;gap:8px;align-items:center;margin-bottom:8px}
+  form.editor label{font-size:12.5px;color:var(--muted);font-weight:600}
+  form.editor input,form.editor select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;background:#fff;color:var(--ink)}
+  form.editor input:focus,form.editor select:focus{outline:2px solid #bfdbfe;border-color:var(--drive)}
+  .editor-actions{display:flex;gap:8px;margin-top:6px}
+  .form-error{color:var(--open);font-size:12.5px;margin-top:8px;white-space:pre-wrap}
+  .editor-empty{color:var(--muted);font-size:13px}
+  details.raw{margin-top:4px}
+  details.raw summary{cursor:pointer;font-size:12.5px;color:var(--drive);font-weight:600}
+  pre.rawjson{max-height:260px;overflow:auto;background:#0f172a;color:#dbe7ff;border-radius:10px;padding:10px;font-size:11.5px}
+  footer{padding:14px 22px 30px;color:var(--muted);font-size:12px;text-align:center}
+  .hidden{display:none!important}
+  .spinner{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>电测夹具针路规划</h1>
+  <span class="demo-badge">软件规划与演示 · 不发送任何硬件控制命令</span>
+  <div id="provenance"></div>
+</header>
+
+<div class="toolbar">
+  <div class="tabs" id="phaseTabs" role="tablist" aria-label="相位选择"></div>
+  <div class="actions">
+    <button class="btn" id="btnReplan"><span id="replanSpinner" class="spinner hidden"></span>重新规划整段序列</button>
+    <button class="btn secondary" id="btnReset">恢复公开样例</button>
+    <a class="linkbtn" href="/input" target="_blank" rel="noopener">/input 只读原材料</a>
+  </div>
+</div>
+
+<div id="globalMsg" class="global-msg hidden" role="alert"></div>
+
+<main class="layout">
+  <section class="panel graph-panel">
+    <div class="legend">
+      <span><i class="swatch drive"></i>Drive 针路</span>
+      <span><i class="swatch sense"></i>Sense 针路</span>
+      <span><i class="swatch close"></i>相邻相位需闭合</span>
+      <span><i class="swatch open"></i>相邻相位需断开</span>
+      <span><i class="swatch witness"></i>无解约束见证</span>
+      <span>灰边为当前相位未用开关</span>
+    </div>
+    <div id="svgWrap">
+      <svg id="graph" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" aria-label="接线图"></svg>
+    </div>
+    <div class="graph-hint">点击任意边（或下方针路/开关标签）可选中并编辑该开关；箭头表示输入给定的有向方向。</div>
+  </section>
+
+  <aside>
+    <section class="panel" id="overviewCard"></section>
+    <section class="panel" id="phaseCard"></section>
+    <section class="panel" id="ledgerCard"></section>
+    <section class="panel" id="editorCard">
+      <h2>边（开关）编辑</h2>
+      <div id="editorBody"></div>
+    </section>
+    <section class="panel fail-card hidden" id="witnessCard"></section>
+    <section class="panel">
+      <details class="raw">
+        <summary>查看 /input 只读原始 JSON</summary>
+        <pre class="rawjson" id="rawJson">加载中…</pre>
+      </details>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  本页面与 <code>/api/plan</code>、<code>/api/graph</code> 仅做软件规划演示；节点、方向、电压区间与继电器互斥组全部由输入给定，不额外推断行业电气规则。<br>
+  公开样例与 3.3V 数值为人工构造的合成输入，不声称来自行业标准。
+</footer>
+
+<script>
+"use strict";
+/* ----------------------------- API helpers ----------------------------- */
+const state = { graph:null, plan:null, failure:null, selectedPhase:null, selectedEdge:null, busy:false };
+
+async function api(method, path, body){
+  const opt = { method, headers:{} };
+  if(body !== undefined){ opt.headers["Content-Type"]="application/json"; opt.body = typeof body==="string" ? body : JSON.stringify(body); }
+  const res = await fetch(path, opt);
+  const text = await res.text();
+  let data = null;
+  if(text){ try{ data = JSON.parse(text); }catch(e){ data = null; } }
+  if(!res.ok){ const msg = (data && data.error) ? data.error : ("HTTP "+res.status); throw new Error(msg); }
+  return data;
+}
+
+function showGlobal(msg, kind){
+  const el = document.getElementById("globalMsg");
+  el.textContent = msg;
+  el.className = "global-msg " + (kind||"info");
+}
+function clearGlobal(){ const el=document.getElementById("globalMsg"); el.className="global-msg hidden"; el.textContent=""; }
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtV(v){ return (Math.round(v*1000)/1000).toString(); }
+function $(id){ return document.getElementById(id); }
+
+/* ----------------------------- layout ---------------------------------- */
+function computeLayout(g){
+  const W=1000,H=640,M=78;
+  const byId = new Map(g.nodes.map(n=>[n.id,n]));
+  const phaseChannel = new Set(); const phaseTerminal = new Set();
+  for(const p of g.phases){ phaseChannel.add(p.drive); phaseChannel.add(p.sense); phaseTerminal.add(p.terminal); }
+  const isChannel = n => n.kind==="drive"||n.kind==="sense"||phaseChannel.has(n.id);
+  const isTerminal = n => n.kind==="terminal"||phaseTerminal.has(n.id);
+  const channels = g.nodes.filter(isChannel);
+  const terms = g.nodes.filter(isTerminal);
+  const mids = g.nodes.filter(n=>!isChannel(n)&&!isTerminal(n));
+
+  const level = new Map();
+  channels.forEach(n=>level.set(n.id,0));
+  for(let iter=0; iter<g.nodes.length+2; iter++){
+    let changed=false;
+    for(const e of g.edges){
+      const toNode = byId.get(e.to);
+      if(toNode && isTerminal(toNode)) continue;
+      const lv = level.get(e.from);
+      if(lv==null) continue;
+      const cur = level.get(e.to) ?? -1;
+      if(lv+1 > cur){ level.set(e.to, lv+1); changed=true; }
+    }
+    if(!changed) break;
+  }
+  const cols = new Map();
+  mids.forEach(n=>{ const lv=level.get(n.id) ?? 0; if(!cols.has(lv)) cols.set(lv,[]); cols.get(lv).push(n); });
+  const pos = new Map();
+  const placeCol = (arr,x)=>{ arr.forEach((nd,i)=>{ const y = arr.length===1 ? H/2 : M + (H-2*M)*(i/(arr.length-1)); pos.set(nd.id,{x,y}); }); };
+  placeCol(channels, M+6);
+  const levels = [...cols.keys()].sort((a,b)=>a-b);
+  const maxLv = levels.length ? Math.max(...levels) : 0;
+  const midX0=268, midX1=W-M-150;
+  levels.forEach(lv=>{ const x = maxLv===0 ? midX0 : midX0 + (midX1-midX0)*(lv/maxLv); placeCol(cols.get(lv), x); });
+  placeCol(terms, W-M-6);
+  g.nodes.forEach((n,i)=>{ if(!pos.has(n.id)) pos.set(n.id,{x:W/2, y:M+((i*97)%(H-2*M))}); });
+  return {pos,W,H};
+}
+
+function rectHalf(n){ const w = Math.max(64, n.id.length*9.5+26); return {hw:w/2, hh:21, w}; }
+
+function textWidth(s){ let w=0; for(const ch of String(s)){ w += /[一-鿿　-〿＀-￯]/.test(ch) ? 11 : 6.4; } return w; }
+
+function borderPoint(a,b,targetId){
+  // intersection of segment a->b with the target node rect border
+  const dx=b.x-a.x, dy=b.y-a.y;
+  const {hw,hh} = rectHalf({id:targetId});
+  let t=1;
+  if(dx!==0){ const tx = (dx>0? hw : -hw)/dx; if(Math.abs(tx)<=1) t=Math.min(t,tx); }
+  if(dy!==0){ const ty = (dy>0? hh : -hh)/dy; if(Math.abs(ty)<=1) t=Math.min(t,ty); }
+  return {x:a.x+dx*t, y:a.y+dy*t};
+}
+
+/* ----------------------------- SVG graph ------------------------------- */
+const SVGNS="http://www.w3.org/2000/svg";
+function svgEl(tag, attrs, parent){
+  const el=document.createElementNS(SVGNS,tag);
+  for(const k in attrs){ el.setAttribute(k, attrs[k]); }
+  if(parent) parent.appendChild(el);
+  return el;
+}
+
+function currentPhasePlan(){ return state.plan ? state.plan.phases.find(p=>p.id===state.selectedPhase) : null; }
+
+function pathNodeChain(phase, edgeIds){
+  const g=state.graph; const byId=new Map(g.edges.map(e=>[e.id,e]));
+  const nodes=[phase.drive];
+  for(const id of edgeIds){ const e=byId.get(id); if(e) nodes.push(e.to); }
+  return nodes;
+}
+
+function renderGraph(){
+  const svg=$("graph"); svg.innerHTML="";
+  if(!state.graph) return;
+  const g=state.graph, layout=computeLayout(g), pos=layout.pos;
+  const phase = g.phases.find(p=>p.id===state.selectedPhase) || g.phases[0];
+  const pp = currentPhasePlan();
+  const driveSet=new Set(pp?pp.drive:[]), senseSet=new Set(pp?pp.sense:[]);
+  const closeSet=new Set(pp?pp.close:[]), openSet=new Set(pp?pp.open:[]);
+  const wE=new Set(state.failure?.witness?.edges||[]), wN=new Set(state.failure?.witness?.nodes||[]);
+  const driveNodes=new Set(pp?pathNodeChain(phase,pp.drive):[]);
+  const senseNodes=new Set(pp?pathNodeChain(phase,pp.sense):[]);
+
+  const defs=svgEl("defs",{},svg);
+  const mk=(id,fill)=>{ const m=svgEl("marker",{id,viewBox:"0 0 10 10",refX:"9.5",refY:"5",markerWidth:"11",markerHeight:"11",markerUnits:"userSpaceOnUse",orient:"auto-start-reverse"},defs); svgEl("path",{d:"M0,0 L10,5 L0,10 z",fill},m); };
+  mk("arrow","#8a97b3"); mk("arrow-drive","#1d4ed8"); mk("arrow-sense","#c2410c"); mk("arrow-open","#b91c1c"); mk("arrow-w","#7c3aed");
+
+  // edges first
+  for(const e of g.edges){
+    const a=pos.get(e.from), b=pos.get(e.to);
+    if(!a||!b) continue;
+    const end=borderPoint(a,b,e.to);
+    let cls="edge-line base", markerId="url(#arrow)";
+    if(state.failure && wE.has(e.id)){ cls="edge-line witness"; markerId="url(#arrow-w)"; }
+    else if(driveSet.has(e.id)){ cls="edge-line drive"; markerId="url(#arrow-drive)"; }
+    else if(senseSet.has(e.id)){ cls="edge-line sense"; markerId="url(#arrow-sense)"; }
+    else if(openSet.has(e.id)){ cls="edge-line open"; markerId="url(#arrow-open)"; }
+    if(state.selectedEdge===e.id) cls+=" selected";
+    const d=`M ${a.x} ${a.y} L ${end.x} ${end.y}`;
+    const line=svgEl("path",{d,class:cls,"marker-end":markerId},svg);
+    const hit=svgEl("path",{d,class:"edge-hit"},svg);
+    hit.addEventListener("click",()=>selectEdge(e.id));
+    line.style.pointerEvents="none";
+
+    // label pill at midpoint with the switch transition badge
+    const mx=(a.x+end.x)/2, my=(a.y+end.y)/2;
+    let badge="", badgeFill="#64748b";
+    if(closeSet.has(e.id)){ badge=" 闭合"; badgeFill="#15803d"; }
+    else if(openSet.has(e.id)){ badge=" 断开"; badgeFill="#b91c1c"; }
+    else if(driveSet.has(e.id)||senseSet.has(e.id)){ badge=" 保持"; badgeFill="#64748b"; }
+    if(wE.has(e.id)){ badge=" 见证"; badgeFill="#7c3aed"; }
+    const main=`${e.id} ${fmtV(e.minV)}–${fmtV(e.maxV)}V`;
+    const labelText=main+badge;
+    const tw=Math.max(58, textWidth(labelText)+16);
+    const lg=svgEl("g",{class:"edge-label",transform:`translate(${mx},${my})`},svg);
+    svgEl("rect",{x:-tw/2,y:-10,width:tw,height:20,rx:6},lg);
+    const t=svgEl("text",{x:0,y:0},lg);
+    const t1=document.createElementNS(SVGNS,"tspan"); t1.textContent=main; t.setAttribute("text-anchor","middle");
+    t.appendChild(t1);
+    if(badge){ const t2=document.createElementNS(SVGNS,"tspan"); t2.textContent=badge; t2.setAttribute("fill",badgeFill); t2.setAttribute("font-weight","700"); t.appendChild(t2); }
+    lg.addEventListener("click",()=>selectEdge(e.id));
+    lg.style.cursor="pointer";
+  }
+
+  // nodes
+  for(const n of g.nodes){
+    const p=pos.get(n.id); if(!p) continue;
+    const {hw,w}=rectHalf(n);
+    const ng=svgEl("g",{class:"node-g",transform:`translate(${p.x},${p.y})`},svg);
+    if(n.id===phase.drive) ng.classList.add("drive-src");
+    if(n.id===phase.sense) ng.classList.add("sense-src");
+    if(n.id===phase.terminal) ng.classList.add("terminal-tgt");
+    if(pp && driveNodes.has(n.id)) ng.classList.add("route-drive");
+    if(pp && senseNodes.has(n.id)) ng.classList.add("route-sense");
+    if(wN.has(n.id)) ng.classList.add("witness");
+    if(state.selectedEdge){ const se=g.edges.find(x=>x.id===state.selectedEdge); if(se&&(se.from===n.id||se.to===n.id)) ng.classList.add("selected-edge-node"); }
+    svgEl("rect",{class:"node-rect",x:-hw,y:-21,width:w,height:42,rx:11},ng);
+    const t=svgEl("text",{class:"node-text",x:0,y:-3},ng); t.textContent=n.id;
+    const k=svgEl("text",{class:"node-kind",x:0,y:12},ng); k.textContent=n.kind||"node";
+  }
+}
+
+/* ----------------------------- panels ---------------------------------- */
+function chipHTML(text, cls, edgeId){
+  const t=esc(text);
+  if(edgeId) return `<button type="button" class="chip ${cls||""}" data-edge="${esc(edgeId)}">${t}</button>`;
+  return `<span class="chip ${cls||""}">${t}</span>`;
+}
+
+function renderTabs(){
+  const box=$("phaseTabs"); box.innerHTML="";
+  for(const p of state.graph.phases){
+    const b=document.createElement("button"); b.type="button";
+    b.className="tab"+(p.id===state.selectedPhase?" active":"");
+    b.setAttribute("role","tab"); b.setAttribute("aria-selected", p.id===state.selectedPhase?"true":"false");
+    b.innerHTML=`${esc(p.id)} <span style="font-weight:500;opacity:.75">→ ${esc(p.terminal)}</span><span class="dot" title="已有规划"></span>`;
+    b.addEventListener("click",()=>{ state.selectedPhase=p.id; clearGlobal(); renderAll(); });
+    box.appendChild(b);
+  }
+}
+
+function renderOverview(){
+  const g=state.graph; const card=$("overviewCard");
+  const effV = p => (p.voltage!=null? p.voltage : g.voltage);
+  const pv = state.selectedPhase ? g.phases.find(p=>p.id===state.selectedPhase) : null;
+  let html=`<h2>联合序列规划</h2>`;
+  if(state.plan){
+    html+=`<div class="big-num">${state.plan.totalSwitchToggles}<small>次开关翻转（对称差总和）</small></div>`;
+    html+=`<div style="font-size:12px;color:var(--muted);margin-top:4px">从全部开关断开开始逐相位闭合；只计相邻闭合集差异，不计最后结束后的全断开。同优方案按相位顺序、drive 然后 sense 的边 ID 序列字典序唯一确定。</div>`;
+  } else if(state.failure){
+    html+=`<div class="big-num" style="color:var(--open)">无解<small>整段序列未生成方案</small></div>`;
+  } else {
+    html+=`<div class="big-num" style="color:var(--muted)">计算中…</div>`;
+  }
+  html+=`<div class="meta-row">
+    ${chipHTML("节点 "+g.nodes.length)}${chipHTML("边/开关 "+g.edges.length)}${chipHTML("相位 "+g.phases.length)}${chipHTML("互斥组 "+(g.exclusiveGroups?g.exclusiveGroups.length:0))}
+    ${pv?chipHTML("当前相位电压 "+fmtV(effV(pv))+"V"+(pv.voltage!=null?"（相位覆盖根电压）":"")):""}
+  </div>`;
+  card.innerHTML=html;
+}
+
+function chainHTML(phase, ids, cls){
+  const nodes=pathNodeChain(phase, ids);
+  let html=`<div class="chain"><span class="node">${esc(nodes[0])}</span>`;
+  for(let i=0;i<ids.length;i++){
+    html+=`<span class="arrow">—</span><button type="button" class="edgeid ${cls}" data-edge="${esc(ids[i])}" title="选中边 ${esc(ids[i])}">${esc(ids[i])}</button>`;
+    html+=`<span class="arrow">→</span><span class="node">${esc(nodes[i+1])}</span>`;
+  }
+  if(ids.length===0) html+=`<span class="node">（零边路径）</span>`;
+  html+=`</div>`;
+  return html;
+}
+
+function renderPhaseCard(){
+  const card=$("phaseCard"); const g=state.graph;
+  const phase=g.phases.find(p=>p.id===state.selectedPhase) || g.phases[0];
+  const pp=currentPhasePlan();
+  let html=`<h2>相位 ${esc(phase.id)} 针路明细 <span style="font-weight:500;font-size:12px;color:var(--muted)">${esc(phase.drive)} / ${esc(phase.sense)} → ${esc(phase.terminal)}</span></h2>`;
+  if(state.failure){
+    html+=`<div style="color:var(--muted);font-size:13px">该相位所属序列在 <b style="color:var(--open)">${esc(state.failure.phase)}</b> 处无法延展，接口未返回任何相位针路；请查看下方约束见证或编辑边后重算。</div>`;
+    card.innerHTML=html;
+    wireChainClicks(card); return;
+  }
+  if(!pp){ card.innerHTML=html+`<div class="editor-empty">规划结果加载中…</div>`; return; }
+  html+=`<h3 style="color:var(--drive)">Drive 通道 ${esc(phase.drive)} → ${esc(phase.terminal)}</h3>${chainHTML(phase,pp.drive,"drive")}`;
+  html+=`<h3 style="color:var(--sense)">Sense 通道 ${esc(phase.sense)} → ${esc(phase.terminal)}</h3>${chainHTML(phase,pp.sense,"sense")}`;
+  html+=`<div class="switch-row"><span class="lbl close">闭合</span><div>${pp.close.length? pp.close.map(id=>chipHTML(id,"close",id)).join("") : `<span class="chip keep">无（相对上一相位无需闭合）</span>`}</div></div>`;
+  html+=`<div class="switch-row"><span class="lbl open">断开</span><div>${pp.open.length? pp.open.map(id=>chipHTML(id,"open",id)).join("") : `<span class="chip keep">无（相对上一相位无需断开）</span>`}</div></div>`;
+  html+=`<div style="margin-top:10px;font-size:12.5px;color:var(--muted)">本相位翻转 <b style="color:var(--ink)">${pp.open.length+pp.close.length}</b> 次（断开 ${pp.open.length} + 闭合 ${pp.close.length}）。两条针路仅在终点 ${esc(phase.terminal)} 相交。</div>`;
+  card.innerHTML=html;
+  wireChainClicks(card);
+}
+
+function wireChainClicks(container){
+  container.querySelectorAll("[data-edge]").forEach(btn=>btn.addEventListener("click",()=>selectEdge(btn.getAttribute("data-edge"))));
+}
+
+function renderLedger(){
+  const card=$("ledgerCard");
+  let html=`<h2>完整相位序列切换台账</h2><table class="ledger"><thead><tr>
+    <th>相位</th><th>终点</th><th>Drive</th><th>Sense</th><th>闭合</th><th>断开</th><th>翻转</th></tr></thead><tbody>`;
+  if(state.plan){
+    for(const pp of state.plan.phases){
+      const p=state.graph.phases.find(x=>x.id===pp.id);
+      const idsCell=arr=>`<div class="ids">${arr.map(id=>`<button type="button" class="chip ${arr===pp.drive?"drive":arr===pp.sense?"sense":""}" data-edge="${esc(id)}">${esc(id)}</button>`).join("")||"<span style='color:var(--muted)'>—</span>"}</div>`;
+      html+=`<tr data-phase="${esc(pp.id)}" class="${pp.id===state.selectedPhase?"active":""}">
+        <td><b>${esc(pp.id)}</b></td><td>${esc(p?p.terminal:"")}</td>
+        <td>${idsCell(pp.drive)}</td><td>${idsCell(pp.sense)}</td>
+        <td>${pp.close.map(id=>`<span class="chip close" data-edge="${esc(id)}" style="margin:1px">${esc(id)}</span>`).join("")||"—"}</td>
+        <td>${pp.open.map(id=>`<span class="chip open" data-edge="${esc(id)}" style="margin:1px">${esc(id)}</span>`).join("")||"—"}</td>
+        <td class="tog">${pp.open.length+pp.close.length}</td></tr>`;
+    }
+  } else {
+    html+=`<tr><td colspan="7" style="color:var(--muted);padding:14px;text-align:center">无解时不保留任何半段台账结果</td></tr>`;
+  }
+  html+=`</tbody></table>`;
+  card.innerHTML=html;
+  card.querySelectorAll("tr[data-phase]").forEach(tr=>tr.addEventListener("click",ev=>{
+    if(ev.target.closest("[data-edge]")) return;
+    state.selectedPhase=tr.getAttribute("data-phase"); renderAll();
+  }));
+  wireChainClicks(card);
+}
+
+const CONSTRAINT_TEXT={
+  "方向":"存在按输入方向无法从通道到达目标端子的有向路径（边方向或连通性约束）。",
+  "电压":"所用边的闭电压区间 [minV,maxV] 不能包含该相位电压（根电压可被相位 voltage 覆盖）。",
+  "互斥":"同一 exclusiveGroup 中的边在同一相位最多闭合一条，候选双路被迫同时闭合组内多条边。",
+  "双路分离":"drive 与 sense 无法只在终点相交：存在共用的中间节点或边（含穿过其他通道/其他 terminal）。"
+};
+
+function renderWitness(){
+  const card=$("witnessCard");
+  if(!state.failure){ card.classList.add("hidden"); card.innerHTML=""; return; }
+  const f=state.failure, w=f.witness||{};
+  card.classList.remove("hidden");
+  card.innerHTML=`<h2>⚠ 最早无法延展的相位：${esc(f.phase)}</h2>
+    <div><span class="constraint-tag ${esc(w.constraint)}">约束：${esc(w.constraint)}</span></div>
+    <p style="font-size:13px;margin:10px 0 0">${esc(CONSTRAINT_TEXT[w.constraint]||"该相位无满足全部约束的双路方案。")}</p>
+    <div class="witness-block"><div class="k">见证节点 nodes</div>
+      <div class="meta-row">${(w.nodes||[]).length? w.nodes.map(n=>chipHTML(n,"witness")).join("") : '<span class="chip keep">（无）</span>'}</div></div>
+    <div class="witness-block"><div class="k">见证边 edges（点击可编辑）</div>
+      <div class="meta-row">${(w.edges||[]).length? w.edges.map(id=>chipHTML(id,"witness",id)).join("") : '<span class="chip keep">（无）</span>'}</div></div>
+    <p style="font-size:12px;color:var(--muted);margin-top:12px">接口返回 HTTP 200 与 unsatisfiable 见证，且不返回任何 phases；页面已清除旧方案高亮。可直接在下方编辑相关边后重算整段计划。</p>`;
+  wireChainClicks(card);
+}
+
+function renderEditor(){
+  const body=$("editorBody"); const g=state.graph;
+  if(!state.selectedEdge){
+    body.innerHTML=`<div class="editor-empty">在图中点击一条边，或使用下方下拉框选择要编辑的开关。编辑电压区间/方向后点击“应用修改并重新规划”，将整体替换图并重算全部 ${g.phases.length} 个相位。</div>
+      <div class="field" style="margin-top:10px"><label for="edgeSelect">选择边</label><select id="edgeSelect"></select></div>`;
+    const sel=$("edgeSelect");
+    g.edges.forEach(e=>{ const o=document.createElement("option"); o.value=e.id; o.textContent=`${e.id}  ${e.from} → ${e.to}  [${fmtV(e.minV)}–${fmtV(e.maxV)}V]`; sel.appendChild(o); });
+    sel.addEventListener("change",()=>selectEdge(sel.value));
+    return;
+  }
+  const e=g.edges.find(x=>x.id===state.selectedEdge);
+  if(!e){ state.selectedEdge=null; renderEditor(); return; }
+  const nodeOpts=(cur)=>g.nodes.map(n=>`<option value="${esc(n.id)}"${n.id===cur?" selected":""}>${esc(n.id)} (${esc(n.kind||"node")})</option>`).join("");
+  body.innerHTML=`
+    <form class="editor" id="edgeForm">
+      <div class="field"><label>边 ID</label><input value="${esc(e.id)}" disabled></div>
+      <div class="field"><label>From</label><select id="edFrom">${nodeOpts(e.from)}</select></div>
+      <div class="field"><label>To</label><select id="edTo">${nodeOpts(e.to)}</select></div>
+      <div class="field"><label>minV (V)</label><input id="edMin" type="number" step="any" value="${e.minV}"></div>
+      <div class="field"><label>maxV (V)</label><input id="edMax" type="number" step="any" value="${e.maxV}"></div>
+      <div class="editor-actions">
+        <button class="btn" type="submit" id="edApply">应用修改并重新规划</button>
+        <button class="btn ghost" type="button" id="edCancel">取消选择</button>
+      </div>
+      <div class="form-error hidden" id="edError"></div>
+    </form>`;
+  $("edCancel").addEventListener("click",()=>{ state.selectedEdge=null; renderEditor(); renderGraph(); });
+  $("edgeForm").addEventListener("submit",async ev=>{
+    ev.preventDefault();
+    const errEl=$("edError"); errEl.classList.add("hidden");
+    const from=$("edFrom").value, to=$("edTo").value;
+    const minV=parseFloat($("edMin").value), maxV=parseFloat($("edMax").value);
+    if(from===to){ errEl.textContent="方向边的 from 与 to 不能相同"; errEl.classList.remove("hidden"); return; }
+    if(!Number.isFinite(minV)||!Number.isFinite(maxV)){ errEl.textContent="电压区间必须是数字"; errEl.classList.remove("hidden"); return; }
+    if(minV>maxV){ errEl.textContent=`minV (${minV}) 不能大于 maxV (${maxV})`; errEl.classList.remove("hidden"); return; }
+    const btn=$("edApply"); btn.disabled=true; btn.textContent="提交中…";
+    try{
+      const ng=JSON.parse(JSON.stringify(state.graph));
+      const target=ng.edges.find(x=>x.id===state.selectedEdge);
+      target.from=from; target.to=to; target.minV=minV; target.maxV=maxV;
+      const updated=await api("PUT","/api/graph",ng);
+      state.graph=updated;
+      clearGlobal();
+      renderEditor(); renderAll();
+      await replan();
+      showGlobal(`边 ${state.selectedEdge} 已更新，整段计划已重算。`,"info");
+      setTimeout(clearGlobal, 3500);
+    }catch(err){
+      errEl.textContent="保存被拒绝（HTTP 400，当前图保持不变）：\n"+err.message;
+      errEl.classList.remove("hidden");
+      // state.graph was never mutated (only the clone `ng` was sent), so the
+      // last successful graph and the open form stay intact.
+    }finally{ btn.disabled=false; btn.textContent="应用修改并重新规划"; }
+  });
+}
+
+function selectEdge(id){
+  state.selectedEdge=id;
+  renderEditor();
+  renderGraph();
+  const card=$("editorCard");
+  if(card && window.innerWidth<=1100) card.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+
+function renderProvenance(){
+  $("provenance").textContent = state.graph.provenance ? ("输入 provenance：" + state.graph.provenance + "（人工构造的公开合成输入）") : "输入未提供 provenance 字段；仍按输入给定数据规划。";
+}
+
+function renderAll(){
+  if(!state.graph) return;
+  renderProvenance(); renderTabs(); renderOverview(); renderGraph();
+  renderPhaseCard(); renderLedger(); renderWitness(); renderEditor();
+}
+
+/* ----------------------------- actions --------------------------------- */
+async function replan(){
+  setBusy(true);
+  try{
+    const r=await api("POST","/api/plan",{});
+    if(r.unsatisfiable){
+      state.plan=null; state.failure=r;
+      if(state.graph.phases.some(p=>p.id===r.phase)) state.selectedPhase=r.phase;
+    }else{
+      state.plan=r; state.failure=null;
+      if(!r.phases.some(p=>p.id===state.selectedPhase)) state.selectedPhase=r.phases[0].id;
+    }
+  }catch(err){
+    state.plan=null; state.failure=null;
+    showGlobal("规划请求失败："+err.message,"error");
+  }finally{ setBusy(false); renderAll(); }
+}
+
+function setBusy(b){
+  state.busy=b;
+  $("btnReplan").disabled=b;
+  $("replanSpinner").classList.toggle("hidden",!b);
+}
+
+$("btnReplan").addEventListener("click",()=>{ clearGlobal(); replan(); });
+$("btnReset").addEventListener("click",async()=>{
+  try{
+    const raw=await api("GET","/input"); // /input returns JSON text parsed by helper
+    const updated=await api("PUT","/api/graph", raw);
+    state.graph=updated; state.selectedEdge=null; state.failure=null;
+    clearGlobal(); renderAll(); await replan();
+    showGlobal("已恢复 /input 中的公开样例并重新规划。","info"); setTimeout(clearGlobal,3000);
+  }catch(err){ showGlobal("恢复样例失败："+err.message,"error"); }
+});
+
+// Raw input viewer (fetch as text to preserve the original document).
+(async function loadRaw(){
+  try{
+    const res=await fetch("/input"); const txt=await res.text();
+    $("rawJson").textContent = txt || "(empty)";
+  }catch(e){ $("rawJson").textContent="无法加载 /input："+e.message; }
+})();
+
+init();
+async function init(){
+  try{
+    state.graph=await api("GET","/api/graph");
+  }catch(err){
+    $("provenance").textContent="当前图加载失败："+err.message;
+    showGlobal("GET /api/graph 失败（初始输入可能非法）："+err.message,"error");
+    return;
+  }
+  state.selectedPhase=state.graph.phases[0].id;
+  renderAll();
+  await replan();
+}
+</script>
+</body>
+</html>
