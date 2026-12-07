@@ -1,0 +1,6 @@
+.task-build/
+reports/
+!thirdparty/
+!thirdparty/sqlite-amalgamation/
+!thirdparty/sqlite-amalgamation/*.c
+!thirdparty/sqlite-amalgamation/*.h

@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.16)
+project(chewing_client_host C)
+set(CMAKE_C_STANDARD 99)
+add_compile_definitions(HAVE_CONFIG_H=1 UNDER_POSIX _GNU_SOURCE)
+set(HAVE_SYS_TYPES_H 1)
+set(HAVE_STDINT_H 1)
+set(HAVE_STRTOK_R 1)
+set(HAVE_ASPRINTF 1)
+set(HAVE_UNISTD_H 1)
+set(WITH_SQLITE3 1)
+include(TestBigEndian)
+test_big_endian(WORDS_BIGENDIAN)
+configure_file(cmake/config.h.in ${CMAKE_BINARY_DIR}/config.h)
+include_directories(${CMAKE_BINARY_DIR} include include/internal src src/porting_layer/include thirdparty/sqlite-amalgamation ${CMAKE_SOURCE_DIR})
+file(GLOB core_src CONFIGURE_DEPENDS src/*.c src/common/*.c src/porting_layer/src/*.c)
+list(FILTER core_src EXCLUDE REGEX "/(hash|userphrase-hash|plat_mmap_windows)\\.c$")
+add_library(sqlite_vendor STATIC thirdparty/sqlite-amalgamation/sqlite3.c)
+find_package(Threads REQUIRED)
+target_link_libraries(sqlite_vendor PUBLIC Threads::Threads ${CMAKE_DL_LIBS} m)
+add_library(chewing STATIC ${core_src})
+target_link_libraries(chewing PUBLIC sqlite_vendor)
+target_compile_definitions(chewing PRIVATE CHEWING_DATADIR="${CMAKE_SOURCE_DIR}/data")
+add_executable(init_database src/tools/init_database.c src/common/chewing-utf8-util.c src/common/key2pho.c)
+set(dict_dir ${CMAKE_BINARY_DIR}/dictionary)
+add_custom_command(OUTPUT ${dict_dir}/dictionary.dat ${dict_dir}/index_tree.dat
+ COMMAND ${CMAKE_COMMAND} -E make_directory ${dict_dir}
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/data/pinyin.tab ${dict_dir}/pinyin.tab
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/data/symbols.dat ${dict_dir}/symbols.dat
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/data/swkb.dat ${dict_dir}/swkb.dat
+ COMMAND sh -c "cd '${dict_dir}' && '$<TARGET_FILE:init_database>' '${CMAKE_SOURCE_DIR}/data/phone.cin' '${CMAKE_SOURCE_DIR}/data/tsi.src'"
+ DEPENDS init_database data/phone.cin data/tsi.src data/pinyin.tab data/symbols.dat data/swkb.dat VERBATIM)
+add_custom_target(dictionary ALL DEPENDS ${dict_dir}/dictionary.dat ${dict_dir}/index_tree.dat)
+add_library(input_host STATIC app/input_host.c)
+target_link_libraries(input_host PUBLIC chewing)
+add_executable(baseline baseline/main.c)
+target_link_libraries(baseline PRIVATE input_host)
+add_dependencies(baseline dictionary)
