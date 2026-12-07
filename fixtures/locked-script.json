@@ -1,0 +1,44 @@
+{
+  "columns": 16,
+  "pageRows": 5,
+  "windows": [
+    {
+      "id": "w1",
+      "number": 1,
+      "blocks": [
+        {
+          "id": "a1",
+          "kind": "action",
+          "text": "opening"
+        },
+        {
+          "id": "d1",
+          "kind": "dialogue",
+          "speaker": "ADA",
+          "text": "line1\nline2\nline3\nline4\nline5"
+        },
+        {
+          "id": "a2",
+          "kind": "action",
+          "text": "tail"
+        }
+      ]
+    },
+    {
+      "id": "w2",
+      "number": 2,
+      "blocks": [
+        {
+          "id": "a3",
+          "kind": "action",
+          "text": "locked second"
+        }
+      ]
+    },
+    {
+      "id": "w3",
+      "number": 3,
+      "blocks": []
+    }
+  ]
+}
