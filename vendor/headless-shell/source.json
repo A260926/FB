@@ -1,0 +1,28 @@
+{
+  "name": "Chrome Headless Shell",
+  "version": "158.0.8127.91",
+  "platform": "mac-arm64",
+  "url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.91/mac-arm64/chrome-headless-shell-mac-arm64.zip",
+  "upstream_repo": "https://chromium.googlesource.com/chromium/src",
+  "upstream_commit": "c5a71dfdfc36ad35a0903e86a428da00c64661d8",
+  "license": "Chromium BSD-3-Clause and bundled third-party licenses in LICENSE.headless_shell",
+  "archive_sha256": "24b1a428a745e8ec69b3d299af0f1ec33b2f8e6a34e19bffe723cbbacd718baa",
+  "archive_size": 105059977,
+  "parts": [
+    {
+      "path": "runtime.zip.part1",
+      "size": 41943040,
+      "sha256": "584c1ad7cc45f8b17e7238d4507052936ac236e30f6013a19151fa96ac715f74"
+    },
+    {
+      "path": "runtime.zip.part2",
+      "size": 41943040,
+      "sha256": "da05bba185ad4d48c7a3ddfbba9b5d0849bf213c3745022e4641e66e0fc1a81d"
+    },
+    {
+      "path": "runtime.zip.part3",
+      "size": 21173897,
+      "sha256": "a4d6fe5c07596b338a93cf2002e93ff6f7a437c0d026bf402b357f8c98743c99"
+    }
+  ]
+}

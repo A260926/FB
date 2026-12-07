@@ -1,0 +1,8 @@
+.task-build/
+.task-browser/
+!/task_support/
+!/task_support/**
+!/test/
+!/test/**
+!/vendor/
+!/vendor/**
