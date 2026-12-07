@@ -1,0 +1,6 @@
+
+# Pinned runtime dependencies are seed inputs, not build caches.
+!vendor/
+!vendor/dom/
+!vendor/dom/node_modules/
+!vendor/dom/node_modules/**
