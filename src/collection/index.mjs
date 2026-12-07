@@ -747,7 +747,17 @@ elesfn.remove = function( notifyRenderer = true, removeFromPool = true ){
 
 elesfn.move = function( struct ){
   let cy = this._private.cy;
-  let eles = this;
+
+  // Never move elements that have been removed from the graph. Stale async
+  // callbacks (e.g. late layout frames) may still hold old element refs;
+  // allowing move() on a detached element would re-link its parent/edge refs
+  // and write old structure back. Use restore()/cy.add() to bring an element
+  // back through the sanctioned path.
+  let eles = this.filter( function( ele ){ return !ele.removed(); } );
+
+  if( eles.length === 0 ){
+    return this;
+  }
 
   // just clean up refs, caches, etc. in the same way as when removing and then restoring
   // (our calls to remove/restore do not remove from the graph or make events)

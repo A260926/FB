@@ -465,6 +465,191 @@ declare namespace cytoscape {
      * All of the library’s features are accessed through this object.
      * http://js.cytoscape.org/#core
      */
+
+    /**
+     * Information passed to {@link CompoundSplitOptions.mapShellEdge} for each
+     * edge incident to the split shell.
+     */
+    interface CompoundSplitMappingInfo {
+        /** The compound parent being split. */
+        shell: NodeSingular;
+        /** The shell node id. */
+        shellId: string;
+        /** The shell's direct children (the promoted nodes), in order. */
+        children: NodeCollection;
+        /** Ids of the shell's direct children. */
+        childIds: string[];
+        /** Which endpoints of the edge reference the shell. */
+        shellSides: Array<'source' | 'target'>;
+        /** `'source'` / `'target'` for a single shell endpoint, `'both'` for a shell self-loop. */
+        side: 'source' | 'target' | 'both';
+        /** Edge index among the shell's incident edges. */
+        index: number;
+    }
+
+    /**
+     * Return value of {@link CompoundSplitOptions.mapShellEdge}: a direct child
+     * node/id maps the shell endpoint(s) onto that child; an object maps the
+     * source and target endpoints independently; `null`/`undefined` leaves the
+     * edge unmapped (handled by `unmappedEdges`).
+     */
+    type CompoundSplitMappingResult =
+        | string
+        | NodeSingular
+        | { source?: string | NodeSingular; target?: string | NodeSingular }
+        | null
+        | undefined;
+
+    interface CompoundSplitOptions {
+        /**
+         * The compound parent to split: a node id, selector, node/collection, or
+         * omitted to use the single selected compound parent.
+         */
+        target?: string | NodeSingular | NodeCollection | CollectionArgument;
+        /**
+         * Caller-provided mapping for every edge connected to the shell. The
+         * returned child must be a direct child of the shell; invalid mappings
+         * abort the whole command before any mutation.
+         */
+        mapShellEdge?: (edge: EdgeSingular, info: CompoundSplitMappingInfo) => CompoundSplitMappingResult;
+        /**
+         * Policy for shell edges the mapper does not map.
+         * `'reject'` (default): throw CompoundSplitValidationError and change nothing.
+         * `'delete'`: delete those edges as part of the command (snapshotted for undo).
+         */
+        unmappedEdges?: 'reject' | 'delete';
+        /**
+         * Policy for redirected edges that become self-loops.
+         * `'reject'` (default): abort before commit; `'allow'`: keep the loop;
+         * `'delete'`: remove the edge.
+         */
+        selfLoops?: 'reject' | 'allow' | 'delete';
+        /** Selection state after a successful split. Default `'children'`. */
+        selectAfter?: 'children' | 'keep' | 'none';
+        /** Stop layouts still active on the core before committing. Default `true`. */
+        stopLayouts?: boolean;
+    }
+
+    /** A validation or undo conflict entry. */
+    interface CompoundSplitIssue {
+        code: string;
+        message: string;
+        id?: string;
+        expected?: unknown;
+        actual?: unknown;
+        [key: string]: unknown;
+    }
+
+    interface CompoundSplitUndoOptions {
+        /** Called for every conflict reported during undo/redo. */
+        onConflict?: (conflict: CompoundSplitIssue) => void;
+    }
+
+    interface CompoundSplitUndoResult {
+        /** Descriptions of the objects/restorations applied. */
+        restored: string[];
+        /** Conflicts with concurrent edits; conflicting objects were left untouched. */
+        conflicts: CompoundSplitIssue[];
+    }
+
+    /** Plain, JSON-safe structural record returned by `cy.splitCompound`. */
+    interface CompoundSplitRecord {
+        type: 'compound-split';
+        version: number;
+        id: string;
+        createdAt: number;
+        status: 'planned' | 'committed' | 'undone' | 'undone-with-conflicts';
+        shellId: string;
+        /** The shell's former parent id, i.e. the promotion target (null = root). */
+        newParentId: string | null;
+        shell: {
+            id: string;
+            parentId: string | null;
+            position: Position;
+            poolIndex: number;
+            /** Ids of the former parent's children in original order (includes shell). */
+            siblingsOrder: string[];
+            snapshot: NodeDefinition;
+        };
+        children: Array<{
+            id: string;
+            index: number;
+            parentId: string;
+            position: Position;
+        }>;
+        edges: Array<
+            | {
+                  op: 'redirect';
+                  id: string;
+                  oldSource: string;
+                  oldTarget: string;
+                  newSource: string;
+                  newTarget: string;
+                  becomesLoop: boolean;
+              }
+            | {
+                  op: 'delete';
+                  id: string;
+                  reason: 'unmapped' | 'self-loop';
+                  unmappedSides?: Array<'source' | 'target'>;
+                  snapshot: EdgeDefinition;
+              }
+        >;
+        selection: { before: string[]; after: string[] };
+        poolOrderBefore: string[];
+        policies: {
+            mapShellEdge: string | null;
+            unmappedEdges: string;
+            selfLoops: string;
+            selectAfter: string;
+            stopLayouts: boolean;
+        };
+        layout: { stoppedCount: number; epoch: number } | null;
+        lastUndo?: CompoundSplitUndoResult;
+        lastRedo?: { conflicts: CompoundSplitIssue[] };
+        /** Conflict-aware undo of this record. */
+        undo(options?: CompoundSplitUndoOptions): CompoundSplitUndoResult;
+        /** Conflict-aware redo of a previously undone record. */
+        redo(options?: CompoundSplitUndoOptions): CompoundSplitUndoResult;
+        [key: string]: unknown;
+    }
+
+    /** Thrown when split validation fails; `issues` lists every problem found. */
+    interface CompoundSplitValidationError extends Error {
+        name: 'CompoundSplitValidationError';
+        issues: CompoundSplitIssue[];
+    }
+
+    /**
+     * Graph-editor command: split a compound parent.
+     *
+     * `cy.splitCompound()` promotes the shell's direct children to the shell's
+     * parent (or root level), preserves their absolute positions (no screen
+     * jump), redirects shell edges through the caller mapping, and deletes the
+     * empty shell. All mappings, hierarchy relations and loop policies are
+     * validated before the single batched commit. The returned record supports
+     * conflict-aware `undo()` / `redo()`.
+     */
+    interface CoreCommands {
+        splitCompound(options?: CompoundSplitOptions): CompoundSplitRecord;
+        splitCompound(target: CompoundSplitOptions['target'], options?: CompoundSplitOptions): CompoundSplitRecord;
+        /** Validate and build the split record without mutating the graph. */
+        planCompoundSplit(
+            target?: CompoundSplitOptions['target'],
+            options?: CompoundSplitOptions,
+        ): CompoundSplitRecord;
+        /** Conflict-aware undo of a split record (or a `{ record }` command handle). */
+        undoCompoundSplit(
+            record: CompoundSplitRecord | { record: CompoundSplitRecord },
+            options?: CompoundSplitUndoOptions,
+        ): CompoundSplitUndoResult;
+        /** Conflict-aware redo of an undone split record. */
+        redoCompoundSplit(
+            record: CompoundSplitRecord | { record: CompoundSplitRecord },
+            options?: CompoundSplitUndoOptions,
+        ): CompoundSplitUndoResult;
+    }
+
     interface Core
         extends
             CoreGraphManipulation,
@@ -475,7 +660,8 @@ declare namespace cytoscape {
             CoreAnimation,
             CoreLayout,
             CoreStyle,
-            CoreExport
+            CoreExport,
+            CoreCommands
     {}
 
     /**

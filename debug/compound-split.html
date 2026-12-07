@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta http-equiv="content-type" content="text/html;charset=UTF-8">
+  <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1, maximum-scale=1">
+  <title>Cytoscape.js 复合节点拆分命令示例 · Compound Split</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Helvetica, Arial, sans-serif; }
+    #cytoscape { position: absolute; left: 0; top: 0; right: 360px; bottom: 0; background: #f8fafc; }
+    #panel {
+      position: absolute; right: 0; top: 0; bottom: 0; width: 360px; overflow-y: auto;
+      background: #0f172a; color: #e2e8f0; padding: 16px 16px 24px; font-size: 13px; line-height: 1.5;
+    }
+    #panel h1 { font-size: 17px; margin: 0 0 4px; color: #fff; }
+    #panel .sub { color: #94a3b8; font-size: 12px; margin-bottom: 12px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #7dd3fc; margin: 0 0 8px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+    .row:last-child { margin-bottom: 0; }
+    button {
+      appearance: none; border: 0; border-radius: 6px; padding: 8px 12px; font-size: 13px; font-weight: 600;
+      cursor: pointer; background: #2563eb; color: #fff; transition: background .15s ease;
+    }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button.warn { background: #b45309; }
+    button.warn:hover { background: #92400e; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    label.field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #cbd5e1; flex: 1; min-width: 130px; }
+    select, input[type="checkbox"] { accent-color: #38bdf8; }
+    select {
+      background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 6px;
+      padding: 6px 8px; font-size: 12px; width: 100%;
+    }
+    .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; }
+    #selection-info { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #fbbf24; word-break: break-all; }
+    #log {
+      height: 220px; overflow-y: auto; background: #020617; border: 1px solid #1e293b; border-radius: 6px;
+      padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.55;
+    }
+    .log-line { white-space: pre-wrap; word-break: break-all; }
+    .log-line.info { color: #93c5fd; }
+    .log-line.ok { color: #86efac; }
+    .log-line.warn { color: #fcd34d; }
+    .log-line.err { color: #fca5a5; }
+    #hint {
+      position: absolute; left: 16px; bottom: 16px; max-width: 560px; background: rgba(15, 23, 42, .88); color: #e2e8f0;
+      border-radius: 8px; padding: 10px 14px; font-size: 12.5px; line-height: 1.6; pointer-events: none;
+    }
+    #hint b { color: #7dd3fc; }
+    code { background: #1e293b; padding: 1px 5px; border-radius: 4px; font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <div id="cytoscape"></div>
+
+  <aside id="panel">
+    <h1>复合节点拆分命令</h1>
+    <div class="sub">cytoscape.js · <code>cy.splitCompound()</code> · 嵌套分组 / 边重定向 / 布局并发 / 冲突撤销</div>
+
+    <div class="card">
+      <h2>当前选择</h2>
+      <div id="selection-info">（未选择）</div>
+    </div>
+
+    <div class="card">
+      <h2>命令</h2>
+      <div class="row">
+        <button id="btn-split" style="flex:1">拆分选中分组</button>
+      </div>
+      <div class="row">
+        <button id="btn-undo" class="secondary" style="flex:1">撤销 (Undo)</button>
+        <button id="btn-redo" class="secondary" style="flex:1">重做 (Redo)</button>
+      </div>
+      <div class="row">
+        <button id="btn-layout" class="warn" style="flex:1">运行 cose 动画布局</button>
+      </div>
+      <div class="row">
+        <button id="btn-add-unmapped" class="secondary" style="flex:1">添加一条未映射壳边</button>
+      </div>
+      <div class="row">
+        <button id="btn-reset" class="secondary" style="flex:1">重置示例图</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>策略（提交前校验）</h2>
+      <div class="row">
+        <label class="field">未映射壳边
+          <select id="opt-unmapped">
+            <option value="reject">reject：整体拒绝（默认）</option>
+            <option value="delete">delete：显式删除</option>
+          </select>
+        </label>
+        <label class="field">重定向产生自环
+          <select id="opt-loops">
+            <option value="reject">reject：整体拒绝（默认）</option>
+            <option value="allow" selected>allow：保留自环</option>
+            <option value="delete">delete：删除该边</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">拆分后选择
+          <select id="opt-select">
+            <option value="children" selected>选中被提升的子节点</option>
+            <option value="keep">保持现有选择</option>
+            <option value="none">清空选择</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="opt-stop-layout" checked> 拆分时终止活动布局</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>日志 / 冲突报告</h2>
+      <div id="log"></div>
+    </div>
+  </aside>
+
+  <div id="hint">
+    <b>操作流程：</b>示例图为三层嵌套 <code>company → department → team-alpha</code>，橙色虚线框 <code>team-alpha</code> 已默认选中。<br>
+    1) 点击「拆分选中分组」：<code>lead / pod-design / pod-dev</code> 提升到 <code>department</code>，位置不跳动；壳边按数据里的 <code>splitTo</code> 映射到指定直接子节点。<br>
+    2) 再选中 <code>department</code> 可做第二层嵌套拆分（<code>ed1</code> 映射到 <code>team-beta</code>）。<br>
+    3) 拆分后拖动一个被提升的节点，再点「撤销」：该位置编辑属于其他修改，撤销会报告 <code>CHILD_POSITION_CHANGED</code> 且不覆盖。<br>
+    4) 点「运行 cose 动画布局」后在布局运行期间拆分，命令会终止旧布局；旧帧回调无法写回已删除壳或旧父关系。
+  </div>
+
+  <script src="../build/cytoscape.umd.js"></script>
+  <script src="compound-split.js"></script>
+</body>
+</html>

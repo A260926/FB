@@ -233,6 +233,38 @@
             },
 
             {
+              "name": "cy.splitCompound",
+              "descr": "Split a compound parent for a graph editor: promote its direct children to the parent's parent, redirect shell edges through a caller mapping, and delete the empty shell. Validates all mappings, ancestor relations and self-loop policies before one atomic commit, and returns a conflict-aware undoable record.",
+              "formats": [
+                {
+                  "name": "cy.splitCompound(target, options)",
+                  "descr": "Split the specified compound parent node.",
+                  "args": [
+                    { "name": "target", "descr": "A node id, selector, node/collection, or omitted to use the single selected compound parent." },
+                    { "name": "options", "descr": "The split options: mapShellEdge (required for shell edges unless unmappedEdges deletes them), unmappedEdges ('reject'|'delete'), selfLoops ('reject'|'allow'|'delete'), selectAfter ('children'|'keep'|'none'), stopLayouts (boolean)." }
+                  ]
+                },
+                {
+                  "name": "cy.splitCompound(options)",
+                  "descr": "Split using options.target (or the selected compound parent) and the given options."
+                },
+                {
+                  "name": "cy.planCompoundSplit(target, options)",
+                  "descr": "Build and validate the split record without mutating the graph; throws CompoundSplitValidationError with an issues array on failure."
+                },
+                {
+                  "name": "cy.undoCompoundSplit(record, options)",
+                  "descr": "Conflict-aware undo of a split record; restores parent relations, edge endpoints, order, positions and selection, and reports objects touched by other edits instead of overwriting them."
+                },
+                {
+                  "name": "cy.redoCompoundSplit(record, options)",
+                  "descr": "Conflict-aware redo of an undone split record."
+                }
+              ],
+              "md": "core/compound-split"
+            },
+
+            {
               "name": "cy.mount",
               "descr": "Attaches the instance to the specified container for visualisation.",
               "formats": [

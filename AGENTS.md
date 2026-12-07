@@ -26,6 +26,7 @@ Guidelines for agents contributing to the Cytoscape.js graph theory and visualis
 ## Repository structure
 - `src/`: Main library source.
   - `src/core/`: Core instance lifecycle, viewport, rendering, style, layout, animation, and notifications.
+  - `src/commands/`: Higher-level graph-editor commands built on the core/collection APIs (e.g. the undoable, conflict-aware compound-node split in `compound-split.mjs`); core-facing wrappers live in `src/core/commands.mjs`.
   - `src/collection/`: Collection APIs, traversals, dimensions, styling, and graph algorithms.
   - `src/style/`: Style parsing, application, bypasses, and stylesheet helpers.
   - `src/selector/`: Selector parsing and matching.

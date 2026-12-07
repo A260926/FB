@@ -15,6 +15,7 @@ import search from './search.mjs';
 import style from './style.mjs';
 import viewport from './viewport.mjs';
 import data from './data.mjs';
+import commands, { installCompoundSplitLayoutTracking } from './commands.mjs';
 
 let Core = function( opts ){
   let cy = this;
@@ -514,9 +515,15 @@ corefn.$id = corefn.getElementById;
   search,
   style,
   viewport,
-  data
+  data,
+  commands
 ].forEach( function( props ){
   util.extend( corefn, props );
 } );
+
+// Track layouts created through the core so the compound-split command can stop
+// active layouts and fence stale layout callbacks. Must run after the layout
+// mixin's `layout`/`makeLayout`/`createLayout` aliases have been copied.
+installCompoundSplitLayoutTracking( corefn );
 
 export default Core;
