@@ -18,6 +18,12 @@ import (
 //   - From its type: ctn.SafeGet(reflect.typeOf(MyObject{})) - only if objectDef.Is includes the given type
 //     In case there are more than one definition matching the given type,
 //     the chosen one is the last definition inserted in the builder.
+//
+// A concurrent construction cycle in the same actual scope is returned as an
+// error wrapping ErrDependencyCycle (see DependencyCycleError). Callers
+// waiting on the same failed attempt receive that attempt's error; they do
+// not restart the Build themselves. A later explicit SafeGet retries the
+// construction in a fresh attempt.
 func (ctn Container) SafeGet(in interface{}) (interface{}, error) {
 	var index int
 
@@ -73,14 +79,19 @@ func (ctn Container) SafeGet(in interface{}) (interface{}, error) {
 		ctn.builtList = make([]int, 0, 10) // Reset the builtList if the scope changed.
 	}
 
+	// Make this retrieval chain independent of the shared root builtList
+	// backing array so concurrent calls on the same Container can not race
+	// or corrupt each other's synchronous cycle chain.
+	ctn.builtList = privateBuiltList(ctn.builtList)
+
 	// Retrieve the definition.
 	def := core.definitions[index]
 
-	// Cycle detection.
+	// Synchronous recursive cycle detection on this call chain.
 	if len(ctn.builtList) > 0 {
 		for _, builtIndex := range ctn.builtList {
 			if builtIndex == index {
-				return nil, formatCycleError(ctn, def)
+				return nil, formatCycleError(ctn, index)
 			}
 		}
 	}
@@ -129,37 +140,76 @@ func (ctn Container) SafeGet(in interface{}) (interface{}, error) {
 		return core.objects[index], nil
 	}
 
-	if building := core.building[index]; building != nil {
+	if attempt := core.building[index]; attempt != nil {
 		core.m.Unlock()
-		<-(*building)             // Wait for the object to be created by another call to SafeGet.
-		return ctn.SafeGet(index) // Can not get the object without calling SafeGet again as its creation may have failed.
+
+		// Record the cross-attempt wait relationship and detect a cycle
+		// between independent construction calls in the same scope.
+		if cycleErr := recordWaitEdge(ctn.attempt, attempt); cycleErr != nil {
+			return nil, cycleErr
+		}
+
+		// Wait for this exact attempt and return its result. This caller is
+		// attached to the current construction try: if it fails, the same
+		// failure is returned here instead of re-running the Build. A fresh
+		// attempt only starts on a later explicit Get/SafeGet.
+		<-attempt.done
+		return attempt.result()
 	}
 
-	building := make(buildingChan)
-	core.building[index] = &building // Mark the object as building.
-	core.m.Unlock()                  // And release the lock as it can take a while to create the object.
+	attempt := newBuildAttempt(index, core)
+	core.building[index] = attempt // Mark the object as building.
+	core.m.Unlock()                // And release the lock as it can take a while to create the object.
+
+	// This attempt is the current construction for the Container passed to
+	// the Build function. Nested Get/SafeGet calls made by the factory can
+	// therefore attribute their cross-attempt waits to this attempt.
+	ctn.attempt = attempt
 
 	// Building the shared object.
 	obj, err := buildObject(def.Build, ctn, index, def.Name)
 
 	core.m.Lock()
 
-	if err != nil {
-		// The object could not be created. Remove the building channel from the container
-		// and close it to allow the object to be created again.
-		core.building[index] = nil
+	if attempt.isFinalized() {
+		// The attempt was aborted by concurrent cycle detection while its
+		// Build function was running. The build has since returned (usually
+		// after propagating the cycle error). Do not cache anything and
+		// return the recognizable cycle reason.
+		if core.building[index] == attempt {
+			core.building[index] = nil
+		}
 		core.m.Unlock()
-		close(building)
+
+		return attempt.result()
+	}
+
+	if err != nil {
+		// The object could not be created. Remove the building attempt from
+		// the container and terminate it so all waiters receive this failure.
+		// The name is not permanently marked as failed: an explicit later
+		// SafeGet creates a new attempt.
+		if core.building[index] == attempt {
+			core.building[index] = nil
+		}
+		core.m.Unlock()
+
+		attempt.finish(nil, err)
 		return nil, err
 	}
 
 	if core.closed {
 		// The container has been deleted while the object was being built.
 		// The newly created object needs to be closed, and it will not be returned.
+		if core.building[index] == attempt {
+			core.building[index] = nil
+		}
 		core.m.Unlock()
-		close(building)
-		err = closeObject(obj, def.Close, def.Name)
-		return nil, formatBuiltOnClosedContainerError(def, err)
+
+		closeErr := closeObject(obj, def.Close, def.Name)
+		formattedErr := formatBuiltOnClosedContainerError(def, closeErr)
+		attempt.finish(nil, formattedErr)
+		return nil, formattedErr
 	}
 
 	if len(ctn.builtList) == 0 {
@@ -169,8 +219,12 @@ func (ctn Container) SafeGet(in interface{}) (interface{}, error) {
 	}
 	core.objects[index] = obj
 	atomic.StoreInt32(&core.isBuilt[index], 1)
+	if core.building[index] == attempt {
+		core.building[index] = nil
+	}
 	core.m.Unlock()
-	close(building)
+
+	attempt.finish(obj, nil)
 
 	return obj, nil
 }

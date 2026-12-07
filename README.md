@@ -186,7 +186,7 @@ MyObjectWithDependencyDef := di.NewDef(func(ctn di.Container) (interface{}, erro
 })
 ```
 
-You can not create a cycle in the definitions (A needs B and B needs A). If that happens, an error will be returned at the time of the creation of the object.
+You can not create a cycle in the definitions (A needs B and B needs A). If that happens, an error will be returned at the time of the creation of the object. This covers both synchronous recursive cycles on one call chain and cycles formed by independent concurrent calls waiting on each other; see [Concurrent construction cycles and retry semantics](#concurrent-construction-cycles-and-retry-semantics) for `ErrDependencyCycle` and the retry conventions.
 
 ## Definition name
 
@@ -417,6 +417,36 @@ err := ctn.Fill(MyObjectDef, &object)
 // Fill can also be called with a definition name or type.
 err = ctn.Fill("my-object", &object)
 err = ctn.Fill(reflect.typeOf((*MyObject)(nil)), &object)
+```
+
+
+## Concurrent construction cycles and retry semantics
+
+The cycle detection used to rely only on the chain of definitions built synchronously on one call stack (`builtList`). It still detects recursive cycles such as `A` building `B` and `B` building `A` on the same goroutine.
+
+It also covers cycles formed by **independent concurrent calls** that wait on each other through the `Container` passed to their `Build` functions. For example, two request containers can start building the shared App-scoped services `A` and `B` in parallel. Once both `Build` functions have entered, `A` calls `SafeGet("B")` through the container it received while `B` calls `SafeGet("A")`: each call finds the other service already building and waits on its attempt. The library tracks these wait relationships dynamically, per actual container scope (per `containerCore`), and detects the resulting wait-for cycle (two services or a longer ring such as `A -> B -> C -> A`). No timeout, global construction lock or predeclared dependency graph is used.
+
+When such a cycle is detected, every attempt participating in the cycle is retired together:
+
+- `SafeGet` returns a `*di.DependencyCycleError` that wraps the sentinel `di.ErrDependencyCycle`. Use `errors.Is(err, di.ErrDependencyCycle)` to recognize it. Its message lists every service of the ring together with the scope that owns it, for example `ccA (app scope) -> ccB (app scope) -> ccA (app scope)`.
+- `Get` keeps its panic style: it panics with the same cycle error. If a `Build` function uses `Get` (which panics) and the outer call uses `SafeGet`, the panic is recovered and wrapped with `%w`, so the outer error still satisfies `errors.Is(err, di.ErrDependencyCycle)`.
+- Every caller waiting on one of the failed attempts receives that same failure. Waiting callers do **not** wake up and run the `Build` function again: they are attached to one construction attempt and receive its terminal result.
+- A failed attempt (cycle, ordinary `Build` error or panic) is not stored in the success cache and its waiting relationships are removed. The service name is not permanently poisoned: a later, explicit `Get`/`SafeGet` starts a fresh attempt and can succeed (for instance after the factories' dependency switch is turned off).
+- Already successfully built dependencies keep belonging to their original scope. When that scope is deleted, only the instances that were actually built successfully are closed, each exactly once. A failed attempt never registers an empty object and never causes a `Close` call with a nil instance.
+
+The tracking only covers synchronous `Get`/`SafeGet`/`Fill` calls made through the `Container` received by a `Build` function. Goroutines started inside a factory, external locks or other synchronization mechanisms are out of scope. Wait graphs are isolated by actual scope core: two sibling `Request` containers building same-named `Request` definitions never wait on each other and cannot be reported as one cycle. Unshared definitions keep their previous behavior (a new instance is built on every retrieval and they do not participate in shared-attempt singleflight).
+
+```go
+obj, err := app.SafeGet("a")
+if errors.Is(err, di.ErrDependencyCycle) {
+    var cycleErr *di.DependencyCycleError
+    if errors.As(err, &cycleErr) {
+        // cycleErr.Cycle contains the ordered services (name, index, scope).
+        log.Println("dependency cycle:", cycleErr.Error())
+    }
+    // The failed attempt is retired. Fix the factories and call SafeGet again
+    // explicitly to start a new construction attempt.
+}
 ```
 
 

@@ -27,6 +27,12 @@ type Container struct {
 	// of a definition, this is in fact a new Container.
 	// Is has the same core but an updated builtList field.
 	builtList []int
+
+	// attempt is the build attempt currently executed by the Build function
+	// that received this Container. It is nil for a Container returned to the
+	// caller of Get/SafeGet. It lets nested synchronous Get/SafeGet calls
+	// record cross-attempt wait relationships for concurrent cycle detection.
+	attempt *buildAttempt
 }
 
 // containerCore contains the data of a Container.
@@ -53,7 +59,7 @@ type containerCore struct {
 	definitionScopeLevels []int
 	objects               []interface{}
 	isBuilt               []int32
-	building              []*buildingChan
+	building              []*buildAttempt
 
 	// unshared objects are stored separately in unshared.
 	// The index of their definition is stored in unsharedIndex at the same position as in unshared.
@@ -146,7 +152,7 @@ func newClosedContainer() Container {
 			objects:               []interface{}{},
 			definitionScopeLevels: []int{},
 			isBuilt:               []int32{},
-			building:              []*buildingChan{},
+			building:              []*buildAttempt{},
 
 			unshared:      []interface{}{},
 			unsharedIndex: []int{},

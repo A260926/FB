@@ -228,7 +228,7 @@ func (b *EnhancedBuilder) Build() (Container, error) {
 			objects:               make([]interface{}, len(indexesByName)),
 			definitionScopeLevels: definitionScopeLevels,
 			isBuilt:               make([]int32, len(indexesByName)),
-			building:              make([]*buildingChan, len(indexesByName)),
+			building:              make([]*buildAttempt, len(indexesByName)),
 
 			unshared:      []interface{}{},
 			unsharedIndex: []int{},

@@ -192,7 +192,7 @@ func (b *Builder) Build() Container {
 			objects:               make([]interface{}, len(indexesByName)),
 			definitionScopeLevels: definitionScopeLevels,
 			isBuilt:               make([]int32, len(indexesByName)),
-			building:              make([]*buildingChan, len(indexesByName)),
+			building:              make([]*buildAttempt, len(indexesByName)),
 
 			unshared:      []interface{}{},
 			unsharedIndex: []int{},

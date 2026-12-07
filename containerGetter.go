@@ -18,6 +18,11 @@ import (
 //   - From its type: ctn.Get(reflect.typeOf(MyObject{})) - only if objectDef.Is includes the given type
 //     In case there are more than one definition matching the given type,
 //     the chosen one is the last definition inserted in the builder.
+//
+// Concurrent construction cycles between independent Get calls in the same
+// actual scope are detected dynamically. In that case Get panics with an error
+// that wraps ErrDependencyCycle (see DependencyCycleError), so the panic can be
+// recognized with errors.Is after recovery.
 func (ctn Container) Get(in interface{}) interface{} {
 	var index int
 
@@ -76,14 +81,19 @@ func (ctn Container) Get(in interface{}) interface{} {
 		ctn.builtList = make([]int, 0, 10) // Reset the builtList if the scope changed.
 	}
 
+	// Make this retrieval chain independent of the shared root builtList
+	// backing array so concurrent calls on the same Container can not race
+	// or corrupt each other's synchronous cycle chain.
+	ctn.builtList = privateBuiltList(ctn.builtList)
+
 	// Retrieve the definition.
 	def := core.definitions[index]
 
-	// Cycle detection.
+	// Synchronous recursive cycle detection on this call chain.
 	if len(ctn.builtList) > 0 {
 		for _, builtIndex := range ctn.builtList {
 			if builtIndex == index {
-				panic(formatCycleError(ctn, def))
+				panic(formatCycleError(ctn, index))
 			}
 		}
 	}
@@ -132,37 +142,80 @@ func (ctn Container) Get(in interface{}) interface{} {
 		return core.objects[index]
 	}
 
-	if building := core.building[index]; building != nil {
+	if attempt := core.building[index]; attempt != nil {
 		core.m.Unlock()
-		<-(*building)         // Wait for the object to be created by another call to Get.
-		return ctn.Get(index) // Can not get the object without calling Get again as its creation may have failed.
+
+		// Record the cross-attempt wait relationship and detect a cycle
+		// between independent construction calls in the same scope.
+		if cycleErr := recordWaitEdge(ctn.attempt, attempt); cycleErr != nil {
+			panic(cycleErr)
+		}
+
+		// Wait for this exact attempt and receive its result. We must not
+		// call Get again here: that would start a new Build for the same
+		// name and could recreate the cycle that just failed.
+		<-attempt.done
+		obj, err := attempt.result()
+		if err != nil {
+			panic(err)
+		}
+
+		return obj
 	}
 
-	building := make(buildingChan)
-	core.building[index] = &building // Mark the object as building.
-	core.m.Unlock()                  // And release the lock as it can take a while to create the object.
+	attempt := newBuildAttempt(index, core)
+	core.building[index] = attempt // Mark the object as building.
+	core.m.Unlock()                // And release the lock as it can take a while to create the object.
+
+	// This attempt is the current construction for the Container passed to
+	// the Build function. Nested Get/SafeGet calls made by the factory can
+	// therefore attribute their cross-attempt waits to this attempt.
+	ctn.attempt = attempt
 
 	// Building the shared object.
 	obj, err := buildObject(def.Build, ctn, index, def.Name)
 
 	core.m.Lock()
 
-	if err != nil {
-		// The object could not be created. Remove the building channel from the container
-		// and close it to allow the object to be created again.
-		core.building[index] = nil
+	if attempt.isFinalized() {
+		// The attempt was aborted by concurrent cycle detection while its
+		// Build function was running. The build has since returned (usually
+		// after propagating the cycle error). Do not cache anything and keep
+		// the panic style of Get with the recognizable cycle reason.
+		if core.building[index] == attempt {
+			core.building[index] = nil
+		}
 		core.m.Unlock()
-		close(building)
+
+		_, attemptErr := attempt.result()
+		panic(attemptErr)
+	}
+
+	if err != nil {
+		// The object could not be created. Remove the building attempt from
+		// the container and terminate it so waiters receive this failure.
+		// The name stays available for an explicit later Get.
+		if core.building[index] == attempt {
+			core.building[index] = nil
+		}
+		core.m.Unlock()
+
+		attempt.finish(nil, err)
 		panic(err)
 	}
 
 	if core.closed {
 		// The container has been deleted while the object was being built.
 		// The newly created object needs to be closed, and it will not be returned.
+		if core.building[index] == attempt {
+			core.building[index] = nil
+		}
 		core.m.Unlock()
-		close(building)
-		err = closeObject(obj, def.Close, def.Name)
-		panic(formatBuiltOnClosedContainerError(def, err))
+
+		closeErr := closeObject(obj, def.Close, def.Name)
+		formattedErr := formatBuiltOnClosedContainerError(def, closeErr)
+		attempt.finish(nil, formattedErr)
+		panic(formattedErr)
 	}
 
 	if len(ctn.builtList) == 0 {
@@ -172,8 +225,12 @@ func (ctn Container) Get(in interface{}) interface{} {
 	}
 	core.objects[index] = obj
 	atomic.StoreInt32(&core.isBuilt[index], 1)
+	if core.building[index] == attempt {
+		core.building[index] = nil
+	}
 	core.m.Unlock()
-	close(building)
+
+	attempt.finish(obj, nil)
 
 	return obj
 }

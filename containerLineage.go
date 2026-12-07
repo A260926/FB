@@ -50,7 +50,7 @@ func (ctn Container) SubContainer() (Container, error) {
 			definitionScopeLevels: ctn.core.definitionScopeLevels,
 			objects:               make([]interface{}, len(ctn.core.indexesByName)),
 			isBuilt:               make([]int32, len(ctn.core.indexesByName)),
-			building:              make([]*buildingChan, len(ctn.core.indexesByName)),
+			building:              make([]*buildAttempt, len(ctn.core.indexesByName)),
 			unshared:              []interface{}{},
 			unsharedIndex:         []int{},
 
