@@ -1,0 +1,3 @@
+Run `bash task_support/run.sh baseline` from the restored project root. The runner compiles the included production C++ files, checks Unicode editing and history scratch behavior, then executes a public-API input session through a POSIX PTY. It requires a C++11 compiler, ar, pthreads and POSIX PTY support; Linux additionally links the system libutil.
+
+After adding `tests/edit_undo.cxx`, run `bash task_support/run.sh target`. Include `task_support/check.h`, define the `task_cases` array and `task_case_count`, and register cases for grouping, completion_paste, history_drafts and session. A case returns zero on success and uses TASK_CHECK(expression) to assert observable production behavior. Tests and new API behavior are intentionally absent from the starting material.
