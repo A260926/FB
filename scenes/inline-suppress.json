@@ -1,0 +1,42 @@
+{
+  "format": "aria-announcer-scene",
+  "version": 1,
+  "id": "inline-suppress",
+  "name": "表单内联错误抑制与新 revision",
+  "description": "焦点控件的 aria-describedby 已呈现 errorId=format 的内联错误时，同 errorId 后台通知 e1 标为 suppressed；焦点离开后不补播旧错误；revision 2 的新错误 e2 正常通知。",
+  "createdAt": "2026-12-08T00:00:00.000Z",
+  "updatedAt": "2026-12-08T00:00:00.000Z",
+  "steps": [
+    { "type": "focus", "describedErrorIds": ["format"], "note": "焦点位于格式控件，aria-describedby=err-format 内联错误可见" },
+    {
+      "type": "notify",
+      "notice": {
+        "id": "e1",
+        "entity": "form",
+        "revision": 1,
+        "kind": "error",
+        "text": "请选择格式",
+        "priority": "assertive",
+        "at": 2,
+        "source": "form",
+        "errorId": "format"
+      }
+    },
+    { "type": "focus", "describedErrorIds": [], "note": "焦点离开格式控件；被抑制的 e1 不补播" },
+    {
+      "type": "notify",
+      "notice": {
+        "id": "e2",
+        "entity": "form",
+        "revision": 2,
+        "kind": "error",
+        "text": "请选择格式（仅支持 PNG / JPG / WebP）",
+        "priority": "assertive",
+        "at": 4,
+        "source": "form",
+        "errorId": "format"
+      }
+    },
+    { "type": "done", "note": "人工确认 e2 播报结束（真实读屏时由人工点击）" }
+  ]
+}

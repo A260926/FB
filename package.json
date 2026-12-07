@@ -1,0 +1,18 @@
+{
+  "name": "aria-live-announcer-debug-console",
+  "version": "1.0.0",
+  "private": true,
+  "description": "aria-live 播报调试台：语义通知合并/抢占恢复状态机 + 固定 live 区域 + 场景保存（零运行时依赖）",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "sh taskcheck.sh",
+    "test": "node --test --test-reporter=tap test/task.test.mjs",
+    "consumer": "node contract-consumer.mjs",
+    "fixture-check": "node fixture-check.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {}
+}

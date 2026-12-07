@@ -1,0 +1,67 @@
+{
+  "format": "aria-announcer-scene",
+  "version": 1,
+  "id": "fixture-demo",
+  "name": "Fixture 四通知完整演示（合并·抢占·恢复）",
+  "description": "按 fixtures/announcements.json 顺序发送 4 条通知，并在抢占链路上放置 3 个显式 done 场景事件。预期：a1 被 e1 抢占；e1 结束后被打断的 upload-a 恢复时只读最新 revision 的 a2；文本相同但 entity 不同的 b1 仍单独播报。",
+  "createdAt": "2026-12-08T00:00:00.000Z",
+  "updatedAt": "2026-12-08T00:00:00.000Z",
+  "steps": [
+    {
+      "type": "notify",
+      "notice": {
+        "id": "a1",
+        "entity": "upload-a",
+        "revision": 1,
+        "kind": "progress",
+        "text": "处理中",
+        "priority": "polite",
+        "at": 0,
+        "source": "upload"
+      }
+    },
+    {
+      "type": "notify",
+      "notice": {
+        "id": "b1",
+        "entity": "upload-b",
+        "revision": 1,
+        "kind": "progress",
+        "text": "处理中",
+        "priority": "polite",
+        "at": 1,
+        "source": "upload"
+      }
+    },
+    {
+      "type": "notify",
+      "notice": {
+        "id": "e1",
+        "entity": "form",
+        "revision": 1,
+        "kind": "error",
+        "text": "请选择格式",
+        "priority": "assertive",
+        "at": 2,
+        "source": "form",
+        "errorId": "format"
+      }
+    },
+    {
+      "type": "notify",
+      "notice": {
+        "id": "a2",
+        "entity": "upload-a",
+        "revision": 2,
+        "kind": "success",
+        "text": "处理完成",
+        "priority": "polite",
+        "at": 3,
+        "source": "upload"
+      }
+    },
+    { "type": "done", "note": "确认 e1（u2）播报结束 → 触发 upload-a 恢复，读最新状态 a2" },
+    { "type": "done", "note": "确认 a2（u3）播报结束 → 队列下一条 b1" },
+    { "type": "done", "note": "确认 b1（u4）播报结束 → 队列清空" }
+  ]
+}

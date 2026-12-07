@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>aria-live 播报调试台 · 语义合并与打断</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- 固定的两个 live-region 节点：整个页面生命周期内只更新文本，不删除、不重建。 -->
+  <div id="live-polite" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="live-assertive" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
+
+  <header class="topbar">
+    <div class="title-block">
+      <h1>aria-live 播报调试台</h1>
+      <p class="subtitle">把<b>语义通知</b>（core 状态机 / 合并原因）与<b>最终写入 aria-live 区域的文字</b>分开观察 · done 仅来自人工按钮或场景事件，不按字数估算语音时长</p>
+    </div>
+    <div class="header-controls">
+      <span class="badge badge-sim" id="mode-badge">纯模拟队列验证</span>
+      <label class="toggle" title="关闭后只记录“将要写入”的文字，不触碰真实 live 节点">
+        <input type="checkbox" id="mirror-toggle" checked>
+        <span>同步写入固定 aria-live 节点（真实读屏测试时开启）</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel toolbar-panel" aria-label="播放控制与场景">
+      <div class="transport">
+        <button id="play-btn" class="btn primary" type="button">▶ 播放</button>
+        <button id="pause-btn" class="btn" type="button" disabled>⏸ 暂停</button>
+        <button id="step-btn" class="btn" type="button">⏭ 单步执行</button>
+        <button id="reset-btn" class="btn" type="button">↺ 重置运行时</button>
+        <button id="done-btn" class="btn danger" type="button" disabled>🔔 播报结束（done）</button>
+        <button id="stale-done-btn" class="btn ghost" type="button" title="发送一个与当前 utteranceId 不匹配的 done，验证迟到 done 不结束新播报">发送过期 done</button>
+        <label class="pace">步骤间隔
+          <select id="pace-select">
+            <option value="400">400ms</option>
+            <option value="700" selected>700ms</option>
+            <option value="1200">1200ms</option>
+          </select>
+          <span class="hint">（仅界面节奏，非语音时长）</span>
+        </label>
+        <span id="play-status" class="play-status" aria-live="off">就绪</span>
+        <span id="step-counter" class="step-counter">步骤 0 / 0</span>
+      </div>
+      <div class="scene-bar">
+        <label class="scene-name-label">场景名称
+          <input id="scene-name" type="text" value="fixture-demo" size="18">
+        </label>
+        <button id="save-scene-btn" class="btn" type="button">💾 保存场景到 Node 服务</button>
+        <select id="scene-select" aria-label="已保存的场景"></select>
+        <button id="load-scene-btn" class="btn" type="button">加载</button>
+        <button id="delete-scene-btn" class="btn ghost" type="button">删除场景</button>
+        <span class="scene-sep" aria-hidden="true">|</span>
+        <button id="load-fixture-btn" class="btn ghost" type="button">载入 fixtures 通知</button>
+        <button id="load-demo-btn" class="btn ghost" type="button">内置完整演示脚本</button>
+        <button id="load-inline-btn" class="btn ghost" type="button">内联错误抑制脚本</button>
+        <span id="scene-status" class="scene-status"></span>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="panel editor-panel" aria-labelledby="steps-title">
+        <h2 id="steps-title">序列编辑 <span class="panel-hint">步骤类型：notify（完整通知）/ focus（describedErrorIds）/ done（确认当前 utterance）</span></h2>
+        <div id="steps-list" class="steps-list"></div>
+        <div class="add-row">
+          <button class="btn small" type="button" data-action="add-notify">＋ 添加通知步骤</button>
+          <button class="btn small" type="button" data-action="add-focus">＋ 添加 focus 步骤</button>
+          <button class="btn small" type="button" data-action="add-done">＋ 添加 done 步骤</button>
+        </div>
+      </section>
+
+      <div class="column-center">
+        <section class="panel current-panel" aria-labelledby="current-title">
+          <h2 id="current-title">当前通知</h2>
+          <div id="current-card" class="current-card"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="queue-title">
+          <h2 id="queue-title">待播队列 <span id="queue-count" class="count"></span></h2>
+          <ol id="queue-list" class="queue-list"></ol>
+        </section>
+
+        <section class="panel" aria-labelledby="reasons-title">
+          <h2 id="reasons-title">被合并 / 抑制 / 抢占的原因</h2>
+          <ul id="reasons-list" class="reasons-list"></ul>
+        </section>
+      </div>
+
+      <div class="column-right">
+        <section class="panel" aria-labelledby="records-title">
+          <h2 id="records-title">语义通知记录 <span class="panel-hint">全部保留：已播、被合并、被抑制都不消失</span></h2>
+          <div id="records-list" class="records-list"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="writes-title">
+          <h2 id="writes-title">最终写入 aria-live 区域的文字</h2>
+          <div class="live-mirrors">
+            <div class="mirror mirror-polite">
+              <strong>polite 节点 <code>#live-polite</code></strong>
+              <p id="last-polite-text" class="mirror-text">（尚未写入）</p>
+            </div>
+            <div class="mirror mirror-assertive">
+              <strong>assertive 节点 <code>#live-assertive</code></strong>
+              <p id="last-assertive-text" class="mirror-text">（尚未写入）</p>
+            </div>
+          </div>
+          <ul id="writes-list" class="writes-list"></ul>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel form-panel" aria-labelledby="form-title">
+      <h2 id="form-title">模拟上传 / 表单校验（不接真实上传服务）</h2>
+      <p class="panel-hint">不选格式直接提交：内联错误显示，焦点移到格式控件，页面发送 focus（携带 aria-describedby 指向的 <code>format</code>）与同 errorId 后台通知 —— 后者应被标为 suppressed。</p>
+      <form id="demo-form" novalidate>
+        <div class="form-row">
+          <label for="fmt-select">上传格式</label>
+          <select id="fmt-select" aria-describedby="err-format">
+            <option value="">请选择格式…</option>
+            <option value="png">PNG</option>
+            <option value="jpg">JPG</option>
+            <option value="webp">WebP</option>
+          </select>
+          <p id="err-format" class="field-error" data-error-id="format" hidden>请选择格式</p>
+        </div>
+        <div class="form-row form-actions">
+          <button type="submit" class="btn primary">提交校验</button>
+          <button type="button" id="focus-away-btn" class="btn">把焦点移到中性输入框</button>
+          <input id="neutral-input" type="text" placeholder="中性控件：无 aria-describedby 错误" aria-label="中性输入框">
+          <button type="button" id="bg-resend-btn" class="btn ghost">重发同 errorId 后台通知</button>
+          <button type="button" id="bg-newrev-btn" class="btn ghost">发送新 revision 错误通知</button>
+        </div>
+        <p id="form-status" class="form-status"></p>
+      </form>
+    </section>
+
+    <section class="panel help-panel">
+      <details open>
+        <summary>真实读屏人工检查步骤与尚不能自动证明的范围</summary>
+        <div class="help-body">
+          <h3>纯模拟模式（确定性验证队列）</h3>
+          <ul>
+            <li><code>src/core.mjs</code> 是纯状态机（无 DOM / 定时器 / 语音合成）；<code>test/task.test.mjs</code> 用 <code>node:test</code> 覆盖多实体合并、抢占后恢复、终态替换、迟到 done、内联错误抑制与场景保存。运行 <code>sh taskcheck.sh</code> 可一键执行固定消费者与全部测试。</li>
+            <li>页面“播放”按场景步骤推进：<code>notify</code> 进入状态机；<code>done</code> 是脚本里显式的场景事件（默认演示脚本在抢占链路后放置 3 个 done 步骤），也可以随时用“🔔 播报结束”按钮人工确认当前 <code>utteranceId</code>。</li>
+            <li>步骤间隔下拉只控制脚本步骤之间的界面节奏，<b>不</b>按文字长度估算读屏完成时间；页面也不使用 <code>speechSynthesis</code> 回调冒充读屏完成。</li>
+          </ul>
+          <h3>真实读屏人工检查步骤</h3>
+          <ol>
+            <li>在仓库目录运行 <code>node server.mjs</code>，浏览器打开 <code>http://127.0.0.1:4173/</code>，确认“同步写入固定 aria-live 节点”已勾选。</li>
+            <li>启动读屏：macOS 用 VoiceOver（<kbd>Cmd</kbd>+<kbd>F5</kbd>，建议 Safari）；Windows 用 NVDA（建议 Chrome/Edge）或 JAWS。</li>
+            <li>场景下拉选择 <b>Fixture 四通知完整演示</b>，点“加载”，再点“▶ 播放”；也可以用“⏭ 单步执行”逐步推进，并用“播报结束”按钮在每段后人工确认。</li>
+            <li>预期听觉顺序：<code>a1</code>“处理中”开始后被 <code>e1</code>“请选择格式”（assertive）立即打断；<code>e1</code> 结束后，被打断的 upload-a 恢复时只读最新状态 <code>a2</code>“处理完成”（不应再听到旧的“处理中”）；随后听到 <code>b1</code>“处理中”——它与 a1 文字相同但属于另一个实体 upload-b，仍应完整播报一次。</li>
+            <li>在“模拟上传 / 表单校验”区：不选格式直接点“提交校验”。焦点移到格式下拉，内联错误“请选择格式”通过 <code>aria-describedby</code> 呈现；调试台语义记录中 <code>e1</code> 变为 <code>suppressed</code>，aria 写入日志没有对应的 speak，读屏不应从 live 区域重复听到这条错误。</li>
+            <li>点“把焦点移到中性输入框”（focus 携带空 describedErrorIds），再点“发送新 revision 错误通知”：应听到 revision 2 的新文案；旧的被抑制错误不会因焦点离开而补播。</li>
+            <li>打开 DevTools Elements 面板观察：<code>#live-polite</code> 与 <code>#live-assertive</code> 两个节点的 id 在所有切换中保持不变（JS 只更新其 textContent）；操作播放/按钮时焦点始终留在被点击的控件上，调试台不主动抢焦点。</li>
+          </ol>
+          <h3>尚不能自动证明的范围</h3>
+          <ul>
+            <li>本环境没有运行真实读屏软件；自动化测试只能证明状态机队列/effects 与页面“写入意图”，不能证明 NVDA / JAWS / VoiceOver / TalkBack 对 aria-live 的真实朗读、打断与排队表现（各引擎与浏览器组合存在差异）。</li>
+            <li>浏览器没有可靠的“读屏播报完成”回调；本台的 done 一律来自人工按钮或显式场景事件，未以估算文字时长伪装完成。</li>
+            <li>相同文本连续写入同一 live 区域能否再次触发播报，取决于浏览器/读屏的 mutation 判定；页面用“清空后下一帧写回”做尽力触发，仍需在目标读屏上人工确认。</li>
+            <li>场景仅保存为服务端本地 JSON（<code>scenes/</code>），无鉴权与多用户隔离；服务不连接任何真实上传服务。</li>
+            <li>项目依赖仅限 Node 内置模块与浏览器原生 API，未引入 jsdom/浏览器自动化，因此没有真实浏览器端到端测试；DOM 行为由静态结构与手写渲染保证，需按上面的人工步骤验收。</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+
+    <section class="panel">
+      <details>
+        <summary>核心状态 JSON（调试快照：queue / current / resume / focus / trace / stats）</summary>
+        <pre id="state-json" class="state-json"></pre>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>零运行时依赖：Node 内置模块 + 浏览器原生 API · <code>src/core.mjs</code> 同时被 <code>test/task.test.mjs</code> 与本页面使用</span>
+  </footer>
+
+  <datalist id="source-options">
+    <option value="upload"></option>
+    <option value="form"></option>
+    <option value="system"></option>
+    <option value="manual"></option>
+  </datalist>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
