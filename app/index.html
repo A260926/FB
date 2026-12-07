@@ -1,6 +1,168 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>团队日程</title>
-<style>body{font:16px sans-serif;max-width:900px;margin:3em auto}label{display:block;margin:.7em}pre{white-space:pre-wrap}</style>
-<h1>团队日程</h1><form id="agenda"><label>参与者 <input name="person" value="alice"></label>
-<label>开始 <input name="from" value="2025-03-07T00:00:00Z"></label><label>结束 <input name="to" value="2025-03-12T00:00:00Z"></label>
-<button>查看循环会议</button></form><pre id="result" role="status"></pre>
-<script>document.querySelector('form').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/agenda?'+new URLSearchParams(new FormData(e.target)));document.querySelector('#result').textContent=await r.text()};</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>团队日程与共同会议建议</title>
+<style>
+ body{font:16px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:1000px;margin:2em auto;padding:0 1em;color:#1f2933}
+ h1{font-size:1.6em} h2{font-size:1.25em;margin-top:2.2em;border-bottom:1px solid #d9e2ec;padding-bottom:.3em}
+ form{border:1px solid #d9e2ec;border-radius:10px;padding:1em 1.2em;margin:1em 0;background:#f8fafc}
+ label{display:block;margin:.55em 0}
+ .inline{display:inline-block;margin-right:1.2em}
+ input,select,button{font:inherit;padding:.35em .5em;border:1px solid #9fb3c8;border-radius:6px;background:#fff}
+ button{background:#2563eb;color:#fff;border-color:#1d4ed8;cursor:pointer;padding:.5em 1.2em;margin-top:.6em}
+ button:hover{background:#1d4ed8}
+ pre{white-space:pre-wrap;word-break:break-word;background:#f0f4f8;padding:.8em;border-radius:8px;overflow:auto}
+ table{border-collapse:collapse;margin:.8em 0;width:100%}
+ th,td{border:1px solid #bcccdc;padding:.45em .6em;text-align:left}
+ th{background:#e4e7eb}
+ .people{display:flex;flex-wrap:wrap;gap:.4em 1.4em}
+ .people label{margin:0;display:inline-flex;align-items:center;gap:.35em}
+ .hint{color:#52606d;font-size:.9em}
+ .err{color:#b91c1c}
+</style>
+<h1>团队日程与共同会议建议</h1>
+
+<h2>1. 查看一个人的循环日程</h2>
+<form id="agenda">
+ <label>参与者 <input name="person" value="alice"></label>
+ <label>开始 (RFC3339/UTC) <input name="from" value="2025-03-07T00:00:00Z" size="24"></label>
+ <label>结束 (RFC3339/UTC) <input name="to" value="2025-03-12T00:00:00Z" size="24"></label>
+ <button type="submit">查看循环会议</button>
+</form>
+<pre id="result" role="status">提交后在此显示 /api/agenda 的 JSON。</pre>
+
+<h2>2. 共同会议建议</h2>
+<p class="hint">选择参与者、会场、时间窗、会议分钟数与组织者时区，服务端复用循环日程展开与定向场地转换计算全部候选；本页只提交请求并展示结果，不另算建议。</p>
+<form id="suggestions">
+ <div class="people" id="sug-people" aria-label="参与者"></div>
+ <label class="inline">会场
+  <select id="sug-place" name="place"></select>
+ </label>
+ <label class="inline">组织者时区
+  <select id="sug-zone" name="organizerZone"></select>
+ </label>
+ <label class="inline">网格步长 (分钟)
+  <select id="sug-step" name="stepMinutes">
+   <option value="15">15</option>
+   <option value="30" selected>30</option>
+   <option value="60">60</option>
+  </select>
+ </label>
+ <label class="inline">会议时长 (分钟, 1-240)
+  <input id="sug-minutes" name="minutes" type="number" min="1" max="240" step="1" value="30" style="width:6em">
+ </label>
+ <label>时间窗开始 (RFC3339/UTC) <input id="sug-from" name="from" value="2025-03-10T13:30:00Z" size="24"></label>
+ <label>时间窗结束 (RFC3339/UTC, 半开, 最多 7 天) <input id="sug-to" name="to" value="2025-03-10T14:30:00Z" size="24"></label>
+ <button type="submit">生成共同会议建议</button>
+</form>
+<div id="suggestion-result" role="status"><pre>选择条件后提交 /api/suggestions，候选的 UTC 端点与组织者本地时刻会显示在下表。</pre></div>
+
+<script>
+// ---- 原有单人日程查看，继续使用 /api/agenda ----
+document.getElementById('agenda').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target;
+  const r = await fetch('/api/agenda?' + new URLSearchParams(new FormData(form)));
+  document.getElementById('result').textContent = await r.text();
+};
+
+// ---- 共同会议建议：选项来自服务端 Catalog，失败时使用与 fixtures 一致的兜底 ----
+const peopleBox = document.getElementById('sug-people');
+const placeSel = document.getElementById('sug-place');
+const zoneSel  = document.getElementById('sug-zone');
+
+function optionHTML(value, label, selected) {
+  const v = String(value).replace(/"/g, '&quot;');
+  return '<option value="' + v + '"' + (selected ? ' selected' : '') + '>' +
+         (label == null ? v : label) + '</option>';
+}
+
+async function loadOptions() {
+  let opts = null;
+  try {
+    const r = await fetch('/api/options');
+    if (r.ok) opts = await r.json();
+  } catch (_) { /* 离线或旧服务时使用兜底 */ }
+  const people = (opts && Array.isArray(opts.people) && opts.people.length)
+    ? opts.people
+    : [{id: 'alice', zone: 'America/New_York'}, {id: 'bob', zone: 'Europe/London'}];
+  peopleBox.innerHTML = '';
+  for (const p of people) {
+    const lab = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.name = 'sug-person';
+    cb.value = p.id;
+    cb.checked = (p.id === 'alice' || p.id === 'bob');
+    lab.appendChild(cb);
+    lab.appendChild(document.createTextNode(' ' + p.id + '（' + p.zone + '）'));
+    peopleBox.appendChild(lab);
+  }
+  const places = (opts && Array.isArray(opts.places) && opts.places.length) ? opts.places : ['A', 'B'];
+  placeSel.innerHTML = places.map(p => optionHTML(p, p, p === 'A')).join('');
+  const zones = (opts && Array.isArray(opts.zones) && opts.zones.length)
+    ? opts.zones : ['UTC', 'America/New_York', 'Europe/London'];
+  zoneSel.innerHTML = zones.map(z => optionHTML(z, z, z === 'America/New_York')).join('');
+}
+loadOptions();
+
+function localLabel(iso, zone) {
+  try {
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    }).format(new Date(iso));
+  } catch (_) {
+    return '（组织者时区不可用）';
+  }
+}
+
+document.getElementById('suggestions').onsubmit = async e => {
+  e.preventDefault();
+  const out = document.getElementById('suggestion-result');
+  const people = Array.from(peopleBox.querySelectorAll('input:checked')).map(i => i.value);
+  const payload = {
+    people: people,
+    place: placeSel.value,
+    from: document.getElementById('sug-from').value.trim(),
+    to: document.getElementById('sug-to').value.trim(),
+    minutes: Number(document.getElementById('sug-minutes').value),
+    stepMinutes: Number(document.getElementById('sug-step').value),
+    organizerZone: zoneSel.value
+  };
+  out.innerHTML = '<pre>正在请求 /api/suggestions …</pre>';
+  let r;
+  try {
+    r = await fetch('/api/suggestions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+  } catch (err) {
+    out.innerHTML = '<pre class="err">请求失败：' + String(err) + '</pre>';
+    return;
+  }
+  const text = await r.text();
+  let rows;
+  try { rows = JSON.parse(text); } catch (_) { rows = null; }
+  if (!r.ok || !Array.isArray(rows)) {
+    out.innerHTML = '<pre class="err">HTTP ' + r.status + '：' + text + '</pre>';
+    return;
+  }
+  if (rows.length === 0) {
+    out.innerHTML = '<pre>该条件下没有可直接使用的共同会议候选（空数组 []）。</pre>';
+    return;
+  }
+  const zone = payload.organizerZone;
+  let html = '<table><thead><tr><th>开始 (UTC)</th><th>结束 (UTC)</th><th>会场</th>' +
+             '<th>组织者当地开始</th><th>组织者当地结束</th></tr></thead><tbody>';
+  for (const row of rows) {
+    html += '<tr><td>' + row.start + '</td><td>' + row.end + '</td><td>' + row.place +
+            '</td><td>' + localLabel(row.start, zone) + '</td><td>' + localLabel(row.end, zone) + '</td></tr>';
+  }
+  html += '</tbody></table><pre>原始响应：\n' + text + '</pre>';
+  out.innerHTML = html;
+};
+</script>
+</html>

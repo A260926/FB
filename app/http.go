@@ -23,5 +23,7 @@ func Handler(c *Catalog) http.Handler {
   if err!=nil{http.Error(w,err.Error(),400);return}
   w.Header().Set("Content-Type","application/json");json.NewEncoder(w).Encode(rows)
  })
+ mux.HandleFunc("/api/suggestions",handleSuggestions(c))
+ mux.HandleFunc("/api/options",handleOptions(c))
  return mux
 }
