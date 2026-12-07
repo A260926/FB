@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>离线版本决议工作台</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 12px 20px; border-bottom: 1px solid #8884; }
+  header h1 { margin: 0 0 4px; font-size: 18px; }
+  header p { margin: 0; opacity: .75; font-size: 12px; }
+  main { display: grid; grid-template-columns: 420px 1fr; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  section { border: 1px solid #8885; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+  section h2 { margin: 0 0 8px; font-size: 15px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #8883; vertical-align: top; }
+  input, select { width: 100%; padding: 4px 6px; font: inherit; }
+  button { padding: 5px 12px; font: inherit; border-radius: 6px; cursor: pointer; border: 1px solid #8886; background: #8882; }
+  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 11px; border: 1px solid #8886; }
+  .tag.root { background: #7c3aed22; }
+  .tag.pin { background: #0891b222; }
+  .tag.lock { background: #d9770622; }
+  .tag.peer { background: #db277722; }
+  .status-resolved { color: #16a34a; font-weight: 700; }
+  .status-unsat { color: #dc2626; font-weight: 700; }
+  .status-invalid { color: #d97706; font-weight: 700; }
+  .muted { opacity: .7; font-size: 12px; }
+  .pill { font-family: ui-monospace, monospace; background: #8882; border-radius: 4px; padding: 1px 5px; }
+  .excluded { opacity: .55; }
+  .selected { font-weight: 700; }
+  .reason { display:block; font-size: 12px; }
+  pre { background: #8881; padding: 8px; border-radius: 6px; overflow:auto; font-size: 12px; max-height: 320px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  ul.tight { margin: 4px 0; padding-left: 18px; }
+  .plan-item { cursor: pointer; }
+  .plan-item:hover { background: #8882; }
+</style>
+</head>
+<body>
+<header>
+  <h1>离线依赖版本决议工作台</h1>
+  <p>数据全部来自本地 fixtures/catalog.json，不访问真实注册表，不安装任何包；计划只写入本地 data/plans。</p>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>目录概览（只读）</h2>
+      <div id="catalog"></div>
+    </section>
+
+    <section>
+      <h2>根请求 roots（范围）</h2>
+      <table id="rootsTable">
+        <thead><tr><th style="width:38%">包</th><th>范围（=x.y.z 或空格连接比较）</th><th style="width:34px"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row-actions"><button data-add="roots">+ 根请求</button></div>
+    </section>
+
+    <section>
+      <h2>固定版本 pins（精确 x.y.z，仅约束被引入的包）</h2>
+      <table id="pinsTable">
+        <thead><tr><th style="width:38%">包</th><th>精确版本</th><th style="width:34px"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row-actions"><button data-add="pins">+ pin</button></div>
+    </section>
+
+    <section>
+      <h2>旧锁 lock（精确 x.y.z，决议后展示改动）</h2>
+      <table id="lockTable">
+        <thead><tr><th style="width:38%">包</th><th>锁定版本</th><th style="width:34px"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row-actions"><button data-add="lock">+ 旧锁条目</button></div>
+    </section>
+
+    <div class="row-actions">
+      <button class="primary" id="resolveBtn">运行决议</button>
+      <button id="saveBtn">保存计划</button>
+      <button id="resetBtn">恢复 fixture 输入</button>
+    </div>
+    <p class="muted" id="editorHint"></p>
+
+    <section>
+      <h2>已保存计划（点击重载）</h2>
+      <table>
+        <thead><tr><th>时间</th><th>状态</th><th>改动</th><th>备注</th></tr></thead>
+        <tbody id="plansBody"><tr><td colspan="4" class="muted">加载中…</td></tr></tbody>
+      </table>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>决议结果</h2>
+      <div id="resultSummary" class="muted">尚未运行。</div>
+      <div id="resultBody"></div>
+    </section>
+    <section>
+      <h2>候选版本与排除原因</h2>
+      <div id="candidates" class="muted">运行决议后展示。</div>
+    </section>
+    <section>
+      <h2>依赖闭包与旧锁改动</h2>
+      <div class="grid2">
+        <div><h3 style="font-size:13px;margin:4px 0">普通依赖可达闭包</h3><div id="closure" class="muted">—</div></div>
+        <div><h3 style="font-size:13px;margin:4px 0">旧锁差异</h3><div id="lockDiff" class="muted">—</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>导出锁与回读校验</h2>
+      <div id="exportPanel" class="muted">resolved 后可导出。</div>
+      <div class="row-actions"><button id="roundtripBtn">把导出锁回读为 lock 再决议</button></div>
+      <pre id="roundtripOut"></pre>
+    </section>
+  </div>
+</main>
+<script type="module" src="/app.mjs"></script>
+</body>
+</html>
