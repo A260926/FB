@@ -1,0 +1,3 @@
+import fs from 'node:fs/promises';import path from 'node:path';import {pathToFileURL} from 'node:url';
+const [file,names,nonce]=process.argv.slice(2);if(!(await fs.readFile(file,'utf8')).trim())throw new Error('empty tests');
+const cases=await import(pathToFileURL(path.resolve(file)).href),counts={};for(const name of names.split(',')){if(typeof cases[name]!=='function')throw new Error('missing '+name);let n=0,active=true,failed=false;const check=(v,m)=>{if(!active)throw new Error('late check');n++;if(!v){failed=true;throw new Error(m);}};await cases[name](check);active=false;if(n===0||failed)throw new Error('zero or failed assertions: '+name);counts[name]=n;console.log('ASSERTIONS '+name+' '+n);}console.log('CASE_COMPLETE '+nonce+' '+JSON.stringify(counts));

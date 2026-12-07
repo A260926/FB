@@ -1,0 +1,10 @@
+[
+  {
+    "requestId": "A",
+    "tenant": "east"
+  },
+  {
+    "requestId": "B",
+    "tenant": "west"
+  }
+]
