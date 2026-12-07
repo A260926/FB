@@ -100,7 +100,8 @@ enum
 enum SRC_MODE
 {
 	SRC_MODE_PROCESS	= 0,
-	SRC_MODE_CALLBACK	= 1
+	SRC_MODE_CALLBACK	= 1,
+	SRC_MODE_CALLBACK_NONBLOCKING	= 2
 } ;
 
 typedef enum SRC_ERROR
@@ -129,6 +130,7 @@ typedef enum SRC_ERROR
 	SRC_ERR_NO_VARIABLE_RATIO,
 	SRC_ERR_SINC_PREPARE_DATA_BAD_LEN,
 	SRC_ERR_BAD_INTERNAL_STATE,
+	SRC_ERR_CALLBACK_FAILED,
 
 	/* This must be the last error number. */
 	SRC_ERR_MAX_ERROR
@@ -161,7 +163,7 @@ struct SRC_STATE_tag
 	SRC_ERROR	error ;
 	int		channels ;
 
-	/* SRC_MODE_PROCESS or SRC_MODE_CALLBACK */
+	/* SRC_MODE_PROCESS, SRC_MODE_CALLBACK or SRC_MODE_CALLBACK_NONBLOCKING */
 	enum SRC_MODE	mode ;
 
 	/* Data specific to SRC_MODE_CALLBACK. */
@@ -169,6 +171,13 @@ struct SRC_STATE_tag
 	void			*user_callback_data ;
 	long			saved_frames ;
 	const float		*saved_data ;
+
+	/* Data specific to SRC_MODE_CALLBACK_NONBLOCKING. */
+	float			*nb_hold ;
+	long			nb_hold_frames ;
+	long			nb_hold_cap ;
+	int				nb_eof ;
+	int				nb_failed ;
 
 	/* Pointer to data to converter specific data. */
 	void	*private_data ;

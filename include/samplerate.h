@@ -47,6 +47,33 @@ typedef struct
 typedef long (*src_callback_t) (void *cb_data, float **data) ;
 
 /*
+** Status values returned through the *status parameter of
+** src_callback_read_nonblocking().
+**
+** SRC_CB_DATA  : the output capacity was filled (or the call made normal
+**                progress); call again for more frames.
+** SRC_CB_WAIT  : the source temporarily had no frame (callback returned
+**                -1). Any frames already generated are returned as a valid
+**                prefix; call again later.
+** SRC_CB_EOF   : the source returned permanent EOF (callback returned 0)
+**                and the converter filter has been fully drained.
+** SRC_CB_ERROR : the source failed (callback returned a negative value
+**                other than -1) or an internal error occurred. The
+**                instance remains in the failed state until src_reset().
+**
+** WAIT, EOF and ERROR may all be reported together with a non-zero count
+** of already generated, valid output frames.
+*/
+
+enum
+{
+	SRC_CB_DATA		= 0,
+	SRC_CB_WAIT		= 1,
+	SRC_CB_EOF		= 2,
+	SRC_CB_ERROR	= 3,
+} ;
+
+/*
 **	Standard initialisation function : return an anonymous pointer to the
 **	internal state of the converter. Choose a converter from the enums below.
 **	Error returned in *error.
@@ -72,6 +99,29 @@ SRC_STATE* src_callback_new (src_callback_t func, int converter_type, int channe
 				int *error, void* cb_data) ;
 
 /*
+**	Non-blocking variant of src_callback_new(). Has the same parameters and
+**	creates a converter to be driven with src_callback_read_nonblocking().
+**
+**	The supplied callback must follow this contract:
+**	  positive value : number of interleaved frames *data points to,
+**	  0              : permanent end of the recording,
+**	  -1             : no frame available right now (temporary WAIT),
+**	  other negative : irrecoverable source failure.
+**
+**	The array handed over by the callback is only guaranteed to stay valid
+**	until the next callback invocation or the return of the read call that
+**	consumed it, whichever comes first; the converter instance copies every
+**	frame it has not consumed before the read returns.
+**
+**	Only the three SINC converters (SRC_SINC_BEST_QUALITY,
+**	SRC_SINC_MEDIUM_QUALITY and SRC_SINC_FASTEST) support this mode;
+**	SRC_ZERO_ORDER_HOLD and SRC_LINEAR are explicitly rejected.
+*/
+
+SRC_STATE* src_callback_new_nonblocking (src_callback_t func, int converter_type, int channels,
+				int *error, void* cb_data) ;
+
+/*
 **	Cleanup all internal allocations.
 **	Always returns NULL.
 */
@@ -90,6 +140,34 @@ int src_process (SRC_STATE *state, SRC_DATA *data) ;
 **	the converter int *data and return frames read or -1 on error.
 */
 long src_callback_read (SRC_STATE *state, double src_ratio, long frames, float *data) ;
+
+/*
+**	Non-blocking variant of src_callback_read(). Reads up to 'frames'
+**	interleaved frames into 'data' and returns the number of frames actually
+**	generated, which may be smaller than 'frames'. The detailed reason is
+**	written to *status (one of SRC_CB_DATA, SRC_CB_WAIT, SRC_CB_EOF or
+**	SRC_CB_ERROR); WAIT, EOF and ERROR may be reported together with a
+**	non-zero, already generated valid prefix.
+**
+**	Each call first consumes the frames and filter state already held by the
+**	instance. The source callback is invoked at most once per read and is
+**	never polled again within the same read. Temporary unavailability
+**	(callback -1) is never turned into end_of_input and never zero-pads the
+**	filter. A permanent EOF (callback 0) is acknowledged to the source
+**	exactly once; afterwards the filter is drained through repeated reads,
+**	and once drained every further read returns 0 with SRC_CB_EOF without
+**	calling the source again (a new recording requires src_reset()). A source
+**	failure (callback negative other than -1) latches SRC_CB_ERROR until
+**	src_reset().
+**
+**	A zero 'frames' value does not call the source and does not advance any
+**	state: it returns 0 with SRC_CB_DATA. An invalid ratio, a negative
+**	'frames' or a NULL 'data' with non-zero 'frames' is rejected before the
+**	source is touched; output positions that were not written keep their
+**	previous contents.
+*/
+
+long src_callback_read_nonblocking (SRC_STATE *state, double src_ratio, long frames, float *data, int *status) ;
 
 /*
 **	Simple interface for performing a single conversion from input buffer to

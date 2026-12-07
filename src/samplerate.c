@@ -41,8 +41,35 @@ src_clone (SRC_STATE* orig, int *error)
 
 	SRC_STATE *state = orig->vt->copy (orig) ;
 	if (!state)
+	{
 		if (error)
 			*error = SRC_ERR_MALLOC_FAILED ;
+		return NULL ;
+	}
+
+	/*
+	** The converter specific copy routines duplicate the filter state but
+	** only shallow-copy the SRC_STATE header, so the clone's nb_hold still
+	** aliases the original buffer. Detach it before allocating an
+	** independent copy so that a failed clone cannot free the original's
+	** buffer on cleanup.
+	*/
+	if (orig->mode == SRC_MODE_CALLBACK_NONBLOCKING && orig->nb_hold != NULL)
+	{
+		state->nb_hold = NULL ;
+		state->nb_hold_cap = 0 ;
+
+		state->nb_hold = (float *) malloc (sizeof (float) * orig->nb_hold_cap * orig->channels) ;
+		if (!state->nb_hold)
+		{
+			src_delete (state) ;
+			if (error)
+				*error = SRC_ERR_MALLOC_FAILED ;
+			return NULL ;
+		}
+		state->nb_hold_cap = orig->nb_hold_cap ;
+		memcpy (state->nb_hold, orig->nb_hold, sizeof (float) * orig->nb_hold_cap * orig->channels) ;
+	} ;
 
 	return state ;
 }
@@ -72,11 +99,45 @@ src_callback_new (src_callback_t func, int converter_type, int channels, int *er
 	return state ;
 } /* src_callback_new */
 
+SRC_STATE*
+src_callback_new_nonblocking (src_callback_t func, int converter_type, int channels, int *error, void* cb_data)
+{
+	if (func == NULL)
+	{	if (error)
+			*error = SRC_ERR_BAD_CALLBACK ;
+		return NULL ;
+		} ;
+
+	/* The non-blocking mode relies on the SINC filter window semantics. */
+	if (converter_type == SRC_ZERO_ORDER_HOLD || converter_type == SRC_LINEAR)
+	{
+		if (error)
+			*error = SRC_ERR_BAD_CONVERTER ;
+		return NULL ;
+		} ;
+
+	SRC_STATE *state = src_callback_new (func, converter_type, channels, error, cb_data) ;
+	if (state == NULL)
+		return NULL ;
+
+	state->mode = SRC_MODE_CALLBACK_NONBLOCKING ;
+
+	return state ;
+} /* src_callback_new_nonblocking */
+
 SRC_STATE *
 src_delete (SRC_STATE *state)
 {
 	if (state)
+	{
+		/* The VT close frees the state struct itself. */
+		if (state->nb_hold)
+		{
+			free (state->nb_hold) ;
+			state->nb_hold = NULL ;
+		} ;
 		state->vt->close (state) ;
+	} ;
 
 	return NULL ;
 } /* src_state */
@@ -234,6 +295,289 @@ src_callback_read (SRC_STATE *state, double src_ratio, long frames, float *data)
 	return output_frames_gen ;
 } /* src_callback_read */
 
+/*----------------------------------------------------------------------------------------
+**	Non-blocking callback API.
+*/
+
+static int
+psrc_nb_ensure_cap (SRC_STATE *state, long frames)
+{
+	if (frames <= state->nb_hold_cap)
+		return SRC_ERR_NO_ERROR ;
+
+	long new_cap = state->nb_hold_cap ? state->nb_hold_cap : 16 ;
+	while (new_cap < frames)
+		new_cap *= 2 ;
+
+	float *new_hold = (float *) realloc (state->nb_hold, sizeof (float) * new_cap * state->channels) ;
+	if (!new_hold)
+		return SRC_ERR_MALLOC_FAILED ;
+
+	state->nb_hold = new_hold ;
+	state->nb_hold_cap = new_cap ;
+
+	return SRC_ERR_NO_ERROR ;
+} /* psrc_nb_ensure_cap */
+
+/*
+** Run one src_process() pass over the current hold remainder and filter
+** window, compact the hold buffer down to its unconsumed tail and advance
+** the output bookkeeping. The mode is temporarily switched to PROCESS around
+** src_process(), exactly as the blocking callback API does.
+*/
+static SRC_ERROR
+psrc_nb_process (SRC_STATE *state, SRC_DATA *src_data, long *output_frames_gen)
+{
+	SRC_ERROR error ;
+
+	state->mode = SRC_MODE_PROCESS ;
+	error = (SRC_ERROR) src_process (state, src_data) ;
+	state->mode = SRC_MODE_CALLBACK_NONBLOCKING ;
+
+	if (error != SRC_ERR_NO_ERROR)
+		return error ;
+
+	state->nb_hold_frames -= src_data->input_frames_used ;
+	if (state->nb_hold_frames > 0)
+		memmove (state->nb_hold, state->nb_hold + src_data->input_frames_used * state->channels,
+						state->nb_hold_frames * state->channels * sizeof (float)) ;
+
+	src_data->data_in = state->nb_hold ;
+	src_data->input_frames = state->nb_hold_frames ;
+
+	src_data->data_out += src_data->output_frames_gen * state->channels ;
+	src_data->output_frames -= src_data->output_frames_gen ;
+	*output_frames_gen += src_data->output_frames_gen ;
+
+	return SRC_ERR_NO_ERROR ;
+} /* psrc_nb_process */
+
+long
+src_callback_read_nonblocking (SRC_STATE *state, double src_ratio, long frames, float *data, int *status)
+{
+	SRC_DATA	src_data ;
+	long		output_frames_gen = 0 ;
+	int			cb_status = SRC_CB_DATA ;
+	int			error = SRC_ERR_NO_ERROR ;
+
+	if (status)
+		*status = SRC_CB_DATA ;
+
+	if (state == NULL)
+		return 0 ;
+
+	if (state->mode != SRC_MODE_CALLBACK_NONBLOCKING)
+	{	state->error = SRC_ERR_BAD_MODE ;
+		if (status)
+			*status = SRC_CB_ERROR ;
+		return 0 ;
+		} ;
+
+	/*
+	** Zero output capacity: do not touch the source and do not advance any
+	** state, including the latched EOF / failure status.
+	*/
+	if (frames == 0)
+		return 0 ;
+
+	if (frames < 0 || data == NULL || is_bad_src_ratio (src_ratio))
+	{
+		if (is_bad_src_ratio (src_ratio))
+			state->error = SRC_ERR_BAD_SRC_RATIO ;
+		if (status)
+			*status = SRC_CB_ERROR ;
+		return 0 ;
+		} ;
+
+	if (state->callback_func == NULL)
+	{	state->error = SRC_ERR_NULL_CALLBACK ;
+		if (status)
+			*status = SRC_CB_ERROR ;
+		return 0 ;
+		} ;
+
+	/* A source failure latches until src_reset (). */
+	if (state->nb_failed)
+	{
+		state->error = SRC_ERR_CALLBACK_FAILED ;
+		if (status)
+			*status = SRC_CB_ERROR ;
+		return 0 ;
+		} ;
+
+	/*
+	** Permanent EOF already confirmed: never call the source again and do
+	** not allow a fresh recording to be spliced in. Repeated reads keep
+	** draining the filter; once empty every read reports EOF with zero
+	** frames.
+	*/
+	if (state->nb_eof)
+	{
+		/* A non-NULL input pointer (even with zero frames) lets the converter
+		** establish its end-of-input marker and flush the filter window. */
+		if (state->nb_hold == NULL && (error = psrc_nb_ensure_cap (state, 1)) != SRC_ERR_NO_ERROR)
+		{	state->error = (SRC_ERROR) error ;
+			state->nb_failed = 1 ;
+			if (status)
+				*status = SRC_CB_ERROR ;
+			return 0 ;
+			} ;
+
+		memset (&src_data, 0, sizeof (src_data)) ;
+		src_data.src_ratio = src_ratio ;
+		src_data.data_out = data ;
+		src_data.output_frames = frames ;
+		src_data.data_in = state->nb_hold ;
+		src_data.input_frames = state->nb_hold_frames ;
+		src_data.end_of_input = 1 ;
+
+		if ((error = psrc_nb_process (state, &src_data, &output_frames_gen)) != SRC_ERR_NO_ERROR)
+		{	state->error = (SRC_ERROR) error ;
+			state->nb_failed = 1 ;
+			if (status)
+				*status = SRC_CB_ERROR ;
+			return 0 ;
+			} ;
+
+		cb_status = (output_frames_gen == 0) ? SRC_CB_EOF : SRC_CB_DATA ;
+		if (status)
+			*status = cb_status ;
+		return output_frames_gen ;
+		} ;
+
+	/*
+	** Normal path. The read is a strict linear sequence:
+	**   1. convert everything the instance already holds (remainder + filter
+	**      window) into the output capacity;
+	**   2. if the capacity is full, return SRC_CB_DATA without touching the
+	**      source;
+	**   3. otherwise consult the source at most once and either end the read
+	**      (WAIT / EOF / ERROR) or take ownership of one block and return.
+	** The next read resumes from the saved hold and filter state, so no audio
+	** is lost or duplicated across consecutive WAITs.
+	*/
+	memset (&src_data, 0, sizeof (src_data)) ;
+	src_data.src_ratio = src_ratio ;
+	src_data.data_out = data ;
+	src_data.output_frames = frames ;
+	src_data.data_in = state->nb_hold ;
+	src_data.input_frames = state->nb_hold_frames ;
+
+	if ((error = psrc_nb_process (state, &src_data, &output_frames_gen)) != SRC_ERR_NO_ERROR)
+	{
+		state->error = (SRC_ERROR) error ;
+		state->nb_failed = 1 ;
+		cb_status = SRC_CB_ERROR ;
+		if (status)
+			*status = cb_status ;
+		return output_frames_gen ;
+		} ;
+
+	/* Capacity satisfied purely from held data and filter state. */
+	if (output_frames_gen >= frames)
+	{
+		if (status)
+			*status = SRC_CB_DATA ;
+		return output_frames_gen ;
+		} ;
+
+	/*
+	** More output room remains, so the source is consulted exactly once for
+	** this read. A temporary -1 ends the read now with whatever valid prefix
+	** was already generated; it is never treated as end-of-input.
+	*/
+	float *ptr = NULL ;
+	long cb_frames = state->callback_func (state->user_callback_data, &ptr) ;
+
+	if (cb_frames == -1)
+	{
+		if (status)
+			*status = SRC_CB_WAIT ;
+		return output_frames_gen ;
+		} ;
+
+	if (cb_frames < 0)
+	{
+		state->error = SRC_ERR_CALLBACK_FAILED ;
+		state->nb_failed = 1 ;
+		if (status)
+			*status = SRC_CB_ERROR ;
+		return output_frames_gen ;
+		} ;
+
+	if (cb_frames == 0)
+	{
+		/*
+		** Permanent EOF, acknowledged exactly once. Do not feed a dummy pointer
+		** and do not zero-pad: let the converter drain its filter. Subsequent
+		** reads take the nb_eof branch above and report SRC_CB_EOF only once
+		** the filter is empty.
+		*/
+		state->nb_eof = 1 ;
+		src_data.end_of_input = 1 ;
+
+		/* Guarantee a non-NULL input pointer for the end-of-input flush. */
+		if (state->nb_hold == NULL && (error = psrc_nb_ensure_cap (state, 1)) != SRC_ERR_NO_ERROR)
+		{
+			state->error = (SRC_ERROR) error ;
+			state->nb_failed = 1 ;
+			if (status)
+				*status = SRC_CB_ERROR ;
+			return output_frames_gen ;
+			} ;
+		src_data.data_in = state->nb_hold ;
+		src_data.input_frames = state->nb_hold_frames ;
+
+		if ((error = psrc_nb_process (state, &src_data, &output_frames_gen)) != SRC_ERR_NO_ERROR)
+		{
+			state->error = (SRC_ERROR) error ;
+			state->nb_failed = 1 ;
+			if (status)
+				*status = SRC_CB_ERROR ;
+			return output_frames_gen ;
+			} ;
+
+		cb_status = (output_frames_gen > 0) ? SRC_CB_DATA : SRC_CB_EOF ;
+		if (status)
+			*status = cb_status ;
+		return output_frames_gen ;
+		} ;
+
+	/*
+	** Positive count: take ownership of the borrowed array immediately by
+	** copying it behind any unconsumed remainder. The caller may overwrite or
+	** free that array as soon as this read returns without changing any later
+	** audio. The block is converted on the next read, keeping the source to a
+	** single invocation per read.
+	*/
+	if (ptr == NULL)
+	{
+		state->error = SRC_ERR_BAD_DATA_PTR ;
+		state->nb_failed = 1 ;
+		if (status)
+			*status = SRC_CB_ERROR ;
+		return output_frames_gen ;
+		} ;
+
+	if ((error = psrc_nb_ensure_cap (state, state->nb_hold_frames + cb_frames)) != SRC_ERR_NO_ERROR)
+	{
+		state->error = (SRC_ERROR) error ;
+		state->nb_failed = 1 ;
+		if (status)
+			*status = SRC_CB_ERROR ;
+		return output_frames_gen ;
+		} ;
+
+	memcpy (state->nb_hold + state->nb_hold_frames * state->channels, ptr,
+					cb_frames * state->channels * sizeof (float)) ;
+	state->nb_hold_frames += cb_frames ;
+
+	if (status)
+		*status = SRC_CB_DATA ;
+
+	return output_frames_gen ;
+} /* src_callback_read_nonblocking */
+
 /*==========================================================================
 */
 
@@ -273,6 +617,16 @@ src_reset (SRC_STATE *state)
 
 	state->saved_data = NULL ;
 	state->saved_frames = 0 ;
+
+	/*
+	** Clear the non-blocking audio remainder and the EOF / failure terminal
+	** state so that the same callback can be reused. The hold allocation is
+	** kept, matching the "reset does not free memory" contract. The caller is
+	** responsible for rewinding its own source cursor.
+	*/
+	state->nb_hold_frames = 0 ;
+	state->nb_eof = 0 ;
+	state->nb_failed = 0 ;
 
 	state->error = SRC_ERR_NO_ERROR ;
 
@@ -392,6 +746,8 @@ src_strerror (int error)
 				return "Internal error : Bad length in prepare_data ()." ;
 		case SRC_ERR_BAD_INTERNAL_STATE :
 				return "Error : Someone is trampling on my internal state." ;
+		case SRC_ERR_CALLBACK_FAILED :
+				return "Non-blocking callback reported a source failure." ;
 
 		case SRC_ERR_MAX_ERROR :
 				return "Placeholder. No error defined for this error number." ;
