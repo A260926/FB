@@ -1,0 +1,27 @@
+{
+  "normal": {
+    "readonly": false,
+    "command": "edit:mark",
+    "keys": [
+      "Ctrl K"
+    ]
+  },
+  "fallback": {
+    "low": [
+      "Ctrl J"
+    ],
+    "high": [
+      "Ctrl J"
+    ],
+    "highEnabled": false
+  },
+  "pending": {
+    "short": [
+      "Ctrl U"
+    ],
+    "long": [
+      "Ctrl U",
+      "Ctrl L"
+    ]
+  }
+}

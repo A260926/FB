@@ -1,0 +1,100 @@
+{
+  "global": "Lumino",
+  "exports": {
+    "commands": "vendor/lumino/commands/index.js"
+  },
+  "dependencies": {
+    "vendor/lumino/algorithm/array.js": {},
+    "vendor/lumino/algorithm/chain.js": {},
+    "vendor/lumino/algorithm/empty.js": {},
+    "vendor/lumino/algorithm/enumerate.js": {},
+    "vendor/lumino/algorithm/filter.js": {},
+    "vendor/lumino/algorithm/find.js": {},
+    "vendor/lumino/algorithm/iter.js": {},
+    "vendor/lumino/algorithm/map.js": {},
+    "vendor/lumino/algorithm/range.js": {},
+    "vendor/lumino/algorithm/reduce.js": {},
+    "vendor/lumino/algorithm/repeat.js": {},
+    "vendor/lumino/algorithm/retro.js": {},
+    "vendor/lumino/algorithm/sort.js": {},
+    "vendor/lumino/algorithm/stride.js": {},
+    "vendor/lumino/algorithm/string.js": {},
+    "vendor/lumino/algorithm/take.js": {},
+    "vendor/lumino/algorithm/zip.js": {
+      "./iter": "vendor/lumino/algorithm/iter.js"
+    },
+    "vendor/lumino/algorithm/index.js": {
+      "./array": "vendor/lumino/algorithm/array.js",
+      "./chain": "vendor/lumino/algorithm/chain.js",
+      "./empty": "vendor/lumino/algorithm/empty.js",
+      "./enumerate": "vendor/lumino/algorithm/enumerate.js",
+      "./filter": "vendor/lumino/algorithm/filter.js",
+      "./find": "vendor/lumino/algorithm/find.js",
+      "./iter": "vendor/lumino/algorithm/iter.js",
+      "./map": "vendor/lumino/algorithm/map.js",
+      "./range": "vendor/lumino/algorithm/range.js",
+      "./reduce": "vendor/lumino/algorithm/reduce.js",
+      "./repeat": "vendor/lumino/algorithm/repeat.js",
+      "./retro": "vendor/lumino/algorithm/retro.js",
+      "./sort": "vendor/lumino/algorithm/sort.js",
+      "./stride": "vendor/lumino/algorithm/stride.js",
+      "./string": "vendor/lumino/algorithm/string.js",
+      "./take": "vendor/lumino/algorithm/take.js",
+      "./zip": "vendor/lumino/algorithm/zip.js"
+    },
+    "vendor/lumino/coreutils/json.js": {},
+    "vendor/lumino/coreutils/mime.js": {},
+    "vendor/lumino/coreutils/plugins.js": {
+      "@lumino/algorithm": "vendor/lumino/algorithm/index.js"
+    },
+    "vendor/lumino/coreutils/promise.js": {},
+    "vendor/lumino/coreutils/token.js": {},
+    "vendor/lumino/coreutils/index.common.js": {
+      "./json": "vendor/lumino/coreutils/json.js",
+      "./mime": "vendor/lumino/coreutils/mime.js",
+      "./plugins": "vendor/lumino/coreutils/plugins.js",
+      "./promise": "vendor/lumino/coreutils/promise.js",
+      "./token": "vendor/lumino/coreutils/token.js"
+    },
+    "vendor/lumino/coreutils/random.js": {},
+    "vendor/lumino/coreutils/random.browser.js": {
+      "./random": "vendor/lumino/coreutils/random.js"
+    },
+    "vendor/lumino/coreutils/uuid.js": {},
+    "vendor/lumino/coreutils/uuid.browser.js": {
+      "./random.browser": "vendor/lumino/coreutils/random.browser.js",
+      "./uuid": "vendor/lumino/coreutils/uuid.js"
+    },
+    "vendor/lumino/coreutils/index.js": {
+      "./index.common": "vendor/lumino/coreutils/index.common.js",
+      "./random.browser": "vendor/lumino/coreutils/random.browser.js",
+      "./uuid.browser": "vendor/lumino/coreutils/uuid.browser.js"
+    },
+    "vendor/lumino/signaling/index.js": {
+      "@lumino/algorithm": "vendor/lumino/algorithm/index.js",
+      "@lumino/coreutils": "vendor/lumino/coreutils/index.js"
+    },
+    "vendor/lumino/disposable/index.js": {
+      "@lumino/signaling": "vendor/lumino/signaling/index.js"
+    },
+    "vendor/lumino/domutils/clipboard.js": {},
+    "vendor/lumino/domutils/element.js": {},
+    "vendor/lumino/domutils/platform.js": {},
+    "vendor/lumino/domutils/selector.js": {},
+    "vendor/lumino/domutils/index.js": {
+      "./clipboard": "vendor/lumino/domutils/clipboard.js",
+      "./element": "vendor/lumino/domutils/element.js",
+      "./platform": "vendor/lumino/domutils/platform.js",
+      "./selector": "vendor/lumino/domutils/selector.js"
+    },
+    "vendor/lumino/keyboard/index.js": {},
+    "vendor/lumino/commands/index.js": {
+      "@lumino/algorithm": "vendor/lumino/algorithm/index.js",
+      "@lumino/coreutils": "vendor/lumino/coreutils/index.js",
+      "@lumino/disposable": "vendor/lumino/disposable/index.js",
+      "@lumino/domutils": "vendor/lumino/domutils/index.js",
+      "@lumino/keyboard": "vendor/lumino/keyboard/index.js",
+      "@lumino/signaling": "vendor/lumino/signaling/index.js"
+    }
+  }
+}

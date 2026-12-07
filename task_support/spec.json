@@ -1,0 +1,18 @@
+{
+  "requiredFiles": [
+    "tests/target.browser.js",
+    "examples/target.js"
+  ],
+  "baselineGroups": [
+    "normal",
+    "state"
+  ],
+  "targetGroups": [
+    "normal",
+    "state",
+    "consumer",
+    "fallback",
+    "pending",
+    "focus"
+  ]
+}
