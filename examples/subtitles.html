@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>ASS subtitle layout probe</title>
+<style>body{font:16px sans-serif;background:#eee}label{margin-right:20px}</style>
+<label>Time <input id="time" type="range" min="0" max="8" value="1" step=".1"></label><label>Width <input id="width" type="range" min="320" max="960" value="640" step="40"></label><output id="status"></output>
+<script type="importmap">{"imports":{"ass-compiler":"/vendor/ass-compiler/dist/esm/ass-compiler.js"}}</script>
+<script type="module">
+import {mount} from '/task_support/fixture.mjs';
+const f=await mount();f.seek(1);
+document.querySelector('#time').oninput=e=>{f.seek(Number(e.target.value));document.querySelector('#status').textContent=`time=${e.target.value}`};
+document.querySelector('#width').oninput=async e=>{const w=Number(e.target.value);await f.resize(w,w*9/16)};
+</script>

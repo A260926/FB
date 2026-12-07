@@ -1,0 +1,10 @@
+{
+  "repo": "https://github.com/weizhenye/ass-compiler",
+  "commit": "242018274f8838e740081745d23f2c5e308175e9",
+  "tag": "v0.1.15",
+  "files": {
+    "LICENSE": "fdcbadae050202e76ec7ce4c6fbec5f13640cfb4bb868ffe4de775b7e37f584b",
+    "package.json": "e62bad1544ec691840c6c846270904fc833ec16fb21e59e272b16b2338dfffb2",
+    "dist/esm/ass-compiler.js": "4b26713bdf2f7d79dcc3d05c24be667560358113d35caac1ef3478fed9d6ddd0"
+  }
+}

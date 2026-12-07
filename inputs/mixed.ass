@@ -1,0 +1,17 @@
+[Script Info]
+Title: Authored bilingual overlay fixture
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 360
+ScaledBorderAndShadow: yes
+WrapStyle: 1
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,32,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,10,10,10,1
+Style: Accent,Arial,32,&H0000FFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,10,10,10,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:04.00,Default,,0,0,0,,{\an7\pos(40,35)}אב{\c&H00FFFF&}גד{\rDefault} 123 (AB)\Nس{\c&H00FFFF&}لام 45
+Dialogue: 1,0:00:00.00,0:00:04.00,Default,,0,0,0,,{\an7\pos(250,170)\org(280,195)\frz25\fscx130\fscy85\fax0.15\clip(180,120,500,300)}אב 12 XYZ
+Dialogue: 0,0:00:05.00,0:00:09.00,Default,,0,0,0,,{\an7\pos(70,80)}A{\c&H00FFFF&}́ 👩‍💻 B
+Dialogue: 2,0:00:05.00,0:00:09.00,Accent,,0,0,0,,{\an7\move(150,220,350,220)\iclip(230,180,290,280)}עברית 678
