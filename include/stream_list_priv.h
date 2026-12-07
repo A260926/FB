@@ -90,6 +90,18 @@ srtp_err_status_t srtp_stream_list_dealloc(srtp_stream_list_t list);
 srtp_err_status_t srtp_stream_list_insert(srtp_stream_list_t list,
                                           srtp_stream_t stream);
 
+/**
+ * grow the list so that up to @p additional further insertions are guaranteed
+ * not to allocate
+ *
+ * used to make a multi-stream commit failure-free: after a successful reserve,
+ * srtp_stream_list_insert() cannot fail for that many insertions.
+ *
+ * returns srtp_err_status_alloc_fail if the buffer could not be grown.
+ */
+srtp_err_status_t srtp_stream_list_reserve(srtp_stream_list_t list,
+                                           size_t additional);
+
 /*
  * look up the stream corresponding to the specified SSRC and return it.
  * if no such SSRC is found, NULL is returned.

@@ -3,6 +3,7 @@ srtp_init
 srtp_shutdown
 srtp_protect
 srtp_unprotect
+srtp_unprotect_batch
 srtp_create
 srtp_stream_add
 srtp_stream_remove

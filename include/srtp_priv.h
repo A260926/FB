@@ -212,7 +212,22 @@ typedef struct srtp_ctx_t_ {
     struct srtp_stream_ctx_t_ *stream_template; /* act as template for other  */
                                                 /* streams                    */
     void *user_data;                            /* user custom data           */
+    /*
+     * While srtp_unprotect_batch() stages a batch on a private session these
+     * hold events that must not be delivered yet.  A context used normally
+     * leaves defer_events false.
+     */
+    bool defer_events;
+    bool deferred_event_error;
+    struct srtp_deferred_event_ *deferred_events;
+    size_t deferred_event_count;
+    size_t deferred_event_capacity;
 } srtp_ctx_t_;
+
+typedef struct srtp_deferred_event_ {
+    uint32_t ssrc;      /* host byte order, as delivered in the event     */
+    srtp_event_t event; /* the event type                                  */
+} srtp_deferred_event_t;
 
 /*
  * srtp_hdr_t represents an RTP or SRTP header.  The bit-fields in
@@ -312,13 +327,22 @@ typedef struct {
  *
  * This macro is not included in the documentation as it is
  * an internal-only function.
+ *
+ * When srtp->defer_events is set -- only for the private staging session used
+ * by srtp_unprotect_batch() -- the event is buffered on the staging context
+ * and the global handler is not called.  Batch code delivers the buffered
+ * events, in order and with the caller's session, once the batch commits.
  */
 
+void srtp_defer_event(srtp_ctx_t *srtp, uint32_t ssrc, srtp_event_t event);
+
 #define srtp_handle_event(srtp, strm, evnt)                                    \
-    if (srtp_event_handler) {                                                  \
+    if ((srtp)->defer_events) {                                                \
+        srtp_defer_event((srtp), (strm)->ssrc, (evnt));                        \
+    } else if (srtp_event_handler) {                                           \
         srtp_event_data_t data;                                                \
         data.session = srtp;                                                   \
-        data.ssrc = ntohl(strm->ssrc);                                         \
+        data.ssrc = ntohl((strm)->ssrc);                                       \
         data.event = evnt;                                                     \
         srtp_event_handler(&data);                                             \
     }

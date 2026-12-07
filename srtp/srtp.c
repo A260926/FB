@@ -1814,6 +1814,50 @@ srtp_err_status_t srtp_install_event_handler(srtp_event_handler_func_t func)
 }
 
 /*
+ * Buffer one event on a context that is staging a batch.  Only the private
+ * session built by srtp_unprotect_batch() sets defer_events, so this never
+ * diverts events raised by the ordinary entry points.  An allocation failure
+ * is recorded so the batch can fail without delivering a partial stream of
+ * events.
+ */
+void srtp_defer_event(srtp_ctx_t *ctx, uint32_t ssrc, srtp_event_t event)
+{
+    if (ctx->deferred_event_error) {
+        return;
+    }
+
+    if (ctx->deferred_event_count == ctx->deferred_event_capacity) {
+        size_t new_capacity =
+            ctx->deferred_event_capacity ? ctx->deferred_event_capacity * 2 : 8;
+        srtp_deferred_event_t *entries;
+
+        if (new_capacity > SIZE_MAX / sizeof(*entries)) {
+            ctx->deferred_event_error = true;
+            return;
+        }
+        entries = (srtp_deferred_event_t *)srtp_crypto_alloc(
+            new_capacity * sizeof(*entries));
+        if (entries == NULL) {
+            ctx->deferred_event_error = true;
+            return;
+        }
+        if (ctx->deferred_event_count) {
+            memcpy(entries, ctx->deferred_events,
+                   ctx->deferred_event_count * sizeof(*entries));
+        }
+        if (ctx->deferred_events) {
+            srtp_crypto_free(ctx->deferred_events);
+        }
+        ctx->deferred_events = entries;
+        ctx->deferred_event_capacity = new_capacity;
+    }
+
+    ctx->deferred_events[ctx->deferred_event_count].ssrc = ssrc;
+    ctx->deferred_events[ctx->deferred_event_count].event = event;
+    ctx->deferred_event_count++;
+}
+
+/*
  * Check if the given extension header id is / should be encrypted.
  * Returns true if yes, otherwise false.
  */
@@ -3439,6 +3483,703 @@ srtp_err_status_t srtp_unprotect(srtp_t ctx,
     *rtp_len = enc_start + enc_octet_len;
 
     return srtp_err_status_ok;
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * srtp_unprotect_batch()
+ *
+ * A batch is verified and decrypted against a private copy of the session so
+ * that nothing observable changes until every packet has been accepted.  The
+ * private copy is not a "remember the highest sequence number" checkpoint: the
+ * real unprotect path runs on it, so replay-window holes, pending ROC, stream
+ * direction, key-usage counters, streams cloned from the wildcard template and
+ * events raised while processing all advance exactly as they would in order.
+ *
+ * Only the state the RTP receive path mutates is mirrored back to the caller's
+ * session on commit: the replay database, the stream direction and pending_roc
+ * live in the staging clone; the key-usage limit object is shared between
+ * clones and their source streams, so it is snapshotted and restored if the
+ * batch fails.  Streams cloned from the wildcard template stay on the staging
+ * list until commit.
+ * -------------------------------------------------------------------------
+ */
+
+/* the largest replay window libSRTP supports, in 32-bit words */
+#define SRTP_BATCH_REPLAY_WORDS (0x8000 / 32)
+
+struct srtp_batch_stream {
+    srtp_stream_t original; /* stream in the caller's session */
+};
+
+struct srtp_batch_limit_state {
+    srtp_key_limit_ctx_t *limit; /* shared by clones and their originals */
+    srtp_xtd_seq_num_t num_left;
+    srtp_key_state_t state;
+};
+
+struct srtp_batch_staging {
+    srtp_ctx_t *ctx; /* private session the real unprotect path runs on */
+    srtp_t source;   /* the caller's session */
+    struct srtp_batch_stream *streams;
+    size_t stream_count;
+    size_t stream_capacity;
+    struct srtp_batch_limit_state *limits;
+    size_t limit_count;
+    size_t limit_capacity;
+    bool failed; /* staging could not be completed (allocation failure) */
+};
+
+/* two half-open ranges intersect? */
+static bool srtp_batch_range_overlap(uintptr_t a,
+                                     size_t a_len,
+                                     uintptr_t b,
+                                     size_t b_len)
+{
+    if (a_len == 0 || b_len == 0) {
+        return false;
+    }
+    if (a > UINTPTR_MAX - a_len || b > UINTPTR_MAX - b_len) {
+        return true; /* an overflowing range cannot be proven disjoint */
+    }
+    return a < b + b_len && b < a + a_len;
+}
+
+/*
+ * Output buffers must be disjoint from every input buffer and from every
+ * other output buffer.  The only overlap allowed is a packet whose output
+ * starts at the same address as its own input.
+ */
+static bool srtp_batch_buffers_overlap(const srtp_unprotect_packet_t *packets,
+                                       size_t count)
+{
+    for (size_t i = 0; i < count; i++) {
+        uintptr_t out = (uintptr_t)packets[i].output;
+        size_t out_len = packets[i].output_capacity;
+
+        for (size_t j = 0; j < count; j++) {
+            uintptr_t in = (uintptr_t)packets[j].input;
+
+            if (j == i && out == in) {
+                /* in-place use of the packet's own buffer is supported */
+                continue;
+            }
+            if (srtp_batch_range_overlap(out, out_len, in,
+                                         packets[j].input_len)) {
+                return true;
+            }
+            if (j != i &&
+                srtp_batch_range_overlap(out, out_len,
+                                         (uintptr_t)packets[j].output,
+                                         packets[j].output_capacity)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/*
+ * The descriptor array, every output_len pointer and failed_index must not
+ * alias each other or any data buffer.  Only addresses are compared, so no
+ * caller length value is read before this succeeds.  A pointer is never
+ * compared with itself, so a valid pointer at an address that is not covered
+ * by any tracked range is always accepted.
+ */
+static bool srtp_batch_metadata_overlap(const srtp_unprotect_packet_t *packets,
+                                        size_t count,
+                                        const size_t *failed_index)
+{
+    uintptr_t meta = (uintptr_t)packets;
+    size_t meta_len;
+    size_t i;
+
+    if (count > SIZE_MAX / sizeof(*packets)) {
+        return true;
+    }
+    meta_len = count * sizeof(*packets);
+
+    /* the descriptor array itself is not a data buffer or result location */
+    for (i = 0; i < count; i++) {
+        if (srtp_batch_range_overlap(meta, meta_len,
+                                     (uintptr_t)packets[i].input,
+                                     packets[i].input_len) ||
+            srtp_batch_range_overlap(meta, meta_len,
+                                     (uintptr_t)packets[i].output,
+                                     packets[i].output_capacity)) {
+            return true;
+        }
+    }
+    if (failed_index != NULL &&
+        srtp_batch_range_overlap(meta, meta_len, (uintptr_t)failed_index,
+                                 sizeof(size_t))) {
+        return true;
+    }
+
+    for (i = 0; i < count; i++) {
+        uintptr_t len = (uintptr_t)packets[i].output_len;
+
+        if (packets[i].output_len == NULL) {
+            continue;
+        }
+
+        /* every length location is disjoint from every buffer and result */
+        if (srtp_batch_range_overlap(len, sizeof(size_t), meta, meta_len)) {
+            return true;
+        }
+        if (failed_index != NULL &&
+            srtp_batch_range_overlap(len, sizeof(size_t),
+                                     (uintptr_t)failed_index,
+                                     sizeof(size_t))) {
+            return true;
+        }
+        for (size_t j = 0; j < count; j++) {
+            if (srtp_batch_range_overlap(len, sizeof(size_t),
+                                         (uintptr_t)packets[j].input,
+                                         packets[j].input_len) ||
+                srtp_batch_range_overlap(len, sizeof(size_t),
+                                         (uintptr_t)packets[j].output,
+                                         packets[j].output_capacity)) {
+                return true;
+            }
+            if (j > i && packets[j].output_len != NULL &&
+                srtp_batch_range_overlap(len, sizeof(size_t),
+                                         (uintptr_t)packets[j].output_len,
+                                         sizeof(size_t))) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/* record a key-usage limit object once, so it can be rolled back later */
+static bool srtp_batch_record_limit(struct srtp_batch_staging *staging,
+                                    srtp_key_limit_ctx_t *limit)
+{
+    if (limit == NULL) {
+        return true;
+    }
+
+    for (size_t i = 0; i < staging->limit_count; i++) {
+        if (staging->limits[i].limit == limit) {
+            return true;
+        }
+    }
+
+    if (staging->limit_count == staging->limit_capacity) {
+        size_t capacity =
+            staging->limit_capacity ? staging->limit_capacity * 2 : 8;
+        struct srtp_batch_limit_state *limits =
+            (struct srtp_batch_limit_state *)srtp_crypto_alloc(
+                capacity * sizeof(*limits));
+
+        if (limits == NULL) {
+            return false;
+        }
+        if (staging->limit_count) {
+            memcpy(limits, staging->limits,
+                   staging->limit_count * sizeof(*limits));
+        }
+        if (staging->limits != NULL) {
+            srtp_crypto_free(staging->limits);
+        }
+        staging->limits = limits;
+        staging->limit_capacity = capacity;
+    }
+
+    staging->limits[staging->limit_count].limit = limit;
+    staging->limits[staging->limit_count].num_left = limit->num_left;
+    staging->limits[staging->limit_count].state = limit->state;
+    staging->limit_count++;
+
+    return true;
+}
+
+static void srtp_batch_restore_limits(struct srtp_batch_staging *staging)
+{
+    for (size_t i = 0; i < staging->limit_count; i++) {
+        staging->limits[i].limit->num_left = staging->limits[i].num_left;
+        staging->limits[i].limit->state = staging->limits[i].state;
+    }
+}
+
+/* copy the mutable RTP receive state of one stream into another */
+static void srtp_batch_copy_stream_state(srtp_stream_t to,
+                                         const srtp_stream_t from)
+{
+    size_t words =
+        srtp_replay_word_count(bitvector_get_length(&from->rtp_rdbx.bitmask));
+    size_t to_words =
+        srtp_replay_word_count(bitvector_get_length(&to->rtp_rdbx.bitmask));
+
+    if (words > to_words) {
+        words = to_words;
+    }
+    if (words > SRTP_BATCH_REPLAY_WORDS) {
+        words = SRTP_BATCH_REPLAY_WORDS;
+    }
+
+    to->rtp_rdbx.index = from->rtp_rdbx.index;
+    memcpy(to->rtp_rdbx.bitmask.word, from->rtp_rdbx.bitmask.word,
+           words * sizeof(uint32_t));
+    to->direction = from->direction;
+    to->pending_roc = from->pending_roc;
+}
+
+static srtp_stream_t srtp_batch_find_original(
+    struct srtp_batch_staging *staging,
+    uint32_t ssrc)
+{
+    for (size_t i = 0; i < staging->stream_count; i++) {
+        if (staging->streams[i].original->ssrc == ssrc) {
+            return staging->streams[i].original;
+        }
+    }
+    return NULL;
+}
+
+/*
+ * Remove a stream from the staging list and deallocate it with the template
+ * pointer srtp_stream_dealloc() needs to leave resources shared with the
+ * caller's session alone: the source stream for a pre-existing stream, or the
+ * wildcard template for a stream created during the batch.
+ */
+static bool srtp_batch_dealloc_stream_cb(srtp_stream_t stream, void *data)
+{
+    struct srtp_batch_staging *staging = (struct srtp_batch_staging *)data;
+    srtp_stream_t template = srtp_batch_find_original(staging, stream->ssrc);
+
+    if (template == NULL) {
+        template = staging->source->stream_template;
+    }
+
+    srtp_stream_list_remove(staging->ctx->stream_list, stream);
+    srtp_stream_dealloc(stream, template);
+
+    return true;
+}
+
+static void srtp_batch_staging_dealloc(struct srtp_batch_staging *staging)
+{
+    if (staging->ctx != NULL) {
+        if (staging->ctx->stream_list != NULL) {
+            srtp_stream_list_for_each(staging->ctx->stream_list,
+                                      srtp_batch_dealloc_stream_cb, staging);
+            srtp_stream_list_dealloc(staging->ctx->stream_list);
+        }
+        if (staging->ctx->deferred_events != NULL) {
+            srtp_crypto_free(staging->ctx->deferred_events);
+        }
+        srtp_crypto_free(staging->ctx);
+        staging->ctx = NULL;
+    }
+    if (staging->streams != NULL) {
+        srtp_crypto_free(staging->streams);
+        staging->streams = NULL;
+    }
+    if (staging->limits != NULL) {
+        srtp_crypto_free(staging->limits);
+        staging->limits = NULL;
+    }
+    staging->stream_count = 0;
+    staging->stream_capacity = 0;
+    staging->limit_count = 0;
+    staging->limit_capacity = 0;
+}
+
+/*
+ * Called for each stream of the caller's session: snapshot the state the
+ * receive path mutates, clone the stream into the staging session and seed
+ * the clone with that state.  Clones share the source's ciphers, auth
+ * functions and key-usage limit, so only the replay database and the mutable
+ * stream fields are private.  Iteration aborts through staging->failed.
+ */
+static bool srtp_batch_stage_stream_cb(srtp_stream_t stream, void *data)
+{
+    struct srtp_batch_staging *staging = (struct srtp_batch_staging *)data;
+    srtp_stream_ctx_t *clone = NULL;
+    srtp_err_status_t status;
+
+    if (staging->stream_count == staging->stream_capacity) {
+        size_t capacity =
+            staging->stream_capacity ? staging->stream_capacity * 2 : 8;
+        struct srtp_batch_stream *streams =
+            (struct srtp_batch_stream *)srtp_crypto_alloc(
+                capacity * sizeof(*streams));
+
+        if (streams == NULL) {
+            staging->failed = true;
+            return false;
+        }
+        if (staging->stream_count) {
+            memcpy(streams, staging->streams,
+                   staging->stream_count * sizeof(*streams));
+        }
+        if (staging->streams != NULL) {
+            srtp_crypto_free(staging->streams);
+        }
+        staging->streams = streams;
+        staging->stream_capacity = capacity;
+    }
+
+    for (size_t i = 0; i < stream->num_master_keys; i++) {
+        if (!srtp_batch_record_limit(staging, stream->session_keys[i].limit)) {
+            staging->failed = true;
+            return false;
+        }
+    }
+
+    status = srtp_stream_clone(stream, stream->ssrc, &clone);
+    if (status) {
+        staging->failed = true;
+        return false;
+    }
+
+    srtp_batch_copy_stream_state(clone, stream);
+
+    status = srtp_stream_list_insert(staging->ctx->stream_list, clone);
+    if (status) {
+        srtp_stream_dealloc(clone, stream);
+        staging->failed = true;
+        return false;
+    }
+
+    staging->streams[staging->stream_count].original = stream;
+    staging->stream_count++;
+    return true;
+}
+
+/*
+ * Build the private staging session.  The caller's streams are cloned and
+ * the wildcard template is shared: srtp_unprotect() looks streams up by SSRC
+ * and clones new ones only from the template, exactly as on the real session.
+ */
+static srtp_err_status_t srtp_batch_staging_init(
+    struct srtp_batch_staging *staging,
+    srtp_t source)
+{
+    srtp_ctx_t *ctx;
+    srtp_err_status_t status;
+
+    memset(staging, 0, sizeof(*staging));
+    staging->source = source;
+
+    ctx = (srtp_ctx_t *)srtp_crypto_alloc(sizeof(*ctx));
+    if (ctx == NULL) {
+        return srtp_err_status_alloc_fail;
+    }
+    staging->ctx = ctx;
+
+    status = srtp_stream_list_alloc(&ctx->stream_list);
+    if (status) {
+        srtp_batch_staging_dealloc(staging);
+        return status;
+    }
+
+    ctx->stream_template = source->stream_template;
+    ctx->user_data = source->user_data;
+    ctx->defer_events = true;
+
+    if (source->stream_template != NULL) {
+        for (size_t i = 0; i < source->stream_template->num_master_keys; i++) {
+            if (!srtp_batch_record_limit(
+                    staging, source->stream_template->session_keys[i].limit)) {
+                srtp_batch_staging_dealloc(staging);
+                return srtp_err_status_alloc_fail;
+            }
+        }
+    }
+
+    srtp_stream_list_for_each(source->stream_list, srtp_batch_stage_stream_cb,
+                              staging);
+    if (staging->failed) {
+        srtp_batch_staging_dealloc(staging);
+        return srtp_err_status_alloc_fail;
+    }
+
+    return srtp_err_status_ok;
+}
+
+/* count streams that were created from the wildcard template */
+struct srtp_batch_new_stream_data {
+    struct srtp_batch_staging *staging;
+    size_t count;
+};
+
+static bool srtp_batch_count_new_stream_cb(srtp_stream_t stream, void *data)
+{
+    struct srtp_batch_new_stream_data *counted =
+        (struct srtp_batch_new_stream_data *)data;
+
+    if (srtp_batch_find_original(counted->staging, stream->ssrc) == NULL) {
+        counted->count++;
+    }
+    return true;
+}
+
+/*
+ * Move one stream created from the template onto the caller's list.
+ *
+ * The caller's list capacity was reserved beforehand, so insertion cannot
+ * allocate and cannot fail.  Removing the current element is explicitly
+ * allowed while iterating.  A stream that already exists in the caller's
+ * session stays in the staging list; only its receive state is copied back.
+ */
+static bool srtp_batch_move_new_stream_cb(srtp_stream_t stream, void *data)
+{
+    struct srtp_batch_staging *staging = (struct srtp_batch_staging *)data;
+
+    if (srtp_batch_find_original(staging, stream->ssrc) != NULL) {
+        return true;
+    }
+
+    srtp_stream_list_remove(staging->ctx->stream_list, stream);
+    (void)srtp_stream_list_insert(staging->source->stream_list, stream);
+
+    return true;
+}
+
+static void srtp_batch_move_new_streams(struct srtp_batch_staging *staging)
+{
+    srtp_stream_list_for_each(staging->ctx->stream_list,
+                              srtp_batch_move_new_stream_cb, staging);
+}
+
+/*
+ * Success path.  Nothing here can fail once the caller's stream list has room
+ * for the newly created streams, so the commit is applied in one shot:
+ *   1. grow the caller's stream list (the only operation that may allocate),
+ *   2. move streams created from the wildcard template onto it,
+ *   3. mirror the committed replay/direction/pending-ROC state onto the
+ *      caller's pre-existing streams.
+ *
+ * A clone of a pre-existing stream shares its key-usage limit with the
+ * original, so the limits have already advanced on the caller's objects; they
+ * are intentionally not rolled back here.
+ */
+static srtp_err_status_t srtp_batch_commit(struct srtp_batch_staging *staging)
+{
+    struct srtp_batch_new_stream_data counted;
+    srtp_err_status_t status;
+
+    counted.staging = staging;
+    counted.count = 0;
+    srtp_stream_list_for_each(staging->ctx->stream_list,
+                              srtp_batch_count_new_stream_cb, &counted);
+
+    status = srtp_stream_list_reserve(staging->source->stream_list,
+                                      counted.count);
+    if (status) {
+        return status;
+    }
+
+    srtp_batch_move_new_streams(staging);
+
+    for (size_t i = 0; i < staging->stream_count; i++) {
+        srtp_stream_t clone =
+            srtp_get_stream(staging->ctx, staging->streams[i].original->ssrc);
+
+        srtp_batch_copy_stream_state(staging->streams[i].original, clone);
+    }
+
+    return srtp_err_status_ok;
+}
+
+/*
+ * Deliver events buffered while the batch was staged, in packet order, with
+ * the caller's session as the event's session.
+ */
+static void srtp_batch_deliver_events(srtp_t ctx, srtp_ctx_t *staging_ctx)
+{
+    for (size_t i = 0; i < staging_ctx->deferred_event_count; i++) {
+        srtp_event_data_t data;
+
+        data.session = ctx;
+        data.ssrc = ntohl(staging_ctx->deferred_events[i].ssrc);
+        data.event = staging_ctx->deferred_events[i].event;
+        if (srtp_event_handler) {
+            srtp_event_handler(&data);
+        }
+    }
+}
+
+/*
+ * A descriptor missing a buffer is a malformed batch description, not a packet
+ * failure: it is reported as a global parameter error.  Packet-content checks
+ * (short header, tag, MKI, capacity, direction, replay) are left to the staged
+ * unprotect call, which attributes them to the packet that failed.
+ */
+static srtp_err_status_t srtp_batch_validate_descriptor(
+    const srtp_unprotect_packet_t *packet)
+{
+    if (packet->input == NULL || packet->output == NULL) {
+        return srtp_err_status_bad_param;
+    }
+    return srtp_err_status_ok;
+}
+
+static void srtp_batch_free_scratch(uint8_t **scratch,
+                                    size_t *scratch_len,
+                                    size_t *scratch_capacity,
+                                    size_t allocated)
+{
+    if (scratch != NULL) {
+        for (size_t i = 0; i < allocated; i++) {
+            srtp_crypto_free(scratch[i]);
+        }
+        srtp_crypto_free(scratch);
+    }
+    if (scratch_len != NULL) {
+        srtp_crypto_free(scratch_len);
+    }
+    if (scratch_capacity != NULL) {
+        srtp_crypto_free(scratch_capacity);
+    }
+}
+
+srtp_err_status_t srtp_unprotect_batch(srtp_t ctx,
+                                       const srtp_unprotect_packet_t *packets,
+                                       size_t count,
+                                       size_t *failed_index)
+{
+    struct srtp_batch_staging staging;
+    uint8_t **scratch = NULL;
+    size_t *scratch_len = NULL;
+    size_t *capacity = NULL;
+    srtp_err_status_t status = srtp_err_status_ok;
+    size_t failed = SIZE_MAX;
+    size_t allocated = 0;
+    size_t i;
+
+    if (failed_index != NULL) {
+        *failed_index = SIZE_MAX;
+    }
+
+    if (ctx == NULL) {
+        return srtp_err_status_bad_param;
+    }
+
+    if (count == 0) {
+        return srtp_err_status_ok;
+    }
+
+    if (packets == NULL || count > SRTP_UNPROTECT_BATCH_MAX) {
+        return srtp_err_status_bad_param;
+    }
+
+    /*
+     * Structural checks come before the overlap checks so that a NULL buffer
+     * is reported plainly instead of being seen as an aliasing address.
+     */
+    for (i = 0; i < count; i++) {
+        status = srtp_batch_validate_descriptor(&packets[i]);
+        if (status) {
+            return status;
+        }
+    }
+
+    if (srtp_batch_metadata_overlap(packets, count, failed_index) ||
+        srtp_batch_buffers_overlap(packets, count)) {
+        return srtp_err_status_bad_param;
+    }
+
+    if (count > SIZE_MAX / sizeof(*scratch)) {
+        return srtp_err_status_alloc_fail;
+    }
+
+    /*
+     * Never decrypt into the caller's output while the batch can still fail:
+     * an in-place packet would otherwise expose plaintext before commit.
+     */
+    scratch = (uint8_t **)srtp_crypto_alloc(count * sizeof(*scratch));
+    scratch_len = (size_t *)srtp_crypto_alloc(count * sizeof(*scratch_len));
+    capacity = (size_t *)srtp_crypto_alloc(count * sizeof(*capacity));
+    if (scratch == NULL || scratch_len == NULL || capacity == NULL) {
+        status = srtp_err_status_alloc_fail;
+        goto done;
+    }
+
+    for (i = 0; i < count; i++) {
+        capacity[i] = packets[i].output_capacity;
+
+        if (capacity[i] > packets[i].input_len) {
+            /* plaintext is never longer than the protected packet */
+            capacity[i] = packets[i].input_len;
+        }
+        if (capacity[i] == 0) {
+            capacity[i] = 1;
+        }
+
+        scratch[i] = (uint8_t *)srtp_crypto_alloc(capacity[i]);
+        if (scratch[i] == NULL) {
+            status = srtp_err_status_alloc_fail;
+            goto done;
+        }
+        scratch_len[i] = capacity[i];
+        allocated = i + 1;
+    }
+
+    status = srtp_batch_staging_init(&staging, ctx);
+    if (status) {
+        goto done;
+    }
+
+    for (i = 0; i < count; i++) {
+        status = srtp_unprotect(staging.ctx, packets[i].input,
+                                packets[i].input_len, scratch[i],
+                                &scratch_len[i]);
+        if (status) {
+            /*
+             * An allocation failure is a global failure, not a packet failure:
+             * it reports SIZE_MAX and exposes no partial result.  Every other
+             * error is attributed to the packet that produced it.
+             */
+            failed = (status == srtp_err_status_alloc_fail ||
+                      status == srtp_err_status_init_fail)
+                         ? SIZE_MAX
+                         : i;
+            srtp_batch_restore_limits(&staging);
+            srtp_batch_staging_dealloc(&staging);
+            goto done;
+        }
+    }
+
+    if (staging.ctx->deferred_event_error) {
+        status = srtp_err_status_alloc_fail;
+        srtp_batch_restore_limits(&staging);
+        srtp_batch_staging_dealloc(&staging);
+        goto done;
+    }
+
+    status = srtp_batch_commit(&staging);
+    if (status) {
+        srtp_batch_restore_limits(&staging);
+        srtp_batch_staging_dealloc(&staging);
+        goto done;
+    }
+
+    /* the session state is committed: write every result, then the events */
+    for (i = 0; i < count; i++) {
+        if (scratch_len[i] > 0) {
+            memcpy(packets[i].output, scratch[i], scratch_len[i]);
+        }
+        if (packets[i].output_len != NULL) {
+            *packets[i].output_len = scratch_len[i];
+        }
+    }
+
+    srtp_batch_deliver_events(ctx, staging.ctx);
+    srtp_batch_staging_dealloc(&staging);
+
+done:
+    srtp_batch_free_scratch(scratch, scratch_len, capacity, allocated);
+    if (status != srtp_err_status_ok && failed_index != NULL) {
+        *failed_index = failed;
+    }
+    return status;
 }
 
 srtp_err_status_t srtp_init(void)
@@ -5389,6 +6130,52 @@ srtp_err_status_t srtp_stream_list_dealloc(srtp_stream_list_t list)
 
     srtp_crypto_free(list->entries);
     srtp_crypto_free(list);
+
+    return srtp_err_status_ok;
+}
+
+/*
+ * grow the entries buffer so that @p additional further insertions fit without
+ * allocating.  The buffer is never shrunk.
+ */
+srtp_err_status_t srtp_stream_list_reserve(srtp_stream_list_t list,
+                                           size_t additional)
+{
+    size_t needed;
+    size_t new_capacity;
+    list_entry *new_entries;
+
+    if (additional > SIZE_MAX - list->size) {
+        return srtp_err_status_alloc_fail;
+    }
+    needed = list->size + additional;
+
+    if (needed <= list->capacity) {
+        return srtp_err_status_ok;
+    }
+    if (needed > SIZE_MAX / sizeof(list_entry)) {
+        return srtp_err_status_alloc_fail;
+    }
+
+    new_capacity = list->capacity ? list->capacity : INITIAL_STREAM_INDEX_SIZE;
+    while (new_capacity < needed) {
+        if (new_capacity > SIZE_MAX / 2 ||
+            new_capacity * 2 > SIZE_MAX / sizeof(list_entry)) {
+            new_capacity = needed;
+            break;
+        }
+        new_capacity *= 2;
+    }
+
+    new_entries = (list_entry *)srtp_crypto_alloc(sizeof(list_entry) * new_capacity);
+    if (new_entries == NULL) {
+        return srtp_err_status_alloc_fail;
+    }
+
+    memcpy(new_entries, list->entries, sizeof(list_entry) * list->size);
+    srtp_crypto_free(list->entries);
+    list->entries = new_entries;
+    list->capacity = new_capacity;
 
     return srtp_err_status_ok;
 }

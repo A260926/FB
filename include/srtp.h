@@ -822,6 +822,105 @@ srtp_err_status_t srtp_unprotect(srtp_t ctx,
                                  size_t *rtp_len);
 
 /**
+ * @brief The maximum number of packets accepted by srtp_unprotect_batch().
+ */
+#define SRTP_UNPROTECT_BATCH_MAX 64
+
+/**
+ * @brief srtp_unprotect_packet_t describes one packet of a batch passed to
+ * srtp_unprotect_batch().
+ *
+ * The caller owns every buffer referenced by this structure.  libSRTP does
+ * not retain any of the pointers after srtp_unprotect_batch() returns.
+ *
+ * @param input points to the SRTP packet to verify and decrypt.  It is read
+ *        only.
+ * @param input_len is the length in octets of @p input, including the SRTP
+ *        trailer (MKI and authentication tag).
+ * @param output points to the buffer that receives the unprotected RTP packet
+ *        when the whole batch succeeds.  It is not modified on any failure.
+ * @param output_capacity is the number of octets available at @p output.
+ * @param output_len points to a size_t that receives the length in octets of
+ *        the resulting RTP packet when the whole batch succeeds.  It is not
+ *        modified on any failure.  It may be NULL, in which case the length
+ *        is not reported (the capacity check still applies).
+ *
+ * Buffers, descriptor arrays, output_len pointers and failed_index must not
+ * alias each other.  Output buffers of different packets must not overlap.
+ * The @p output of a packet may point at exactly the same address as its own
+ * @p input to support in-place operation; any other overlap between a packet's
+ * output and an input buffer is rejected before any packet is authenticated.
+ */
+typedef struct {
+    const uint8_t *input;
+    size_t input_len;
+    uint8_t *output;
+    size_t output_capacity;
+    size_t *output_len;
+} srtp_unprotect_packet_t;
+
+/**
+ * @brief srtp_unprotect_batch() verifies and decrypts a group of RTP packets
+ * atomically with respect to the session state.
+ *
+ * The packets are processed in input order against a private staging copy of
+ * the session, so the replay window, rollover counter, direction, key usage
+ * counters and any stream created from a wildcard template advance exactly as
+ * they would across successive srtp_unprotect() calls.  A duplicate inside the
+ * batch is therefore rejected as a replay, and sequence numbers that wrap
+ * across 65535 are handled with the usual extended packet index logic.
+ *
+ * Session state is committed only after every packet has been accepted.  If
+ * any packet fails (authentication tag, MKI, output capacity, direction or any
+ * other packet-level check), the function returns the corresponding error and
+ * reports the zero-based index of the first failing packet; no output buffer
+ * or output_len value is modified and no session state is committed.  A
+ * failure in batch arguments or in memory allocation reports
+ * failed_index == SIZE_MAX instead, and likewise exposes no partial result.
+ *
+ * Count zero is a successful no-op and @p packets may be NULL.  At most
+ * SRTP_UNPROTECT_BATCH_MAX packets are accepted; a larger count is rejected
+ * with srtp_err_status_bad_param.  Packets must carry RTP (SRTCP packets are
+ * not accepted by this entry point).
+ *
+ * Only the RTP API is affected: srtp_unprotect() and the SRTCP entry points
+ * keep their existing behavior.  The call is not thread safe with respect to
+ * other operations on the same session; the caller must serialize access.
+ *
+ * Events raised while the batch is staged are not delivered.  If the whole
+ * batch succeeds they are delivered in packet order after the state commit,
+ * with srtp_event_data_t::session set to the caller's @p ctx.
+ *
+ * @param ctx is the SRTP session used for every packet in the batch.
+ * @param packets is an array of @p count packet descriptors, or NULL when
+ *        @p count is zero.
+ * @param count is the number of packet descriptors, at most
+ *        SRTP_UNPROTECT_BATCH_MAX.
+ * @param failed_index receives the zero-based index of the first failing
+ *        packet, or SIZE_MAX when the batch succeeds or fails for a global
+ *        argument/allocation reason.  It may be NULL.
+ *
+ * @return
+ *    - srtp_err_status_ok if every packet was accepted.
+ *    - srtp_err_status_bad_param for an invalid batch description (NULL
+ *      context or descriptor array, too many packets, a missing input/output
+ *      pointer, aliasing buffers or overlapping outputs).  This is a
+ *      batch-level error and reports failed_index == SIZE_MAX.
+ *    - srtp_err_status_alloc_fail if staging memory could not be allocated.
+ *      Also a batch-level error: failed_index == SIZE_MAX.
+ *    - srtp_err_status_auth_fail, srtp_err_status_replay_fail,
+ *      srtp_err_status_bad_mki, srtp_err_status_buffer_small,
+ *      srtp_err_status_direction_mismatch, srtp_err_status_bad_param for a
+ *      malformed packet, or another existing error if a packet in the batch
+ *      failed.  In this case failed_index is the zero-based index of the
+ *      first failing packet.
+ */
+srtp_err_status_t srtp_unprotect_batch(srtp_t ctx,
+                                       const srtp_unprotect_packet_t *packets,
+                                       size_t count,
+                                       size_t *failed_index);
+
+/**
  * @brief srtp_create() allocates and initializes an SRTP session.
  *
  * The function call srtp_create(session, policy) allocates and
