@@ -232,6 +232,21 @@ func init() {
 			"enumValues":    &Field{},
 			"inputFields":   &Field{},
 			"ofType":        &Field{},
+			// isOneOf follows the GraphQL September 2025 OneOf Input Objects
+			// introspection addition. It is nullable: true for OneOf input
+			// objects, false for ordinary input objects, and null for every
+			// other kind of type. The resolver agrees with InputObject.IsOneOf.
+			"isOneOf": &Field{
+				Type: Boolean,
+				Description: "Whether this input object is a OneOf Input Object. " +
+					"OneOf input objects accept exactly one of their fields with a non-null value.",
+				Resolve: func(p ResolveParams) (interface{}, error) {
+					if ttype, ok := p.Source.(*InputObject); ok {
+						return ttype.IsOneOf(), nil
+					}
+					return nil, nil
+				},
+			},
 		},
 	})
 

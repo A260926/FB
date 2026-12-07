@@ -83,6 +83,16 @@ var _ HasSelectionSet = (*ast.FragmentDefinition)(nil)
 type VariableUsage struct {
 	Node *ast.Variable
 	Type Input
+	// OneOfMember is true when the variable is referenced directly as the
+	// value of a field of a OneOf input object (including inside a list
+	// nested within that member value). Such a position requires the
+	// variable's declared type to be non-null; a variable default does not
+	// grant the ordinary effective-non-null exception.
+	OneOfMember bool
+	// OneOfTypeName and OneOfFieldName identify the OneOf member position
+	// for error messages.
+	OneOfTypeName  string
+	OneOfFieldName string
 }
 
 type ValidationContext struct {
@@ -238,10 +248,16 @@ func (ctx *ValidationContext) VariableUsages(node HasSelectionSet) []*VariableUs
 			kinds.Variable: {
 				Kind: func(p visitor.VisitFuncParams) (string, interface{}) {
 					if node, ok := p.Node.(*ast.Variable); ok && node != nil {
-						usages = append(usages, &VariableUsage{
+						usage := &VariableUsage{
 							Node: node,
 							Type: typeInfo.InputType(),
-						})
+						}
+						if owner, field, ok := typeInfo.InputObjectFieldContext(); ok && owner.IsOneOf() {
+							usage.OneOfMember = true
+							usage.OneOfTypeName = owner.Name()
+							usage.OneOfFieldName = field.Name()
+						}
+						usages = append(usages, usage)
 					}
 					return visitor.ActionNoChange, nil
 				},

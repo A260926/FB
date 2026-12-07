@@ -13,15 +13,27 @@ import (
  */
 type fieldDefFn func(schema *Schema, parentType Type, fieldAST *ast.Field) *FieldDefinition
 
+// inputObjectFieldContext records the input object field whose value is
+// currently being descended into, together with its owner input object. It is
+// used to detect variables referenced directly in a OneOf member position.
+type inputObjectFieldContext struct {
+	object *InputObject
+	field  *InputObjectField
+}
+
 type TypeInfo struct {
 	schema          *Schema
 	typeStack       []Output
 	parentTypeStack []Composite
 	inputTypeStack  []Input
-	fieldDefStack   []*FieldDefinition
-	directive       *Directive
-	argument        *Argument
-	getFieldDef     fieldDefFn
+	// inputObjectFieldStack parallels ObjectField entry/leave and tracks the
+	// nearest enclosing input object field (including fields nested inside
+	// lists or intermediate input objects within a field value).
+	inputObjectFieldStack []inputObjectFieldContext
+	fieldDefStack         []*FieldDefinition
+	directive             *Directive
+	argument              *Argument
+	getFieldDef           fieldDefFn
 }
 
 type TypeInfoConfig struct {
@@ -173,6 +185,7 @@ func (ti *TypeInfo) Enter(node ast.Node) {
 		}
 	case *ast.ObjectField:
 		var fieldType Input
+		var fieldContext inputObjectFieldContext
 		objectType := GetNamed(ti.InputType())
 
 		if objectType, ok := objectType.(*InputObject); ok {
@@ -182,9 +195,11 @@ func (ti *TypeInfo) Enter(node ast.Node) {
 			}
 			if inputField, ok := objectType.Fields()[nameVal]; ok {
 				fieldType = inputField.Type
+				fieldContext = inputObjectFieldContext{object: objectType, field: inputField}
 			}
 		}
 		ti.inputTypeStack = append(ti.inputTypeStack, fieldType)
+		ti.inputObjectFieldStack = append(ti.inputObjectFieldStack, fieldContext)
 	}
 }
 func (ti *TypeInfo) Leave(node ast.Node) {
@@ -227,7 +242,26 @@ func (ti *TypeInfo) Leave(node ast.Node) {
 		if len(ti.inputTypeStack) > 0 {
 			_, ti.inputTypeStack = ti.inputTypeStack[len(ti.inputTypeStack)-1], ti.inputTypeStack[:len(ti.inputTypeStack)-1]
 		}
+		if kind == kinds.ObjectField && len(ti.inputObjectFieldStack) > 0 {
+			_, ti.inputObjectFieldStack = ti.inputObjectFieldStack[len(ti.inputObjectFieldStack)-1], ti.inputObjectFieldStack[:len(ti.inputObjectFieldStack)-1]
+		}
 	}
+}
+
+// InputObjectFieldContext returns the owner input object and field definition
+// for the nearest ObjectField currently being visited. When visiting a
+// Variable node that appears directly as (or inside a list within) an input
+// object field value, this identifies the member position; the returned bool
+// is false when no resolved input object field is on the stack.
+func (ti *TypeInfo) InputObjectFieldContext() (*InputObject, *InputObjectField, bool) {
+	if len(ti.inputObjectFieldStack) == 0 {
+		return nil, nil, false
+	}
+	ctx := ti.inputObjectFieldStack[len(ti.inputObjectFieldStack)-1]
+	if ctx.object == nil || ctx.field == nil {
+		return nil, nil, false
+	}
+	return ctx.object, ctx.field, true
 }
 
 // DefaultTypeInfoFieldDef Not exactly the same as the executor's definition of FieldDef, in this

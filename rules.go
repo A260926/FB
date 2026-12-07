@@ -1683,6 +1683,30 @@ func VariablesInAllowedPositionRule(context *ValidationContext) *ValidationRuleI
 								if err != nil {
 									varType = nil
 								}
+
+								// A variable used directly as a OneOf member
+								// value stands in for the single selected
+								// member, which must be non-null at runtime.
+								// The variable's declared type must therefore
+								// be NonNull. Unlike the ordinary position
+								// check below, a variable default does not
+								// turn a nullable declaration into an
+								// effectively non-null one for this rule:
+								// `$e:String="a"` used as `by:{email:$e}`
+								// remains invalid. The ordinary subtype check
+								// still runs afterwards so a NonNull variable
+								// of an incompatible type is reported too.
+								if usage.OneOfMember {
+									if _, declaredNonNull := varDef.Type.(*ast.NonNull); !declaredNonNull {
+										reportError(
+											context,
+											fmt.Sprintf(`Variable "$%v" of type "%v" is used as the value of OneOf input object "%v" field "%v", which requires a variable of non-null type.`,
+												varName, printer.Print(varDef.Type), usage.OneOfTypeName, usage.OneOfFieldName),
+											[]ast.Node{varDef, usage.Node},
+										)
+									}
+								}
+
 								if varType != nil && !isTypeSubTypeOf(context.Schema(), effectiveType(varType, varDef), usage.Type) {
 									reportError(
 										context,
@@ -1772,6 +1796,14 @@ func isValidLiteralValue(ttype Input, valueAST ast.Value) (bool, []string) {
 		}
 		fields := ttype.Fields()
 		messagesReduce := []string{}
+
+		// OneOf structural rules are evaluated against the raw object
+		// literal before field coercion: exactly one provided key and a
+		// non-null selected value. Nested callers prefix field/element
+		// paths, so the messages retain type, field and list position.
+		if ttype.IsOneOf() {
+			messagesReduce = append(messagesReduce, oneOfLiteralMessages(ttype, valueAST)...)
+		}
 
 		// Ensure every provided field is defined.
 		fieldASTs := valueAST.Fields

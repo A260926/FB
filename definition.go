@@ -1103,12 +1103,21 @@ type InputObject struct {
 type InputObjectFieldConfig struct {
 	Type         Input       `json:"type"`
 	DefaultValue interface{} `json:"defaultValue"`
-	Description  string      `json:"description"`
+	// DefaultValueSet reports whether DefaultValue was explicitly set in the
+	// field configuration. Unlike a nil DefaultValue, a false DefaultValueSet
+	// means no default was declared; a true value (even with DefaultValue ==
+	// nil) means an explicit default of null was declared. Non-nil
+	// DefaultValue values are always treated as set, for backwards
+	// compatibility. This metadata only supplements the type system; ordinary
+	// input objects keep their existing default-value coercion behavior.
+	DefaultValueSet bool   `json:"defaultValueSet"`
+	Description     string `json:"description"`
 }
 type InputObjectField struct {
 	PrivateName        string      `json:"name"`
 	Type               Input       `json:"type"`
 	DefaultValue       interface{} `json:"defaultValue"`
+	DefaultValueSet    bool        `json:"defaultValueSet"`
 	PrivateDescription string      `json:"description"`
 }
 
@@ -1132,6 +1141,14 @@ type InputObjectConfig struct {
 	Name        string      `json:"name"`
 	Fields      interface{} `json:"fields"`
 	Description string      `json:"description"`
+	// IsOneOf marks this input object as a OneOf Input Object, as defined by
+	// the GraphQL September 2025 OneOf Input Objects specification. A OneOf
+	// input object must provide exactly one of its fields, and the provided
+	// field's value must be non-null. Every OneOf member must itself be
+	// nullable and must not declare a default value; these constraints are
+	// enforced when the schema is constructed. Ordinary input objects
+	// (IsOneOf == false) keep their historical behavior.
+	IsOneOf bool `json:"isOneOf"`
 }
 
 func NewInputObject(config InputObjectConfig) *InputObject {
@@ -1184,6 +1201,7 @@ func (gt *InputObject) defineFieldMap() InputObjectFieldMap {
 		field.Type = fieldConfig.Type
 		field.PrivateDescription = fieldConfig.Description
 		field.DefaultValue = fieldConfig.DefaultValue
+		field.DefaultValueSet = fieldConfig.DefaultValueSet
 		resultFieldMap[fieldName] = field
 	}
 	gt.init = true
@@ -1207,6 +1225,13 @@ func (gt *InputObject) Fields() InputObjectFieldMap {
 		gt.fields = gt.defineFieldMap()
 	}
 	return gt.fields
+}
+
+// IsOneOf reports whether this input object is a OneOf Input Object. The
+// value is taken from InputObjectConfig.IsOneOf and is kept consistent with
+// the `isOneOf` field of the `__Type` introspection type.
+func (gt *InputObject) IsOneOf() bool {
+	return gt.typeConfig.IsOneOf
 }
 func (gt *InputObject) Name() string {
 	return gt.PrivateName

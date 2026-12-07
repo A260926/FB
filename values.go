@@ -249,6 +249,16 @@ func isValidInputValue(value interface{}, ttype Input) (bool, []string) {
 		if !ok {
 			return false, []string{fmt.Sprintf(`Expected "%v", found not an object.`, ttype.Name())}
 		}
+
+		// OneOf structural rules run on the raw provided map before any
+		// field coercion. This keeps explicit nil entries visible (coercion
+		// would drop them) and prevents defaults or custom scalars returning
+		// nil from masking an invalid member selection. Recursive callers
+		// prefix field and list-element paths.
+		if ttype.IsOneOf() {
+			messagesReduce = append(messagesReduce, oneOfMapMessages(ttype, valueMap)...)
+		}
+
 		fields := ttype.Fields()
 
 		// to ensure stable order of field evaluation

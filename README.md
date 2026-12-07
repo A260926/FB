@@ -71,6 +71,84 @@ func main() {
 ```
 For more complex examples, refer to the [examples/](https://github.com/graphql-go/graphql/tree/master/examples/) directory and [graphql_test.go](https://github.com/graphql-go/graphql/blob/master/graphql_test.go).
 
+### OneOf Input Objects
+
+A lookup argument is often "identify the record by number **or** by email". The
+GraphQL September 2025 [OneOf Input Objects](https://spec.graphql.org/draft/#sec-OneOf-Input-Objects)
+rule lets the schema express that choice directly instead of checking it inside
+every resolver. Define an input object with `IsOneOf: true`:
+
+```go
+Choice := graphql.NewInputObject(graphql.InputObjectConfig{
+    Name:    "Choice",
+    IsOneOf: true,
+    Fields: graphql.InputObjectConfigFieldMap{
+        "email": &graphql.InputObjectFieldConfig{Type: graphql.String},
+        "id":    &graphql.InputObjectFieldConfig{Type: graphql.ID},
+    },
+})
+
+schema, err := graphql.NewSchema(graphql.SchemaConfig{
+    Query: graphql.NewObject(graphql.ObjectConfig{
+        Name: "Query",
+        Fields: graphql.Fields{
+            "find": &graphql.Field{
+                Type: graphql.String,
+                Args: graphql.FieldConfigArgument{
+                    "by": &graphql.ArgumentConfig{Type: Choice},
+                },
+                Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+                    by := p.Args["by"].(map[string]interface{})
+                    // Exactly one non-null member is guaranteed here.
+                    if email, ok := by["email"].(string); ok {
+                        return lookupByEmail(email), nil
+                    }
+                    return lookupByID(by["id"]), nil
+                },
+            },
+        },
+    }),
+})
+```
+
+The engine enforces the rules in the type system and execution chain (no query
+pre-processor or resolver wrapper needed):
+
+- **Schema construction** rejects an invalid OneOf type with an error naming the
+  type and field: every member must be nullable (`String`, not `String!`), and no
+  member may declare a default value. Field maps supplied directly or through an
+  `InputObjectConfigFieldMapThunk` are both checked once the thunk is evaluated.
+- **Requests** must provide exactly one key whose value is non-null; all other
+  keys must be omitted. `{ email: "a" }` is valid; `{}`, `{ email: null }` and
+  `{ email: "a", id: "42" }` are rejected. `0`, `false` and `""` are valid
+  non-null values and are still checked against the member's own scalar type.
+  The structural check runs on the actually provided fields before coercion, so
+  nulls being dropped, defaults being filled or a custom scalar returning nil
+  cannot make an invalid request look valid.
+- The rules apply to query literals, values passed in `VariableValues` maps,
+  variable default values, and OneOf objects nested inside ordinary input
+  objects and lists. Errors identify the OneOf type, field and nested list path,
+  and invalid requests never reach the resolver.
+- A variable referenced **directly as a OneOf member value** must be declared
+  non-null (for example `$e: String!`); a default does not relax this —
+  `query($e: String = "a") { find(by: { email: $e }) }` is rejected. A variable
+  holding the whole OneOf object follows its outer position as usual, so
+  `query($v: Choice) { find(by: $v) }` is allowed.
+- Introspection exposes `__Type.isOneOf`: `true` for OneOf input objects,
+  `false` for ordinary input objects and `null` for other types. It agrees with
+  `InputObject.IsOneOf()`.
+
+To distinguish "no default declared" from an explicit default of `null`,
+`InputObjectFieldConfig` has `DefaultValueSet bool`: set it to `true` when
+`DefaultValue` was explicitly provided, including `DefaultValue: nil`. A
+non-nil `DefaultValue` always counts as set. This metadata only supplements the
+type system; ordinary (non-OneOf) input objects keep their existing default
+coercion behavior.
+
+A runnable demonstration of a valid lookup and a rejected two-member request is
+in [examples/oneof/main.go](examples/oneof/main.go) (`go run ./examples/oneof`
+prints `ONEOF_EXAMPLE_OK`), and the coverage lives in `oneof_target_test.go`.
+
 ### Third Party Libraries
 | Name          | Author        | Description  |
 |:-------------:|:-------------:|:------------:|
