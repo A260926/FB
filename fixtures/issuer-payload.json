@@ -1,0 +1,22 @@
+{
+  "iss": "urn:local:issuer",
+  "iat": 1790000000,
+  "nbf": 1790000000,
+  "exp": 1790003600,
+  "credential_id": "credential-01",
+  "_sd_alg": "sha-256",
+  "_sd": [
+    "IEbJ5xCik-f1jb2Kit4Nnl82uSbBpAQarQAIHviYxPM",
+    "pVj9rZ7yhXaTCTVDF9SdFimArLKxQxPK-rVfNlZ5yn0",
+    "StYyU2Dz5Wr7rPxxvpnm3eyTbVkj74x94f7rswTBY2Q"
+  ],
+  "roles": [
+    "member",
+    {
+      "...": "QLSpaKfIaFHvnwGB-OmYUIeNUEC79rAj3LJ2fOsA104"
+    },
+    {
+      "...": "cKAn92ul8wdq4nY5Hakufxyd7x1S0lbgRxz_3QbbqdY"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { issueFixture,issuer,now } from '../fixtures/issue.mjs';
+import { worker } from './worker.mjs';
+const f=await issueFixture();
+const r=await worker('../apps/jwt-baseline-worker.mjs',{jwt:f.jwt,issuerJWK:f.issuerPublicJWK,issuer,now});
+assert.deepEqual(r.payload,f.payload);
+assert.equal(r.protectedHeader.alg,'ES256');
+assert.equal(r.payload.address,undefined);
+assert.equal(r.payload._sd.length,3);
+const d=createHash('sha256').update(f.disclosures[2],'ascii').digest('base64url');
+assert.equal(r.payload._sd[0],d);
+assert.equal(f.disclosures.length,6);
+console.log('CREDENTIAL_BASELINE_OK jwt_verified=1 disclosures=6 raw_address=absent commitment_checked=1 process=child');

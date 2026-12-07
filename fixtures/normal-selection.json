@@ -1,0 +1,20 @@
+{
+  "paths": [
+    "/address/city"
+  ],
+  "expectedDisclosureIndexes": [
+    0,
+    2
+  ],
+  "expectedAddress": {
+    "country": "JP",
+    "city": "Tokyo"
+  },
+  "expectedRoles": [
+    "member"
+  ],
+  "disclosedPaths": [
+    "/address",
+    "/address/city"
+  ]
+}
