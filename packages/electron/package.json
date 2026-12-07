@@ -1,0 +1,88 @@
+{
+    "private": true,
+    "name": "Restfox",
+    "version": "0.42.0",
+    "productName": "Restfox",
+    "description": "Offline-first web HTTP client",
+    "license": "MIT",
+    "repository": "github:flawiddsouza/Restfox",
+    "main": "src/app.js",
+    "author": {
+        "name": "Flawid D'Souza",
+        "url": "https://github.com/flawiddsouza"
+    },
+    "devDependencies": {
+        "@electron-forge/cli": "^7.11.2",
+        "@electron-forge/maker-deb": "^7.11.2",
+        "@electron-forge/maker-flatpak": "^7.11.2",
+        "@electron-forge/maker-rpm": "^7.11.2",
+        "@electron-forge/maker-squirrel": "^7.11.2",
+        "@electron-forge/maker-zip": "^7.11.2",
+        "@electron-forge/publisher-github": "^7.11.2",
+        "@eslint/js": "^10.0.1",
+        "@stylistic/eslint-plugin": "^5.10.0",
+        "electron": "^44.4.3",
+        "electron-builder": "^26.15.7",
+        "electron-devtools-installer": "^4.0.0",
+        "eslint": "^10.11.0",
+        "globals": "^17.12.0",
+        "nodemon": "^3.1.0",
+        "typescript": "^6.0.3",
+        "typescript-eslint": "^8.70.1",
+        "vitest": "^1.4.0"
+    },
+    "scripts": {
+        "start": "electron-forge start",
+        "dev": "nodemon --watch src --watch shared --ext js --ignore \"*.spec.js\" --exec \"npm start\"",
+        "test": "vitest",
+        "lint": "eslint src/*.ts",
+        "lint-fix": "eslint src/*.ts --fix",
+        "make": "electron-forge make",
+        "publish": "electron-forge publish",
+        "build-snap": "electron-builder --linux snap --publish never",
+        "build-appx": "electron-builder --windows appx"
+    },
+    "dependencies": {
+        "@grpc/grpc-js": "^1.14.6",
+        "chokidar": "^3.6.0",
+        "dotenv": "^16.4.5",
+        "electron-context-menu": "^3.6.1",
+        "electron-log": "^5.1.2",
+        "electron-squirrel-startup": "^1.0.0",
+        "fs-extra": "^11.2.0",
+        "jsonfile": "^4.0.0",
+        "mkdirp": "^0.5.1",
+        "open": "^10.1.0",
+        "protobufjs": "^8.8.1",
+        "undici": "^8.11.2",
+        "update-electron-app": "^2.0.1"
+    },
+    "config": {
+        "forge": "./forge.config.js"
+    },
+    "build": {
+        "linux": {
+            "category": "Development",
+            "icon": "ui/favicon.png"
+        },
+        "win": {
+            "icon": "ui/favicon.png"
+        },
+        "appx": {
+            "identityName": "57520Artelin.RestfoxApp",
+            "publisher": "CN=C01B6C7C-C0E3-4A87-B162-83B3296CA0E6",
+            "publisherDisplayName": "Artelin",
+            "applicationId": "Artelin.Restfox"
+        },
+        "snap": {
+            "allowNativeWayland": true,
+            "executableArgs": [
+                "--ozone-platform=x11"
+            ]
+        },
+        "files": [
+            "**/*",
+            "!out"
+        ]
+    }
+}

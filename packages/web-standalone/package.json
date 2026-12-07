@@ -1,0 +1,19 @@
+{
+    "name": "restfox-web-standalone",
+    "version": "0.0.0",
+    "type": "module",
+    "dependencies": {
+        "@grpc/grpc-js": "^1.14.6",
+        "dotenv": "^16.0.0",
+        "express": "^4.18.2",
+        "protobufjs": "^8.8.1",
+        "undici": "^8.11.2"
+    },
+    "scripts": {
+        "start": "node app.js",
+        "test": "node --import ../electron/reserved-test-hosts.mjs --test *.test.js"
+    },
+    "engines": {
+        "node": ">=26"
+    }
+}

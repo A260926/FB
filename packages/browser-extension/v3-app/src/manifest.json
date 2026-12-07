@@ -1,0 +1,28 @@
+{
+    "name": "Restfox",
+    "description": "Minimalistic HTTP Client for API Development and Testing",
+    "version": "1.0.647",
+    "version_name": "0.42.0",
+    "manifest_version": 3,
+    "icons": {
+        "512": "icons/favicon.png"
+    },
+    "permissions": [
+        "unlimitedStorage"
+    ],
+    "host_permissions": [
+        "*://*/*"
+    ],
+    "background": {
+        "service_worker": "background.js",
+        "type": "module"
+    },
+    "action": {
+        "default_icon": {
+            "512": "icons/favicon.png"
+        }
+    },
+    "content_security_policy": {
+        "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+    }
+}
