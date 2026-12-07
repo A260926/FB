@@ -1,0 +1,988 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>偏置滚子凸轮运动设计器 · 五次 Hermite</title>
+<style>
+  :root{
+    --bg:#eef2f7; --panel:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#dbe3ee;
+    --blue:#1d4ed8; --blue-soft:#dbeafe; --cyan:#0e7490; --purple:#7c3aed;
+    --red:#dc2626; --amber:#d97706; --green:#15803d; --orange:#ea580c;
+    --shadow:0 1px 3px rgba(15,23,42,.08),0 4px 16px rgba(15,23,42,.06);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5}
+  header.top{background:linear-gradient(120deg,#0f2a5c,#1d4ed8);color:#fff;padding:14px 22px;display:flex;flex-wrap:wrap;
+       align-items:baseline;gap:10px 18px;box-shadow:var(--shadow)}
+  header.top h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.5px}
+  header.top .sub{font-size:12.5px;opacity:.88}
+  .badge-provenance{margin-left:auto;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);
+       border-radius:999px;padding:3px 12px;font-size:12px;white-space:nowrap}
+  main{max-width:1560px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+  .layout-top{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr);gap:16px;align-items:start}
+  @media (max-width:1150px){.layout-top{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:14px 16px}
+  .panel h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .panel h2 .hint{font-weight:400;font-size:12px;color:var(--muted)}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .legend i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:4px}
+  #camSvg{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair;background:#fbfdff;border-radius:8px}
+  .cam-wrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fbfdff}
+  .pointer-bar{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+  .pointer-bar input[type=range]{flex:1;min-width:200px;accent-color:var(--orange)}
+  #thetaReadout{font-variant-numeric:tabular-nums;font-size:12.5px;color:#334155;white-space:nowrap}
+  .pose-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px;margin-top:10px;
+       font-size:12.5px;font-variant-numeric:tabular-nums}
+  .pose-grid div{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:5px 9px}
+  .pose-grid b{display:block;font-size:11px;color:var(--muted);font-weight:500}
+  .side{display:flex;flex-direction:column;gap:16px}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px}
+  label.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+  label.field input{padding:6px 8px;border:1px solid var(--line);border-radius:7px;font-size:13.5px;color:var(--ink);
+       font-variant-numeric:tabular-nums;background:#fff;width:100%}
+  label.field input:focus{outline:2px solid var(--blue-soft);border-color:var(--blue)}
+  .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  button.btn{appearance:none;border:1px solid var(--blue);background:var(--blue);color:#fff;border-radius:8px;
+       padding:7px 13px;font-size:13px;cursor:pointer;transition:filter .12s,transform .05s}
+  button.btn:hover{filter:brightness(1.08)}
+  button.btn:active{transform:translateY(1px)}
+  button.btn.secondary{background:#fff;color:var(--blue)}
+  button.btn.ghost{background:#f1f5f9;color:#334155;border-color:var(--line)}
+  button.btn.danger{background:#fff;color:var(--red);border-color:#fecaca}
+  button.btn:disabled{opacity:.5;cursor:not-allowed}
+  .sync-state{font-size:12px;color:var(--muted);margin-top:8px;min-height:18px}
+  .sync-state.ok{color:var(--green)} .sync-state.err{color:var(--red)} .sync-state.busy{color:var(--amber)}
+  .banner{border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px;display:flex;gap:12px;align-items:flex-start;
+       border:1px solid #fecaca;background:#fef2f2;color:#7f1d1d}
+  .banner.hidden{display:none}
+  .banner code{background:rgba(127,29,29,.08);padding:1px 5px;border-radius:4px;font-size:12px}
+  .banner .spacer{flex:1}
+  .banner button{white-space:nowrap}
+  .status-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .pill{border-radius:999px;padding:3px 12px;font-size:12.5px;font-weight:600;border:1px solid transparent}
+  .pill.regular{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+  .pill.critical{background:#fef3c7;color:#92400e;border-color:#fde68a}
+  .pill.undercut{background:#fee2e2;color:#991b1b;border-color:#fecaca}
+  .pill.exceed{background:#ffedd5;color:#9a3412;border-color:#fed7aa}
+  .pill.ok2{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+  .ext-card{border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:8px;cursor:pointer;
+       transition:border-color .12s,box-shadow .12s;background:#fcfdff}
+  .ext-card:hover{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-soft)}
+  .ext-card .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .ext-card .name{font-size:12.5px;color:var(--muted)}
+  .ext-card .val{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+  .ext-card .meta{font-size:11.5px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+  .kind-tag{font-size:10.5px;border-radius:5px;padding:1px 7px;font-weight:600}
+  .kind-endpoint{background:#e2e8f0;color:#334155}
+  .kind-stationary{background:#ede9fe;color:#5b21b6}
+  .kind-flat{background:#ccfbf1;color:#115e59}
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  .table-scroll{overflow-x:auto}
+  th,td{border-bottom:1px solid var(--line);padding:5px 7px;text-align:right;white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:11.5px;background:#f8fafc;position:sticky;top:0}
+  #knotTable input{width:100%;min-width:64px;padding:4px 6px;border:1px solid transparent;border-radius:6px;
+       font-size:12.5px;font-variant-numeric:tabular-nums;background:transparent;text-align:right}
+  #knotTable input.id-input{text-align:left;min-width:86px}
+  #knotTable input:hover{border-color:var(--line);background:#fff}
+  #knotTable input:focus{outline:2px solid var(--blue-soft);border-color:var(--blue);background:#fff}
+  #knotTable tr.fixed-row{color:var(--muted)}
+  #knotTable .rad-cell{font-size:11px;color:var(--muted)}
+  .seg-table tr{cursor:pointer}
+  .seg-table tr:hover td{background:#f8fafc}
+  .seg-table tr.seg-hover td{background:#eef4ff}
+  .charts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:14px}
+  .chart-card{border:1px solid var(--line);border-radius:10px;padding:8px 10px 4px;background:#fff}
+  .chart-card h3{margin:2px 4px 4px;font-size:13px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+  .chart-card h3 span{font-weight:400;color:var(--muted);font-size:11.5px}
+  .chart-card svg{width:100%;height:auto;display:block;touch-action:none;cursor:ew-resize}
+  details.math{margin-top:10px;font-size:12.5px;color:#334155}
+  details.math summary{cursor:pointer;color:var(--blue);font-weight:600}
+  details.math pre{background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:8px;overflow-x:auto;font-size:11.5px;line-height:1.55}
+  footer{color:var(--muted);font-size:12px;text-align:center;padding:6px 10px 26px;max-width:1100px;margin:0 auto}
+  .note{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f172a;color:#fff;
+       padding:9px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50}
+  .toast.show{opacity:.95}
+  .knot-handle{cursor:grab}
+  .knot-handle:active{cursor:grabbing}
+  .knot-handle .kh-diamond{fill:#2563eb;stroke:#fff;stroke-width:1.5}
+  .knot-handle.fixed .kh-diamond{fill:#64748b}
+  .knot-handle text{font-size:11px;fill:#1e3a8a;font-weight:600;pointer-events:none}
+  .seg-path{transition:stroke-width .12s,opacity .12s}
+  .seg-path.seg-hover{stroke-width:7!important;opacity:1}
+  .ext-marker{pointer-events:none}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>偏置滚子凸轮运动设计器</h1>
+  <span class="sub">相邻结点五次 Hermite · 真实弧度区间重建导数 · 法向偏移轮廓 · 全周期连续极值</span>
+  <span class="badge-provenance">人工构造的公开合成输入 · 内部数学模型 · 非机床/行业安全认证</span>
+</header>
+
+<div class="banner hidden" id="errorBanner" role="alert">
+  <div>
+    <div style="font-weight:700" id="errTitle">修订未被接受，服务器保留上一份有效项目（版本 <span id="errVersion"></span>）</div>
+    <div id="errDetail" style="margin-top:2px"></div>
+  </div>
+  <span class="spacer"></span>
+  <button class="btn secondary" id="btnRevertDraft">恢复上次有效</button>
+  <button class="btn ghost" id="btnDismissBanner">关闭</button>
+</div>
+
+<main>
+  <div class="layout-top">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>凸轮轮廓与角度指针 <span class="hint">拖动橙色指针 / 在图上拖动任意位置</span></h2>
+        <div class="legend">
+          <span><i style="background:#94a3b8"></i>基圆 Rb</span>
+          <span><i style="background:#2563eb"></i>滚子中心轨迹 C</span>
+          <span><i style="background:#111827"></i>实际轮廓 P</span>
+          <span><i style="background:#ea580c"></i>滚子/指针</span>
+          <span><i style="background:#15803d"></i>regular</span>
+          <span><i style="background:#d97706"></i>critical</span>
+          <span><i style="background:#dc2626"></i>undercut</span>
+        </div>
+      </div>
+      <div class="cam-wrap">
+        <svg id="camSvg" viewBox="0 0 760 720" preserveAspectRatio="xMidYMid meet" aria-label="凸轮轮廓图"></svg>
+      </div>
+      <div class="pointer-bar">
+        <input type="range" id="thetaRange" min="0" max="6.283185307179586" step="0.00005" value="0" aria-label="角度指针">
+        <div id="thetaReadout">θ = 0.0000 rad (0.00°) · 段 start</div>
+      </div>
+      <div class="pose-grid" id="poseReadout"></div>
+      <details class="math">
+        <summary>数学规则（CONTRACT.md 摘要）</summary>
+        <pre>y0 = sqrt((Rb+r)^2 - e^2),  y = y0 + s
+C  = R(-θ)(e, y)
+C' = R(-θ)(y, s'-e)
+C''= R(-θ)(2s'-e, s''-y)
+N  = J C'/|C'|,  J(x,y)=(-y,x)
+P  = C - r N                 # 沿单位法向向内偏移，不是中心点径向缩小
+α  = atan2(e - s', y)
+κ  = cross(C',C'') / |C'|^3
+m  = 1 + rκ                  # m>1e-8 regular; m<-1e-8 undercut; 其余 critical
+驻点: H = -s''y - (e-s')s' = 0  (压力角)
+      D = y²+(s'-e)², B = y(s''-y)-(s'-e)(2s'-e)
+      G = 2B'D - 3BD' = 0     (曲率)
+极值在所有段端点 + H/G 全部实根(含偶重根) + 恒零 flat 候选中求；同值(1e-7)取最早角度。</pre>
+      </details>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <h2>几何参数与输入</h2>
+        <div class="form-grid">
+          <label class="field">基圆半径 baseRadius Rb [1,10000]
+            <input id="f-baseRadius" type="number" step="0.1" min="1" max="10000"></label>
+          <label class="field">滚子半径 rollerRadius r [0.01,1000]
+            <input id="f-rollerRadius" type="number" step="0.1" min="0.01" max="1000"></label>
+          <label class="field">偏置 offset e (|e|&lt;Rb+r)
+            <input id="f-offset" type="number" step="0.1"></label>
+          <label class="field">压力角限 pressureLimit [0,π/2) rad
+            <input id="f-pressureLimit" type="number" step="0.01" min="0" max="1.5707963267948966"></label>
+          <label class="field">显示步长 displayStep rad [0.001,1]
+            <input id="f-displayStep" type="number" step="0.001" min="0.001" max="1" value="0.02"></label>
+          <label class="field">导出步长 export step rad [0.001,1]
+            <input id="f-exportStep" type="number" step="0.001" min="0.001" max="1" value="0.2"></label>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="btnSaveProject">保存完整 JSON</button>
+          <button class="btn secondary" id="btnImport">导入 JSON</button>
+          <button class="btn ghost" id="btnReset">重置为公开示例</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn secondary" id="btnExportSvg">导出闭合 SVG</button>
+          <button class="btn secondary" id="btnExportPoints">导出点列 JSON</button>
+          <button class="btn ghost" id="btnExportCsv">导出点列 CSV</button>
+        </div>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <div class="sync-state" id="syncState">已连接 · 版本 1</div>
+        <div class="note">显示/导出步长只改变画图与导出点；连续极值由段端点与 H/G 多项式全部实根求出，不随步长变化。导出采样是固定步长+结点并集，<b>不是弦差认证</b>。</div>
+      </section>
+
+      <section class="panel">
+        <h2>全周期分析 <span class="hint">点击卡片跳转角度</span></h2>
+        <div class="status-row" id="statusRow"></div>
+        <div id="extCards"></div>
+      </section>
+
+      <section class="panel">
+        <h2>分段状态 <span class="hint">悬停高亮轮廓段，点击定位</span></h2>
+        <div class="table-scroll">
+          <table class="seg-table" id="segTable">
+            <thead><tr><th>segmentId</th><th>θ0–θ1 (°)</th><th>max|α|</th><th>min κ</th><th>min m</th><th>状态</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>运动与压力角曲线 <span class="hint">拖动曲线可移动角度指针；★为连续极值</span></h2>
+    </div>
+    <div class="charts-grid" id="chartsGrid"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>结点表 <span class="hint">角度可用度输入或拖动凸轮外圈蓝色结点柄；首尾角度固定</span></h2>
+      <div class="btn-row" style="margin:0">
+        <button class="btn secondary" id="btnAddKnot">在最大间隔中点加结点</button>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table id="knotTable">
+        <thead><tr>
+          <th>id</th><th>θ (°)</th><th>θ (rad)</th><th>lift</th><th>d1 (长度/rad)</th><th>d2 (长度/rad²)</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="note">每段是满足两端 s/s′/s″ 条件的唯一至多五次多项式；归一参数 u=(θ−θ0)/h 下端点一阶条件乘 h、二阶乘 h²，因此修改结点间距后导数按真实弧度区间重建，不会把旧速度拉宽。段内负升程（即使结点 lift 非负）会被服务器判为 422 草稿。</div>
+  </section>
+
+  <footer>
+    本应用为偏置滚子凸轮的<b>人工构造公开合成输入</b>数学设计模型，数值与约束均为产品内部示例，不来自行业标准；
+    undercut/critical 仅表示该数学模型的局部法向折返余量 m=1+rκ 分类，<b>不构成完整加工可行性认证</b>，不接入真实机床或安全标准。
+  </footer>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const PI2 = 2*Math.PI;
+const $ = (id)=>document.getElementById(id);
+const fmt = (v,d=4)=> (typeof v==="number" && Number.isFinite(v)) ? v.toFixed(d) : "—";
+const deg = (r)=> r*180/Math.PI;
+const STATUS_LABEL = {regular:"regular 正常", critical:"critical 临界", undercut:"undercut 法向折返"};
+const KIND_LABEL = {endpoint:"端点", stationary:"驻点", flat:"常量 flat"};
+
+const state = {
+  project:null, version:0, analysis:null, inputRaw:"",
+  theta:0, pose:null, extPoses:null,
+  displayStep:0.02, exportStep:0.2,
+  view:null
+};
+
+async function api(path, opts){
+  const res = await fetch(path, opts);
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch(e){ data = {raw:text}; }
+  if(!res.ok){
+    const err = new Error((data.error && data.error.message) || ("HTTP "+res.status));
+    err.status = res.status; err.payload = data;
+    throw err;
+  }
+  return data;
+}
+const postJSON = (path, body)=>api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+
+function toast(msg){
+  const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(t._timer); t._timer=setTimeout(()=>t.classList.remove("show"),2200);
+}
+
+/* ----------------------------- project sync ----------------------------- */
+let syncTimer=null, syncSeq=0, lastDragSync=0;
+function setSyncState(kind, text){
+  const el=$("syncState");
+  el.className="sync-state "+kind;
+  el.textContent=text;
+}
+function scheduleSync(delay){
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(()=>syncProject(), delay==null?300:delay);
+}
+function throttledSync(){
+  const now=performance.now();
+  if(now-lastDragSync>120){ lastDragSync=now; syncProject(); }
+  else scheduleSync(160);
+}
+function showSyncError(err){
+  const e=(err&&err.payload&&err.payload.error)||{};
+  $("errTitle").textContent = "修订未被接受（HTTP "+(err.status||"?")+"），服务器保留上一份有效项目（版本 "+state.version+"）";
+  let detail = "code: "+(e.code||"unknown");
+  if(e.path) detail += " · path: "+e.path;
+  if(e.segmentId) detail += " · segmentId: "+e.segmentId;
+  if(Number.isFinite(e.theta)) detail += " · θ="+fmt(e.theta,6)+" rad ("+fmt(deg(e.theta),3)+"°)";
+  if(Number.isFinite(e.value)) detail += " · value="+fmt(e.value,6);
+  if(e.message) detail += " — "+e.message;
+  $("errDetail").innerHTML = "";
+  const code=document.createElement("code"); code.textContent=detail;
+  $("errDetail").appendChild(code);
+  $("errorBanner").classList.remove("hidden");
+  setSyncState("err","草稿无效："+(e.code||"error")+"；图中仍为上一份有效设计");
+}
+function clearBanner(){ $("errorBanner").classList.add("hidden"); }
+
+async function syncProject(){
+  const seq=++syncSeq;
+  setSyncState("busy","正在重建运动并校验…");
+  try{
+    const r = await postJSON("/project", state.project);
+    if(seq!==syncSeq) return true;
+    state.project = r.project; state.version = r.version;
+    clearBanner();
+    renderParamForm(); renderKnotTable();
+    setSyncState("ok","已保存并重建 · 版本 "+r.version+" · 全部导数按真实弧度区间计算");
+    await refreshAnalysis();
+    setTheta(state.theta,true);
+    return true;
+  }catch(err){
+    if(seq!==syncSeq) return false;
+    showSyncError(err);
+    return false;
+  }
+}
+
+async function adoptProject(p, versionHint){
+  state.project=p;
+  const r = await postJSON("/project", p);
+  state.project=r.project; state.version=r.version;
+  clearBanner(); renderParamForm(); renderKnotTable();
+  setSyncState("ok","已导入并重建 · 版本 "+r.version);
+  await refreshAnalysis();
+  setTheta(state.theta,true);
+}
+
+/* ----------------------------- rendering: forms/table ----------------------------- */
+function renderParamForm(){
+  const p=state.project; if(!p) return;
+  $("f-baseRadius").value=p.baseRadius;
+  $("f-rollerRadius").value=p.rollerRadius;
+  $("f-offset").value=p.offset;
+  $("f-pressureLimit").value=p.pressureLimit;
+}
+
+function renderKnotTable(){
+  const tb=$("knotTable").querySelector("tbody");
+  tb.innerHTML="";
+  state.project.knots.forEach((k,i)=>{
+    const tr=document.createElement("tr");
+    if(i===0||i===state.project.knots.length-1) tr.className="fixed-row";
+    tr.innerHTML =
+      '<td><input class="id-input" data-i="'+i+'" data-knot-id="1" value="'+escapeAttr(k.id)+'"></td>'+
+      '<td><input type="number" step="0.001" data-i="'+i+'" data-knot-theta="1" value="'+fmt(deg(k.theta),4)+'"></td>'+
+      '<td class="rad-cell" data-rad="'+i+'">'+fmt(k.theta,6)+'</td>'+
+      '<td><input type="number" step="0.01" data-i="'+i+'" data-field="lift" value="'+k.lift+'"></td>'+
+      '<td><input type="number" step="0.01" data-i="'+i+'" data-field="d1" value="'+k.d1+'"></td>'+
+      '<td><input type="number" step="0.1" data-i="'+i+'" data-field="d2" value="'+k.d2+'"></td>'+
+      '<td>'+(i===0||i===state.project.knots.length-1?'<span class="note" style="margin:0">固定</span>':
+        '<button class="btn danger" data-del-knot="'+i+'" style="padding:3px 9px">删</button>')+'</td>';
+    tb.appendChild(tr);
+  });
+}
+function escapeAttr(s){ return String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;"); }
+function updateRadCell(i){
+  const cell=document.querySelector('#knotTable [data-rad="'+i+'"]');
+  if(cell) cell.textContent=fmt(state.project.knots[i].theta,6);
+}
+
+/* ----------------------------- analysis + cards + seg table ----------------------------- */
+async function refreshAnalysis(){
+  const r = await postJSON("/analyze",{displayStep:state.displayStep});
+  state.analysis=r; state.version=r.version;
+  renderStatus(r); renderExtCards(r); renderSegTable(r);
+  renderCharts(r); renderCam();
+  // Fetch exact poses at the three continuous extrema for cam markers.
+  const keys=[["pressure",r.maxAbsPressure],["curvature",r.minCurvature],["margin",r.minMargin]];
+  state.extPoses={};
+  await Promise.all(keys.map(async ([key,ex])=>{
+    try{ state.extPoses[key]=await postJSON("/pose",{theta:ex.theta}); }catch(e){ state.extPoses[key]=null; }
+  }));
+  renderCam();
+  if(state.pose) updateChartCursors(state.theta,state.pose);
+}
+
+function renderStatus(a){
+  const row=$("statusRow"); row.innerHTML="";
+  const pill=document.createElement("span");
+  pill.className="pill "+a.status; pill.textContent=STATUS_LABEL[a.status]||a.status;
+  row.appendChild(pill);
+  const pe=document.createElement("span");
+  pe.className="pill "+(a.pressureExceeded?"exceed":"ok2");
+  pe.textContent = a.pressureExceeded ? "压力角越限 > limit+1e-8" : "压力角在限内";
+  row.appendChild(pe);
+  const v=document.createElement("span");
+  v.className="pill ok2"; v.textContent="version "+a.version;
+  row.appendChild(v);
+}
+
+function extCard(title, ex, color, digits, unit){
+  const d=document.createElement("div");
+  d.className="ext-card";
+  d.innerHTML =
+    '<div class="top"><span class="name">'+title+'</span>'+
+    '<span class="kind-tag kind-'+ex.kind+'">'+(KIND_LABEL[ex.kind]||ex.kind)+'</span></div>'+
+    '<div class="val" style="color:'+color+'">'+fmt(ex.value,digits)+' <span style="font-size:12px;color:var(--muted);font-weight:400">'+unit+'</span></div>'+
+    '<div class="meta">θ='+fmt(ex.theta,6)+' rad ('+fmt(deg(ex.theta),3)+'°) · segmentId: '+escapeHtml(ex.segmentId)+'</div>';
+  d.addEventListener("click",()=>setTheta(ex.theta,true));
+  return d;
+}
+function escapeHtml(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+function renderExtCards(a){
+  const box=$("extCards"); box.innerHTML="";
+  box.appendChild(extCard("最大 |压力角| maxAbsPressure",a.maxAbsPressure,"#dc2626",6,"rad / "+fmt(deg(a.maxAbsPressure.value),2)+"°"));
+  box.appendChild(extCard("最小曲率 minCurvature κ",a.minCurvature,"#0d9488",6,"1/长度"));
+  box.appendChild(extCard("最小余量 minMargin m=1+rκ",a.minMargin,a.status==="undercut"?"#dc2626":(a.status==="critical"?"#d97706":"#15803d"),6,"无量纲"));
+}
+
+function statusPill(s){ return '<span class="pill '+s+'" style="padding:1px 9px;font-size:11px">'+s+'</span>'; }
+function renderSegTable(a){
+  const tb=$("segTable").querySelector("tbody"); tb.innerHTML="";
+  a.segments.forEach(st=>{
+    const tr=document.createElement("tr");
+    tr.dataset.seg=st.segmentId;
+    tr.innerHTML =
+      "<td>"+escapeHtml(st.segmentId)+"</td>"+
+      "<td>"+fmt(deg(st.theta0),2)+" – "+fmt(deg(st.theta1),2)+"</td>"+
+      "<td>"+fmt(st.maxAbsPressure,5)+"</td>"+
+      "<td>"+fmt(st.minCurvature,6)+"</td>"+
+      "<td>"+fmt(st.minMargin,6)+"</td>"+
+      "<td>"+statusPill(st.status)+"</td>";
+    tr.addEventListener("mouseenter",()=>highlightSegment(st.segmentId,true));
+    tr.addEventListener("mouseleave",()=>highlightSegment(st.segmentId,false));
+    tr.addEventListener("click",()=>setTheta((st.theta0+st.theta1)/2,true));
+    tb.appendChild(tr);
+  });
+}
+function highlightSegment(id,on){
+  document.querySelectorAll(".seg-path").forEach(p=>{
+    if(p.dataset.seg===id) p.classList.toggle("seg-hover",on);
+  });
+  document.querySelectorAll("#segTable tr").forEach(tr=>tr.classList.toggle("seg-hover",tr.dataset.seg===id&&on));
+}
+
+/* ----------------------------- camera SVG ----------------------------- */
+const CAM_W=760, CAM_H=720, CX=380, CY=360;
+let camEls={};
+
+function computeView(){
+  const p=state.project;
+  let maxR=Math.max(p.baseRadius+p.rollerRadius+2, 1);
+  if(state.analysis) for(const s of state.analysis.samples){
+    maxR=Math.max(maxR, Math.hypot(s.pitch[0],s.pitch[1]), Math.hypot(s.profile[0],s.profile[1]));
+  }
+  const ringR=maxR+Math.max(10,maxR*0.14);
+  const k=Math.min((CX-64)/ringR,(CY-64)/ringR);
+  return {k,ringR};
+}
+function sx(x){ return CX+state.view.k*x; }
+function sy(y){ return CY-state.view.k*y; }
+function ringXY(theta,R){ return [R*Math.sin(theta), R*Math.cos(theta)]; }
+function polyPath(points){
+  return points.map((p,i)=>(i?"L ":"M ")+sx(p[0]).toFixed(2)+" "+sy(p[1]).toFixed(2)).join(" ");
+}
+function segColor(status){ return status==="undercut"?"#dc2626":status==="critical"?"#d97706":"#15803d"; }
+
+function renderCam(){
+  const svg=$("camSvg"); if(!state.project) return;
+  state.view=computeView();
+  const p=state.project, k=state.view.k;
+  let html='<defs>'+
+    '<marker id="arrowN" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">'+
+    '<path d="M0,0 L7,3 L0,6 Z" fill="#2563eb"/></marker></defs>';
+  // background grid rings
+  html+='<circle cx="'+CX+'" cy="'+CY+'" r="'+(k*state.view.ringR).toFixed(1)+'" fill="none" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3 5"/>';
+  html+='<circle cx="'+CX+'" cy="'+CY+'" r="'+(k*p.baseRadius).toFixed(1)+'" fill="none" stroke="#94a3b8" stroke-width="1.6"/>';
+  html+='<text x="'+(CX+k*p.baseRadius+4)+'" y="'+(CY-4)+'" font-size="12" fill="#64748b">基圆 Rb='+p.baseRadius+'</text>';
+  html+='<circle cx="'+CX+'" cy="'+CY+'" r="'+(k*(p.baseRadius+p.rollerRadius)).toFixed(1)+'" fill="none" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="6 4"/>';
+  // ring angle labels
+  const ticks=[[0,"0"],[Math.PI/2,"π/2"],[Math.PI,"π"],[3*Math.PI/2,"3π/2"]];
+  ticks.forEach(([t,lab])=>{
+    const [mx,my]=ringXY(t,state.view.ringR+Math.max(16,state.view.ringR*0.05));
+    html+='<text x="'+sx(mx).toFixed(1)+'" y="'+sy(my).toFixed(1)+'" font-size="12.5" fill="#94a3b8" text-anchor="middle" dominant-baseline="middle">'+lab+'</text>';
+  });
+  html+='<circle cx="'+CX+'" cy="'+CY+'" r="2.5" fill="#0f172a"/>';
+
+  const a=state.analysis;
+  if(a){
+    const samples=a.samples;
+    const pitchPts=samples.map(s=>s.pitch);
+    const profPts=samples.map(s=>s.profile);
+    // pitch (roller center trajectory)
+    html+='<path d="'+polyPath(pitchPts)+'" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.55"/>';
+    // full profile underlay
+    html+='<path d="'+polyPath(profPts)+' Z" fill="rgba(29,78,216,0.05)" stroke="#111827" stroke-width="1.6" stroke-linejoin="round"/>';
+    // continuous per-segment highlight of the actual contour (group by the
+    // segment angle range so shared knot endpoints are covered on both sides)
+    a.segments.forEach(st=>{
+      const pts=samples.filter(s=>s.theta>=st.theta0-1e-9 && s.theta<=st.theta1+1e-9).map(s=>s.profile);
+      if(pts.length<2) return;
+      html+='<path class="seg-path" data-seg="'+escapeAttr(st.segmentId)+'" d="'+polyPath(pts)+'" fill="none" stroke="'+segColor(st.status)+
+        '" stroke-width="4.2" opacity="0.85" stroke-linecap="round" stroke-linejoin="round"/>';
+    });
+    // extremum markers on the profile
+    if(state.extPoses){
+      const marks=[["pressure","#7c3aed","★"],["curvature","#dc2626","▲"],["margin","#d97706","■"]];
+      marks.forEach(([key,color,glyph])=>{
+        const gp=state.extPoses[key]; if(!gp) return;
+        const [x,y]=[sx(gp.profile[0]),sy(gp.profile[1])];
+        html+='<text class="ext-marker" x="'+x.toFixed(1)+'" y="'+(y-8).toFixed(1)+'" font-size="17" fill="'+color+'" text-anchor="middle">'+glyph+'</text>';
+      });
+    }
+  }
+  // knot handles on the angle ring
+  state.project.knots.forEach((kn,i)=>{
+    const [mx,my]=ringXY(kn.theta,state.view.ringR);
+    const x=sx(mx), y=sy(my);
+    const fixed=(i===0||i===state.project.knots.length-1);
+    const size=fixed?5:7;
+    html+='<g class="knot-handle'+(fixed?" fixed":"")+'" data-i="'+i+'" transform="translate('+x.toFixed(1)+','+y.toFixed(1)+')">'+
+      '<title>结点 '+escapeHtml(kn.id)+' θ='+fmt(kn.theta,6)+' rad ('+fmt(deg(kn.theta),2)+'°) lift='+kn.lift+'</title>'+
+      '<rect class="kh-diamond" x="'+(-size)+'" y="'+(-size)+'" width="'+(2*size)+'" height="'+(2*size)+'" transform="rotate(45)"/>'+
+      '<text x="0" y="'+(-size-7)+'" text-anchor="middle">'+escapeHtml(kn.id)+'</text></g>';
+  });
+  // pointer ray + handle
+  const [rx,ry]=ringXY(state.theta,state.view.ringR);
+  camEls.ray={x1:CX,y1:CY,x2:sx(rx),y2:sy(ry)};
+  html+='<line id="ptrRay" x1="'+CX+'" y1="'+CY+'" x2="'+sx(rx).toFixed(1)+'" y2="'+sy(ry).toFixed(1)+'" stroke="#ea580c" stroke-width="1" stroke-dasharray="4 4" opacity="0.5"/>';
+  html+='<g id="ptrHandle" transform="translate('+sx(rx).toFixed(1)+','+sy(ry).toFixed(1)+')">'+
+    '<circle r="10" fill="#ea580c" stroke="#fff" stroke-width="2.5"/><circle r="3" fill="#fff"/></g>';
+  // pose geometry overlay
+  if(state.pose) html+=poseOverlayHTML(state.pose);
+  svg.innerHTML=html;
+  camEls.svg=svg;
+}
+
+function poseOverlayHTML(g){
+  const C=g.pitch, N=g.normal, P=g.profile, r=state.project.rollerRadius;
+  const cX=sx(C[0]), cY=sy(C[1]), pX=sx(P[0]), pY=sy(P[1]);
+  const rc=state.view.k*r;
+  // normal line endpoints in math coords: outer along +N, past contact inward
+  const a=[C[0]+N[0]*r*1.25, C[1]+N[1]*r*1.25];
+  const b=[P[0]-N[0]*r*0.35, P[1]-N[1]*r*0.35];
+  let h="";
+  h+='<circle cx="'+cX.toFixed(1)+'" cy="'+cY.toFixed(1)+'" r="'+rc.toFixed(1)+'" fill="rgba(234,88,12,0.10)" stroke="#ea580c" stroke-width="2"/>';
+  h+='<line x1="'+sx(a[0]).toFixed(1)+'" y1="'+sy(a[1]).toFixed(1)+'" x2="'+sx(b[0]).toFixed(1)+'" y2="'+sy(b[1]).toFixed(1)+
+     '" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowN)"/>';
+  // C->P contact radius emphasized
+  h+='<line x1="'+cX.toFixed(1)+'" y1="'+cY.toFixed(1)+'" x2="'+pX.toFixed(1)+'" y2="'+pY.toFixed(1)+'" stroke="#dc2626" stroke-width="2.6"/>';
+  h+='<circle cx="'+cX.toFixed(1)+'" cy="'+cY.toFixed(1)+'" r="4.5" fill="#2563eb" stroke="#fff" stroke-width="1.5"/>';
+  h+='<text x="'+(cX+8).toFixed(1)+'" y="'+(cY-8).toFixed(1)+'" font-size="12.5" font-weight="700" fill="#1d4ed8">C 滚子中心</text>';
+  h+='<circle cx="'+pX.toFixed(1)+'" cy="'+pY.toFixed(1)+'" r="5.5" fill="#dc2626" stroke="#fff" stroke-width="2"/>';
+  h+='<text x="'+(pX+8).toFixed(1)+'" y="'+(pY+16).toFixed(1)+'" font-size="12.5" font-weight="700" fill="#b91c1c">P 实际接触点</text>';
+  return h;
+}
+
+function updatePointerHandle(theta){
+  const [rx,ry]=ringXY(theta,state.view.ringR);
+  const h=$("ptrHandle"); if(h) h.setAttribute("transform","translate("+sx(rx).toFixed(1)+","+sy(ry).toFixed(1)+")");
+  const ray=$("ptrRay"); if(ray){ ray.setAttribute("x2",sx(rx).toFixed(1)); ray.setAttribute("y2",sy(ry).toFixed(1)); }
+}
+
+function svgAngleFromEvent(e){
+  const svg=$("camSvg"); const rect=svg.getBoundingClientRect();
+  const x=(e.clientX-rect.left)/rect.width*CAM_W;
+  const y=(e.clientY-rect.top)/rect.height*CAM_H;
+  const dx=x-CX, dy=y-CY;
+  let th=Math.atan2(dx,-dy); // θ=0 at top, increasing clockwise on screen
+  if(th<0) th+=PI2;
+  return th;
+}
+
+let camDrag=null;
+function bindCamDrag(){
+  const svg=$("camSvg");
+  svg.addEventListener("pointerdown",(e)=>{
+    const kh=e.target.closest(".knot-handle");
+    if(kh){
+      const i=+kh.dataset.i;
+      if(i===0||i===state.project.knots.length-1) return;
+      camDrag={type:"knot",i};
+      e.preventDefault(); e.stopPropagation();
+      return;
+    }
+    camDrag={type:"pointer"};
+    setTheta(svgAngleFromEvent(e),true);
+    e.preventDefault();
+  });
+}
+window.addEventListener("pointermove",(e)=>{
+  if(!camDrag) return;
+  const th=svgAngleFromEvent(e);
+  if(camDrag.type==="pointer"){ setTheta(th,true); }
+  else { dragKnot(camDrag.i,th); }
+});
+window.addEventListener("pointerup",()=>{
+  if(camDrag&&camDrag.type==="knot"){ scheduleSync(0); }
+  camDrag=null;
+});
+
+function dragKnot(i,th){
+  const ks=state.project.knots;
+  const gap=0.001+1e-9; // margin against float subtraction at the 0.001 rule
+  const lo=i>0?ks[i-1].theta+gap:0;
+  const hi=i<ks.length-1?ks[i+1].theta-gap:PI2;
+  th=Math.min(Math.max(th,lo),hi);
+  ks[i].theta=th;
+  const inp=document.querySelector('#knotTable [data-knot-theta="'+i+'"]');
+  if(inp) inp.value=fmt(deg(th),4);
+  updateRadCell(i);
+  renderCam();
+  throttledSync();
+}
+
+/* ----------------------------- pose / readout ----------------------------- */
+let poseRaf=0, pendingTheta=0, poseSeq=0;
+function setTheta(th, immediate){
+  th=Math.min(PI2,Math.max(0,th));
+  state.theta=th;
+  $("thetaRange").value=th;
+  $("thetaReadout").textContent="θ = "+fmt(th,4)+" rad ("+fmt(deg(th),2)+"°)";
+  updatePointerHandle(th);
+  updateChartCursors(th,state.pose);
+  if(immediate){ requestPose(th); return; }
+  pendingTheta=th;
+  if(!poseRaf){ poseRaf=requestAnimationFrame(()=>{ poseRaf=0; requestPose(pendingTheta); }); }
+}
+async function requestPose(th){
+  const seq=++poseSeq;
+  try{
+    const g=await postJSON("/pose",{theta:th});
+    if(seq!==poseSeq) return;
+    state.pose=g;
+    renderCam();
+    renderPoseReadout(g);
+    $("thetaReadout").textContent="θ = "+fmt(g.theta,4)+" rad ("+fmt(deg(g.theta),2)+"°) · 段 "+g.segmentId;
+    updateChartCursors(g.theta,g);
+  }catch(e){ /* transient; keep last overlay */ }
+}
+function renderPoseReadout(g){
+  const items=[
+    ["升程 s",fmt(g.lift,5)],["一阶导 s′",fmt(g.d1,5)],["二阶导 s″",fmt(g.d2,5)],
+    ["压力角 α",fmt(g.pressureAngle,5)+" ("+fmt(deg(g.pressureAngle),2)+"°)"],
+    ["曲率 κ",fmt(g.curvature,6)],["余量 m",fmt(g.margin,6)],
+    ["C (x,y)",fmt(g.pitch[0],3)+", "+fmt(g.pitch[1],3)],
+    ["N (x,y)",fmt(g.normal[0],4)+", "+fmt(g.normal[1],4)],
+    ["P (x,y)",fmt(g.profile[0],3)+", "+fmt(g.profile[1],3)]
+  ];
+  $("poseReadout").innerHTML=items.map(([b,v])=>'<div><b>'+b+'</b>'+v+'</div>').join("");
+}
+
+/* ----------------------------- charts ----------------------------- */
+const chartRegistry=[];
+function buildChart(cfg){
+  const W=500,H=196,M={l:56,r:cfg.dual?52:16,t:18,b:30};
+  const iw=W-M.l-M.r, ih=H-M.t-M.b;
+  const X=(th)=>M.l+(th/PI2)*iw;
+  const allVals=cfg.series.flatMap(s=>s.pts.map(p=>p[1]));
+  let ymin=cfg.ymin, ymax=cfg.ymax;
+  if(ymin===undefined||ymax===undefined){
+    ymin=Math.min(...allVals); ymax=Math.max(...allVals);
+    if(cfg.hLines) cfg.hLines.forEach(h=>{ymin=Math.min(ymin,h.value);ymax=Math.max(ymax,h.value);});
+    if(ymin===ymax){ ymin-=1; ymax+=1; }
+    const pad=(ymax-ymin)*0.12; ymin-=pad; ymax+=pad;
+  }
+  const Y=(v)=>M.t+ih-((v-ymin)/(ymax-ymin))*ih;
+  let y2min=0,y2max=1,Y2=null;
+  if(cfg.dual){
+    const rv=cfg.series.filter(s=>s.axis==="r").flatMap(s=>s.pts.map(p=>p[1]));
+    y2min=Math.min(...rv); y2max=Math.max(...rv);
+    if(y2min===y2max){y2min-=1;y2max+=1;}
+    const pad=(y2max-y2min)*0.12; y2min-=pad; y2max+=pad;
+    Y2=(v)=>M.t+ih-((v-y2min)/(y2max-y2min))*ih;
+  }
+  let svg='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+cfg.title+'">';
+  // grid + y ticks (left axis)
+  const ticks=5;
+  for(let i=0;i<=ticks;i++){
+    const v=ymin+(ymax-ymin)*i/ticks, y=Y(v);
+    svg+='<line x1="'+M.l+'" y1="'+y.toFixed(1)+'" x2="'+(W-M.r)+'" y2="'+y.toFixed(1)+'" stroke="#eef2f7" stroke-width="1"/>';
+    svg+='<text x="'+(M.l-6)+'" y="'+(y+3.5).toFixed(1)+'" font-size="10.5" fill="#64748b" text-anchor="end">'+cfg.fmtY(v)+'</text>';
+  }
+  if(cfg.dual){
+    for(let i=0;i<=ticks;i++){
+      const v=y2min+(y2max-y2min)*i/ticks, y=Y2(v);
+      svg+='<text x="'+(W-M.r+6)+'" y="'+(y+3.5).toFixed(1)+'" font-size="10.5" fill="#b45309" text-anchor="start">'+cfg.fmtY2(v)+'</text>';
+    }
+  }
+  // x ticks
+  [[0,"0"],[Math.PI/2,"π/2"],[Math.PI,"π"],[3*Math.PI/2,"3π/2"],[PI2,"2π"]].forEach(([t,lab])=>{
+    const x=X(t);
+    svg+='<line x1="'+x.toFixed(1)+'" y1="'+M.t+'" x2="'+x.toFixed(1)+'" y2="'+(M.t+ih)+'" stroke="#f1f5f9"/>';
+    svg+='<text x="'+x.toFixed(1)+'" y="'+(H-10)+'" font-size="10.5" fill="#64748b" text-anchor="middle">'+lab+'</text>';
+  });
+  // knot verticals
+  if(cfg.knots) state.project.knots.forEach(k=>{
+    svg+='<line x1="'+X(k.theta).toFixed(1)+'" y1="'+M.t+'" x2="'+X(k.theta).toFixed(1)+'" y2="'+(M.t+ih)+'" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 3"/>';
+  });
+  // hLines
+  (cfg.hLines||[]).forEach(h=>{
+    const y=Y(h.value);
+    svg+='<line x1="'+M.l+'" y1="'+y.toFixed(1)+'" x2="'+(W-M.r)+'" y2="'+y.toFixed(1)+'" stroke="'+h.color+'" stroke-width="1.2" stroke-dasharray="6 4"/>';
+    svg+='<text x="'+(W-M.r-4)+'" y="'+(y-4).toFixed(1)+'" font-size="10" fill="'+h.color+'" text-anchor="end">'+h.label+'</text>';
+  });
+  // series
+  cfg.series.forEach((s)=>{
+    const yf=s.axis==="r"&&Y2?Y2:Y;
+    const d=s.pts.map((p,i)=>(i?"L ":"M ")+X(p[0]).toFixed(2)+" "+yf(p[1]).toFixed(2)).join(" ");
+    svg+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="'+(s.width||1.8)+'" stroke-linejoin="round"/>';
+  });
+  // knot value dots on lift chart
+  if(cfg.knotDots) state.project.knots.forEach(k=>{
+    svg+='<circle cx="'+X(k.theta).toFixed(1)+'" cy="'+Y(k.lift).toFixed(1)+'" r="3.2" fill="#1d4ed8" stroke="#fff" stroke-width="1.2"/>';
+  });
+  // extremum markers
+  (cfg.markers||[]).forEach(mk=>{
+    const yf=mk.axis==="r"&&Y2?Y2:Y;
+    svg+='<text x="'+X(mk.theta).toFixed(1)+'" y="'+(yf(mk.value)-7).toFixed(1)+'" font-size="14" fill="'+mk.color+'" text-anchor="middle">'+mk.glyph+'</text>';
+  });
+  // cursor
+  svg+='<line class="cursor-line" x1="'+X(state.theta).toFixed(1)+'" y1="'+M.t+'" x2="'+X(state.theta).toFixed(1)+'" y2="'+(M.t+ih)+'" stroke="#ea580c" stroke-width="1.3" opacity="0.8"/>';
+  cfg.series.forEach(s=>{
+    if(!s.dotKey) return;
+    svg+='<circle class="cursor-dot" data-key="'+s.dotKey+'" r="4" fill="'+s.color+'" stroke="#fff" stroke-width="1.4" style="display:none"/>';
+  });
+  svg+='</svg>';
+  const card=document.createElement("div"); card.className="chart-card";
+  card.innerHTML="<h3>"+cfg.title+' <span>'+(cfg.sub||"")+"</span></h3>"+svg;
+  $("chartsGrid").appendChild(card);
+  const svgEl=card.querySelector("svg");
+  const cursorLine=card.querySelector(".cursor-line");
+  const dotEls={};
+  card.querySelectorAll(".cursor-dot").forEach(c=>dotEls[c.dataset.key]=c);
+  chartRegistry.push({X,Y,Y2,cursorLine,dotEls,W,M,iw,cfg});
+  // drag on chart
+  let dragging=false;
+  const thetaFromEvent=(e)=>{
+    const rect=svgEl.getBoundingClientRect();
+    const vx=(e.clientX-rect.left)/rect.width*W;
+    return Math.min(PI2,Math.max(0,(vx-M.l)/iw*PI2));
+  };
+  svgEl.addEventListener("pointerdown",e=>{ dragging=true; svgEl.setPointerCapture(e.pointerId); setTheta(thetaFromEvent(e),true); e.preventDefault(); });
+  svgEl.addEventListener("pointermove",e=>{ if(dragging) setTheta(thetaFromEvent(e),true); });
+  svgEl.addEventListener("pointerup",()=>{dragging=false;});
+}
+
+function renderCharts(a){
+  $("chartsGrid").innerHTML="";
+  chartRegistry.length=0;
+  const S=a.samples;
+  const col=(key)=>S.map(s=>[s.theta,s[key]]);
+  const nearestSample=(theta)=>S.reduce((best,s)=>Math.abs(s.theta-theta)<Math.abs(best.theta-theta)?s:best,S[0]);
+  const pPeakSample=nearestSample(a.maxAbsPressure.theta);
+  buildChart({title:"升程 s(θ)", sub:"结点蓝点为表内 lift", series:[{key:"lift",dotKey:"lift",color:"#2563eb",pts:col("lift")}],
+    knots:true,knotDots:true,fmtY:v=>fmt(v,2)});
+  buildChart({title:"一阶角导 s′(θ)", sub:"长度/弧度 · 随真实区间重建", series:[{key:"d1",dotKey:"d1",color:"#0891b2",pts:col("d1")}],
+    knots:true,fmtY:v=>fmt(v,2)});
+  buildChart({title:"二阶角导 s″(θ)", sub:"长度/弧度²", series:[{key:"d2",dotKey:"d2",color:"#7c3aed",pts:col("d2")}],
+    knots:true,fmtY:v=>fmt(v,1)});
+  buildChart({title:"压力角 α(θ)", sub:"带符号 · 虚线为 ±pressureLimit · ★为连续峰值角",
+    series:[{key:"pressureAngle",dotKey:"alpha",color:"#dc2626",pts:col("pressureAngle"),width:2}],
+    knots:true,
+    hLines:[{value:state.project.pressureLimit,color:"#d97706",label:"+limit"},{value:-state.project.pressureLimit,color:"#d97706",label:"−limit"}],
+    markers:[{theta:a.maxAbsPressure.theta,value:pPeakSample.pressureAngle,color:"#7c3aed",glyph:"★"}],
+    fmtY:v=>fmt(v,2)});
+  buildChart({title:"曲率 κ 与余量 m", sub:"左轴 κ(1/长度) · 右轴 m=1+rκ", dual:true,
+    series:[{key:"curvature",dotKey:"kappa",axis:"l",color:"#0d9488",pts:col("curvature")},
+           {key:"margin",dotKey:"margin",axis:"r",color:"#ca8a04",pts:col("margin")}],
+    knots:true,
+    hLines:[{value:0,color:"#94a3b8",label:"κ=0"}],
+    markers:[{theta:a.minCurvature.theta,value:a.minCurvature.value,color:"#dc2626",glyph:"▲",axis:"l"},
+             {theta:a.minMargin.theta,value:a.minMargin.value,color:"#d97706",glyph:"■",axis:"r"}],
+    fmtY:v=>fmt(v,3), fmtY2:v=>fmt(v,2)});
+  updateChartCursors(state.theta,state.pose);
+}
+
+function updateChartCursors(theta,g){
+  chartRegistry.forEach(ch=>{
+    ch.cursorLine.setAttribute("x1",ch.X(theta).toFixed(1));
+    ch.cursorLine.setAttribute("x2",ch.X(theta).toFixed(1));
+    if(!g) return;
+    const vals={lift:g.lift,d1:g.d1,d2:g.d2,alpha:g.pressureAngle,kappa:g.curvature,margin:g.margin};
+    Object.entries(ch.dotEls).forEach(([key,el])=>{
+      const v=vals[key]; if(v===undefined) return;
+      const meta=ch.cfg.series.find(s=>s.dotKey===key);
+      const yf=meta&&meta.axis==="r"&&ch.Y2?ch.Y2:ch.Y;
+      el.style.display="";
+      el.setAttribute("cx",ch.X(theta).toFixed(1));
+      el.setAttribute("cy",yf(v).toFixed(1));
+    });
+  });
+}
+
+/* ----------------------------- controls / files ----------------------------- */
+function bindStaticControls(){
+  bindCamDrag();
+  [["f-baseRadius","baseRadius"],["f-rollerRadius","rollerRadius"],["f-offset","offset"],["f-pressureLimit","pressureLimit"]].forEach(([id,field])=>{
+    $(id).addEventListener("input",e=>{
+      const v=Number(e.target.value);
+      state.project[field]=Number.isFinite(v)?v:null;
+      scheduleSync(350);
+    });
+  });
+  $("f-displayStep").addEventListener("change",e=>{
+    const v=Number(e.target.value);
+    if(Number.isFinite(v)&&v>=0.001&&v<=1){ state.displayStep=v; refreshAnalysis().catch(showSyncError); }
+    else { toast("显示步长需在 [0.001,1]"); }
+  });
+  $("f-exportStep").addEventListener("change",e=>{
+    const v=Number(e.target.value);
+    if(Number.isFinite(v)&&v>=0.001&&v<=1) state.exportStep=v;
+    else toast("导出步长需在 [0.001,1]");
+  });
+  $("thetaRange").addEventListener("input",e=>setTheta(Number(e.target.value),true));
+
+  $("knotTable").addEventListener("input",onKnotTableInput);
+  $("knotTable").addEventListener("click",e=>{
+    const btn=e.target.closest("[data-del-knot]");
+    if(!btn) return;
+    const i=+btn.dataset.delKnot;
+    if(state.project.knots.length<=2){ toast("至少保留 2 个结点"); return; }
+    state.project.knots.splice(i,1);
+    renderKnotTable(); scheduleSync(0);
+  });
+  $("btnAddKnot").addEventListener("click",addKnot);
+  $("btnSaveProject").addEventListener("click",()=>{
+    download("cam-project.json",JSON.stringify(state.project,null,2),"application/json");
+    toast("已保存完整项目 JSON（含全部运动条件）");
+  });
+  $("btnImport").addEventListener("click",()=>$("importFile").click());
+  $("importFile").addEventListener("change",onImportFile);
+  $("btnReset").addEventListener("click",resetFixture);
+  $("btnExportSvg").addEventListener("click",exportSVG);
+  $("btnExportPoints").addEventListener("click",exportPointsJSON);
+  $("btnExportCsv").addEventListener("click",exportPointsCSV);
+  $("btnDismissBanner").addEventListener("click",clearBanner);
+  $("btnRevertDraft").addEventListener("click",revertDraft);
+}
+
+function onKnotTableInput(e){
+  const el=e.target; const i=+el.dataset.i; if(!Number.isInteger(i)) return;
+  const k=state.project.knots[i]; if(!k) return;
+  if(el.dataset.knotId!==undefined){ k.id=el.value; }
+  else if(el.dataset.knotTheta!==undefined){
+    const degV=Number(el.value);
+    if(Number.isFinite(degV)){
+      let th=degV*Math.PI/180;
+      const ks=state.project.knots;
+      const gap=0.001+1e-9;
+      if(i>0) th=Math.max(th,ks[i-1].theta+gap);
+      if(i<ks.length-1) th=Math.min(th,ks[i+1].theta-gap);
+      th=Math.min(PI2,Math.max(0,th));
+      k.theta=th; updateRadCell(i); renderCam();
+    }
+  } else if(el.dataset.field){
+    const v=Number(el.value);
+    k[el.dataset.field]=Number.isFinite(v)?v:null;
+  }
+  scheduleSync(350);
+}
+
+async function addKnot(){
+  try{
+    if(!(await syncProject())){ toast("当前草稿无效，不能加结点"); return; } // server matches draft
+    const ks=state.project.knots;
+    let bi=0,bg=-1;
+    for(let i=0;i+1<ks.length;i++){ const g=ks[i+1].theta-ks[i].theta; if(g>bg){bg=g;bi=i;} }
+    const mid=(ks[bi].theta+ks[bi+1].theta)/2;
+    const p=await postJSON("/pose",{theta:mid});
+    const id="node-"+Date.now().toString(36);
+    ks.splice(bi+1,0,{id,theta:mid,lift:p.lift,d1:p.d1,d2:p.d2});
+    renderKnotTable(); scheduleSync(0);
+    toast("已在最大间隔中点插入结点（沿用该点真实 s/s′/s″，运动不变）");
+  }catch(err){ showSyncError(err); }
+}
+
+async function onImportFile(e){
+  const file=e.target.files[0]; e.target.value="";
+  if(!file) return;
+  const text=await file.text();
+  try{
+    JSON.parse(text);
+    const r=await api("/project",{method:"POST",headers:{"Content-Type":"application/json"},body:text});
+    state.project=r.project; state.version=r.version;
+    clearBanner(); renderParamForm(); renderKnotTable();
+    setSyncState("ok","导入成功 · 版本 "+r.version);
+    await refreshAnalysis(); setTheta(state.theta,true);
+    toast("JSON 已导入并通过完整重建");
+  }catch(err){ showSyncError(err); }
+}
+
+async function resetFixture(){
+  try{
+    const r=await api("/project",{method:"POST",headers:{"Content-Type":"application/json"},body:state.inputRaw});
+    state.project=r.project; state.version=r.version;
+    clearBanner(); renderParamForm(); renderKnotTable();
+    setSyncState("ok","已重置为公开合成示例 · 版本 "+r.version);
+    await refreshAnalysis(); setTheta(0,true);
+  }catch(err){ showSyncError(err); }
+}
+
+async function revertDraft(){
+  try{
+    const r=await api("/project");
+    state.project=r.project; state.version=r.version;
+    clearBanner(); renderParamForm(); renderKnotTable();
+    await refreshAnalysis(); setTheta(state.theta,true);
+    setSyncState("ok","已恢复服务器上的有效项目 · 版本 "+r.version);
+  }catch(err){ toast("恢复失败: "+err.message); }
+}
+
+async function exportSVG(){
+  try{
+    const r=await postJSON("/export",{step:state.exportStep});
+    download("cam-profile-step"+state.exportStep+".svg",r.svg,"image/svg+xml");
+    toast("已导出闭合 SVG（"+r.points.length+" 个采样点，含全部结点）");
+  }catch(err){ toast("导出失败: "+err.message); }
+}
+async function exportPointsJSON(){
+  try{
+    const r=await postJSON("/export",{step:state.exportStep});
+    download("cam-points-step"+state.exportStep+".json",
+      JSON.stringify({provenance:state.project.provenance||"人工构造的公开合成输入",step:state.exportStep,
+        note:"固定步长+结点并集采样，非弦差认证",points:r.points},null,2),"application/json");
+    toast("已导出点列 JSON（"+r.points.length+" 点）");
+  }catch(err){ toast("导出失败: "+err.message); }
+}
+async function exportPointsCSV(){
+  try{
+    const r=await postJSON("/export",{step:state.exportStep});
+    const csv="x,y\n"+r.points.map(p=>p[0].toFixed(6)+","+p[1].toFixed(6)).join("\n")+"\n";
+    download("cam-points-step"+state.exportStep+".csv",csv,"text/csv");
+    toast("已导出点列 CSV（"+r.points.length+" 点）");
+  }catch(err){ toast("导出失败: "+err.message); }
+}
+function download(filename,content,type){
+  const blob=new Blob([content],{type});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+
+/* ----------------------------- init ----------------------------- */
+(async function init(){
+  bindStaticControls();
+  $("f-displayStep").value=state.displayStep;
+  $("f-exportStep").value=state.exportStep;
+  try{
+    const r=await api("/project");
+    state.project=r.project; state.version=r.version;
+    state.inputRaw=await (await fetch("/input")).text();
+    renderParamForm(); renderKnotTable();
+    setSyncState("ok","已连接 · 版本 "+r.version+" · 公开合成输入");
+    await refreshAnalysis();
+    setTheta(0,true);
+  }catch(err){
+    $("errorBanner").classList.remove("hidden");
+    $("errTitle").textContent="应用初始化失败";
+    $("errDetail").textContent=err.message;
+  }
+})();
+</script>
+</body>
+</html>
