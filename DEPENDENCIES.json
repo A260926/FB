@@ -1,0 +1,26 @@
+{
+  "modules_txt": "# github.com/davecgh/go-spew v1.1.1\n## explicit\ngithub.com/davecgh/go-spew/spew\n# github.com/lann/builder v0.0.0-20180802200727-47ae307949d0\n## explicit\ngithub.com/lann/builder\n# github.com/lann/ps v0.0.0-20150810152359-62de8c46ede0\n## explicit\ngithub.com/lann/ps\n# github.com/pmezard/go-difflib v1.0.0\n## explicit\ngithub.com/pmezard/go-difflib/difflib\n# github.com/stretchr/testify v1.2.2\n## explicit\ngithub.com/stretchr/testify/assert\n",
+  "source": "Original pinned go.mod/go.sum, Go vendor with integrity verification",
+  "licenses": [
+    {
+      "path": "vendor/github.com/lann/ps/LICENSE",
+      "sha256": "96c0e1d6da37a19ffd7b3598ad4320d5cbbd8a5dcd57ae3e63a8f57041b8be48"
+    },
+    {
+      "path": "vendor/github.com/lann/builder/LICENSE",
+      "sha256": "ee0c787a23d771b79378422ede95ff53d9aa51d55ce054894420875d15a0cc94"
+    },
+    {
+      "path": "vendor/github.com/stretchr/testify/LICENSE",
+      "sha256": "402f39eed8a1851385d0703999aa9f23d067c2ea3e15c63c074e389cbf8f8f8f"
+    },
+    {
+      "path": "vendor/github.com/pmezard/go-difflib/LICENSE",
+      "sha256": "2eb550be6801c1ea434feba53bf6d12e7c71c90253e0a9de4a4f46cf88b56477"
+    },
+    {
+      "path": "vendor/github.com/davecgh/go-spew/LICENSE",
+      "sha256": "1b93a317849ee09d3d7e4f1d20c2b78ddb230b4becb12d7c224c927b9d470251"
+    }
+  ]
+}
