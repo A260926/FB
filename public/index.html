@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>运输箱二维铺装原型 · 有限候选与质心约束</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #dde3ec;
+    --accent: #2563eb;
+    --accent-ink: #ffffff;
+    --ok: #15803d;
+    --ok-bg: #ecfdf3;
+    --bad: #b91c1c;
+    --bad-bg: #fef2f2;
+    --warn: #b45309;
+    --warn-bg: #fffbeb;
+    --gold: #b45309;
+    --shadow: 0 1px 3px rgba(15, 23, 42, .08), 0 4px 16px rgba(15, 23, 42, .06);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  header.app-header {
+    background: linear-gradient(120deg, #1e3a8a, #2563eb 60%, #0ea5b7);
+    color: #fff;
+    padding: 18px 24px 14px;
+  }
+  header.app-header h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .5px; }
+  header.app-header p { margin: 0; opacity: .9; font-size: 12.5px; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 18px 20px 48px; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    margin-bottom: 14px;
+  }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    padding: 8px 14px; transition: transform .05s ease, background .15s, border-color .15s;
+  }
+  button:hover { border-color: #b6c2d2; background: #f8fafc; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.primary:hover { background: #1d4ed8; }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .status-pill {
+    margin-left: auto; display: inline-flex; gap: 8px; align-items: center;
+    background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 14px; box-shadow: var(--shadow); font-weight: 600;
+  }
+  .status-pill .dot { width: 9px; height: 9px; border-radius: 50%; background: #9ca3af; }
+  .status-pill.ok .dot { background: #16a34a; }
+  .status-pill.bad .dot { background: #dc2626; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+  @media (max-width: 1080px) { .layout { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow); padding: 14px 16px; margin-bottom: 16px;
+  }
+  .card h2 { margin: 0 0 10px; font-size: 15px; }
+  .box-card { padding: 0; overflow: hidden; }
+  .box-head {
+    display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+    padding: 12px 16px; border-bottom: 1px solid var(--line); background: #fbfdff;
+  }
+  .box-title { font-size: 16px; font-weight: 700; }
+  .stat { font-size: 12.5px; color: var(--muted); display: inline-flex; gap: 5px; align-items: center; }
+  .stat b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid transparent; white-space: nowrap;
+  }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); border-color: #bbf7d0; }
+  .badge.bad { background: var(--bad-bg); color: var(--bad); border-color: #fecaca; }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: #fde68a; }
+  .badge.info { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+  .svg-scroll { overflow: auto; padding: 10px 14px 14px; }
+  .box-svg { width: 100%; height: auto; display: block; }
+  .box-svg [data-item-rect] { cursor: grab; touch-action: none; }
+  .box-svg [data-item-rect]:active { cursor: grabbing; }
+  .box-svg text { user-select: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 16px 12px; font-size: 12px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 13px; height: 13px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,.15); }
+  .errors { border-color: #fecaca; background: var(--bad-bg); }
+  .errors h2 { color: var(--bad); }
+  .errors ul { margin: 6px 0 0; padding-left: 20px; }
+  .errors li { margin: 6px 0; font-size: 13px; word-break: break-word; }
+  details.search { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  details.search summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+  details.search pre {
+    white-space: pre-wrap; word-break: break-word; background: #f8fafc; border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; font-size: 12px;
+  }
+  .item-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
+  .item-card.fixed { border-color: #f59e0b; box-shadow: 0 0 0 1px #f59e0b55; }
+  .item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .color-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; border: 1px solid rgba(0,0,0,.2); }
+  .item-name { font-weight: 700; font-size: 14px; }
+  .item-meta { font-size: 12px; color: var(--muted); }
+  .cand-list { display: flex; flex-direction: column; gap: 6px; margin: 9px 0; }
+  .cand-btn {
+    text-align: left; padding: 7px 10px; font-size: 12.5px; border-radius: 8px;
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  }
+  .cand-btn .ci { font-weight: 700; color: var(--accent); min-width: 26px; }
+  .cand-btn.selected { border-color: var(--accent); background: #eff6ff; box-shadow: inset 0 0 0 1px var(--accent); }
+  .cand-btn.is-fixed-cand { border-color: #f59e0b; background: #fffbeb; }
+  .cand-btn .lock { color: var(--gold); font-weight: 700; }
+  .item-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .item-actions button { padding: 6px 12px; font-size: 12.5px; }
+  .hint { font-size: 12px; color: var(--muted); margin: 8px 2px 0; }
+  #toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
+    background: #111827; color: #fff; padding: 10px 18px; border-radius: 10px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+    max-width: min(92vw, 640px); box-shadow: 0 8px 30px rgba(0,0,0,.25); z-index: 50;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 8px 20px 30px; }
+  .kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #eef2f7; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11.5px; }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <h1>运输箱二维铺装原型 · 有限候选摆位 / 重量 / 质心</h1>
+  <p>fixtures/packing.json 为原创虚构物件，仅用于原型演示，不宣称符合任何实际运输标准。所有坐标为整数坐标轴对齐矩形；拖动只会在该物件已列出的候选位姿之间切换。</p>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <button class="primary" id="btn-plan" type="button">重新排布（应用已固定条件）</button>
+    <button id="btn-reset" type="button">恢复初始示例</button>
+    <button class="ghost" id="btn-reload" type="button">重新载入保存状态</button>
+    <span class="status-pill" id="status-pill"><span class="dot"></span><span id="status-text">加载中…</span></span>
+  </div>
+
+  <div id="errors-panel"></div>
+
+  <div class="layout">
+    <section id="boxes-column" aria-label="箱内俯视图"></section>
+
+    <aside>
+      <div class="card">
+        <h2>操作说明</h2>
+        <p class="hint" style="margin-top:0">
+          ① 在右侧候选列表点选，或直接在俯视图上<b>拖动物件矩形</b>，松手时吸附到距离指针最近的<b>已有候选</b>（不会生成新坐标）；<br/>
+          ② 点物件卡片上的「固定候选 #k」把该摆位写入服务端固定条件；<br/>
+          ③ 点顶部「重新排布」，服务端在固定项不可移动的前提下，为剩余物件求<b>箱数最少</b>的完整布局，同箱数按 (boxId, itemId, candidateIndex) 序列字典序稳定选定。
+        </p>
+      </div>
+      <div class="card">
+        <h2>物件与候选</h2>
+        <div id="items-column"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<footer>仅使用 Node 内置模块服务、SVG 与浏览器原生能力；求解器为 src/core.mjs 中的确定性穷举，无随机搜索、无第三方依赖。</footer>
+
+<script>
+'use strict';
+/* ============ 状态与 HTTP ============ */
+const PALETTE = ['#2563eb', '#059669', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#c2410c', '#4d7c0f'];
+const state = { input: null, result: { placements: [], errors: [] }, report: [], view: {}, drag: null };
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function colorFor(itemId) {
+  const idx = state.input.items.findIndex((it) => it.id === itemId);
+  return PALETTE[((idx >= 0 ? idx : 0) % PALETTE.length)];
+}
+
+function toast(msg, ms = 2600) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  };
+  const res = await fetch(path, opts);
+  let data = null;
+  try { data = await res.json(); } catch { /* 非 JSON 响应 */ }
+  if (!res.ok || (data && data.ok === false)) {
+    throw new Error((data && data.error) || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function applyState(data) {
+  state.input = data.input;
+  state.result = data.result || { placements: [], errors: [] };
+  state.report = Array.isArray(data.report) ? data.report : [];
+  // 视图候选：成功的完整布局以求解结果为准；否则回退到固定项或候选 0。
+  const complete = Array.isArray(state.result.placements) &&
+    state.result.placements.length === state.input.items.length;
+  for (const item of state.input.items) {
+    let ci;
+    const placed = state.result.placements.find((p) => p.itemId === item.id);
+    if (complete && placed) ci = placed.candidateIndex;
+    else if (Object.prototype.hasOwnProperty.call(state.input.fixed || {}, item.id)) {
+      ci = state.input.fixed[item.id];
+    } else if (state.view[item.id] !== undefined) ci = state.view[item.id];
+    else ci = 0;
+    state.view[item.id] = ci;
+  }
+  render();
+}
+
+async function loadState() {
+  try {
+    const data = await api('/api/state');
+    applyState(data);
+  } catch (e) {
+    $('#status-pill').className = 'status-pill bad';
+    $('#status-text').textContent = '无法连接服务：' + e.message;
+  }
+}
+
+/* ============ 几何（与 src/core.mjs 同公式，仅用于渲染/吸附） ============ */
+function rectOf(item, cand) {
+  const rotated = cand.rotation === 90;
+  const w = rotated ? item.height : item.width;
+  const h = rotated ? item.width : item.height;
+  return { x: cand.x, y: cand.y, w, h, cx: cand.x + w / 2, cy: cand.y + h / 2 };
+}
+function fmt(n) {
+  if (n === null || n === undefined) return '—';
+  if (Number.isInteger(n)) return String(n);
+  return (Math.round(n * 100) / 100).toString();
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+/* ============ 渲染：错误与状态 ============ */
+function renderErrors() {
+  const panel = $('#errors-panel');
+  const errs = state.result.errors || [];
+  if (!errs.length) { panel.innerHTML = ''; return; }
+  const search = state.result.search;
+  panel.innerHTML = `
+    <div class="card errors">
+      <h2>未找到完整可行布局（${errs.length} 条拒绝/说明）</h2>
+      <ul>${errs.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>
+      ${search ? `<details class="search" open><summary>可重跑搜索汇总</summary>
+        <pre>${escapeHtml(JSON.stringify({
+          algorithm: search.algorithm, exhaustive: search.exhaustive,
+          combinations: search.combinations, nodes: search.nodes, leaves: search.leaves,
+          feasible: search.feasible, counts: search.counts,
+          staticRejected: search.staticRejected,
+        }, null, 2))}</pre></details>` : ''}
+    </div>`;
+}
+
+function renderStatus() {
+  const pill = $('#status-pill');
+  const txt = $('#status-text');
+  const errs = state.result.errors || [];
+  if (errs.length) {
+    pill.className = 'status-pill bad';
+    txt.textContent = `无解 · ${errs.length} 条原因`;
+  } else if (state.result.placements.length) {
+    pill.className = 'status-pill ok';
+    const s = state.result.search;
+    txt.textContent = `最优：使用 ${state.result.boxesUsed} 个箱` +
+      (s ? `（穷举 ${s.combinations} 组合 / 可行 ${s.feasible}）` : '');
+  } else {
+    pill.className = 'status-pill';
+    txt.textContent = '已载入输入';
+  }
+}
+
+/* ============ 渲染：箱俯视图 SVG ============ */
+const CELL = 42; // 每个整数单位对应的原生像素（CSS 会按容器缩放）
+
+function hatchId(boxId) {
+  return 'hatch-' + String(boxId).replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function renderBox(box) {
+  const report = state.report.find((r) => r.boxId === box.id);
+  const W = box.width, H = box.height;
+  const gid = hatchId(box.id);
+  const grid = [];
+  for (let x = 1; x < W; x++) grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="#e8edf4" stroke-width="0.025"/>`);
+  for (let y = 1; y < H; y++) grid.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="#e8edf4" stroke-width="0.025"/>`);
+
+  const blockedXml = (box.blocked || []).map((b) => `
+    <g>
+      <rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="url(#${gid})" stroke="#64748b" stroke-width="0.07"/>
+      <text x="${b.x + b.width / 2}" y="${b.y + b.height / 2}" text-anchor="middle" dominant-baseline="central"
+            font-size="0.34" fill="#475569" font-weight="700">禁放</text>
+    </g>`).join('');
+
+  const bal = box.balance || { x: 0, y: 0, width: W, height: H };
+  const balanceXml = `
+    <rect x="${bal.x}" y="${bal.y}" width="${bal.width}" height="${bal.height}" rx="0.12"
+          fill="#16a34a" fill-opacity="0.08" stroke="#16a34a" stroke-width="0.08"
+          stroke-dasharray="0.35 0.25"/>
+    <text x="${bal.x + 0.18}" y="${bal.y + 0.42}" font-size="0.32" fill="#15803d" font-weight="700">平衡区</text>`;
+
+  // 当前视图中的物件矩形（来自已有候选；view 只存候选下标）。
+  const itemXml = state.input.items.map((item) => {
+    const ci = state.view[item.id];
+    const cand = item.candidates[ci];
+    if (!cand || cand.boxId !== box.id) return '';
+    const r = rectOf(item, cand);
+    const color = colorFor(item.id);
+    const isFixed = Object.prototype.hasOwnProperty.call(state.input.fixed || {}, item.id) &&
+      state.input.fixed[item.id] === ci;
+    const authoritative = state.result.placements.find((p) => p.itemId === item.id);
+    const isPreview = !authoritative || authoritative.candidateIndex !== ci;
+    const stroke = isFixed ? '#92400e' : shade(color, -28);
+    const sw = isFixed ? 0.13 : 0.07;
+    const dash = isFixed ? '0.32 0.18' : (isPreview ? '0.18 0.14' : 'none');
+    const labelFs = Math.min(0.34, Math.max(0.22, Math.min(r.w, r.h) / 4.2));
+    const label1 = item.id.length > 4 ? item.id.slice(0, 4) : item.id;
+    return `
+      <g data-item-rect="${escapeHtml(item.id)}" data-candidate="${ci}">
+        <title>${escapeHtml(`${item.id} · 候选 #${ci} · 箱 ${cand.boxId} @(${cand.x},${cand.y}) 旋转 ${cand.rotation}° · 占地 ${r.w}×${r.h} · 重量 ${item.weight}`)}</title>
+        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="0.1"
+              fill="${color}" fill-opacity="${isFixed ? 0.92 : 0.82}"
+              stroke="${stroke}" stroke-width="${sw}" stroke-dasharray="${dash}"/>
+        <text x="${r.cx}" y="${r.cy - (r.h >= 1.6 ? 0.16 : 0)}" text-anchor="middle" dominant-baseline="central"
+              font-size="${labelFs}" fill="#ffffff" font-weight="700" style="pointer-events:none">${escapeHtml(label1)}</text>
+        ${r.h >= 1.5 ? `<text x="${r.cx}" y="${r.cy + 0.22}" text-anchor="middle" dominant-baseline="central"
+              font-size="${labelFs * 0.82}" fill="#ffffff" fill-opacity="0.92" style="pointer-events:none">#${ci}${isFixed ? ' 🔒' : ''}</text>` : ''}
+      </g>`;
+  }).join('');
+
+  let comXml = '';
+  if (report && report.comX !== null && report.comX !== undefined) {
+    const ok = report.comOk;
+    const c = ok ? '#dc2626' : '#7c2d12';
+    comXml = `
+      <g data-com>
+        <line x1="${report.comX - 0.45}" y1="${report.comY}" x2="${report.comX + 0.45}" y2="${report.comY}" stroke="${c}" stroke-width="0.09"/>
+        <line x1="${report.comX}" y1="${report.comY - 0.45}" x2="${report.comX}" y2="${report.comY + 0.45}" stroke="${c}" stroke-width="0.09"/>
+        <circle cx="${report.comX}" cy="${report.comY}" r="0.22" fill="${c}" stroke="#fff" stroke-width="0.07"/>
+        <text x="${report.comX + 0.32}" y="${report.comY - 0.34}" font-size="0.3" fill="${c}" font-weight="700"
+              stroke="#ffffff" stroke-width="0.12" paint-order="stroke" style="pointer-events:none">质心 ${fmt(report.comX)}, ${fmt(report.comY)}${ok ? '' : ' ✗'}</text>
+      </g>`;
+  }
+
+  const weightBadge = report
+    ? `<span class="badge ${report.weight > box.maxWeight ? 'bad' : 'ok'}">重量 ${fmt(report.weight)} / ${fmt(box.maxWeight)}</span>`
+    : `<span class="badge info">重量 —</span>`;
+  const comBadge = report && report.comX !== null
+    ? `<span class="badge ${report.comOk ? 'ok' : 'bad'}">质心 (${fmt(report.comX)}, ${fmt(report.comY)}) ${report.comOk ? '在平衡区内' : '超出平衡区'}</span>`
+    : `<span class="badge info">质心 —（空箱不检查）</span>`;
+  const fixedCount = (state.input.fixed && Object.keys(state.input.fixed).length) || 0;
+
+  return `
+  <article class="card box-card">
+    <div class="box-head">
+      <span class="box-title">箱 ${escapeHtml(box.id)}</span>
+      <span class="stat">内区 <b>${W}×${H}</b></span>
+      <span class="stat">禁放 <b>${(box.blocked || []).length}</b> 处</span>
+      <span class="stat">平衡区 x[${bal.x},${bal.x + bal.width}] y[${bal.y},${bal.y + bal.height}]</span>
+      ${weightBadge}
+      ${comBadge}
+      ${fixedCount ? `<span class="badge warn">已固定 ${fixedCount} 项</span>` : ''}
+    </div>
+    <div class="svg-scroll">
+      <svg class="box-svg" data-box="${escapeHtml(box.id)}" viewBox="0 0 ${W} ${H}"
+           width="${W * CELL}" height="${H * CELL}" role="img"
+           aria-label="箱 ${escapeHtml(box.id)} 俯视图">
+        <defs>
+          <pattern id="${gid}" patternUnits="userSpaceOnUse" width="0.6" height="0.6">
+            <rect width="0.6" height="0.6" fill="#e9eef5"/>
+            <path d="M-0.15,0.15 L0.15,-0.15 M0,0.6 L0.6,0 M0.45,0.75 L0.75,0.45"
+                  stroke="#c3cedd" stroke-width="0.07"/>
+          </pattern>
+        </defs>
+        <rect x="0" y="0" width="${W}" height="${H}" fill="#fbfdff" stroke="#94a3b8" stroke-width="0.09"/>
+        ${grid.join('')}
+        ${balanceXml}
+        ${blockedXml}
+        ${itemXml}
+        ${comXml}
+        <g data-ghost-group style="display:none;pointer-events:none">
+          <rect data-ghost x="0" y="0" width="1" height="1" rx="0.1"
+                fill="none" stroke="#111827" stroke-width="0.1" stroke-dasharray="0.3 0.2"/>
+          <text data-ghost-text x="0" y="0" text-anchor="middle" dominant-baseline="central"
+                font-size="0.34" fill="#111827" font-weight="700"
+                stroke="#ffffff" stroke-width="0.12" paint-order="stroke"></text>
+        </g>
+      </svg>
+    </div>
+    <div class="legend">
+      <span><i class="swatch" style="background:#16a34a22;border-color:#16a34a;border-style:dashed"></i>balance 平衡闭矩形（边界可取等）</span>
+      <span><i class="swatch" style="background:repeating-linear-gradient(45deg,#e9eef5 0 4px,#c3cedd 4px 6px)"></i>blocked 禁放（半开，接触不算重叠）</span>
+      <span><i class="swatch" style="background:#2563eb"></i>物件（虚线金框 = 已固定）</span>
+      <span><i class="swatch" style="background:#dc2626;border-radius:50%"></i>加权质心</span>
+    </div>
+  </article>`;
+}
+
+function shade(hex, amt) {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  if (!m) return hex;
+  const parts = [1, 2, 3].map((i) => Math.max(0, Math.min(255, parseInt(m[i], 16) + amt)));
+  return `rgb(${parts[0]},${parts[1]},${parts[2]})`;
+}
+
+/* ============ 渲染：物件面板 ============ */
+function renderItems() {
+  const col = $('#items-column');
+  col.innerHTML = state.input.items.map((item, ii) => {
+    const ci = state.view[item.id];
+    const fixedCi = (state.input.fixed || {})[item.id];
+    const isFixed = Object.prototype.hasOwnProperty.call(state.input.fixed || {}, item.id);
+    const color = PALETTE[ii % PALETTE.length];
+    const candButtons = item.candidates.map((c, k) => {
+      const r = rectOf(item, c);
+      const cls = ['cand-btn'];
+      if (k === ci) cls.push('selected');
+      if (isFixed && fixedCi === k) cls.push('is-fixed-cand');
+      return `
+        <button type="button" class="${cls.join(' ')}" data-action="view" data-item="${escapeHtml(item.id)}" data-ci="${k}"
+                title="选择该候选作为预览位姿（不会写入服务端，固定后才参与求解）">
+          <span class="ci">#${k}</span>
+          <span>箱 <b>${escapeHtml(c.boxId)}</b> · (${c.x}, ${c.y}) · 旋转 ${c.rotation}° · 占地 ${r.w}×${r.h}</span>
+          ${isFixed && fixedCi === k ? '<span class="lock">🔒 已固定</span>' : ''}
+        </button>`;
+    }).join('');
+    return `
+      <div class="item-card ${isFixed ? 'fixed' : ''}" data-item-card="${escapeHtml(item.id)}">
+        <div class="item-head">
+          <span class="color-dot" style="background:${color}"></span>
+          <span class="item-name">${escapeHtml(item.id)}</span>
+          <span class="item-meta">${item.width}×${item.height} · 重 ${fmt(item.weight)} · gap ${fmt(item.gap ?? 0)}${item.group ? ` · 组 ${escapeHtml(item.group)}` : ''}</span>
+        </div>
+        <div class="cand-list">${candButtons}</div>
+        <div class="item-actions">
+          ${isFixed
+            ? `<button type="button" data-action="unfix" data-item="${escapeHtml(item.id)}">取消固定（#${fixedCi}）</button>`
+            : `<button type="button" class="primary" data-action="fix" data-item="${escapeHtml(item.id)}">固定当前候选 #${ci}</button>`}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function render() {
+  renderErrors();
+  renderStatus();
+  $('#boxes-column').innerHTML = state.input.boxes.map(renderBox).join('');
+  renderItems();
+}
+
+/* ============ 交互：候选按钮 / 固定 / 排布 ============ */
+$('#items-column').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const itemId = btn.dataset.item;
+  const action = btn.dataset.action;
+  const item = state.input.items.find((it) => it.id === itemId);
+  if (!item) return;
+  try {
+    if (action === 'view') {
+      state.view[itemId] = Number(btn.dataset.ci);
+      render();
+    } else if (action === 'fix') {
+      const ci = state.view[itemId];
+      btn.disabled = true;
+      const data = await api('/api/fix', { itemId, candidateIndex: ci });
+      applyState(data);
+      toast(`已固定 ${itemId} → 候选 #${ci}，服务端已重新排布全部物件`);
+    } else if (action === 'unfix') {
+      btn.disabled = true;
+      const data = await api('/api/fix', { itemId, candidateIndex: null });
+      applyState(data);
+      toast(`已取消 ${itemId} 的固定，服务端已重新排布`);
+    }
+  } catch (err) {
+    toast('操作失败：' + err.message, 5000);
+    await loadState();
+  }
+});
+
+$('#btn-plan').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/plan');
+    applyState(data);
+    const n = (data.result.placements || []).length;
+    toast(data.result.errors.length
+      ? `排布未成功：${data.result.errors.length} 条原因，见页面红色面板`
+      : `排布完成：${n} 个物件全部放入，使用 ${data.result.boxesUsed} 个箱`);
+  } catch (err) {
+    toast('排布请求失败：' + err.message, 5000);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#btn-reset').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/reset');
+    applyState(data);
+    toast('已恢复 fixtures/packing.json 初始示例并重新求解');
+  } catch (err) {
+    toast('恢复失败：' + err.message, 5000);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#btn-reload').addEventListener('click', () => loadState().then(() => toast('已从服务端重载保存状态')));
+
+/* ============ 交互：拖动仅在已有候选间吸附切换 ============ */
+function svgPoint(svg, clientX, clientY) {
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+}
+
+function nearestCandidate(item, boxId, p) {
+  let best = null;
+  for (let k = 0; k < item.candidates.length; k++) {
+    const c = item.candidates[k];
+    if (c.boxId !== boxId) continue;
+    const r = rectOf(item, c);
+    const d2 = (r.cx - p.x) ** 2 + (r.cy - p.y) ** 2;
+    if (!best || d2 < best.d2) best = { ci: k, r, d2 };
+  }
+  return best;
+}
+
+$('#boxes-column').addEventListener('pointerdown', (e) => {
+  const target = e.target.closest('[data-item-rect]');
+  if (!target) return;
+  const svg = target.closest('svg.box-svg');
+  if (!svg) return;
+  const itemId = target.dataset.itemRect;
+  const item = state.input.items.find((it) => it.id === itemId);
+  if (!item) return;
+  const ghostGroup = $('[data-ghost-group]', svg);
+  const ghost = $('[data-ghost]', svg);
+  const ghostText = $('[data-ghost-text]', svg);
+  if (!ghostGroup || !ghost || !ghostText) return;
+  e.preventDefault();
+  ghostGroup.style.display = '';
+  state.drag = { itemId, boxId: svg.dataset.box, svg, ghost, ghostText, best: null };
+  window.addEventListener('pointermove', onDragMove);
+  window.addEventListener('pointerup', onDragUp, { once: true });
+  window.addEventListener('pointercancel', onDragCancel, { once: true });
+});
+
+function finishDrag(commit) {
+  window.removeEventListener('pointermove', onDragMove);
+  window.removeEventListener('pointercancel', onDragCancel);
+  const drag = state.drag;
+  state.drag = null;
+  if (!drag) return;
+  if (commit && drag.best && state.view[drag.itemId] !== drag.best.ci) {
+    state.view[drag.itemId] = drag.best.ci;
+    render();
+    toast(`已把 ${drag.itemId} 切换到已有候选 #${drag.best.ci}（箱 ${drag.boxId}）；点物件卡片「固定当前候选」保存并重新排布`);
+  } else {
+    render(); // 隐藏 ghost，恢复原样
+  }
+}
+
+function onDragMove(e) {
+  const drag = state.drag;
+  if (!drag) return;
+  const p = svgPoint(drag.svg, e.clientX, e.clientY);
+  if (!p) return;
+  const item = state.input.items.find((it) => it.id === drag.itemId);
+  const best = nearestCandidate(item, drag.boxId, p);
+  if (!best) return;
+  drag.best = best;
+  const g = drag.ghost;
+  g.setAttribute('x', best.r.x);
+  g.setAttribute('y', best.r.y);
+  g.setAttribute('width', best.r.w);
+  g.setAttribute('height', best.r.h);
+  const t = drag.ghostText;
+  t.setAttribute('x', best.r.cx);
+  t.setAttribute('y', best.r.cy);
+  t.textContent = `候选 #${best.ci}`;
+}
+
+function onDragUp() {
+  finishDrag(true);
+}
+
+function onDragCancel() {
+  finishDrag(false);
+}
+
+/* ============ 启动 ============ */
+loadState();
+</script>
+</body>
+</html>
