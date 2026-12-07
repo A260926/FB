@@ -66,7 +66,10 @@ services have been unpublished.
 
 #### `bonjour.destroy()`
 
-Destroy the mdns instance. Closes the udp socket.
+Destroy the mdns instance. Closes the udp socket and terminates all
+browsers created by this instance (including paused ones). Calling
+`destroy()` more than once is safe; `find()` and `findOne()` throw if
+called afterwards.
 
 ### Browser
 
@@ -84,6 +87,9 @@ Options (all optional):
 - `txt` (object) - passed into [dns-txt
   module](https://github.com/watson/dns-txt) contructor. Set to `{
   binary: true }` if you want to keep the TXT records in binary
+- `signal` (`AbortSignal`, optional) - cancels the subscription when the
+  signal is aborted, e.g. from an `AbortController`. See
+  [Cancelling a browser](#cancelling-a-browser).
 
 #### `var browser = bonjour.findOne(options[, callback])`
 
@@ -92,7 +98,11 @@ matching the `options`. If no `callback` is given, it's expected that
 you listen for the `up` event. The returned `browser` will automatically
 stop it self after the first matching service.
 
-Options are the same as given in the `browser.find` function.
+Options are the same as given in the `browser.find` function, including
+the optional `signal`. Once the first service is delivered, `findOne`
+completes and releases its `abort` listener; aborting the signal
+afterwards has no effect on the finished `findOne` or on any other
+subscription.
 
 #### `Event: up`
 
@@ -112,11 +122,58 @@ Start looking for matching services.
 
 #### `browser.stop()`
 
-Stop looking for matching services.
+Pause looking for matching services. The response listener is removed
+from the shared mdns socket, but the browser keeps its `services` cache
+and deduplication state, and `start()` can resume the subscription
+later. Responses arriving while stopped are ignored. This is a
+temporary pause, not a cancellation.
 
 #### `browser.update()`
 
 Broadcast the query again.
+
+#### Cancelling a browser
+
+Pass an [`AbortSignal`](https://nodejs.org/api/globals.html#class-abortsignal)
+as `options.signal` to `find` or `findOne` to tie the subscription to
+a lifecycle, for example when a device-selection page is closed:
+
+```js
+var controller = new AbortController()
+var browser = bonjour.find({ type: 'http', signal: controller.signal }, function (service) {
+  console.log('Found:', service.name)
+})
+
+// When the page closes:
+controller.abort()
+```
+
+Cancellation is terminal and differs from `browser.stop()`:
+
+- The browser removes its `response` listener from the shared mdns
+  instance and removes its `abort` listener from the signal.
+- The already delivered `browser.services` snapshot is kept; no
+  `down` events are synthesized for the services still in the list.
+- After abort, calling `browser.start()` or `browser.update()` neither
+  sends queries nor emits events.
+- A signal that is already aborted when `find`/`findOne` is called
+  returns a terminated browser: it never queries, never registers a
+  response listener and never invokes the `up` callback.
+- If a response packet is being processed when abort happens (for
+  example an `up` or `down` listener calls `abort()`), the event
+  currently being dispatched finishes in EventEmitter listener order,
+  but the remaining records of that packet are no longer added to the
+  cache or turned into events. This applies to both typed and wildcard
+  searches.
+
+Multiple browsers created by the same `Bonjour` instance are
+independent: aborting one signal only cancels the subscriptions bound
+to that signal. The same signal can be shared to cancel several
+subscriptions at once. `bonjour.destroy()` terminates every browser the
+instance created, including browsers that were paused with `stop()`,
+and destroying the instance more than once is safe. Calling
+`bonjour.find()` or `bonjour.findOne()` after `destroy()` throws an
+error.
 
 ### Service
 
