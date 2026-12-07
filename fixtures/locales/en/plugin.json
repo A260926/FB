@@ -1,0 +1,4 @@
+{
+  "files_one": "{{count}} plugin file",
+  "files_other": "{{count}} plugin files"
+}

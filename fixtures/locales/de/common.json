@@ -1,0 +1,4 @@
+{
+  "shared_one": "{{count}} gemeinsamer Eintrag",
+  "shared_other": "{{count}} gemeinsame Einträge"
+}

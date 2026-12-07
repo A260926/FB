@@ -1,0 +1,4 @@
+{
+  "files_one": "{{count}} Datei",
+  "files_other": "{{count}} Dateien"
+}

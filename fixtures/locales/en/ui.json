@@ -1,0 +1,6 @@
+{
+  "files_one": "{{count}} file",
+  "files_other": "{{count}} files",
+  "title": "Workspace",
+  "summary": "Summary: $t(plugin:files, {\"count\": {{n}}})"
+}

@@ -1,0 +1,4 @@
+{
+  "shared_one": "{{count}} shared item",
+  "shared_other": "{{count}} shared items"
+}
