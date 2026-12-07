@@ -66,16 +66,39 @@ function Form(options) {
   self.uploadDir = opts.uploadDir || os.tmpdir()
   self.encoding = opts.encoding || 'utf8'
 
+  if (opts.fileAdmission !== undefined && opts.fileAdmission !== null) {
+    if (typeof opts.fileAdmission !== 'object') {
+      throw new TypeError('fileAdmission must be an object')
+    }
+    if (typeof opts.fileAdmission.decide !== 'function') {
+      throw new TypeError('fileAdmission.decide must be a function')
+    }
+    if (!Number.isInteger(opts.fileAdmission.prefixBytes) ||
+      opts.fileAdmission.prefixBytes < 1 ||
+      opts.fileAdmission.prefixBytes > 65536) {
+      throw new TypeError('fileAdmission.prefixBytes must be an integer between 1 and 65536')
+    }
+    self.fileAdmission = {
+      prefixBytes: opts.fileAdmission.prefixBytes,
+      decide: opts.fileAdmission.decide
+    }
+  } else {
+    self.fileAdmission = null
+  }
+
   self.bytesReceived = 0;
   self.bytesExpected = null;
 
   self.openedFiles = [];
+  self.pendingAdmissions = [];
   self.totalFieldSize = 0;
   self.totalFieldCount = 0;
   self.totalFileSize = 0;
   self.flushing = 0;
 
   self.backpressure = false;
+  self.admissionWait = false;
+  self.currentAdmission = null;
   self.writeCbs = [];
 
   self.emitQueue = [];
@@ -157,6 +180,8 @@ Form.prototype.parse = function(req, cb) {
   self.handleError = handleError;
   self.bytesExpected = getBytesExpected(req.headers);
 
+  self.admissionSeq = 0;
+
   req.on('end', onReqEnd);
   req.on('error', function(err) {
     waitend = false;
@@ -211,6 +236,10 @@ Form.prototype.parse = function(req, cb) {
 
   function onReqEnd() {
     waitend = false;
+    // No more input is coming: release writes held by a still-pending admission
+    // so the writable can reach 'finish' (and surface truncation) instead of
+    // stalling. Pending decisions are still aborted if the body was incomplete.
+    flushWriteCbs(self);
   }
 
   function handleError(err) {
@@ -222,6 +251,10 @@ Form.prototype.parse = function(req, cb) {
       if (self.destStream) {
         errorEventQueue(self, self.destStream, err);
       }
+      abortAdmissions(self);
+      // Release writes held by a pending admission so the writable can unwind
+      // to its finish handler instead of stalling forever.
+      flushWriteCbs(self);
     }
 
     cleanupOpenFiles(self);
@@ -449,7 +482,7 @@ Form.prototype._write = function(buffer, encoding, cb) {
   self.bytesReceived += buffer.length;
   self.emit('progress', self.bytesReceived, self.bytesExpected);
 
-  if (self.backpressure) {
+  if (self.backpressure || self.admissionWait) {
     self.writeCbs.push(cb);
   } else {
     cb();
@@ -499,20 +532,90 @@ Form.prototype.onParseHeaderEnd = function() {
 }
 
 Form.prototype.onParsePartData = function(b) {
-  if (this.partTransferEncoding === 'base64') {
+  var self = this;
+  if (self.partTransferEncoding === 'base64') {
     // Count base64 characters, not whitespace, and retain incomplete groups.
-    var data = this.partRemainder + b.toString('binary').replace(/[\t\n\v\f\r ]/g, '');
+    var data = self.partRemainder + b.toString('binary').replace(/[\t\n\v\f\r ]/g, '');
     var length = data.length - (data.length % 4);
-    this.partRemainder = data.slice(length);
+    self.partRemainder = data.slice(length);
     if (length > 0) {
-      this.backpressure = ! this.destStream.write(data.slice(0, length), this.partTransferEncoding);
+      writePartData(self, Buffer.from(data.slice(0, length), 'base64'));
     }
   } else {
-    this.backpressure = ! this.destStream.write(b);
+    writePartData(self, b);
   }
 }
 
+function writePartData(self, b) {
+  if (self.error) return;
+
+  var admission = self.currentAdmission;
+  if (!admission) {
+    self.backpressure = ! self.destStream.write(b);
+    return;
+  }
+
+  // Every decoded byte of every file counts towards maxFilesSize, including
+  // bytes belonging to files that will eventually be rejected.
+  admission.bytes += b.length;
+  self.totalFileSize += b.length;
+  if (self.totalFileSize > self.maxFilesSize) {
+    self.handleError(createError(413, 'maximum file length exceeded', { code: 'ETOOBIG' }));
+    return;
+  }
+
+  if (!admission.settled) {
+    // Keep an independent copy of everything that arrives before the decision:
+    // the prefix handed to the auditor is a separate allocation, and these
+    // chunks are replayed verbatim if the file is accepted. The request is
+    // paused while the decision is pending, so this stays small. This also
+    // covers slices that follow the prefix inside the same parser chunk while
+    // an asynchronous decision is still in flight.
+    admission.buffered.push(b.slice());
+    admission.prefixLen = Math.min(self.fileAdmission.prefixBytes,
+      admission.prefixLen + b.length);
+
+    if (!admission.decided && admission.prefixLen >= self.fileAdmission.prefixBytes) {
+      startAdmission(self, admission);
+    }
+    return;
+  }
+
+  if (!admission.accepted) {
+    // Rejected parts are drained (so later fields and files keep parsing) but
+    // their content never reaches disk and no file event is emitted.
+    return;
+  }
+
+  self.backpressure = ! self.destStream.write(b);
+}
+
 Form.prototype.onParsePartEnd = function() {
+  var self = this;
+  var admission = self.currentAdmission;
+  if (admission) {
+    if (self.partRemainder) {
+      // Preserve the upstream behavior for a trailing, incomplete base64 group.
+      var tail = Buffer.from(self.partRemainder, 'base64');
+      self.partRemainder = '';
+      if (tail.length > 0) {
+        writePartData(self, tail);
+        if (self.error) return;
+      }
+    }
+    if (!admission.decided) {
+      // Short or empty file: decide once the whole decoded body is known.
+      startAdmission(self, admission);
+      if (self.error) return;
+    }
+    admission.ended = true;
+    if (admission.settled) {
+      finishAdmissionPart(self, admission);
+    }
+    // Otherwise settleAdmission finishes the part once the decision arrives.
+    return;
+  }
+
   if (this.destStream) {
     flushWriteCbs(this);
     var s = this.destStream;
@@ -523,6 +626,210 @@ Form.prototype.onParsePartEnd = function() {
     });
   }
   clearPartVars(this);
+}
+
+function finishAdmissionPart(self, admission) {
+  flushWriteCbs(self);
+
+  if (admission.accepted) {
+    if (admission.pipeReady) {
+      var fileStream = admission.fileStream;
+      process.nextTick(function() {
+        fileStream.end();
+      });
+    }
+    // If the file has not opened yet, openAdmittedFile ends the stream once
+    // the pipe is attached.
+    clearPartVars(self);
+    return;
+  }
+
+  clearPartVars(self);
+  admission.emitAndReleaseHold(function() {
+    self.emit('fileSkipped', admission.name, {
+      fieldName: admission.name,
+      originalFilename: admission.filename,
+      headers: cloneHeaders(admission.headers)
+    });
+  });
+  endFlush(self);
+}
+
+function startAdmission(self, admission) {
+  admission.decided = true;
+  self.pendingAdmissions.push(admission);
+  self.admissionWait = true;
+
+  var info = {
+    fieldName: admission.name,
+    originalFilename: admission.filename,
+    headers: cloneHeaders(admission.headers)
+  };
+  // Independent allocation: the auditor cannot mutate the buffered body or
+  // the part's real metadata by changing this buffer or info. Buffer.concat
+  // may alias a single chunk and slice() is a view, so force a copy.
+  var prefix = Buffer.from(Buffer.concat(admission.buffered)
+    .subarray(0, admission.prefixLen));
+
+  var result;
+  try {
+    result = self.fileAdmission.decide(info, prefix, admission.signal);
+  } catch (err) {
+    self.handleError(err);
+    return;
+  }
+
+  if (result && typeof result.then === 'function') {
+    result.then(function(decision) {
+      settleAdmission(self, admission, decision, null);
+    }, function(err) {
+      settleAdmission(self, admission, null, err || new Error('fileAdmission.decide rejected'));
+    });
+  } else {
+    settleAdmission(self, admission, result, null);
+  }
+}
+
+function settleAdmission(self, admission, decision, err) {
+  var idx = self.pendingAdmissions.indexOf(admission);
+  if (idx !== -1) {
+    self.pendingAdmissions.splice(idx, 1);
+  }
+
+  if (self.error) {
+    // The request already failed (abort, parse error or another admission).
+    // A late decision must never create a file or emit file/fileSkipped.
+    return;
+  }
+
+  if (err) {
+    self.handleError(err);
+    return;
+  }
+  if (decision !== true && decision !== false) {
+    self.handleError(new TypeError('fileAdmission.decide must return or resolve to a boolean'));
+    return;
+  }
+
+  admission.accepted = decision;
+  admission.settled = true;
+  if (decision) {
+    openAdmittedFile(self, admission);
+  }
+
+  if (admission.ended) {
+    finishAdmissionPart(self, admission);
+  } else {
+    // Resume the producer; rejected parts keep draining, accepted parts keep
+    // streaming into the file that was just opened.
+    flushWriteCbs(self);
+  }
+}
+
+function handleAdmissionFile(self, fileStream) {
+  if (self.error) return;
+
+  var controller = new AbortController();
+  var admission = {
+    seq: ++self.admissionSeq,
+    name: fileStream.name,
+    filename: fileStream.filename,
+    headers: cloneHeaders(fileStream.headers),
+    signal: controller.signal,
+    buffered: [],
+    prefixLen: 0,
+    decided: false,
+    settled: false,
+    accepted: false,
+    ended: false,
+    pipeReady: false,
+    bytes: 0,
+    internalFile: null
+  };
+  admission.controller = controller;
+  admission.fileStream = fileStream;
+  self.currentAdmission = admission;
+
+  beginFlush(self); // covers the decision wait, draining and the final write
+  admission.emitAndReleaseHold = holdEmitQueue(self, fileStream);
+  fileStream.on('drain', function() {
+    flushWriteCbs(self);
+  });
+  fileStream.on('error', function(err) {
+    self.handleError(err);
+  });
+}
+
+function openAdmittedFile(self, admission) {
+  var fileStream = admission.fileStream;
+  if (self.error) return;
+
+  var publicFile = {
+    fieldName: fileStream.name,
+    originalFilename: fileStream.filename,
+    path: uploadPath(self.uploadDir, fileStream.filename),
+    headers: fileStream.headers,
+    size: 0
+  };
+  var internalFile = {
+    publicFile: publicFile,
+    ls: null,
+    ws: fs.createWriteStream(publicFile.path, { flags: 'wx' })
+  };
+  admission.internalFile = internalFile;
+  self.openedFiles.push(internalFile);
+
+  fileStream.on('error', function(err) {
+    self.handleError(err);
+  });
+  internalFile.ws.on('error', function(err) {
+    self.handleError(err);
+  });
+
+  // Replay the buffered prefix (and any data that arrived in the same chunk)
+  // before the producer is resumed, so it always precedes later writes. These
+  // are independent copies; mutating the prefix handed to the auditor cannot
+  // change what lands on disk.
+  for (var i = 0; i < admission.buffered.length; i++) {
+    fileStream.push(admission.buffered[i]);
+  }
+  admission.buffered = [];
+
+  internalFile.ws.on('open', function() {
+    // totalFileSize already accounts for every decoded byte (prefix included),
+    // so the stream can be piped straight through without a LimitStream.
+    admission.pipeReady = true;
+    fileStream.pipe(internalFile.ws);
+    if (admission.ended) {
+      process.nextTick(function() {
+        fileStream.end();
+      });
+    }
+
+    internalFile.ws.on('close', function() {
+      if (self.error) return;
+      publicFile.size = admission.bytes;
+      admission.emitAndReleaseHold(function() {
+        self.emit('file', fileStream.name, publicFile);
+      });
+      endFlush(self);
+    });
+  });
+}
+
+function abortAdmissions(self) {
+  self.pendingAdmissions.forEach(function(admission) {
+    admission.controller.abort();
+  });
+  self.pendingAdmissions = [];
+}
+
+function cloneHeaders(headers) {
+  var copy = {};
+  Object.keys(headers).forEach(function(name) {
+    copy[name] = headers[name];
+  });
+  return copy;
 }
 
 Form.prototype.onParseHeadersEnd = function(offset) {
@@ -561,7 +868,11 @@ Form.prototype.onParseHeadersEnd = function(offset) {
   if (self.destStream.filename == null && self.autoFields) {
     handleField(self, self.destStream);
   } else if (self.destStream.filename != null && self.autoFiles) {
-    handleFile(self, self.destStream);
+    if (self.fileAdmission) {
+      handleAdmissionFile(self, self.destStream);
+    } else {
+      handleFile(self, self.destStream);
+    }
   } else {
     handlePart(self, self.destStream);
   }
@@ -599,6 +910,7 @@ function flushWriteCbs(self) {
   });
   self.writeCbs = [];
   self.backpressure = false;
+  self.admissionWait = false;
 }
 
 function getBytesExpected(headers) {
@@ -822,6 +1134,7 @@ function clearPartVars(self) {
   self.partTransferEncoding = 'binary';
   self.partRemainder = '';
   self.destStream = null;
+  self.currentAdmission = null;
 
   self.headerFieldDecoder = new StringDecoder(self.encoding);
   self.headerField = ''
