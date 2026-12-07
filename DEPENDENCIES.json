@@ -1,0 +1,43 @@
+{
+  "modules": [
+    {
+      "module": "github.com/emersion/go-message",
+      "version": "v0.15.0",
+      "go_module_zip_sum": "h1:urgKGqt2JAc9NFJcgncQcohHdiYb803YTH9OQwHBHIY=",
+      "license_files": [
+        "vendor/github.com/emersion/go-message/LICENSE"
+      ],
+      "file_count": 23
+    },
+    {
+      "module": "github.com/emersion/go-sasl",
+      "version": "v0.0.0-20200509203442-7bfe0ed36a21",
+      "go_module_zip_sum": "h1:OJyUGMJTzHTd1XQp98QTaHernxMYzRaOasRir9hUlFQ=",
+      "license_files": [
+        "vendor/github.com/emersion/go-sasl/LICENSE"
+      ],
+      "file_count": 11
+    },
+    {
+      "module": "github.com/emersion/go-textwrapper",
+      "version": "v0.0.0-20200911093747-65d896831594",
+      "go_module_zip_sum": "h1:IbFBtwoTQyw0fIM5xv1HF+Y+3ZijDR839WMulgxCcUY=",
+      "license_files": [
+        "vendor/github.com/emersion/go-textwrapper/LICENSE"
+      ],
+      "file_count": 5
+    },
+    {
+      "module": "golang.org/x/text",
+      "version": "v0.3.7",
+      "go_module_zip_sum": "h1:olpwvP2KacW1ZWvsR7uQhoyTYvKAupfQrRGBFM352Gk=",
+      "license_files": [
+        "vendor/golang.org/x/text/LICENSE",
+        "vendor/golang.org/x/text/PATENTS",
+        "vendor/golang.org/x/text/AUTHORS"
+      ],
+      "file_count": 8
+    }
+  ],
+  "origin": "Third-party upstream source, copied by go mod vendor without changes; not authored here. The parent go-imap repository remains the source identity of its own files."
+}

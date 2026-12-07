@@ -1,0 +1,15 @@
+{
+  "upstream": {
+    "repo": "https://github.com/emersion/go-imap",
+    "commit": "4bf026be1126813155f9f92ed8fe169e72d2cab5",
+    "license": "MIT",
+    "kind": "unchanged upstream source snapshot, not original authorship"
+  },
+  "third_party_modules": "DEPENDENCIES.json",
+  "specification": {
+    "path": "specs/rfc7162.txt",
+    "url": "https://www.rfc-editor.org/rfc/rfc7162.txt",
+    "sha256": "7a393f4e9fc75e972cfcc4a921d51f1a0f4a186d15ef91577a14c939d010c3f6",
+    "notice": "RFC copyright and license notices retained in the document."
+  }
+}
