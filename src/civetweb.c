@@ -2333,12 +2333,23 @@ typedef int volatile stop_flag_t;
 #define LOCK_DURATION_S 60
 #endif
 
+/* Default/maximum lease duration, in seconds. "Timeout: Infinite" and overly
+ * large values are clamped to LOCK_DURATION_S. */
+#define DAV_LOCK_DEFAULT_TIMEOUT_NS                                            \
+	((uint64_t)(LOCK_DURATION_S) * (uint64_t)1000000000)
+
+/* WebDAV lock depths */
+#define DAV_DEPTH_ZERO 0
+#define DAV_DEPTH_INFINITY (-1)
+
 
 struct twebdav_lock {
-	uint64_t locktime;
-	char token[33];
-	char path[UTF8_PATH_MAX * 2];
-	char user[UTF8_PATH_MAX * 2];
+	uint64_t locktime;    /* Time the lock was created or last refreshed (ns) */
+	uint64_t timeout_ns;  /* Lease duration in ns */
+	int depth;            /* DAV_DEPTH_ZERO or DAV_DEPTH_INFINITY */
+	char token[64];       /* Lock token (without angle brackets) */
+	char path[UTF8_PATH_MAX * 2]; /* Canonical resource path (no trailing /) */
+	char user[UTF8_PATH_MAX * 2]; /* Authenticated user that owns the lock */
 };
 
 
@@ -2404,7 +2415,11 @@ struct mg_context {
 	struct mg_memory_stat ctx_memory;
 #endif
 
-	/* WebDAV lock structures */
+	/* WebDAV lock structures. The dav_lock_mutex protects the whole array;
+	 * it is also held while a write operation checks the locks and performs
+	 * the filesystem modification, so that a conflicting lock can never be
+	 * created between the check and the modification. */
+	pthread_mutex_t dav_lock_mutex;
 	struct twebdav_lock webdav_lock[NUM_WEBDAV_LOCKS];
 
 	/* Operating system related */
@@ -11911,6 +11926,1083 @@ done:
 
 
 #if !defined(NO_FILES)
+/* ========================================================================
+ * WebDAV locking
+ * ======================================================================== */
+
+#define DAV_IF_MAX_LISTS 16
+#define DAV_IF_MAX_COND 16
+#define DAV_TOKEN_MAX 80
+#define DAV_LOCK_BODY_MAX 4096
+#define DAV_MAX_REQUIRED 24
+
+struct dav_if_cond {
+	char token[DAV_TOKEN_MAX];
+	int negate;
+};
+
+struct dav_if_list {
+	char resource[UTF8_PATH_MAX * 2];
+	int num_cond;
+	struct dav_if_cond cond[DAV_IF_MAX_COND];
+};
+
+struct dav_if_header {
+	int num_lists;
+	struct dav_if_list list[DAV_IF_MAX_LISTS];
+};
+
+struct dav_required_lock {
+	int lock_index;
+	char related[UTF8_PATH_MAX * 2];
+};
+
+
+static void
+dav_lock_table_lock(struct mg_context *ctx)
+{
+	(void)pthread_mutex_lock(&ctx->dav_lock_mutex);
+}
+
+
+static void
+dav_lock_table_unlock(struct mg_context *ctx)
+{
+	(void)pthread_mutex_unlock(&ctx->dav_lock_mutex);
+}
+
+
+/* Convert an URI (relative path or absolute URL) into a canonical resource
+ * path: percent decoded, without query or fragment, without trailing
+ * slashes (except for the root "/"). */
+static int
+dav_uri_to_path(const char *uri, char *out, size_t outlen)
+{
+	static const char hex[] = "0123456789abcdef";
+	char work[UTF8_PATH_MAX * 2];
+	char decoded[UTF8_PATH_MAX * 2];
+	const char *p;
+	size_t len;
+
+	if ((uri == NULL) || (uri[0] == 0) || (out == NULL) || (outlen < 2)) {
+		return 0;
+	}
+
+	p = uri;
+	if (p[0] != '/') {
+		size_t scheme_len = strcspn(p, ":/?#");
+		if ((p[scheme_len] != ':') || (p[scheme_len + 1] != '/')
+		    || (p[scheme_len + 2] != '/')) {
+			return 0;
+		}
+		p = strchr(p + scheme_len + 3, '/');
+		if (p == NULL) {
+			mg_strlcpy(out, "/", outlen);
+			return 1;
+		}
+	}
+
+	len = strcspn(p, "?#");
+	if (len >= sizeof(work)) {
+		return 0;
+	}
+	memcpy(work, p, len);
+	work[len] = 0;
+
+	if (mg_url_decode(work, (int)len, decoded, (int)sizeof(decoded), 0) < 0) {
+		return 0;
+	}
+	remove_dot_segments(decoded);
+
+	len = strlen(decoded);
+	while ((len > 1) && (decoded[len - 1] == '/')) {
+		decoded[--len] = 0;
+	}
+	if (len == 0) {
+		decoded[len++] = '/';
+		decoded[len] = 0;
+	}
+
+	/* Normalize percent-encoding: decoding an unreserved character
+	 * (ALPHA / DIGIT / "-" / "." / "_" / "~") yields the same resource.
+	 * Converting them to their literal form makes e.g. "%41" and "A" the
+	 * same resource. Re-encode everything else so the stored form is
+	 * stable. */
+	{
+		size_t oi = 0;
+		size_t ii;
+		for (ii = 0; ii < len; ii++) {
+			unsigned char c = (unsigned char)decoded[ii];
+			if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+			    || (c >= '0' && c <= '9') || (c == '-') || (c == '.')
+			    || (c == '_') || (c == '~') || (c == '/')) {
+				if (oi + 1 >= outlen) {
+					return 0;
+				}
+				out[oi++] = (char)c;
+			} else {
+				if (oi + 3 >= outlen) {
+					return 0;
+				}
+				out[oi++] = '%';
+				out[oi++] = (char)toupper((unsigned char)hex[c >> 4]);
+				out[oi++] = (char)toupper((unsigned char)hex[c & 0x0f]);
+			}
+		}
+		out[oi] = 0;
+	}
+	return 1;
+}
+
+
+static int get_uri_type(const char *uri);
+static const char *get_rel_url_at_current_server(const char *uri,
+                                                 const struct mg_connection *conn);
+
+
+/* Translate an If header URI reference into a canonical resource path.
+ * Relative references and absolute references to this server are accepted;
+ * references to any other server are rejected (unsupported). */
+static int
+dav_tag_to_path(const struct mg_connection *conn,
+                const char *tag,
+                char *out,
+                size_t outlen)
+{
+	if (tag[0] == '/') {
+		return dav_uri_to_path(tag, out, outlen);
+	}
+	{
+		int t = get_uri_type(tag);
+		if (((t == 3) || (t == 4))
+		    && (get_rel_url_at_current_server(tag, conn) != NULL)) {
+			return dav_uri_to_path(tag, out, outlen);
+		}
+	}
+	return 0;
+}
+
+
+/* Compute the parent collection path of a canonical resource path. */
+static void
+dav_parent_path(const char *path, char *out, size_t outlen)
+{
+	const char *slash;
+
+	if ((path == NULL) || (out == NULL) || (outlen == 0)) {
+		return;
+	}
+	if (strcmp(path, "/") == 0) {
+		mg_strlcpy(out, "/", outlen);
+		return;
+	}
+	slash = strrchr(path, '/');
+	if ((slash == NULL) || (slash == path)) {
+		mg_strlcpy(out, "/", outlen);
+		return;
+	}
+	mg_strlcpy(out, path, (size_t)(slash - path) + 1);
+}
+
+
+/* Check whether child is equal to or a descendant of parent. */
+static int
+dav_path_under(const char *child, const char *parent)
+{
+	size_t plen;
+
+	if ((child == NULL) || (parent == NULL)) {
+		return 0;
+	}
+	if (strcmp(parent, "/") == 0) {
+		return (child[0] == '/');
+	}
+	plen = strlen(parent);
+	if (strncmp(child, parent, plen) != 0) {
+		return 0;
+	}
+	return (child[plen] == '/') || (child[plen] == 0);
+}
+
+
+static int
+dav_lock_active(const struct twebdav_lock *lock, uint64_t now)
+{
+	if (lock->path[0] == 0) {
+		return 0;
+	}
+	return now <= (lock->locktime + lock->timeout_ns);
+}
+
+
+/* Does this lock cover the given resource path? */
+static int
+dav_lock_covers(const struct twebdav_lock *lock, const char *resource)
+{
+	if (lock->path[0] == 0) {
+		return 0;
+	}
+	if (strcmp(lock->path, resource) == 0) {
+		return 1;
+	}
+	if (lock->depth == DAV_DEPTH_INFINITY) {
+		return dav_path_under(resource, lock->path);
+	}
+	return 0;
+}
+
+
+/* Clear all expired locks. Caller must hold the lock table mutex. */
+static void
+dav_purge_expired_locks(struct mg_context *ctx, uint64_t now)
+{
+	int i;
+	struct twebdav_lock *locks = ctx->webdav_lock;
+
+	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+		if ((locks[i].path[0] != 0) && !dav_lock_active(&locks[i], now)) {
+			locks[i].path[0] = 0;
+		}
+	}
+}
+
+
+static uint64_t
+dav_now(void)
+{
+	return mg_get_current_time_ns();
+}
+
+
+/* Parse the Depth header of a LOCK request.
+ * Missing Depth defaults to infinity. */
+static int
+dav_parse_lock_depth(const struct mg_connection *conn, int *depth)
+{
+	const char *h = mg_get_header(conn, "Depth");
+
+	if ((h == NULL) || (h[0] == 0)) {
+		*depth = DAV_DEPTH_INFINITY;
+		return 1;
+	}
+	while (isspace((unsigned char)*h)) {
+		h++;
+	}
+	if ((h[0] == '0') && ((h[1] == 0) || isspace((unsigned char)h[1]))) {
+		*depth = DAV_DEPTH_ZERO;
+		return 1;
+	}
+	if (mg_strncasecmp(h, "infinity", 8) == 0) {
+		h += 8;
+		while (isspace((unsigned char)*h)) {
+			h++;
+		}
+		if (*h == 0) {
+			*depth = DAV_DEPTH_INFINITY;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+
+/* Parse the Timeout header of a LOCK request.
+ * Missing values use the default lease. "Infinite" and too large values
+ * are clamped to the default maximum lease. */
+static uint64_t
+dav_parse_lock_timeout(const struct mg_connection *conn, int *bad)
+{
+	const char *h = mg_get_header(conn, "Timeout");
+	uint64_t def = DAV_LOCK_DEFAULT_TIMEOUT_NS;
+	uint64_t chosen = def;
+
+	*bad = 0;
+	while ((h != NULL) && (*h != 0)) {
+		const char *end;
+		while (isspace((unsigned char)*h) || (*h == ',')) {
+			h++;
+		}
+		if (*h == 0) {
+			break;
+		}
+		if ((mg_strncasecmp(h, "Second-", 7) == 0)
+		    || (mg_strncasecmp(h, "Infinite", 8) == 0)) {
+			unsigned long long secs = (unsigned long long)LOCK_DURATION_S;
+			if (mg_strncasecmp(h, "Second-", 7) == 0) {
+				const char *q = h + 7;
+				if (!isdigit((unsigned char)*q)) {
+					*bad = 1;
+					return def;
+				}
+				secs = strtoull(q, (char **)&end, 10);
+				if ((end == q)
+				    || !((*end == 0) || (*end == ',')
+				         || isspace((unsigned char)*end))) {
+					*bad = 1;
+					return def;
+				}
+				/* Infinite or overly large values are clamped to the
+				 * default maximum lease. */
+				if (secs > (unsigned long long)LOCK_DURATION_S) {
+					secs = (unsigned long long)LOCK_DURATION_S;
+				}
+				if (secs == 0) {
+					secs = 1;
+				}
+			}
+			/* The first valid option wins. */
+			chosen = (uint64_t)secs * (uint64_t)1000000000;
+			return chosen;
+		}
+		/* Unknown option: skip to the next comma separated value. */
+		h = strchr(h, ',');
+		if (h == NULL) {
+			break;
+		}
+	}
+	return chosen;
+}
+
+
+/* Read a request body into buf. Returns body length, or -1 on error/too
+ * large. An empty body is reported as 0. */
+static int
+dav_read_body(struct mg_connection *conn, char *buf, size_t buflen)
+{
+	size_t used = 0;
+	int n;
+	int too_large = 0;
+
+	if ((conn->content_len == 0) && (conn->is_chunked == 0)) {
+		return 0;
+	}
+	for (;;) {
+		if (too_large || (used >= buflen - 1)) {
+			/* Body exceeds the buffer: mark it and drain the rest so
+			 * the connection stays in a sane state. */
+			too_large = 1;
+			n = mg_read(conn, buf, buflen - 1);
+		} else {
+			n = mg_read(conn, buf + used, buflen - 1 - used);
+			if (n > 0) {
+				used += (size_t)n;
+			}
+		}
+		if (n == 0) {
+			break;
+		}
+		if (n < 0) {
+			return -1;
+		}
+	}
+	if (too_large) {
+		return -1;
+	}
+	buf[used] = 0;
+	return (int)used;
+}
+
+
+/* Parse a WebDAV If header. Returns 1 on success, 0 on malformed syntax,
+ * -1 if an unsupported condition (entity tag) was used. */
+static int
+dav_if_parse_token(const char **pp, char *out, size_t outlen)
+{
+	const char *p = *pp;
+	size_t n = 0;
+
+	if (*p != '<') {
+		return 0;
+	}
+	p++;
+	while (*p != 0) {
+		if (*p == '>') {
+			break;
+		}
+		if ((*p == ' ') || (*p == '\t') || (*p == '\r') || (*p == '\n')) {
+			/* URI references must not contain whitespace. */
+			return 0;
+		}
+		if (n + 1 < outlen) {
+			out[n++] = *p;
+		} else {
+			return 0;
+		}
+		p++;
+	}
+	if (*p != '>') {
+		return 0;
+	}
+	p++;
+	if (n == 0) {
+		return 0;
+	}
+	out[n] = 0;
+	*pp = p;
+	return 1;
+}
+
+
+/* Parse one parenthesized list. Returns 1 ok, 0 malformed, -1 unsupported */
+static int
+dav_if_parse_list(const char **pp, struct dav_if_list *list)
+{
+	const char *p = *pp;
+
+	list->num_cond = 0;
+	if (*p != '(') {
+		return 0;
+	}
+	p++;
+	for (;;) {
+		int negate = 0;
+		while (isspace((unsigned char)*p)) {
+			p++;
+		}
+		if (*p == ')') {
+			p++;
+			break;
+		}
+		if (*p == 0) {
+			return 0;
+		}
+		if (mg_strncasecmp(p, "Not", 3) == 0) {
+			const char *q = p + 3;
+			while (isspace((unsigned char)*q)) {
+				q++;
+			}
+			if ((*q == '<') || (*q == '[')) {
+				negate = 1;
+				p = q;
+			}
+		}
+		while (isspace((unsigned char)*p)) {
+			p++;
+		}
+		if (*p == '<') {
+			if (list->num_cond >= DAV_IF_MAX_COND) {
+				return 0;
+			}
+			if (!dav_if_parse_token(&p,
+			                        list->cond[list->num_cond].token,
+			                        sizeof(list->cond[0].token))) {
+				return 0;
+			}
+			list->cond[list->num_cond].negate = negate;
+			list->num_cond++;
+		} else if (*p == '[') {
+			/* Entity tags are not supported. */
+			return -1;
+		} else {
+			return 0;
+		}
+	}
+	if (list->num_cond == 0) {
+		/* An empty condition list is meaningless / malformed here. */
+		return 0;
+	}
+	*pp = p;
+	return 1;
+}
+
+
+static int
+dav_if_parse(const struct mg_connection *conn,
+             const char *hdr,
+             const char *request_resource,
+             struct dav_if_header *out)
+{
+	const char *p = hdr;
+
+	memset(out, 0, sizeof(*out));
+	if (hdr == NULL) {
+		return 1;
+	}
+
+	for (;;) {
+		while (isspace((unsigned char)*p)) {
+			p++;
+		}
+		if (*p == 0) {
+			return 1;
+		}
+
+		if (*p == '<') {
+			char tag[UTF8_PATH_MAX * 2];
+			char resource[UTF8_PATH_MAX * 2];
+			if (!dav_if_parse_token(&p, tag, sizeof(tag))) {
+				return 0;
+			}
+			if (!dav_tag_to_path(conn, tag, resource, sizeof(resource))) {
+				return 0;
+			}
+			while (isspace((unsigned char)*p)) {
+				p++;
+			}
+			if (*p != '(') {
+				return 0;
+			}
+			while (1) {
+				int r;
+				struct dav_if_list *list;
+				while (isspace((unsigned char)*p)) {
+					p++;
+				}
+				if (*p != '(') {
+					break;
+				}
+				if (out->num_lists >= DAV_IF_MAX_LISTS) {
+					return 0;
+				}
+				list = &out->list[out->num_lists];
+				mg_strlcpy(list->resource, resource, sizeof(list->resource));
+				r = dav_if_parse_list(&p, list);
+				if (r != 1) {
+					return r;
+				}
+				out->num_lists++;
+			}
+		} else if (*p == '(') {
+			while (1) {
+				int r;
+				struct dav_if_list *list;
+				while (isspace((unsigned char)*p)) {
+					p++;
+				}
+				if (*p != '(') {
+					break;
+				}
+				if (out->num_lists >= DAV_IF_MAX_LISTS) {
+					return 0;
+				}
+				list = &out->list[out->num_lists];
+				mg_strlcpy(list->resource,
+				           request_resource,
+				           sizeof(list->resource));
+				r = dav_if_parse_list(&p, list);
+				if (r != 1) {
+					return r;
+				}
+				out->num_lists++;
+			}
+		} else {
+			return 0;
+		}
+	}
+}
+
+
+/* Return the index of an active lock with the given token that covers
+ * the resource, or -1. Caller holds the lock table mutex. */
+static int
+dav_find_lock_by_token(struct mg_context *ctx,
+                       const char *token,
+                       const char *resource,
+                       uint64_t now)
+{
+	int i;
+	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+		struct twebdav_lock *lock = &ctx->webdav_lock[i];
+		if (dav_lock_active(lock, now) && (strcmp(lock->token, token) == 0)
+		    && dav_lock_covers(lock, resource)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+
+/* Evaluate a single condition list. Caller holds the lock table mutex. */
+static int
+dav_if_list_true(struct mg_context *ctx, const struct dav_if_list *list, uint64_t now)
+{
+	int c;
+	for (c = 0; c < list->num_cond; c++) {
+		int held;
+
+		if (list->cond[c].negate) {
+			/* "Not <token>" is true exactly when no lock with this
+			 * token roots the tagged resource.  It does not ask for
+			 * the token to cover the resource. */
+			held = 0;
+			{
+				int i;
+				for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+					struct twebdav_lock *l = &ctx->webdav_lock[i];
+					if (dav_lock_active(l, now)
+					    && !strcmp(l->token, list->cond[c].token)
+					    && !strcmp(l->path, list->resource)) {
+						held = 1;
+						break;
+					}
+				}
+			}
+			held = !held;
+		} else {
+			held = (dav_find_lock_by_token(ctx,
+			                               list->cond[c].token,
+			                               list->resource,
+			                               now)
+			        >= 0);
+		}
+		if (!held) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+
+/* Check whether the If header satisfies a required lock.
+ * Returns 1 if satisfied, 0 if no condition applies to this lock/resource
+ * (a missing token, 423), -1 if conditions are present but do not grant the
+ * token (412). Caller holds the lock table mutex. */
+static int
+dav_if_satisfies_lock(struct mg_context *ctx,
+                      const struct dav_if_header *ifh,
+                      int lock_index,
+                      const char *related,
+                      uint64_t now)
+{
+	int i;
+	int found_related = 0;
+	int token_ok = 0;
+	struct twebdav_lock *lock = &ctx->webdav_lock[lock_index];
+
+	for (i = 0; i < ifh->num_lists; i++) {
+		struct dav_if_list *list = (struct dav_if_list *)&ifh->list[i];
+		int c;
+		int relevant = (strcmp(list->resource, lock->path) == 0)
+		               || ((related != NULL)
+		                   && (strcmp(list->resource, related) == 0));
+		if (!relevant) {
+			continue;
+		}
+		found_related = 1;
+		if (!dav_if_list_true(ctx, list, now)) {
+			continue;
+		}
+		for (c = 0; c < list->num_cond; c++) {
+			if (!list->cond[c].negate
+			    && (strcmp(list->cond[c].token, lock->token) == 0)) {
+				token_ok = 1;
+			}
+		}
+	}
+	if (!found_related) {
+		return 0;
+	}
+	return token_ok ? 1 : -1;
+}
+
+
+/* Do all required locks have a valid token in the If header?
+ * Returns 0 if authorized, otherwise 423 or 412. Caller holds the mutex. */
+static int
+dav_authorize_locks(struct mg_context *ctx,
+                    const struct dav_if_header *ifh,
+                    const struct dav_required_lock *req,
+                    int num_req,
+                    uint64_t now)
+{
+	int i;
+	int rejected = 0;
+
+	for (i = 0; i < num_req; i++) {
+		int r = dav_if_satisfies_lock(
+		    ctx, ifh, req[i].lock_index, req[i].related, now);
+		if (r == 0) {
+			return 423;
+		}
+		if (r < 0) {
+			rejected = 1;
+		}
+	}
+	return rejected ? 412 : 0;
+}
+
+
+/* Append a required lock if not already present. */
+static void
+dav_add_required(struct dav_required_lock *req,
+                 int *num_req,
+                 int max_req,
+                 int lock_index,
+                 const char *related)
+{
+	int i;
+	const char *rel = (related != NULL) ? related : "";
+	for (i = 0; i < *num_req; i++) {
+		if ((req[i].lock_index == lock_index)
+		    && (strcmp(req[i].related, rel) == 0)) {
+			return;
+		}
+	}
+	if (*num_req >= max_req) {
+		return;
+	}
+	req[*num_req].lock_index = lock_index;
+	mg_strlcpy(req[*num_req].related, rel, sizeof(req[0].related));
+	(*num_req)++;
+}
+
+
+/* Collect active locks covering the resource (its own lock or an ancestor
+ * infinity lock). Caller holds the mutex. */
+static void
+dav_collect_covering(struct mg_context *ctx,
+                     const char *resource,
+                     int *indices,
+                     int *count,
+                     int max_count,
+                     uint64_t now)
+{
+	int i;
+	for (i = 0; (i < NUM_WEBDAV_LOCKS) && (*count < max_count); i++) {
+		if (dav_lock_active(&ctx->webdav_lock[i], now)
+		    && dav_lock_covers(&ctx->webdav_lock[i], resource)) {
+			indices[*count] = i;
+			(*count)++;
+		}
+	}
+}
+
+
+/* Collect active locks whose root is inside the subtree rooted at root.
+ * Caller holds the mutex. */
+static void
+dav_collect_subtree(struct mg_context *ctx,
+                    const char *root,
+                    int *indices,
+                    int *count,
+                    int max_count,
+                    uint64_t now)
+{
+	int i;
+	for (i = 0; (i < NUM_WEBDAV_LOCKS) && (*count < max_count); i++) {
+		if (dav_lock_active(&ctx->webdav_lock[i], now)
+		    && dav_path_under(ctx->webdav_lock[i].path, root)) {
+			indices[*count] = i;
+			(*count)++;
+		}
+	}
+}
+
+
+/* Remove all locks whose root lies within the subtree. Caller holds mutex. */
+static void
+dav_remove_subtree_locks(struct mg_context *ctx, const char *root)
+{
+	int i;
+	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+		if ((ctx->webdav_lock[i].path[0] != 0)
+		    && dav_path_under(ctx->webdav_lock[i].path, root)) {
+			ctx->webdav_lock[i].path[0] = 0;
+		}
+	}
+}
+
+
+/* Move locks rooted inside the source subtree along with the resources.
+ * Caller holds the mutex. */
+static void
+dav_migrate_subtree_locks(struct mg_context *ctx,
+                          const char *src,
+                          const char *dst)
+{
+	int i;
+	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+		struct twebdav_lock *lock = &ctx->webdav_lock[i];
+		if ((lock->path[0] != 0) && dav_path_under(lock->path, src)) {
+			char newpath[UTF8_PATH_MAX * 2];
+			const char *suffix;
+			size_t dlen;
+
+			if (strcmp(src, "/") == 0) {
+				suffix = lock->path + 1;
+				mg_snprintf(NULL,
+				            NULL,
+				            newpath,
+				            sizeof(newpath),
+				            "%s/%s",
+				            dst,
+				            suffix);
+			} else {
+				suffix = lock->path + strlen(src);
+				mg_snprintf(NULL,
+				            NULL,
+				            newpath,
+				            sizeof(newpath),
+				            "%s%s",
+				            dst,
+				            suffix);
+			}
+			dlen = strlen(newpath);
+			if (dlen >= sizeof(lock->path)) {
+				lock->path[0] = 0;
+			} else {
+				memcpy(lock->path, newpath, dlen + 1);
+			}
+		}
+	}
+}
+
+
+/* After a successful DELETE, drop locks of resources that are gone.
+ * Caller holds the mutex. */
+static void
+dav_prune_deleted_locks(struct mg_connection *conn, const char *root)
+{
+	int i;
+	char fs_path[UTF8_PATH_MAX * 2];
+
+	if (conn->dom_ctx->config[DOCUMENT_ROOT] == NULL) {
+		return;
+	}
+	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+		struct twebdav_lock *lock = &conn->phys_ctx->webdav_lock[i];
+		const char *doc_root = conn->dom_ctx->config[DOCUMENT_ROOT];
+		int truncated = 0;
+		struct mg_file_stat st;
+		if ((lock->path[0] == 0) || !dav_path_under(lock->path, root)) {
+			continue;
+		}
+		if (doc_root == NULL) {
+			continue;
+		}
+		mg_snprintf(conn,
+		            &truncated,
+		            fs_path,
+		            sizeof(fs_path),
+		            "%s%s",
+		            doc_root,
+		            lock->path);
+		if (truncated) {
+			continue;
+		}
+		if (!mg_stat(conn, fs_path, &st)) {
+			lock->path[0] = 0;
+		}
+	}
+}
+
+
+/* Build an absolute URL for a canonical resource path. */
+static int
+dav_resource_link(struct mg_connection *conn,
+                  const char *resource,
+                  char *buf,
+                  size_t buflen)
+{
+	return mg_construct_local_link(conn, buf, buflen, NULL, -1, resource);
+}
+
+
+/* Print the lockdiscovery element for a resource, including all locks that
+ * actually cover it. */
+static void
+dav_print_lockdiscovery(struct mg_connection *conn, const char *resource)
+{
+	struct mg_context *ctx = conn->phys_ctx;
+	uint64_t now;
+	int i;
+	char root_link[UTF8_PATH_MAX * 4];
+
+	dav_lock_table_lock(ctx);
+	now = dav_now();
+	dav_purge_expired_locks(ctx, now);
+
+	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+		struct twebdav_lock *lock = &ctx->webdav_lock[i];
+		uint64_t remain_ns;
+		unsigned long long remain_s;
+
+		if (!dav_lock_active(lock, now) || !dav_lock_covers(lock, resource)) {
+			continue;
+		}
+		remain_ns = (lock->locktime + lock->timeout_ns) - now;
+		remain_s = (unsigned long long)(remain_ns / 1000000000ULL);
+		if (remain_s == 0) {
+			remain_s = 1;
+		}
+		if ((dav_resource_link(
+		         conn, lock->path, root_link, sizeof(root_link))
+		     < 0)) {
+			mg_strlcpy(root_link, lock->path, sizeof(root_link));
+		}
+		mg_printf(conn,
+		          "<d:activelock>"
+		          "<d:locktype><d:write/></d:locktype>"
+		          "<d:lockscope><d:exclusive/></d:lockscope>"
+		          "<d:depth>%s</d:depth>"
+		          "<d:owner><d:href>%s</d:href></d:owner>"
+		          "<d:timeout>Second-%llu</d:timeout>"
+		          "<d:locktoken><d:href>%s</d:href></d:locktoken>"
+		          "<d:lockroot><d:href>%s</d:href></d:lockroot>"
+		          "</d:activelock>\n",
+		          (lock->depth == DAV_DEPTH_INFINITY) ? "infinity" : "0",
+		          lock->user,
+		          remain_s,
+		          lock->token,
+		          root_link);
+	}
+	dav_lock_table_unlock(ctx);
+}
+
+
+/* Evaluate the request's If header against a list of required locks.
+ * Caller holds the lock table mutex. Returns 0 if authorized, otherwise the
+ * HTTP status to send (423 or 412). */
+static int
+dav_check_required_locks(struct mg_connection *conn,
+                         const char *request_resource,
+                         const struct dav_required_lock *req,
+                         int num_req,
+                         uint64_t now)
+{
+	struct dav_if_header ifh;
+	const char *if_hdr = mg_get_header(conn, "If");
+
+	if ((num_req == 0) && (if_hdr == NULL)) {
+		return 0;
+	}
+	if (dav_if_parse(conn, if_hdr, request_resource, &ifh) != 1) {
+		return 400;
+	}
+	if (num_req == 0) {
+		return 0;
+	}
+	return dav_authorize_locks(conn->phys_ctx, &ifh, req, num_req, now);
+}
+
+
+/* Common check for a modifying request (PUT/DELETE/MOVE): collect all
+ * covering locks and verify the If header. The lock table mutex must be held
+ * by the caller and kept until the filesystem operation is completed. */
+static int
+dav_check_write_locks(struct mg_connection *conn,
+                      const char *request_resource,
+                      const char *resource)
+{
+	struct mg_context *ctx = conn->phys_ctx;
+	int indices[DAV_MAX_REQUIRED];
+	struct dav_required_lock req[DAV_MAX_REQUIRED];
+	int count = 0;
+	int num_req = 0;
+	int i;
+	int status;
+	uint64_t now = dav_now();
+
+	dav_purge_expired_locks(ctx, now);
+	dav_collect_covering(ctx, resource, indices, &count, DAV_MAX_REQUIRED, now);
+	for (i = 0; i < count; i++) {
+		dav_add_required(
+		    req, &num_req, DAV_MAX_REQUIRED, indices[i], request_resource);
+	}
+	status = dav_check_required_locks(conn, request_resource, req, num_req, now);
+	return status;
+}
+
+
+/* Check the locks required to delete a collection: any covering lock plus
+ * every lock rooted inside the deleted subtree. */
+static int
+dav_check_delete_locks(struct mg_connection *conn,
+                       const char *request_resource,
+                       const char *resource)
+{
+	struct mg_context *ctx = conn->phys_ctx;
+	int indices[DAV_MAX_REQUIRED];
+	struct dav_required_lock req[DAV_MAX_REQUIRED];
+	int count = 0;
+	int num_req = 0;
+	int i;
+	int status;
+	uint64_t now = dav_now();
+
+	dav_purge_expired_locks(ctx, now);
+	dav_collect_covering(ctx, resource, indices, &count, DAV_MAX_REQUIRED, now);
+	for (i = 0; i < count; i++) {
+		dav_add_required(
+		    req, &num_req, DAV_MAX_REQUIRED, indices[i], request_resource);
+	}
+	count = 0;
+	dav_collect_subtree(ctx, resource, indices, &count, DAV_MAX_REQUIRED, now);
+	for (i = 0; i < count; i++) {
+		dav_add_required(req,
+		                 &num_req,
+		                 DAV_MAX_REQUIRED,
+		                 indices[i],
+		                 ctx->webdav_lock[indices[i]].path);
+	}
+	status = dav_check_required_locks(conn, request_resource, req, num_req, now);
+	return status;
+}
+
+
+/* Check the locks for a MOVE: source tree, destination parent (covering
+ * locks), and the lock on an existing destination resource. */
+static int
+dav_check_move_locks(struct mg_connection *conn,
+                     const char *request_resource,
+                     const char *src_resource,
+                     const char *dst_resource)
+{
+	struct mg_context *ctx = conn->phys_ctx;
+	int indices[DAV_MAX_REQUIRED];
+	struct dav_required_lock req[DAV_MAX_REQUIRED];
+	int count = 0;
+	int num_req = 0;
+	int i;
+	int status;
+	uint64_t now = dav_now();
+	char dst_parent[UTF8_PATH_MAX * 2];
+
+	dav_purge_expired_locks(ctx, now);
+
+	/* Source tree: locks rooted in the source, and infinity locks of
+	 * ancestors that cover the source.  The source locks may be authorized
+	 * by an untagged list (the request URI) or a list tagged at the lock
+	 * root. */
+	dav_collect_covering(ctx, src_resource, indices, &count, DAV_MAX_REQUIRED, now);
+	for (i = 0; i < count; i++) {
+		dav_add_required(req, &num_req, DAV_MAX_REQUIRED, indices[i], src_resource);
+	}
+	count = 0;
+	dav_collect_subtree(ctx, src_resource, indices, &count, DAV_MAX_REQUIRED, now);
+	for (i = 0; i < count; i++) {
+		dav_add_required(req,
+		                 &num_req,
+		                 DAV_MAX_REQUIRED,
+		                 indices[i],
+		                 ctx->webdav_lock[indices[i]].path);
+	}
+
+	/* Destination parent: a lock on the collection or an infinity lock
+	 * from an ancestor protects the creation of the new member. */
+	dav_parent_path(dst_resource, dst_parent, sizeof(dst_parent));
+	count = 0;
+	dav_collect_covering(
+	    ctx, dst_parent, indices, &count, DAV_MAX_REQUIRED, now);
+	for (i = 0; i < count; i++) {
+		/* A client tags the destination URI for this condition. */
+		dav_add_required(
+		    req, &num_req, DAV_MAX_REQUIRED, indices[i], dst_resource);
+	}
+
+	/* Existing destination resource: its own lock (and infinity locks
+	 * from ancestors, already covered above). */
+	count = 0;
+	dav_collect_covering(ctx, dst_resource, indices, &count, DAV_MAX_REQUIRED, now);
+	for (i = 0; i < count; i++) {
+		dav_add_required(req, &num_req, DAV_MAX_REQUIRED, indices[i], dst_resource);
+	}
+
+	status = dav_check_required_locks(conn, request_resource, req, num_req, now);
+	return status;
+}
+
+
 static void
 dav_mkcol(struct mg_connection *conn, const char *path)
 {
@@ -11983,13 +13075,6 @@ dav_mkcol(struct mg_connection *conn, const char *path)
 }
 
 
-/* Forward decrlaration */
-static int get_uri_type(const char *uri);
-static const char *
-get_rel_url_at_current_server(const char *uri,
-                              const struct mg_connection *conn);
-
-
 static void
 dav_move_file(struct mg_connection *conn, const char *path, int do_copy)
 {
@@ -12000,8 +13085,13 @@ dav_move_file(struct mg_connection *conn, const char *path, int do_copy)
 	int http_status = 400;
 	int do_overwrite = 0;
 	int destination_ok = 0;
+	int dest_exists = 0;
+	int lock_status = 0;
 	char dest_path[UTF8_PATH_MAX];
+	char src_resource[UTF8_PATH_MAX * 2];
+	char dst_resource[UTF8_PATH_MAX * 2];
 	struct mg_file_stat ignored;
+	struct mg_context *ctx = conn->phys_ctx;
 
 	if (conn == NULL) {
 		return;
@@ -12057,27 +13147,61 @@ dav_move_file(struct mg_connection *conn, const char *path, int do_copy)
 		return;
 	}
 
+	if (!dav_uri_to_path(conn->request_info.local_uri,
+	                     src_resource,
+	                     sizeof(src_resource))) {
+		mg_send_http_error(conn, 400, "%s", "Invalid URI");
+		return;
+	}
+	if (!dav_uri_to_path(destination_hdr,
+	                     dst_resource,
+	                     sizeof(dst_resource))) {
+		mg_send_http_error(conn, 502, "%s", "Illegal destination");
+		return;
+	}
+
+	/* The lock check and the filesystem modification must be atomic with
+	 * respect to LOCK/UNLOCK and other writers. Hold the lock table for
+	 * the complete operation. */
+	dav_lock_table_lock(ctx);
+
 	/* Check now if this file exists */
 	if (mg_stat(conn, dest_path, &ignored)) {
-		/* File exists */
-		if (do_overwrite) {
-			/* Overwrite allowed: delete the file first */
-			if (0 != remove(dest_path)) {
-				/* No overwrite: return error */
-				mg_send_http_error(conn,
-				                   403,
-				                   "Cannot overwrite file: %s",
-				                   dest_path);
-				return;
-			}
-		} else {
+		dest_exists = 1;
+		if (!do_overwrite) {
 			/* No overwrite: return error */
+			dav_lock_table_unlock(ctx);
 			mg_send_http_error(conn,
 			                   412,
 			                   "Destination already exists: %s",
 			                   dest_path);
 			return;
 		}
+	}
+
+	lock_status = dav_check_move_locks(
+	    conn, src_resource, src_resource, dst_resource);
+	if (lock_status != 0) {
+		dav_lock_table_unlock(ctx);
+		mg_send_http_error(conn,
+		                   lock_status,
+		                   "%s",
+		                   (lock_status == 423) ? "Locked" : "Precondition failed");
+		return;
+	}
+
+	if (dest_exists) {
+		/* Overwrite allowed: delete the destination first. */
+		if (0 != remove(dest_path)) {
+			dav_lock_table_unlock(ctx);
+			mg_send_http_error(conn,
+			                   403,
+			                   "Cannot overwrite file: %s",
+			                   dest_path);
+			return;
+		}
+		/* The replaced destination's locks are removed. */
+		dav_remove_subtree_locks(ctx, dst_resource);
 	}
 
 	/* Copy / Move / Rename operation. */
@@ -12103,6 +13227,7 @@ dav_move_file(struct mg_connection *conn, const char *path, int do_copy)
 		} else {
 			DWORD lastErr = GetLastError();
 			if (lastErr == ERROR_ALREADY_EXISTS) {
+				dav_lock_table_unlock(ctx);
 				mg_send_http_error(conn,
 				                   412,
 				                   "Destination already exists: %s",
@@ -12120,6 +13245,7 @@ dav_move_file(struct mg_connection *conn, const char *path, int do_copy)
 
 		if (do_copy) {
 			/* TODO: COPY for Linux. */
+			dav_lock_table_unlock(ctx);
 			mg_send_http_error(conn, 403, "%s", "COPY forbidden");
 			return;
 		}
@@ -12142,6 +13268,11 @@ dav_move_file(struct mg_connection *conn, const char *path, int do_copy)
 #endif
 
 	if (rc == 0) {
+		if (!do_copy) {
+			/* Locks in the source tree follow the resources. */
+			dav_migrate_subtree_locks(ctx, src_resource, dst_resource);
+		}
+		dav_lock_table_unlock(ctx);
 		/* Create 204 "No Content" response */
 		mg_response_header_start(conn, 204);
 		mg_response_header_add(conn, "Content-Length", "0", -1);
@@ -12149,6 +13280,7 @@ dav_move_file(struct mg_connection *conn, const char *path, int do_copy)
 		/* Send all headers - there is no body */
 		mg_response_header_send(conn);
 	} else {
+		dav_lock_table_unlock(ctx);
 		mg_send_http_error(conn, http_status, "Operation failed");
 	}
 }
@@ -12161,12 +13293,34 @@ put_file(struct mg_connection *conn, const char *path)
 	const char *range;
 	int64_t r1, r2;
 	int rc;
+	char resource[UTF8_PATH_MAX * 2];
+	int status;
+	struct mg_context *ctx = conn->phys_ctx;
 
 	if (conn == NULL) {
 		return;
 	}
 
 	DEBUG_TRACE("store %s", path);
+
+	if (!dav_uri_to_path(conn->request_info.local_uri,
+	                     resource,
+	                     sizeof(resource))) {
+		mg_send_http_error(conn, 400, "%s", "Invalid URI");
+		return;
+	}
+
+	/* The lock check and the write must be atomic. */
+	dav_lock_table_lock(ctx);
+	status = dav_check_write_locks(conn, resource, resource);
+	if (status != 0) {
+		dav_lock_table_unlock(ctx);
+		mg_send_http_error(conn,
+		                   status,
+		                   "%s",
+		                   (status == 423) ? "Locked" : "Precondition failed");
+		return;
+	}
 
 	if (mg_stat(conn, path, &file.stat)) {
 		/* File already exists */
@@ -12186,6 +13340,7 @@ put_file(struct mg_connection *conn, const char *path)
 				/* Access granted */
 				rc = 1;
 			} else {
+				dav_lock_table_unlock(ctx);
 				mg_send_http_error(
 				    conn,
 				    403,
@@ -12204,6 +13359,7 @@ put_file(struct mg_connection *conn, const char *path)
 		/* put_dir returns 0 if path is a directory */
 
 		/* Create response */
+		dav_lock_table_unlock(ctx);
 		mg_response_header_start(conn, conn->status_code);
 		send_no_cache_header(conn);
 		send_additional_header(conn);
@@ -12219,6 +13375,7 @@ put_file(struct mg_connection *conn, const char *path)
 
 	if (rc == -1) {
 		/* put_dir returns -1 if the path is too long */
+		dav_lock_table_unlock(ctx);
 		mg_send_http_error(conn,
 		                   414,
 		                   "Error: Path too long\nput_dir(%s): %s",
@@ -12229,6 +13386,7 @@ put_file(struct mg_connection *conn, const char *path)
 
 	if (rc == -2) {
 		/* put_dir returns -2 if the directory can not be created */
+		dav_lock_table_unlock(ctx);
 		mg_send_http_error(conn,
 		                   500,
 		                   "Error: Can not create directory\nput_dir(%s): %s",
@@ -12242,6 +13400,7 @@ put_file(struct mg_connection *conn, const char *path)
 	if (!mg_fopen(conn, path, MG_FOPEN_MODE_WRITE, &file)
 	    || file.access.fp == NULL) {
 		(void)mg_fclose(&file.access);
+		dav_lock_table_unlock(ctx);
 		mg_send_http_error(conn,
 		                   500,
 		                   "Error: Can not create file\nfopen(%s): %s",
@@ -12256,6 +13415,8 @@ put_file(struct mg_connection *conn, const char *path)
 	if ((range != NULL) && parse_range_header(range, &r1, &r2) > 0) {
 		conn->status_code = 206; /* Partial content */
 		if (0 != fseeko(file.access.fp, r1, SEEK_SET)) {
+			(void)mg_fclose(&file.access);
+			dav_lock_table_unlock(ctx);
 			mg_send_http_error(conn,
 			                   500,
 			                   "Error: Internal error processing file %s",
@@ -12269,6 +13430,7 @@ put_file(struct mg_connection *conn, const char *path)
 		 * The error code has already been sent to the client,
 		 * and conn->status_code is already set. */
 		(void)mg_fclose(&file.access);
+		dav_lock_table_unlock(ctx);
 		return;
 	}
 
@@ -12277,6 +13439,8 @@ put_file(struct mg_connection *conn, const char *path)
 		 * one is "no space on disk", http 507. */
 		conn->status_code = 507;
 	}
+
+	dav_lock_table_unlock(ctx);
 
 	/* Create response (status_code has been set before) */
 	mg_response_header_start(conn, conn->status_code);
@@ -12293,6 +13457,8 @@ static void
 delete_file(struct mg_connection *conn, const char *path)
 {
 	struct de de;
+	char resource[UTF8_PATH_MAX * 2];
+	int lock_status;
 	memset(&de.file, 0, sizeof(de.file));
 	if (!mg_stat(conn, path, &de.file)) {
 		/* mg_stat returns 0 if the file does not exist */
@@ -12305,11 +13471,33 @@ delete_file(struct mg_connection *conn, const char *path)
 
 	DEBUG_TRACE("delete %s", path);
 
+	if (!dav_uri_to_path(conn->request_info.local_uri,
+	                     resource,
+	                     sizeof(resource))) {
+		mg_send_http_error(conn, 400, "%s", "Invalid URI");
+		return;
+	}
+
+	/* The lock check and the deletion must be atomic. */
+	dav_lock_table_lock(conn->phys_ctx);
+	lock_status = dav_check_delete_locks(conn, resource, resource);
+	if (lock_status != 0) {
+		dav_lock_table_unlock(conn->phys_ctx);
+		mg_send_http_error(conn,
+		                   lock_status,
+		                   "%s",
+		                   (lock_status == 423) ? "Locked" : "Precondition failed");
+		return;
+	}
+
 	if (de.file.is_directory) {
 		if (remove_directory(conn, path)) {
+			dav_prune_deleted_locks(conn, resource);
+			dav_lock_table_unlock(conn->phys_ctx);
 			/* Delete is successful: Return 204 without content. */
 			mg_send_http_error(conn, 204, "%s", "");
 		} else {
+			dav_lock_table_unlock(conn->phys_ctx);
 			/* Delete is not successful: Return 500 (Server error). */
 			mg_send_http_error(conn, 500, "Error: Could not delete %s", path);
 		}
@@ -12319,6 +13507,7 @@ delete_file(struct mg_connection *conn, const char *path)
 	/* This is an existing file (not a directory).
 	 * Check if write permission is granted. */
 	if (access(path, W_OK) != 0) {
+		dav_lock_table_unlock(conn->phys_ctx);
 		/* File is read only */
 		mg_send_http_error(
 		    conn,
@@ -12330,6 +13519,8 @@ delete_file(struct mg_connection *conn, const char *path)
 
 	/* Try to delete it. */
 	if (mg_remove(conn, path) == 0) {
+		dav_prune_deleted_locks(conn, resource);
+		dav_lock_table_unlock(conn->phys_ctx);
 		/* Delete was successful: Return 204 without content. */
 		mg_response_header_start(conn, 204);
 		send_no_cache_header(conn);
@@ -12338,6 +13529,7 @@ delete_file(struct mg_connection *conn, const char *path)
 		mg_response_header_send(conn);
 
 	} else {
+		dav_lock_table_unlock(conn->phys_ctx);
 		/* Delete not successful (file locked). */
 		mg_send_http_error(conn,
 		                   423,
@@ -12662,7 +13854,6 @@ print_props(struct mg_connection *conn,
             const char *name,
             struct mg_file_stat *filep)
 {
-	size_t i;
 	char mtime[64];
 	char link_buf[UTF8_PATH_MAX * 2]; /* Path + server root */
 	char *link_concat;
@@ -12709,23 +13900,12 @@ print_props(struct mg_connection *conn,
 	          filep->size,
 	          mtime);
 
-	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
-		struct twebdav_lock *dav_lock = conn->phys_ctx->webdav_lock;
-		if (!strcmp(dav_lock[i].path, link_buf)) {
-			mg_printf(conn,
-			          "<d:activelock>"
-			          "<d:locktype><d:write/></d:locktype>"
-			          "<d:lockscope><d:exclusive/></d:lockscope>"
-			          "<d:depth>0</d:depth>"
-			          "<d:owner>%s</d:owner>"
-			          "<d:timeout>Second-%u</d:timeout>"
-			          "<d:locktoken>"
-			          "<d:href>%s</d:href>"
-			          "</d:locktoken>"
-			          "</d:activelock>\n",
-			          dav_lock[i].user,
-			          (unsigned)LOCK_DURATION_S,
-			          dav_lock[i].token);
+	{
+		/* Compute the canonical resource path for lock discovery. The
+		 * link is an absolute URL; the lock table stores local paths. */
+		char resource[UTF8_PATH_MAX * 2];
+		if (dav_uri_to_path(link_buf, resource, sizeof(resource))) {
+			dav_print_lockdiscovery(conn, resource);
 		}
 	}
 
@@ -12798,96 +13978,249 @@ handle_propfind(struct mg_connection *conn,
 }
 
 
+/* Classify a LOCK body: 0 = empty (refresh), 1 = exclusive write lock
+ * request, -1 = unsupported or malformed body. */
+static int
+dav_classify_lockinfo(const char *body)
+{
+	const char *p;
+
+	if (body == NULL) {
+		return 0;
+	}
+	p = body;
+	while (isspace((unsigned char)*p)) {
+		p++;
+	}
+	if (*p == 0) {
+		return 0;
+	}
+	if (mg_strcasestr(p, "lockinfo") == NULL) {
+		return -1;
+	}
+	/* Shared locks are not supported.  A well-formed exclusive lockinfo
+	 * contains "exclusive"; "shared" may still appear in owner text, so
+	 * only reject when no exclusive scope is present. */
+	if (mg_strcasestr(p, "exclusive") == NULL) {
+		return -1;
+	}
+	if (mg_strcasestr(p, "write") == NULL) {
+		return -1;
+	}
+	return 1;
+}
+
+
 static void
 dav_lock_file(struct mg_connection *conn, const char *path)
 {
 	/* internal function - therefore conn is assumed to be valid */
-	char link_buf[UTF8_PATH_MAX * 2]; /* Path + server root */
-	uint64_t new_locktime;
+	char body[DAV_LOCK_BODY_MAX];
+	char resource[UTF8_PATH_MAX * 2];
+	char root_link[UTF8_PATH_MAX * 4];
+	char token_hdr[DAV_TOKEN_MAX + 4];
+	struct mg_context *ctx = conn->phys_ctx;
+	struct twebdav_lock *lock;
+	struct twebdav_lock created;
+	struct mg_file_stat st;
+	int depth = DAV_DEPTH_INFINITY;
+	int timeout_bad = 0;
+	int body_kind;
+	int body_len;
 	int lock_index = -1;
 	int i;
-	uint64_t LOCK_DURATION_NS =
-	    (uint64_t)(LOCK_DURATION_S) * (uint64_t)1000000000;
-	struct twebdav_lock *dav_lock = conn->phys_ctx->webdav_lock;
+	int found;
+	uint64_t now;
+	uint64_t timeout_ns;
+	struct dav_if_header ifh;
 
 	if (!path || !conn->dom_ctx || !conn->request_info.remote_user) {
 		return;
 	}
-	mg_get_request_link(conn, link_buf, sizeof(link_buf));
 
-	/* const char *refresh = mg_get_header(conn, "If"); */
-	/* Link refresh should have an "If" header:
-	 * http://www.webdav.org/specs/rfc2518.html#n-example---refreshing-a-write-lock
-	 * But it seems Windows Explorer does not send them.
-	 */
+	if (!dav_uri_to_path(conn->request_info.local_uri,
+	                     resource,
+	                     sizeof(resource))) {
+		mg_send_http_error(conn, 400, "%s", "Invalid URI");
+		return;
+	}
 
-	mg_lock_context(conn->phys_ctx);
-	new_locktime = mg_get_current_time_ns();
+	if (!dav_parse_lock_depth(conn, &depth)) {
+		mg_send_http_error(conn, 400, "%s", "Invalid Depth header");
+		return;
+	}
+	timeout_ns = dav_parse_lock_timeout(conn, &timeout_bad);
+	if (timeout_bad) {
+		mg_send_http_error(conn, 400, "%s", "Invalid Timeout header");
+		return;
+	}
 
-	/* Find a slot for a lock */
-	while (lock_index < 0) {
-		/* find existing lock */
-		for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
-			if (!strcmp(dav_lock[i].path, link_buf)) {
-				if (!strcmp(conn->request_info.remote_user, dav_lock[i].user)) {
-					/* locked by the same user */
-					dav_lock[i].locktime = new_locktime;
-					lock_index = i;
-					break;
-				} else {
-					/* already locked by someone else */
-					if (new_locktime
-					    > (dav_lock[i].locktime + LOCK_DURATION_NS)) {
-						/* Lock expired */
-						dav_lock[i].path[0] = 0;
-					} else {
-						/* Lock still valid */
-						mg_unlock_context(conn->phys_ctx);
-						mg_send_http_error(conn, 423, "%s", "Already locked");
-						return;
+	body_len = dav_read_body(conn, body, sizeof(body));
+	if (body_len < 0) {
+		mg_send_http_error(conn, 413, "%s", "Request body too large");
+		return;
+	}
+
+	/* The If header is needed for a refresh (empty body) and is also
+	 * evaluated for new locks to reject conflicting condition sets. */
+	if (dav_if_parse(conn, mg_get_header(conn, "If"), resource, &ifh) != 1) {
+		mg_send_http_error(conn, 400, "%s", "Invalid If header");
+		return;
+	}
+
+	body_kind = dav_classify_lockinfo(body);
+	if (body_kind < 0) {
+		mg_send_http_error(conn, 400, "%s", "Unsupported lockinfo");
+		return;
+	}
+
+	dav_lock_table_lock(ctx);
+	now = dav_now();
+	dav_purge_expired_locks(ctx, now);
+
+	/* Only existing resources can be locked: no lock-null support. */
+	if (!mg_stat(conn, path, &st)) {
+		dav_lock_table_unlock(ctx);
+		mg_send_http_error(conn, 404, "%s", "Not found");
+		return;
+	}
+
+	if (body_kind == 0) {
+		/* Lock refresh: the If header must provide a valid token for
+		 * the resource. The token is retained. */
+		/* The token must refer to a lock rooted at the resource itself.
+		 * Tokens of covering ancestor locks do not refresh the resource.
+		 * Several alternative lists for this resource may be present, so
+		 * choose the first list that is true and carries such a token. */
+		lock_index = -1;
+		for (found = 0; found < ifh.num_lists; found++) {
+			struct dav_if_list *list = &ifh.list[found];
+			int c;
+			if (strcmp(list->resource, resource) != 0) {
+				continue;
+			}
+			if (!dav_if_list_true(ctx, list, now)) {
+				continue;
+			}
+			for (c = 0; c < list->num_cond; c++) {
+				struct dav_if_cond *cond = &list->cond[c];
+				int idx;
+				if (cond->negate) {
+					continue;
+				}
+				for (idx = 0; idx < NUM_WEBDAV_LOCKS; idx++) {
+					struct twebdav_lock *l = &ctx->webdav_lock[idx];
+					if (dav_lock_active(l, now)
+					    && !strcmp(l->token, cond->token)
+					    && !strcmp(l->path, resource)) {
+						lock_index = idx;
+						break;
 					}
+				}
+				if (lock_index >= 0) {
+					break;
+				}
+			}
+			if (lock_index >= 0) {
+				break;
+			}
+		}
+		if (lock_index < 0) {
+			dav_lock_table_unlock(ctx);
+			mg_send_http_error(conn, 412, "%s", "Precondition failed");
+			return;
+		}
+
+		lock = &ctx->webdav_lock[lock_index];
+		lock->locktime = now;
+		lock->timeout_ns = timeout_ns;
+		/* A refresh keeps the existing depth and token. */
+	} else {
+		/* New lock: an overlapping lock always conflicts, even for the
+		 * same authenticated user. */
+		for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+			if (dav_lock_active(&ctx->webdav_lock[i], now)
+			    && dav_lock_covers(&ctx->webdav_lock[i], resource)) {
+				dav_lock_table_unlock(ctx);
+				mg_send_http_error(conn, 423, "%s", "Already locked");
+				return;
+			}
+		}
+		/* An infinite-depth lock on the collection also overlaps a lock
+		 * already rooted at one of its descendants. */
+		if (depth == DAV_DEPTH_INFINITY) {
+			for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+				if (dav_lock_active(&ctx->webdav_lock[i], now)
+				    && dav_path_under(ctx->webdav_lock[i].path, resource)) {
+					dav_lock_table_unlock(ctx);
+					mg_send_http_error(conn, 423, "%s", "Already locked");
+					return;
 				}
 			}
 		}
 
-		/* create new lock token */
+		lock_index = -1;
 		for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
-			if (dav_lock[i].path[0] == 0) {
-				char s[32];
-				dav_lock[i].locktime = mg_get_current_time_ns();
-				sprintf(s, "%" UINT64_FMT, (uint64_t)dav_lock[i].locktime);
-				mg_md5(dav_lock[i].token,
-				       link_buf,
-				       "\x01",
-				       s,
-				       "\x01",
-				       conn->request_info.remote_user,
-				       NULL);
-				mg_strlcpy(dav_lock[i].path,
-				           link_buf,
-				           sizeof(dav_lock[i].path));
-				mg_strlcpy(dav_lock[i].user,
-				           conn->request_info.remote_user,
-				           sizeof(dav_lock[i].user));
+			if (ctx->webdav_lock[i].path[0] == 0) {
 				lock_index = i;
 				break;
 			}
 		}
 		if (lock_index < 0) {
-			/* too many locks. Find oldest lock */
-			uint64_t oldest_locktime = dav_lock[0].locktime;
-			lock_index = 0;
-			for (i = 1; i < NUM_WEBDAV_LOCKS; i++) {
-				if (dav_lock[i].locktime < oldest_locktime) {
-					oldest_locktime = dav_lock[i].locktime;
-					lock_index = i;
-				}
-			}
-			/* invalidate oldest lock */
-			dav_lock[lock_index].path[0] = 0;
+			/* Too many active locks: never evict a live lock. */
+			dav_lock_table_unlock(ctx);
+			mg_send_http_error(conn, 503, "%s", "Too many locks");
+			return;
+		}
+
+		lock = &ctx->webdav_lock[lock_index];
+		lock->locktime = now;
+		lock->timeout_ns = timeout_ns;
+		lock->depth = depth;
+		mg_strlcpy(lock->path, resource, sizeof(lock->path));
+		mg_strlcpy(lock->user,
+		           conn->request_info.remote_user,
+		           sizeof(lock->user));
+		{
+			char seed[32];
+			char digest[33];
+			uint64_t token_time = mg_get_current_time_ns();
+			mg_snprintf(NULL,
+			            NULL,
+			            seed,
+			            sizeof(seed),
+			            "%08x%08x",
+			            (unsigned)(token_time >> 32),
+			            (unsigned)(token_time & 0xffffffffu));
+			mg_md5(digest,
+			       resource,
+			       "\x01",
+			       seed,
+			       "\x01",
+			       conn->request_info.remote_user,
+			       "\x01",
+			       (depth == DAV_DEPTH_INFINITY) ? "infinity" : "0",
+			       NULL);
+			mg_snprintf(NULL,
+			            NULL,
+			            lock->token,
+			            sizeof(lock->token),
+			            "opaquelocktoken:%s",
+			            digest);
 		}
 	}
-	mg_unlock_context(conn->phys_ctx);
+	created = *lock;
+	dav_lock_table_unlock(ctx);
+
+	if (dav_resource_link(conn, created.path, root_link, sizeof(root_link)) < 0) {
+		mg_strlcpy(root_link, created.path, sizeof(root_link));
+	}
+	mg_snprintf(NULL,
+	            NULL,
+	            token_hdr,
+	            sizeof(token_hdr),
+	            "<%s>",
+	            created.token);
 
 	/* return 200 "OK" */
 	conn->must_close = 1;
@@ -12898,10 +14231,9 @@ dav_lock_file(struct mg_connection *conn, const char *path)
 	                       "Content-Type",
 	                       "application/xml; charset=utf-8",
 	                       -1);
-	mg_response_header_add(conn, "Lock-Token", dav_lock[lock_index].token, -1);
+	mg_response_header_add(conn, "Lock-Token", token_hdr, -1);
 	mg_response_header_send(conn);
 
-	/* Content */
 	mg_printf(conn,
 	          "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
 	          "<d:prop xmlns:d=\"DAV:\">\n"
@@ -12909,10 +14241,11 @@ dav_lock_file(struct mg_connection *conn, const char *path)
 	          "       <d:activelock>\n"
 	          "         <d:lockscope><d:exclusive/></d:lockscope>\n"
 	          "         <d:locktype><d:write/></d:locktype>\n"
+	          "         <d:depth>%s</d:depth>\n"
 	          "         <d:owner>\n"
 	          "           <d:href>%s</d:href>\n"
 	          "         </d:owner>\n"
-	          "         <d:timeout>Second-%u</d:timeout>\n"
+	          "         <d:timeout>Second-%llu</d:timeout>\n"
 	          "         <d:locktoken><d:href>%s</d:href></d:locktoken>\n"
 	          "         <d:lockroot>\n"
 	          "           <d:href>%s</d:href>\n"
@@ -12920,10 +14253,12 @@ dav_lock_file(struct mg_connection *conn, const char *path)
 	          "       </d:activelock>\n"
 	          "     </d:lockdiscovery>\n"
 	          "   </d:prop>\n",
-	          dav_lock[lock_index].user,
-	          (LOCK_DURATION_S),
-	          dav_lock[lock_index].token,
-	          dav_lock[lock_index].path);
+	          (created.depth == DAV_DEPTH_INFINITY) ? "infinity" : "0",
+	          created.user,
+	          (unsigned long long)(created.timeout_ns / 1000000000ULL),
+	          created.token,
+	          root_link);
+	(void)lock_index;
 }
 
 
@@ -12931,32 +14266,84 @@ static void
 dav_unlock_file(struct mg_connection *conn, const char *path)
 {
 	/* internal function - therefore conn is assumed to be valid */
-	char link_buf[UTF8_PATH_MAX * 2]; /* Path + server root */
-	struct twebdav_lock *dav_lock = conn->phys_ctx->webdav_lock;
-	int lock_index;
+	char resource[UTF8_PATH_MAX * 2];
+	char token[DAV_TOKEN_MAX];
+	const char *lt = mg_get_header(conn, "Lock-Token");
+	const char *p;
+	struct mg_context *ctx = conn->phys_ctx;
+	int i;
+	size_t n = 0;
+	uint64_t now;
+	int lock_index = -1;
 
 	if (!path || !conn->dom_ctx || !conn->request_info.remote_user) {
 		return;
 	}
 
-	mg_get_request_link(conn, link_buf, sizeof(link_buf));
+	if (!dav_uri_to_path(conn->request_info.local_uri,
+	                     resource,
+	                     sizeof(resource))) {
+		mg_send_http_error(conn, 400, "%s", "Invalid URI");
+		return;
+	}
 
-	mg_lock_context(conn->phys_ctx);
-	/* find existing lock */
-	for (lock_index = 0; lock_index < NUM_WEBDAV_LOCKS; lock_index++) {
-		if (!strcmp(dav_lock[lock_index].path, link_buf)) {
-			/* Success: return 204 "No Content" */
-			mg_unlock_context(conn->phys_ctx);
-			conn->must_close = 1;
-			mg_response_header_start(conn, 204);
-			mg_response_header_send(conn);
+	if (lt == NULL) {
+		mg_send_http_error(conn, 400, "%s", "Missing Lock-Token");
+		return;
+	}
+	p = lt;
+	while (isspace((unsigned char)*p)) {
+		p++;
+	}
+	if (*p == '<') {
+		p++;
+	}
+	while (*p && (*p != '>')) {
+		if (n + 1 >= sizeof(token)) {
+			mg_send_http_error(conn, 400, "%s", "Invalid Lock-Token");
 			return;
 		}
+		token[n++] = *p++;
 	}
-	mg_unlock_context(conn->phys_ctx);
+	token[n] = 0;
+	while (*p && (*p != '>')) {
+		p++;
+	}
+	if (*p == '>') {
+		p++;
+	}
+	while (isspace((unsigned char)*p)) {
+		p++;
+	}
+	if ((*p != 0) || (n == 0)) {
+		mg_send_http_error(conn, 400, "%s", "Invalid Lock-Token");
+		return;
+	}
 
-	/* Error: Cannot unlock a resource that is not locked */
-	mg_send_http_error(conn, 423, "%s", "Lock not found");
+	dav_lock_table_lock(ctx);
+	now = dav_now();
+	dav_purge_expired_locks(ctx, now);
+	for (i = 0; i < NUM_WEBDAV_LOCKS; i++) {
+		if (dav_lock_active(&ctx->webdav_lock[i], now)
+		    && (strcmp(ctx->webdav_lock[i].token, token) == 0)
+		    && (strcmp(ctx->webdav_lock[i].path, resource) == 0)) {
+			lock_index = i;
+			break;
+		}
+	}
+	if (lock_index < 0) {
+		dav_lock_table_unlock(ctx);
+		/* Lock root and Lock-Token must both match. */
+		mg_send_http_error(conn, 409, "%s", "Lock mismatch");
+		return;
+	}
+	ctx->webdav_lock[lock_index].path[0] = 0;
+	dav_lock_table_unlock(ctx);
+
+	/* Success: return 204 "No Content" */
+	conn->must_close = 1;
+	mg_response_header_start(conn, 204);
+	mg_response_header_send(conn);
 }
 
 
@@ -14758,12 +16145,11 @@ handle_request(struct mg_connection *conn)
 		}
 		return;
 	}
-	uri_len = (int)strlen(ri->local_uri);
-
 	/* 1.3. decode url (if config says so) */
 	if (should_decode_url(conn)) {
 		url_decode_in_place((char *)ri->local_uri);
 	}
+	uri_len = (int)strlen(ri->local_uri);
 
 	/* URL decode the query-string only if explicitly set in the configuration
 	 */
@@ -20281,6 +21667,7 @@ free_context(struct mg_context *ctx)
 
 	/* Destroy other context global data structures mutex */
 	(void)pthread_mutex_destroy(&ctx->nonce_mutex);
+	(void)pthread_mutex_destroy(&ctx->dav_lock_mutex);
 
 #if defined(USE_LUA)
 	(void)pthread_mutex_destroy(&ctx->lua_bg_mutex);
@@ -20539,6 +21926,7 @@ mg_start2(struct mg_init_data *init, struct mg_error_data *error)
 	ctx->sq_blocked = 0;
 #endif
 	ok &= (0 == pthread_mutex_init(&ctx->nonce_mutex, &pthread_mutex_attr));
+	ok &= (0 == pthread_mutex_init(&ctx->dav_lock_mutex, &pthread_mutex_attr));
 #if defined(USE_LUA)
 	ok &= (0 == pthread_mutex_init(&ctx->lua_bg_mutex, &pthread_mutex_attr));
 #endif
