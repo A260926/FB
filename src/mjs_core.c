@@ -63,6 +63,7 @@ void mjs_destroy(struct mjs *mjs) {
   free(mjs->error_msg);
   free(mjs->stack_trace);
   mjs_ffi_args_free_list(mjs);
+  mjs_ffi_domains_free(mjs);
   gc_arena_destroy(mjs, &mjs->object_arena);
   gc_arena_destroy(mjs, &mjs->property_arena);
   gc_arena_destroy(mjs, &mjs->ffi_sig_arena);

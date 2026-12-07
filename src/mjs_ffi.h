@@ -27,6 +27,19 @@ enum ffi_sig_type {
 };
 
 /*
+ * A capability scope for FFI bindings and callbacks.  Instances are owned by
+ * the VM that created them and live until that VM is destroyed.
+ */
+struct mjs_ffi_domain {
+  /* Next domain owned by the same VM */
+  struct mjs_ffi_domain *next;
+  /* Owning VM; used to reject cross-VM handle use */
+  struct mjs *owner;
+  /* Set once the domain has been revoked; permanent */
+  unsigned revoked : 1;
+};
+
+/*
  * Parsed FFI signature
  */
 struct mjs_ffi_sig {
@@ -54,6 +67,13 @@ struct mjs_ffi_sig {
    * implementation.
    */
   ffi_fn_t *fn;
+
+  /*
+   * Binding domain captured when this signature was created by `ffi()`.
+   * NULL means the default legacy domain.  Invoking the signature through
+   * this FFI value is refused once the domain is revoked.
+   */
+  struct mjs_ffi_domain *domain;
 
   /* Number of arguments in the signature */
   int8_t args_cnt;
@@ -113,6 +133,13 @@ struct mjs_ffi_cb_args {
   mjs_ffi_sig_t sig;
   mjs_val_t func;
   mjs_val_t userdata;
+  /*
+   * Domain of the FFI signature that registered this callback.  NULL means
+   * the default legacy domain.  Callbacks keep working after GC and after
+   * their registering binding becomes unreachable; once the domain is
+   * revoked the native entry points become no-ops.
+   */
+  struct mjs_ffi_domain *domain;
 };
 typedef struct mjs_ffi_cb_args ffi_cb_args_t;
 
@@ -130,6 +157,9 @@ MJS_PRIVATE mjs_err_t mjs_ffi_call2(struct mjs *mjs);
 
 MJS_PRIVATE void mjs_ffi_cb_free(struct mjs *);
 MJS_PRIVATE void mjs_ffi_args_free_list(struct mjs *mjs);
+
+/* Free all domains owned by the VM; called from mjs_destroy(). */
+MJS_PRIVATE void mjs_ffi_domains_free(struct mjs *mjs);
 
 #if defined(__cplusplus)
 }

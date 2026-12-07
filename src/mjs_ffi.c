@@ -43,6 +43,61 @@ void mjs_set_ffi_resolver(struct mjs *mjs, mjs_ffi_resolver_t *dlsym) {
   mjs->dlsym = dlsym;
 }
 
+/*
+ * FFI domain API.  These host-facing calls return their status directly and
+ * deliberately avoid mjs_set_errorf()/mjs_prepend_errorf() so that a pending
+ * JS error is not clobbered.
+ */
+static int ffi_domain_belongs_to(struct mjs *mjs,
+                                 struct mjs_ffi_domain *domain) {
+  return domain == NULL || domain->owner == mjs;
+}
+
+struct mjs_ffi_domain *mjs_ffi_domain_create(struct mjs *mjs) {
+  struct mjs_ffi_domain *domain = calloc(1, sizeof(*domain));
+  if (domain == NULL) return NULL;
+  domain->owner = mjs;
+  domain->revoked = 0;
+  domain->next = mjs->ffi_domains;
+  mjs->ffi_domains = domain;
+  return domain;
+}
+
+mjs_err_t mjs_ffi_domain_select(struct mjs *mjs,
+                                struct mjs_ffi_domain *domain) {
+  if (!ffi_domain_belongs_to(mjs, domain)) return MJS_TYPE_ERROR;
+  if (domain != NULL && domain->revoked) return MJS_TYPE_ERROR;
+  mjs->ffi_selected_domain = domain;
+  return MJS_OK;
+}
+
+mjs_err_t mjs_ffi_domain_revoke(struct mjs *mjs,
+                                struct mjs_ffi_domain *domain) {
+  if (domain == NULL || !ffi_domain_belongs_to(mjs, domain)) {
+    return MJS_TYPE_ERROR;
+  }
+  /* Idempotent and permanent. */
+  domain->revoked = 1;
+  return MJS_OK;
+}
+
+MJS_PRIVATE void mjs_ffi_domains_free(struct mjs *mjs) {
+  struct mjs_ffi_domain *d = mjs->ffi_domains;
+  while (d != NULL) {
+    struct mjs_ffi_domain *next = d->next;
+    free(d);
+    d = next;
+  }
+  mjs->ffi_domains = NULL;
+  mjs->ffi_selected_domain = NULL;
+  mjs->ffi_cb_domain = NULL;
+  mjs->ffi_cb_depth = 0;
+}
+
+static int ffi_domain_is_revoked(struct mjs_ffi_domain *domain) {
+  return domain != NULL && domain->revoked;
+}
+
 static mjs_ffi_ctype_t parse_cval_type(struct mjs *mjs, const char *s,
                                        const char *e) {
   struct mg_str ms = MG_NULL_STR;
@@ -331,9 +386,48 @@ static union ffi_cb_data_val ffi_cb_impl_generic(void *param,
   int i;
   struct mjs *mjs = cbargs->mjs;
   mjs_ffi_ctype_t return_ctype = MJS_FFI_CTYPE_NONE;
+  struct mjs_ffi_domain *ldomain = NULL;
+  struct mjs_ffi_domain *prev_cb_domain;
+  size_t prev_cb_depth;
   mjs_err_t err;
+  mjs_err_t saved_err;
+  char *saved_err_msg;
 
   memset(&ret, 0, sizeof(ret));
+
+  /* Nested callbacks keep the prior active domain and depth. */
+  prev_cb_domain = mjs->ffi_cb_domain;
+  prev_cb_depth = mjs->ffi_cb_depth;
+  ldomain = cbargs->domain;
+
+  /*
+   * If the domain has been revoked, the retained native entry point becomes
+   * inert: do not enter JS, do not call any native function, and do not
+   * disturb the VM error state.  Zeroed `ret` gives 0/false/NULL/0.0 as
+   * required by the declared return type.
+   */
+  if (ffi_domain_is_revoked(ldomain)) {
+    return ret;
+  }
+
+  /*
+   * Failures from a callback (including a nested one that was denied because
+   * its domain was revoked mid-flight) must not leak into the previously
+   * pending VM error state.  Save and restore it around the JS entry.
+   */
+  saved_err = mjs->error;
+  saved_err_msg = mjs->error_msg;
+  mjs->error_msg = NULL;
+  if (saved_err_msg != NULL) {
+    size_t len = strlen(saved_err_msg);
+    mjs->error_msg = (char *) calloc(len + 1, 1);
+    if (mjs->error_msg != NULL) memcpy(mjs->error_msg, saved_err_msg, len);
+  }
+
+  /* Enter the callback with its captured origin domain active. */
+  mjs->ffi_cb_domain = ldomain;
+  mjs->ffi_cb_depth = prev_cb_depth + 1;
+
   mjs_own(mjs, &res);
 
   /* There must be at least one argument: a userdata */
@@ -437,6 +531,17 @@ static union ffi_cb_data_val ffi_cb_impl_generic(void *param,
 clean:
   free(args);
   mjs_disown(mjs, &res);
+
+  /* Restore the outer callback origin (or no active callback at all). */
+  mjs->ffi_cb_depth = prev_cb_depth;
+  mjs->ffi_cb_domain = prev_cb_domain;
+
+  /* Restore the previous pending error state; a callback failure stays
+   * contained instead of poisoning the VM. */
+  free(mjs->error_msg);
+  mjs->error_msg = saved_err_msg;
+  mjs->error = saved_err;
+
   return ret;
 }
 
@@ -517,9 +622,11 @@ static uintptr_t ffi_cb_impl_wdp(double d0, uintptr_t w1) {
 
 static struct mjs_ffi_cb_args **ffi_get_matching(struct mjs_ffi_cb_args **plist,
                                                  mjs_val_t func,
-                                                 mjs_val_t userdata) {
+                                                 mjs_val_t userdata,
+                                                 struct mjs_ffi_domain *domain) {
   for (; *plist != NULL; plist = &((*plist)->next)) {
-    if ((*plist)->func == func && (*plist)->userdata == userdata) {
+    if ((*plist)->func == func && (*plist)->userdata == userdata &&
+        (*plist)->domain == domain) {
       break;
     }
   }
@@ -638,12 +745,34 @@ MJS_PRIVATE mjs_err_t mjs_ffi_call(struct mjs *mjs) {
   const char *sig_str = NULL;
   mjs_val_t sig_str_v = mjs_arg(mjs, 0);
   mjs_val_t ret_v = MJS_UNDEFINED;
-  struct mjs_ffi_sig *psig = mjs_get_ffi_sig_struct(mjs_mk_ffi_sig(mjs));
+  struct mjs_ffi_sig *psig = NULL;
+  struct mjs_ffi_domain *bind_domain;
   size_t sig_str_len;
+
+  /*
+   * Decide which domain this binding belongs to.  Inside an FFI callback the
+   * binding inherits the callback's origin domain; otherwise it uses the
+   * domain the host currently selected.  A revoked scope can never bind, even
+   * if the host selected some other domain meanwhile.
+   */
+  if (mjs->ffi_cb_depth > 0) {
+    bind_domain = mjs->ffi_cb_domain;
+  } else {
+    bind_domain = mjs->ffi_selected_domain;
+  }
+  if (ffi_domain_is_revoked(bind_domain)) {
+    mjs_return(mjs, ret_v);
+    return mjs_set_errorf(mjs, MJS_TYPE_ERROR, "FFI domain revoked");
+  }
+
+  psig = mjs_get_ffi_sig_struct(mjs_mk_ffi_sig(mjs));
 
   sig_str = mjs_get_string(mjs, &sig_str_v, &sig_str_len);
   e = mjs_parse_ffi_signature(mjs, sig_str, sig_str_len, psig, FFI_SIG_FUNC);
   if (e != MJS_OK) goto clean;
+
+  /* A successful binding remembers the domain chosen at binding time. */
+  psig->domain = bind_domain;
   ret_v = mjs_ffi_sig_to_value(psig);
 
 clean:
@@ -677,6 +806,18 @@ MJS_PRIVATE mjs_err_t mjs_ffi_call2(struct mjs *mjs) {
   } else {
     ret = MJS_TYPE_ERROR;
     mjs_prepend_errorf(mjs, ret, "non-ffi-callable value");
+    goto clean;
+  }
+
+  /*
+   * Invocation depends on the domain captured by this binding, not on the
+   * domain selected by the host now.  Revoked bindings are refused before any
+   * native code is entered; this covers direct JS calls, Function.apply and
+   * the public C mjs_apply, since all of them funnel through here.
+   */
+  if (ffi_domain_is_revoked(psig->domain)) {
+    ret = MJS_TYPE_ERROR;
+    mjs_prepend_errorf(mjs, ret, "FFI domain revoked");
     goto clean;
   }
 
@@ -881,15 +1022,19 @@ MJS_PRIVATE mjs_err_t mjs_ffi_call2(struct mjs *mjs) {
 
     /*
      * Get cbargs: either reuse the existing one (if the matching item exists),
-     * or create a new one.
+     * or create a new one.  Records are keyed by func/userdata *and* the
+     * binding domain, so the same pair handed to two domains stays
+     * independent.
      */
-    pitem = ffi_get_matching(&mjs->ffi_cb_args, cbdata.func, cbdata.userdata);
+    pitem = ffi_get_matching(&mjs->ffi_cb_args, cbdata.func, cbdata.userdata,
+                             psig->domain);
     if (*pitem == NULL) {
       /* No matching cbargs item; we need to add a new one */
       cbargs = calloc(1, sizeof(*cbargs));
       cbargs->mjs = mjs;
       cbargs->func = cbdata.func;
       cbargs->userdata = cbdata.userdata;
+      cbargs->domain = psig->domain;
       mjs_ffi_sig_copy(&cbargs->sig, psig->cb_sig);
 
       /* Establish a link to the newly allocated item */
@@ -974,16 +1119,21 @@ MJS_PRIVATE void mjs_ffi_cb_free(struct mjs *mjs) {
   mjs_val_t userdata = mjs_arg(mjs, 1);
 
   if (mjs_is_function(func)) {
-    struct mjs_ffi_cb_args **pitem =
-        ffi_get_matching(&mjs->ffi_cb_args, func, userdata);
-    if (*pitem != NULL) {
-      /* Found matching item: remove it from the linked list, and free */
+    struct mjs_ffi_cb_args **pitem = &mjs->ffi_cb_args;
+    int released = 0;
+    /* Release every matching record, across all domains. */
+    while (*pitem != NULL) {
       struct mjs_ffi_cb_args *cbargs = *pitem;
-      *pitem = cbargs->next;
-      mjs_ffi_sig_free(&cbargs->sig);
-      free(cbargs);
-      ret = mjs_mk_number(mjs, 1);
+      if (cbargs->func == func && cbargs->userdata == userdata) {
+        *pitem = cbargs->next;
+        mjs_ffi_sig_free(&cbargs->sig);
+        free(cbargs);
+        released = 1;
+      } else {
+        pitem = &cbargs->next;
+      }
     }
+    if (released) ret = mjs_mk_number(mjs, 1);
   } else {
     mjs_prepend_errorf(mjs, MJS_TYPE_ERROR, "missing argument 'func'");
   }

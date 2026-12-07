@@ -127,6 +127,18 @@ struct mjs {
   enum mjs_err error;
   mjs_ffi_resolver_t *dlsym;  /* Symbol resolver function for FFI */
   ffi_cb_args_t *ffi_cb_args; /* List of FFI args descriptors */
+
+  /* FFI capability domains owned by this VM (intrusive list) */
+  struct mjs_ffi_domain *ffi_domains;
+  /* Domain used by the next top-level `ffi()` binding; NULL is default */
+  struct mjs_ffi_domain *ffi_selected_domain;
+  /*
+   * Origin domain of the FFI callback currently being executed, if any.
+   * This is NULL both when no callback is active and when the active
+   * callback belongs to the default domain; `ffi_cb_depth` disambiguates.
+   */
+  struct mjs_ffi_domain *ffi_cb_domain;
+  size_t ffi_cb_depth;
   size_t cur_bcode_offset;
 
   struct gc_arena object_arena;
