@@ -126,6 +126,11 @@ func (t *State) handleCSI() {
 			t.clear(0, t.cur.Y, t.cur.X, t.cur.Y)
 		case 2: // all
 			t.clear(0, 0, t.cols-1, t.rows-1)
+		case 3: // scrollback
+			// Clears retained history and returns to the live screen only.
+			// The live grid is deliberately untouched; on the alternate
+			// screen there is no main scrollback to clear.
+			t.clearScrollback()
 		default:
 			goto unknown
 		}
@@ -139,7 +144,14 @@ func (t *State) handleCSI() {
 			t.clear(0, t.cur.Y, t.cols-1, t.cur.Y)
 		}
 	case 'S': // SU - scroll <n> lines up
-		t.scrollUp(t.top, c.arg(0, 1))
+		n := c.arg(0, 1)
+		if t.fullMainScroll() {
+			// Only a full-height main-screen SU feeds history; a scroll
+			// inside a DECSTBM region and DL (which shares scrollUp but is
+			// a deletion, not a scroll) never does.
+			t.appendScrollback(clamp(n, 0, t.bottom-t.top+1))
+		}
+		t.scrollUp(t.top, n)
 	case 'T': // SD - scroll <n> lines down
 		t.scrollDown(t.top, c.arg(0, 1))
 	case 'L': // IL - insert <n> blank lines

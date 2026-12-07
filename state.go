@@ -101,12 +101,31 @@ type State struct {
 	tabs          []bool
 	title         string
 	colorOverride map[Color]Color
+
+	// Scrollback retains deep-copied physical rows that leave the main
+	// screen through a full-height upward scroll. sbLimit <= 0 disables
+	// retention. sbHistory is ordered oldest first and capped at sbLimit.
+	// sbAnchor is the stable id of the history row shown at the top of the
+	// review window; 0 means the live screen (offset 0).
+	sbLimit   int
+	sbHistory []scrollRow
+	sbNextID  uint64
+	sbAnchor  uint64
 }
 
-func newState(w io.Writer) *State {
+// scrollRow is one immutable retained physical line. cells owns its backing
+// array and is an independent copy of the screen row that left the terminal,
+// so later reuse of the live line storage cannot mutate history.
+type scrollRow struct {
+	id    uint64
+	cells line
+}
+
+func newState(w io.Writer, scrollbackLimit int) *State {
 	return &State{
 		w:             w,
 		colorOverride: make(map[Color]Color),
+		sbLimit:       scrollbackLimit,
 	}
 }
 
@@ -233,6 +252,10 @@ func (t *State) newline(firstCol bool) {
 	if y == t.bottom {
 		cur := t.cur
 		t.cur = t.defaultCursor()
+		// Capture before scrollUp clears and rotates the live row storage.
+		if t.fullMainScroll() {
+			t.appendScrollback(1)
+		}
 		t.scrollUp(t.top, 1)
 		t.cur = cur
 	} else {
@@ -356,6 +379,9 @@ func (t *State) resize(cols, rows int) bool {
 		}
 		t.swapScreen()
 	}
+	// Geometry changes never reflow history: the anchored top row is kept.
+	// Reconcile only if its stable record is somehow unavailable.
+	t.normalizeViewAnchorLocked()
 	return slide > 0
 }
 

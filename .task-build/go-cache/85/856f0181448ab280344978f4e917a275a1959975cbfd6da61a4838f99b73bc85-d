@@ -1,0 +1,12 @@
+./color.go
+./csi.go
+./doc.go
+./ioctl_posix.go
+./parse.go
+./state.go
+./str.go
+./vt.go
+./vt_posix.go
+./csi_test.go
+./str_test.go
+./vt_test.go

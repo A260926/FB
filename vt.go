@@ -60,6 +60,7 @@ type TerminalOption func(*TerminalInfo)
 type TerminalInfo struct {
 	w          io.Writer
 	cols, rows int
+	scrollback int
 }
 
 func WithWriter(w io.Writer) TerminalOption {

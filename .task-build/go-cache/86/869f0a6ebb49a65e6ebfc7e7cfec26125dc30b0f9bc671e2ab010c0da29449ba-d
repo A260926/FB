@@ -1,0 +1,10 @@
+./color.go
+./csi.go
+./doc.go
+./ioctl_other.go
+./parse.go
+./scrollback.go
+./state.go
+./str.go
+./vt.go
+./vt_other.go
