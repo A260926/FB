@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手册装配工作台</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>手册装配工作台</h1>
+  <span class="subtle">条件章节 · 双变体预览 · 引用反查</span>
+  <span class="spacer"></span>
+  <span class="version-badge" id="source-version">源稿 v0</span>
+  <button type="button" id="save-button" disabled>保存源稿</button>
+  <button type="button" class="primary" id="assemble-all">装配两侧</button>
+</header>
+
+<div class="layout">
+  <!-- 左：源稿与产品选项 -->
+  <aside class="column" id="editor-column">
+    <div class="column-title">源稿与产品选项</div>
+    <div class="column-scroll">
+      <div class="section-head">
+        <h2>选项</h2>
+        <span class="muted">布尔选项，供条件使用</span>
+      </div>
+      <div class="option-list" id="option-list"></div>
+
+      <div class="section-head" style="margin-top:18px">
+        <h2>章节树</h2>
+        <span class="muted">id 稳定，标题可改</span>
+      </div>
+      <div class="chapter-tree" id="chapter-editor"></div>
+
+      <div class="section-head" style="margin-top:18px">
+        <h2>产品变体</h2>
+        <span class="muted">每侧预览可选不同变体</span>
+      </div>
+      <div id="variant-editor"></div>
+    </div>
+  </aside>
+
+  <!-- 预览 A -->
+  <main class="preview-column">
+    <div class="preview-head">
+      <div class="preview-head-row">
+        <span class="tag">A</span>
+        <select id="variant-select-A" aria-label="左侧产品变体"></select>
+        <button type="button" id="assemble-a">装配此侧</button>
+      </div>
+      <div class="preview-status" id="preview-status-A">尚未装配</div>
+      <div class="preview-meta">
+        <span id="preview-meta-A"></span>
+        <span class="preview-version" id="preview-version-A">显示：无</span>
+      </div>
+    </div>
+    <div class="preview-body" id="preview-body-A">
+      <div class="placeholder">尚无预览。点击“装配此侧”或“装配两侧”。</div>
+    </div>
+    <div class="preview-errors" id="preview-errors-A"></div>
+    <div class="export-bar">
+      <div class="export-hint" id="export-hint-A"></div>
+      <button type="button" class="primary" id="export-A" disabled>导出 A</button>
+    </div>
+  </main>
+
+  <!-- 预览 B -->
+  <main class="preview-column">
+    <div class="preview-head">
+      <div class="preview-head-row">
+        <span class="tag">B</span>
+        <select id="variant-select-B" aria-label="右侧产品变体"></select>
+        <button type="button" id="assemble-b">装配此侧</button>
+      </div>
+      <div class="preview-status" id="preview-status-B">尚未装配</div>
+      <div class="preview-meta">
+        <span id="preview-meta-B"></span>
+        <span class="preview-version" id="preview-version-B">显示：无</span>
+      </div>
+    </div>
+    <div class="preview-body" id="preview-body-B">
+      <div class="placeholder">尚无预览。点击“装配此侧”或“装配两侧”。</div>
+    </div>
+    <div class="preview-errors" id="preview-errors-B"></div>
+    <div class="export-bar">
+      <div class="export-hint" id="export-hint-B"></div>
+      <button type="button" class="primary" id="export-B" disabled>导出 B</button>
+    </div>
+  </main>
+
+  <!-- 右：反查 -->
+  <aside class="column inspector">
+    <div class="column-title">引用反查</div>
+    <div class="inspector-body" id="inspector-body">
+      <div class="placeholder">点击预览中的章节编号，查看最终位置与反查引用。</div>
+    </div>
+  </aside>
+</div>
+
+<!-- 章节编辑弹窗 -->
+<dialog id="chapter-dialog">
+  <form id="chapter-form" method="dialog">
+    <div class="dialog-head">
+      <h3 id="dialog-title">编辑章节</h3>
+      <span class="muted" id="dialog-hint"></span>
+    </div>
+    <div class="dialog-body">
+      <div class="field-row">
+        <label>章节 id
+          <input id="field-id" autocomplete="off" spellcheck="false">
+        </label>
+        <label>标题
+          <input id="field-title" autocomplete="off">
+        </label>
+      </div>
+      <div class="field-row">
+        <label>条件 when（可空，如 pro &amp;&amp; !beta）
+          <input id="field-when" autocomplete="off" spellcheck="false" placeholder="pro &amp;&amp; not legacy">
+        </label>
+        <label>现有子章数（只读）
+          <input id="field-children" readonly>
+        </label>
+      </div>
+      <label>正文（每行一段；引用写 @ref 目标id | 候选id | 候选id）
+        <textarea id="field-body" rows="8" spellcheck="false"></textarea>
+      </label>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" id="chapter-cancel">取消</button>
+      <button type="submit" class="primary">应用</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 导出阻止弹窗 -->
+<dialog id="export-error-dialog">
+  <div class="dialog-head">
+    <h3>导出被阻止</h3>
+  </div>
+  <div class="dialog-body">
+    <div id="export-error-body"></div>
+  </div>
+  <div class="dialog-foot">
+    <button type="button" class="primary" id="export-error-close">知道了</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
