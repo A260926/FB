@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { createApp } from '../src/server.ts'
+
+const root = process.cwd()
+const fixture = mkdtempSync(join(tmpdir(), 'review-seed-'))
+const git = (...args: string[]) => execFileSync('git', args, { cwd: fixture, encoding: 'utf8' })
+try {
+  git('init', '-q')
+  git('config', 'user.name', 'Seed Fixture')
+  git('config', 'user.email', 'fixture@example.invalid')
+  writeFileSync(join(fixture, 'sample.ts'), 'const first = 1\nconst second = 2\n')
+  git('add', 'sample.ts')
+  git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture')
+  writeFileSync(join(fixture, 'sample.ts'), 'const first = 1\nconst second = 3\n')
+  process.chdir(fixture)
+  const app = createApp(resolve(root, 'dist/client'))
+  const diffResponse = await app.request('/api/diff?staged=false&untracked=false')
+  assert.equal(diffResponse.status, 200)
+  const diff = await diffResponse.json()
+  assert.match(diff.patch, /-const second = 2/)
+  assert.match(diff.patch, /\+const second = 3/)
+  console.log('BASELINE_DIFF old=2 new=3')
+  const [, oldOid, newOid] = diff.patch.match(/index ([0-9a-f]+)\.\.([0-9a-f]+)/)!
+  const query = new URLSearchParams({ path: 'sample.ts', oldOid, newOid })
+  const versionsResponse = await app.request('/api/file-versions?' + query)
+  assert.equal(versionsResponse.status, 200)
+  const versions = await versionsResponse.json()
+  assert.equal(versions.old, 'const first = 1\nconst second = 2\n')
+  assert.equal(versions.new, 'const first = 1\nconst second = 3\n')
+  const post = await app.request('/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filePath: 'sample.ts', side: 'additions', lineNumber: 2, lineContent: 'const second = 3', body: 'Explain the change' }) })
+  assert.equal(post.status, 201)
+  const comment = await post.json()
+  assert.equal(comment.lineNumber, 2)
+  assert.equal(comment.status, 'open')
+  const reply = await app.request(`/api/comments/${comment.id}/replies`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: 'Updated deliberately' }) })
+  assert.equal(reply.status, 200)
+  assert.equal((await reply.json()).replies.length, 1)
+  const update = await app.request(`/api/comments/${comment.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'resolved' }) })
+  assert.equal(update.status, 200)
+  const list = await (await app.request('/api/comments')).json()
+  assert.equal(list.length, 1)
+  assert.equal(list[0].id, comment.id)
+  assert.equal(list[0].status, 'resolved')
+  assert.equal(list[0].replies[0].body, 'Updated deliberately')
+  console.log('BASELINE_COMMENTS count=1 replies=1 status=resolved')
+  writeFileSync(join(fixture, 'sample.ts'), '// unrelated header\nconst first = 1\nconst second = 3\n')
+  const stale = await app.request('/api/file-versions?' + query)
+  assert.equal(stale.status, 404)
+  console.log('BASELINE_STALE_FILE_VERSIONS status=404')
+  const removed = await app.request(`/api/comments/${comment.id}`, { method: 'DELETE' })
+  assert.equal(removed.status, 200)
+  assert.deepEqual(await (await app.request('/api/comments')).json(), [])
+  console.log('BASELINE_OK')
+} finally {
+  process.chdir(root)
+  rmSync(fixture, { recursive: true, force: true })
+}
