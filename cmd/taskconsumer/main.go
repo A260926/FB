@@ -1,0 +1,3 @@
+package main
+import("fmt";"reflect";"github.com/d5/tengo/v2")
+func main(){var seen []string;s:=tengo.NewScript([]byte(`f := func() { defer release("outer"); g := func() { defer release("inner"); return 7 }; return g() }; result := f()`));e:=s.Add("release",&tengo.UserFunction{Value:func(a ...tengo.Object)(tengo.Object,error){if len(a)!=1{return nil,fmt.Errorf("arity")};v,ok:=tengo.ToString(a[0]);if !ok{return nil,fmt.Errorf("string required")};seen=append(seen,v);return tengo.UndefinedValue,nil}});if e!=nil{panic(e)};c,e:=s.Run();if e!=nil{panic(e)};if c.Get("result").Int()!=7||!reflect.DeepEqual(seen,[]string{"inner","outer"}){panic(fmt.Sprint(seen))};fmt.Println("DEFER_CONSUMER inner,outer result=7")}
