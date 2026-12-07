@@ -1,0 +1,56 @@
+{
+  "show": {
+    "defaults": {
+      "lamp": {
+        "level": 0,
+        "color": "white"
+      },
+      "screen": {
+        "position": "closed"
+      }
+    },
+    "cues": [
+      {
+        "id": "q1",
+        "changes": {
+          "lamp": {
+            "level": 20,
+            "color": "blue"
+          }
+        },
+        "followMs": 300
+      },
+      {
+        "id": "q2",
+        "changes": {
+          "lamp": {
+            "level": 70
+          },
+          "screen": {
+            "position": "open"
+          }
+        }
+      },
+      {
+        "id": "q3",
+        "changes": {
+          "lamp": {
+            "color": {
+              "release": true
+            }
+          }
+        }
+      }
+    ]
+  },
+  "deviceReplies": [
+    {
+      "device": "lamp",
+      "delayMs": 50
+    },
+    {
+      "device": "screen",
+      "delayMs": 120
+    }
+  ]
+}
