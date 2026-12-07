@@ -1,0 +1,5 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>本地开发工作台</title><style>body{max-width:960px;margin:32px auto;font:16px system-ui;background:#17202b;color:#e7edf6}button,input{padding:8px;margin:4px}pre{padding:16px;background:#0d141c;white-space:pre-wrap;min-height:180px}</style><h1>本地开发工作台</h1><p>随附 reader 接收 status、exit 7 等输入；这里只启动本应用的固定程序。</p><button id="run">运行交互作业</button><input id="input" placeholder="status"><button id="send">发送一行</button><pre id="terminal"></pre><pre id="state"></pre><script type="module">
+const post=(url,body)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+document.querySelector('#run').onclick=()=>post('/api/run',{});document.querySelector('#send').onclick=()=>post('/api/input',{text:document.querySelector('#input').value+'\n'});
+async function poll(){try{let s=await(await fetch('/api/snapshot')).json();document.querySelector('#terminal').textContent=s.output;document.querySelector('#state').textContent=JSON.stringify({...s,output:undefined},null,2)}finally{setTimeout(poll,150)}}poll();
+</script></html>
