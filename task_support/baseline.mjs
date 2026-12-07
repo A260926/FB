@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {browser,flush} from './browser.mjs';
+const b=browser();await b.load();
+assert.equal(b.calls.register,1);assert.equal(b.el('.js-enable-checkbox').disabled,false);assert.equal(b.el('.js-enable-checkbox').checked,false);
+b.el('.js-enable-checkbox').checked=true;b.el('.js-enable-checkbox').dispatchEvent(new Event('click'));await flush();
+assert.equal(b.calls.subscribe,1);assert.equal(b.calls.prompt,0);assert.equal(b.el('.js-enable-checkbox').checked,true);
+assert.equal(b.el('.js-endpoint').textContent,'https://push.invalid/new');assert.equal(b.el('.js-send-push-options').classList.contains('u-hidden'),false);
+b.el('.js-enable-checkbox').checked=false;b.el('.js-enable-checkbox').dispatchEvent(new Event('click'));await flush();
+assert.equal(b.calls.unsubscribe,1);assert.equal(b.el('.js-send-push-options').classList.contains('u-hidden'),true);
+console.log('BASELINE_OK production onload/register/subscribe/render/unsubscribe');
+b.setPermission('denied');await flush();
+assert.equal(b.el('.js-enable-checkbox').disabled,false);
+console.log('GAP_OBSERVED external permission change does not disable current UI');

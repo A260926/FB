@@ -1,0 +1,1 @@
+{"target":"test/lifecycle.mjs","groups":["permissionResume","inflightSubscription","requestOwnership","teardown"]}
