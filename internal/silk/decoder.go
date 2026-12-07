@@ -2110,6 +2110,94 @@ func (d *Decoder) consumeLowBitrateRedundancy(
 	return nil
 }
 
+// LBRRPresence inspects the SILK header prefix of one frame and reports
+// whether low-bitrate redundancy follows (RFC 6716 Sections 4.2.3 and 4.2.4).
+// It only advances the range decoder over the VAD/LBRR header bits and the
+// per-frame LBRR flag bitmap; it never touches prediction, synthesis or PLC
+// state, so a caller can use it to choose between LBRR recovery and PLC before
+// committing the decoder history.
+func (d *Decoder) LBRRPresence(frame []byte, nanoseconds int) bool {
+	d.rangeDecoder.Init(frame)
+
+	frameCount := silkFrameCount(nanoseconds)
+	if frameCount == 0 {
+		return false
+	}
+
+	_, lowBitRateRedundancy := d.decodeHeaderBitsInto(nil, frameCount)
+	if !lowBitRateRedundancy {
+		return false
+	}
+
+	flags := d.decodeLowBitrateRedundancyFlags(frameCount, true)
+
+	return slices.Contains(flags, true)
+}
+
+// DecodeLBRR decodes the low-bitrate redundancy frames that prefix a SILK
+// packet (RFC 6716 Sections 4.2.4 and 4.2.5) into out using this decoder's
+// accumulated prediction, synthesis and output state. This is the FEC
+// recovery counterpart of consumeLowBitrateRedundancy: the redundant frame is
+// decoded with the live decoder instead of a throwaway one, so the recovered
+// window continues the history built by the preceding packets. The LBRR
+// frame's own independent/conditional coding rules are applied through
+// decodeFrame's isFirstSilkFrameInOpusFrame parameter exactly as in the
+// reference traversal (absolute primary pitch lag and the LTP scaling symbol
+// for the first frame of its LBRR type).
+//
+// For the supported 20 ms single-frame scope out must hold frameSampleCount
+// samples at the SILK internal bandwidth rate. It returns the number of
+// samples per channel and whether LBRR data was present.
+func (d *Decoder) DecodeLBRR(
+	frame []byte,
+	out []float32,
+	nanoseconds int,
+	bandwidth Bandwidth,
+) (samplesPerChannel int, present bool, err error) {
+	d.rangeDecoder.Init(frame)
+
+	frameCount := silkFrameCount(nanoseconds)
+	silkFrameNanoseconds := min(nanoseconds, nanoseconds20Ms)
+	subframeCountValue := subframeCount(silkFrameNanoseconds)
+	subframeSize := d.samplesInSubframe(bandwidth)
+	frameSampleCount := subframeSize * subframeCountValue
+	if frameCount != 1 || frameSampleCount == 0 {
+		return 0, false, errUnsupportedSilkFrameDuration
+	}
+	if len(out) < frameSampleCount {
+		return 0, false, errOutBufferTooSmall
+	}
+
+	// The header VAD bits belong to the regular frames following the LBRR
+	// region; the LBRR frame itself is decoded with the VAD-active frame-type
+	// context, matching silk_decode_frame's LBRR path.
+	_, lowBitRateRedundancy := d.decodeHeaderBitsInto(&d.midVoiceActivity, frameCount)
+	flags := d.decodeLowBitrateRedundancyFlagsInto(&d.midLBRRFlags, frameCount, lowBitRateRedundancy)
+	if !slices.Contains(flags, true) {
+		return 0, false, nil
+	}
+
+	// A single 20 ms Opus frame carries exactly one mid-channel LBRR frame,
+	// and it is the first frame of its LBRR type in this Opus frame.
+	if err = d.decodeFrame(
+		out[:frameSampleCount],
+		true,
+		silkFrameNanoseconds,
+		bandwidth,
+		true,
+		false,
+	); err != nil {
+		return frameSampleCount, true, err
+	}
+
+	// Apply the same Section 4.2.8 one-sample mono output delay across the
+	// recovered window so the output history matches a normally decoded
+	// packet of the same duration.
+	d.delayMono(out[:frameSampleCount])
+
+	return frameSampleCount, true, nil
+}
+
 // consumeLowBitrateRedundancyFrame advances one redundant SILK frame through a
 // throwaway decoder so the regular payload keeps the correct entropy position.
 func (d *Decoder) consumeLowBitrateRedundancyFrame(

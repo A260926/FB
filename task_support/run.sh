@@ -9,7 +9,7 @@ if [[ $mode == target ]]; then
   output_log=$(mktemp)
   trap 'rm -f "$output_log"' EXIT
   set +e
-  cp task_support/public_contract_test.go.txt zz_task_public_contract_test.go && go test -v . -run '^(TestPublicContract|TestTaskNormal|TestTaskInteraction|TestTaskFailure)$' -count=1 && test -s examples/fec/main.go && go run ./examples/fec > .task-build-example.log && cat .task-build-example.log && grep -q "FEC_REPLAY_OK" .task-build-example.log >"$output_log" 2>&1
+  cp task_support/public_contract_test.go.txt zz_task_public_contract_test.go && go test -v . -run '^(TestPublicContract|TestTaskNormal|TestTaskInteraction|TestTaskFailure)$' -count=1 >"$output_log" 2>&1 && test -s examples/fec/main.go && go run ./examples/fec > .task-build-example.log && cat .task-build-example.log && grep -q "FEC_REPLAY_OK" .task-build-example.log
   status=$?
   set -e
   cat "$output_log"

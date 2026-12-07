@@ -37,4 +37,12 @@ var (
 	errInvalidLossRate = errors.New("loss rate must be 0-100")
 
 	errInvalidBandwidth = errors.New("invalid bandwidth")
+
+	// ErrUnsupportedFEC is returned by DecodeFEC when the carrier packet or
+	// the decoder history is outside the supported in-band FEC recovery
+	// scope (20 ms, one Opus frame, SILK-only, mono encoding, a preceding
+	// normally decoded 20 ms packet of the same SILK bandwidth, mono output).
+	// Rejected calls leave prediction, resampler and soft-clip history and
+	// the caller's output buffer untouched.
+	ErrUnsupportedFEC = errors.New("opus: unsupported FEC recovery configuration")
 )
