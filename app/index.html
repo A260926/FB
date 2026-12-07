@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>日历收件箱</title>
+<style>body{max-width:960px;margin:3rem auto;font:16px system-ui}textarea{width:100%;height:230px}pre{white-space:pre-wrap;background:#eef2f5;padding:1rem}button{padding:.6rem 1rem}</style>
+<h1>日历收件箱</h1><p>粘贴邮件里的 ICS，按投递逐封查看内容。</p>
+<label>ICS 正文<textarea id="ics"></textarea></label><button id="receive">接收</button><span id="status" role="status"></span><pre id="items"></pre>
+<script type="module">
+const status=document.querySelector('#status'),items=document.querySelector('#items');
+async function refresh(){const r=await fetch('/receipts');if(!r.ok)throw Error(await r.text());items.textContent=JSON.stringify(await r.json(),null,2);}
+document.querySelector('#receive').onclick=async()=>{try{const r=await fetch('/receive',{method:'POST',headers:{'Content-Type':'text/calendar'},body:document.querySelector('#ics').value});if(!r.ok)throw Error(await r.text());status.textContent='已接收';await refresh();}catch(e){status.textContent=e.message;}};
+refresh().catch(e=>status.textContent=e.message);
+</script></html>
