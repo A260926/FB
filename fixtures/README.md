@@ -1,0 +1,2 @@
+人工合成16000Hz单声道语音状正弦叠加信号，由独立libopus编码器生成24个20ms SILK包。packets.bin每包为uint16小端长度后跟payload；序号12丢失，13是载体。fec-int16le.bin为独立libopus在前12包热身后对13执行decode_fec=1得到的320帧，不是本项目新增解码器的产物。reference.json包含参考库版本和FEC与PLC/普通载体的真实非等价见证。运行本题只需Go标准库和这些固定输入，不依赖参考libopus。
+continuation-int16le.bin是同一独立libopus实例完成FEC恢复后，正常解同一13号再解14号的640帧，按int16小端串接；固定消费者比较接续声音以约束实际状态，而非只核计数。

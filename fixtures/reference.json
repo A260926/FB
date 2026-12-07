@@ -1,0 +1,1 @@
+{"reference":"libopus 1.6.1","rate":16000,"channels":1,"packet_count":24,"missing_index":12,"carrier_index":13,"samples":320,"fec_vs_plc_different_samples":309,"fec_vs_normal_carrier_different_samples":309,"absolute_sample_sum":1047541}
