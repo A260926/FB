@@ -1,0 +1,25 @@
+{
+  "scope": "Unmodified upstream production sources and tests; only module closure and an existing-behavior baseline program are added. No requested feature or future target test is implemented.",
+  "upstream": {
+    "repository": "https://github.com/armon/go-socks5",
+    "commit": "e75332964ef517daa070d7c38a9466a0d687e0a5",
+    "license": "MIT"
+  },
+  "dependency": {
+    "module": "golang.org/x/net",
+    "version": "v0.33.0",
+    "license": "BSD-3-Clause",
+    "source": "https://go.googlesource.com/net",
+    "checksums": [
+      "golang.org/x/net v0.33.0 h1:74SYHlV8BIgHIFC/LrYkOGIwL19eTYXQ5wc6TBuO36I=",
+      "golang.org/x/net v0.33.0/go.mod h1:HXLR5J+9DxmrqMwG9qjGCxZ+zKXxBru04zlTvWlWuN4="
+    ]
+  },
+  "added_support": [
+    "cmd/baseline/main.go",
+    "SOURCE_PROVENANCE.json",
+    "go.mod",
+    "go.sum"
+  ],
+  "excluded_upstream": "CI and repository metadata only; all root Go sources, tests and README/LICENSE are retained; rpc2 also retains all jsonrpc Go files."
+}
