@@ -1,0 +1,27 @@
+{
+  "source_repo": "https://github.com/fullcalendar/fullcalendar",
+  "source_commit": "791e71059c597473d48d1d1aa2f72cbff670252c",
+  "dependencies": [
+    {
+      "path": "assets/jquery.js",
+      "url": "https://code.jquery.com/jquery-3.7.1.js",
+      "sha256": "78a85aca2f0b110c29e0d2b137e09f0a1fb7a8e554b499f740d6744dc8962cfe",
+      "license": "MIT"
+    },
+    {
+      "path": "assets/moment.js",
+      "url": "https://unpkg.com/moment@2.30.1/moment.js",
+      "sha256": "7dc0a51c32dae143f2eade235145dfd6a7756388c0f0bf409fa373dd6c233629",
+      "license": "MIT"
+    },
+    {
+      "path": "vendor/runtime.tgz",
+      "sha256": "546e92a71224d587bb568c382e5c526cdc219a4b96f2f1fc3e7ebb244710ba2d",
+      "contents": "happy-dom@20.8.4 + package-lock transitive packages; typescript@5.9.3 compiler API only",
+      "typescript_archive_sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+      "typescript_archive_url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+      "licenses": "Individual node_modules package licenses included in archive; TypeScript Apache-2.0, Happy DOM MIT",
+      "scope": "types and source files retained where shipped; no compiler CLI required"
+    }
+  ]
+}
