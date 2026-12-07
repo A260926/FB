@@ -1,0 +1,4 @@
+scatter/gather encrypt+decrypt round trip ok
+legacy single-buffer API interworks with iov output ok
+tampered tag rejected with all output bytes preserved ok
+SECRETBOX_IOV_DEMO_OK

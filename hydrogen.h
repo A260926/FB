@@ -97,6 +97,20 @@ int hydro_hash_hash(uint8_t *out, size_t out_len, const void *in_, size_t in_len
 #define hydro_secretbox_HEADERBYTES  (20 + 16)
 #define hydro_secretbox_KEYBYTES     32
 #define hydro_secretbox_PROBEBYTES   16
+#define hydro_secretbox_IOV_MAX      1024
+
+/* Scatter/gather descriptors. A zero-length item is legal and its base may be
+ * NULL; the base of a non-zero-length item must point at a valid object. The
+ * logical stream is the concatenation of every item, in array order. */
+typedef struct hydro_iovec {
+    const void *base;
+    size_t      len;
+} hydro_iovec;
+
+typedef struct hydro_ovec {
+    void  *base;
+    size_t len;
+} hydro_ovec;
 
 void hydro_secretbox_keygen(uint8_t key[hydro_secretbox_KEYBYTES]);
 
@@ -107,6 +121,37 @@ int hydro_secretbox_encrypt(uint8_t *c, const void *m_, size_t mlen, uint64_t ms
 int hydro_secretbox_decrypt(void *m_, const uint8_t *c, size_t clen, uint64_t msg_id,
                             const char    ctx[hydro_secretbox_CONTEXTBYTES],
                             const uint8_t key[hydro_secretbox_KEYBYTES])
+    _hydro_attr_warn_unused_result_;
+
+/* Scatter/gather variants. The logical input and output are the concatenation
+ * of the descriptor items in order; the on-the-wire format is identical to the
+ * single-buffer API, so ciphertexts produced by either variant interwork.
+ *
+ * On success *written receives the logical result length (ciphertext length for
+ * encryptv, plaintext length for decryptv); only that many bytes are written
+ * across the output items and any remaining output capacity is left untouched.
+ * On failure *written is set to 0 and every output byte keeps its previous
+ * value: decryptv verifies the whole message before publishing anything, and
+ * every rejection (short ciphertext, insufficient output capacity, overflow,
+ * forbidden aliasing, ...) happens before the first output write.
+ *
+ * Aliasing contract (caller precondition for the descriptor arrays, key, ctx
+ * and written: they must not alias the data buffers):
+ *  - output items must never overlap each other;
+ *  - input and output may be fully disjoint, or the output may use the payload
+ *    region of the input in place (the same bytes, the descriptor boundaries
+ *    may differ); any other overlap is rejected;
+ *  - the secretbox header region may never be an in-place output target.
+ * At most hydro_secretbox_IOV_MAX items are accepted per descriptor array. */
+int hydro_secretbox_encryptv(hydro_ovec *out, size_t out_nitems, size_t *written,
+                             const hydro_iovec *in, size_t in_nitems, uint64_t msg_id,
+                             const char    ctx[hydro_secretbox_CONTEXTBYTES],
+                             const uint8_t key[hydro_secretbox_KEYBYTES]);
+
+int hydro_secretbox_decryptv(hydro_ovec *out, size_t out_nitems, size_t *written,
+                             const hydro_iovec *in, size_t in_nitems, uint64_t msg_id,
+                             const char    ctx[hydro_secretbox_CONTEXTBYTES],
+                             const uint8_t key[hydro_secretbox_KEYBYTES])
     _hydro_attr_warn_unused_result_;
 
 void hydro_secretbox_probe_create(uint8_t probe[hydro_secretbox_PROBEBYTES], const uint8_t *c,

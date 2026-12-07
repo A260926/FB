@@ -1,0 +1,19 @@
+CASE normal roundtrip_small_splits checks=19040
+CASE normal header_and_tag_splits checks=376
+CASE normal empty_message_and_items checks=7
+CASE normal interwork_old_new checks=12
+CASE normal tail_capacity_preserved checks=187
+CASE normal long_message checks=11
+CASE normal item_limit_1024_ok checks=5
+GROUP normal cases=7 checks=19638 COMPLETE
+CASE interaction inplace_encrypt checks=126
+CASE interaction inplace_decrypt checks=125
+GROUP interaction cases=2 checks=251 COMPLETE
+CASE failure corrupted_tag_untouched checks=1636
+CASE failure short_ciphertext checks=1368
+CASE failure insufficient_capacity checks=176
+CASE failure overlap_rejected checks=129
+CASE failure bad_descriptors checks=72
+CASE failure no_heap_long_message checks=10
+GROUP failure cases=6 checks=3391 COMPLETE
+TARGET_COMPLETE cases=15
