@@ -98,21 +98,61 @@ export default class WindowScroller extends React.PureComponent<Props, State> {
 
   updatePosition(scrollElement: ?Element = this.props.scrollElement) {
     const {onResize} = this.props;
-    const {height, width} = this.state;
+    const {height, width, isScrolling, scrollLeft, scrollTop} = this.state;
 
     const thisNode = this._child || ReactDOM.findDOMNode(this);
-    if (thisNode instanceof Element && scrollElement) {
-      const offset = getPositionOffset(thisNode, scrollElement);
-      this._positionFromTop = offset.top;
-      this._positionFromLeft = offset.left;
+
+    let nextScrollLeft = scrollLeft;
+    let nextScrollTop = scrollTop;
+    let nextIsScrolling = isScrolling;
+
+    if (scrollElement) {
+      if (thisNode instanceof Element) {
+        const offset = getPositionOffset(thisNode, scrollElement);
+        this._positionFromTop = offset.top;
+        this._positionFromLeft = offset.left;
+      }
+
+      // Keep the reported coordinates in sync with the host's current scroll
+      // position. This matters when attaching to an already-scrolled host
+      // (either at mount time or during a scrollElement migration).
+      const scrollOffset = getScrollOffset(scrollElement);
+      nextScrollLeft = Math.max(
+        0,
+        scrollOffset.left - this._positionFromLeft,
+      );
+      nextScrollTop = Math.max(0, scrollOffset.top - this._positionFromTop);
+    } else {
+      // Without a host there is no relative scroll position and no scrolling.
+      this._positionFromTop = 0;
+      this._positionFromLeft = 0;
+      nextScrollLeft = 0;
+      nextScrollTop = 0;
+      nextIsScrolling = false;
     }
 
     const dimensions = getDimensions(scrollElement, this.props);
-    if (height !== dimensions.height || width !== dimensions.width) {
+    const dimensionsChanged =
+      height !== dimensions.height || width !== dimensions.width;
+    const scrollChanged =
+      nextScrollLeft !== scrollLeft || nextScrollTop !== scrollTop;
+    const isScrollingChanged = nextIsScrolling !== isScrolling;
+
+    if (
+      dimensionsChanged ||
+      scrollChanged ||
+      isScrollingChanged
+    ) {
       this.setState({
         height: dimensions.height,
         width: dimensions.width,
+        scrollLeft: nextScrollLeft,
+        scrollTop: nextScrollTop,
+        isScrolling: nextIsScrolling,
       });
+    }
+
+    if (dimensionsChanged) {
       onResize({
         height: dimensions.height,
         width: dimensions.width,
@@ -139,18 +179,31 @@ export default class WindowScroller extends React.PureComponent<Props, State> {
     const {scrollElement} = this.props;
     const {scrollElement: prevScrollElement} = prevProps;
 
-    if (
-      prevScrollElement !== scrollElement &&
-      prevScrollElement != null &&
-      scrollElement != null
-    ) {
+    if (prevScrollElement !== scrollElement) {
+      // Every transition is a full hand-off, including A -> null -> B -> window
+      // and transitions where either side is null. The old host loses this
+      // instance's scroll and resize listeners (and, when it was the last
+      // subscriber, its host group and pending reset) before the new host is
+      // wired up.
+      if (prevScrollElement) {
+        unregisterScrollListener(this, prevScrollElement);
+        this._unregisterResizeListener(prevScrollElement);
+      }
+
+      if (scrollElement) {
+        registerScrollListener(this, scrollElement);
+        this._registerResizeListener(scrollElement);
+      }
+
+      // Recompute relative offsets and coordinates for the new host
+      // immediately instead of waiting for the next user scroll.
       this.updatePosition(scrollElement);
 
-      unregisterScrollListener(this, prevScrollElement);
-      registerScrollListener(this, scrollElement);
-
-      this._unregisterResizeListener(prevScrollElement);
-      this._registerResizeListener(scrollElement);
+      // A queued reset from the previous host must not leave the migrated
+      // instance reporting isScrolling; the new host starts out quiet.
+      if (this.state.isScrolling) {
+        this.setState({isScrolling: false});
+      }
     }
   }
 
@@ -225,37 +278,50 @@ export default class WindowScroller extends React.PureComponent<Props, State> {
   };
 
   // Referenced by utils/onScroll
-  __handleWindowScrollEvent = () => {
+  __handleWindowScrollEvent = (scrollElement: Element = this.props.scrollElement) => {
     if (!this._isMounted) {
+      return;
+    }
+
+    // A scroll event queued for the host this instance used to be attached to
+    // must not update the instance after it has migrated elsewhere.
+    if (!scrollElement || scrollElement !== this.props.scrollElement) {
       return;
     }
 
     const {onScroll} = this.props;
 
-    const scrollElement = this.props.scrollElement;
-    if (scrollElement) {
-      const scrollOffset = getScrollOffset(scrollElement);
-      const scrollLeft = Math.max(
-        0,
-        scrollOffset.left - this._positionFromLeft,
-      );
-      const scrollTop = Math.max(0, scrollOffset.top - this._positionFromTop);
+    const scrollOffset = getScrollOffset(scrollElement);
+    const scrollLeft = Math.max(
+      0,
+      scrollOffset.left - this._positionFromLeft,
+    );
+    const scrollTop = Math.max(0, scrollOffset.top - this._positionFromTop);
 
-      this.setState({
-        isScrolling: true,
-        scrollLeft,
-        scrollTop,
-      });
+    this.setState({
+      isScrolling: true,
+      scrollLeft,
+      scrollTop,
+    });
 
-      onScroll({
-        scrollLeft,
-        scrollTop,
-      });
-    }
+    onScroll({
+      scrollLeft,
+      scrollTop,
+    });
   };
 
   // Referenced by utils/onScroll
-  __resetIsScrolling = () => {
+  __resetIsScrolling = (scrollElement: Element = this.props.scrollElement) => {
+    if (!this._isMounted) {
+      return;
+    }
+
+    // Only the quiet period of the host this instance is currently attached to
+    // may reset it. A reset queued by a previous host is ignored.
+    if (!scrollElement || scrollElement !== this.props.scrollElement) {
+      return;
+    }
+
     this.setState({
       isScrolling: false,
     });
