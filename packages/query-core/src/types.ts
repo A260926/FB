@@ -324,6 +324,29 @@ export interface InfiniteData<TData, TPageParam = unknown> {
 }
 
 /**
+ * The outcome of refreshing a single resident page with
+ * {@link InfiniteQueryObserver.refreshPage}.
+ *
+ * - `updated`: the page was still the same residency in the cached window and the fresh
+ *   response was written into the aligned slot.
+ * - `discarded`: the targeted page residency had left the window (or been superseded by a
+ *   newer refresh of the same page), so the response was not written.
+ */
+export type RefreshPageResult<TPageParam = unknown> =
+  | {
+      /** The refreshed page response was written into the cached list. */
+      status: 'updated'
+      /** The page param the refresh was started with, i.e. the targeted page range. */
+      pageParam: TPageParam
+    }
+  | {
+      /** The targeted page was no longer the resident page the refresh was launched against. */
+      status: 'discarded'
+      /** The page param the refresh was started with, i.e. the targeted page range. */
+      pageParam: TPageParam
+    }
+
+/**
  * The type of the `meta` object that can be attached to a query and read back from `queryFn`, callbacks and
  * cache-level handlers. Defaults to `Record<string, unknown>`; declare `queryMeta` on {@link Register} to narrow it.
  */
@@ -1423,6 +1446,28 @@ export interface InfiniteQueryObserverBaseResult<
   fetchPreviousPage: (
     options?: FetchPreviousPageOptions,
   ) => Promise<InfiniteQueryObserverResult<TData, TError>>
+  /**
+   * Re-requests exactly the resident page at the given index of the cached `pages` array
+   * (the index captured when the call is made) using the current `queryFn` and that page's
+   * page param, without refetching any other page. The rest of the loaded list stays in
+   * place while the request is in flight, and paging remains possible.
+   *
+   * Resolves with `{ status: 'updated', pageParam }` when the fresh page replaces the
+   * targeted resident page, or `{ status: 'discarded', pageParam }` when that page
+   * residency has since left the window (or a newer refresh of the same page owns the
+   * write). Rejects with a `RangeError` when there is no cached list or `index` is not an
+   * integer inside the current pages range; in that case `queryFn` is not called.
+   *
+   * A failed refresh after retries are exhausted rejects with the original error; the
+   * cached list and paging state are left untouched.
+   */
+  refreshPage: (index: number) => Promise<RefreshPageResult>
+  /**
+   * Will be `true` while at least one single-page refresh started through
+   * {@link InfiniteQueryObserver.refreshPage} is still in flight (including its retries).
+   * Shared by every observer of the same query key.
+   */
+  isRefreshingPage: boolean
   /**
    * Will be `true` if there is a next page to be fetched (known via the `getNextPageParam` option).
    */

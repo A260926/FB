@@ -93,6 +93,7 @@ export type {
   QueryOptions,
   InitialPageParam,
   InfiniteQueryPageParamsOptions,
+  RefreshPageResult,
   ThrowOnError,
   QueryObserverOptions,
   WithRequired,

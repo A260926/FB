@@ -1,4 +1,6 @@
 import { hasNextPage, hasPreviousPage } from './infiniteQueryBehavior'
+import { assertRefreshPageIndex } from './pageRefresh'
+import type { PageRefreshOptions } from './pageRefresh'
 import { QueryObserver } from './queryObserver'
 import type { Query } from './query'
 import type { QueryClient } from './queryClient'
@@ -13,6 +15,7 @@ import type {
   InfiniteQueryObserverOptions,
   InfiniteQueryObserverResult,
   QueryKey,
+  RefreshPageResult,
 } from './types'
 
 type InfiniteQueryObserverListener<TData, TError> = (
@@ -96,6 +99,7 @@ export class InfiniteQueryObserver<
     super.bindMethods()
     this.fetchNextPage = this.fetchNextPage.bind(this)
     this.fetchPreviousPage = this.fetchPreviousPage.bind(this)
+    this.refreshPage = this.refreshPage.bind(this)
   }
 
   /**
@@ -204,6 +208,82 @@ export class InfiniteQueryObserver<
     })
   }
 
+  /**
+   * Re-requests the single page currently at `index` in the cached `pages` array and replaces
+   * only that page, leaving every other loaded page (and their order) untouched.
+   *
+   * The `pageParam` used for the request is the one paired with `pages[index]` at call time
+   * and is captured for the whole refresh. The request uses the observer's current `queryFn`
+   * and its retry/retryDelay/networkMode configuration; retries only hit that one page. The
+   * refresh runs independently of the query's paging/refetch slot, so `fetchNextPage` and
+   * `fetchPreviousPage` keep working while it is in flight and the operations never cancel
+   * each other.
+   *
+   * Write admission is identity-based: if the targeted page residency is still the same one
+   * (index shifts due to windowing are followed by relocating the param), the fresh page is
+   * written atomically with its paired `pageParam` and the call resolves with
+   * `{ status: 'updated', pageParam }`. If the page was evicted and later reloaded under a new
+   * residency, or a newer refresh of the same page was started, the response is dropped and
+   * the call resolves with `{ status: 'discarded', pageParam }` without writing.
+   *
+   * With no cached list, or when `index` is not an integer inside the current pages range, the
+   * returned promise rejects with a `RangeError` and `queryFn` is never called. When the
+   * request (including retries) ultimately fails, the promise rejects with the original error
+   * and the existing list and paging state are preserved; cancellation (via
+   * `cancelQueries`, `removeQueries`, `clear`, or query destruction) rejects with the
+   * cancellation error and late responses cannot write.
+   *
+   * This entry point is intended for APIs whose page cursors permanently identify a page range
+   * and whose refresh never changes adjacent page boundaries; it deliberately does not refetch
+   * neighboring pages.
+   * @param index - The index into the cached pages array at the time of the call.
+   * @returns A promise settling with the refresh outcome, or rejecting with `RangeError` / the
+   * final fetch or cancellation error.
+   * @example
+   * ```ts
+   * const result = observer.getCurrentResult()
+   * const outcome = await observer.refreshPage(1)
+   * if (outcome.status === 'updated') {
+   *   // the page at (possibly shifted) index of outcome.pageParam was replaced
+   * }
+   * ```
+   */
+  async refreshPage(
+    index: number,
+  ): Promise<RefreshPageResult<TPageParam>> {
+    const query = this.getCurrentQuery()
+
+    assertRefreshPageIndex(
+      query.state.data as
+        | InfiniteData<TQueryFnData, TPageParam>
+        | undefined,
+      index,
+    )
+
+    const refreshPromise = query.startPageRefresh(
+      index,
+      this.options as PageRefreshOptions<
+        TQueryFnData,
+        TError,
+        TQueryKey,
+        TPageParam
+      >,
+    )
+
+    // Reflect the new shared registry state on this observer immediately (subscribed
+    // observers are also notified by the registry itself; this is a no-op for them after
+    // the shallow-equality check, but keeps a non-subscribed initiator's result current).
+    this.updateResult()
+
+    try {
+      return (await refreshPromise) as RefreshPageResult<TPageParam>
+    } finally {
+      // Keep this observer's derived result (and any non-subscribed caller of the bound
+      // result method) in sync with the shared registry's flag transitions.
+      this.updateResult()
+    }
+  }
+
   protected override createResult(
     query: Query<
       TQueryFnData,
@@ -231,10 +311,19 @@ export class InfiniteQueryObserver<
     const isFetchPreviousPageError = isError && fetchDirection === 'backward'
     const isFetchingPreviousPage = isFetching && fetchDirection === 'backward'
 
+    // Page refreshes run on their own retryer outside the query's main fetch slot, so their
+    // activity is tracked on the shared Query registry and folded into the plain `isFetching`
+    // flag here. The paging-specific flags above stay driven solely by `fetchMeta` and are
+    // therefore unaffected by refreshes or by parallel operations.
+    const isRefreshingPage = query.isPageRefreshing()
+
     const result: InfiniteQueryObserverBaseResult<TData, TError> = {
       ...parentResult,
+      isFetching: isFetching || isRefreshingPage,
       fetchNextPage: this.fetchNextPage,
       fetchPreviousPage: this.fetchPreviousPage,
+      refreshPage: this.refreshPage,
+      isRefreshingPage,
       hasNextPage: hasNextPage(options, state.data),
       hasPreviousPage: hasPreviousPage(options, state.data),
       isFetchNextPageError,

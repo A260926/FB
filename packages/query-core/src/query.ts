@@ -1,5 +1,6 @@
 import { infiniteQueryBehavior } from './infiniteQueryBehavior'
 import { notifyManager } from './notifyManager'
+import { PageRefreshManager } from './pageRefresh'
 import { Removable } from './removable'
 import { CancelledError, canFetch, createRetryer } from './retryer'
 import {
@@ -19,6 +20,7 @@ import type {
   CancelOptions,
   DefaultError,
   FetchStatus,
+  InfiniteData,
   InitialDataFunction,
   OmitKeyof,
   QueryFunctionContext,
@@ -26,6 +28,7 @@ import type {
   QueryMeta,
   QueryOptions,
   QueryStatus,
+  RefreshPageResult,
   SetDataOptions,
   StaleTime,
 } from './types'
@@ -225,6 +228,11 @@ interface SuccessAction<TData> {
   manual?: boolean
 }
 
+interface PageRefreshAction<TData> {
+  type: 'pageRefresh'
+  data: TData
+}
+
 interface ErrorAction<TError> {
   type: 'error'
   error: TError
@@ -257,6 +265,7 @@ export type Action<TData, TError> =
   | FailedAction<TError>
   | FetchAction
   | InvalidateAction
+  | PageRefreshAction<TData>
   | PauseAction
   | SetStateAction<TData, TError>
   | SuccessAction<TData>
@@ -302,6 +311,7 @@ export class Query<
   observers: Array<QueryObserver<any, any, any, any, any>>
   #defaultOptions?: QueryOptions<TQueryFnData, TError, TData, TQueryKey>
   #abortSignalConsumed: boolean
+  #pageRefreshManager?: PageRefreshManager
 
   constructor(config: QueryConfig<TQueryFnData, TError, TData, TQueryKey>) {
     super()
@@ -324,6 +334,17 @@ export class Query<
    */
   get meta(): QueryMeta | undefined {
     return this.options.meta
+  }
+
+  /**
+   * The `QueryClient` this query belongs to. Used to build the `client` field of query
+   * function contexts for fetches that do not go through the main fetch slot (single-page
+   * refreshes).
+   * @internal
+   * @returns The owning query client.
+   */
+  get queryClient(): QueryClient {
+    return this.#client
   }
 
   /**
@@ -405,6 +426,65 @@ export class Query<
   }
 
   /**
+   * Returns the per-query registry that coordinates single-page refreshes, creating it on
+   * first use. The registry (and the refresh activity it tracks) lives on this `Query`
+   * instance, so refreshes stay bound to the query key even when an observer switches keys,
+   * and are terminated when the query is cancelled, removed or cleared.
+   * @internal
+   * @returns The page refresh manager for this query.
+   */
+  getPageRefreshManager(): PageRefreshManager {
+    if (!this.#pageRefreshManager) {
+      this.#pageRefreshManager = new PageRefreshManager(this)
+    }
+    return this.#pageRefreshManager
+  }
+
+  /**
+   * Starts a single-page refresh for the page at `index` (validated by the caller against the
+   * current cached pages). The refresh runs on its own retryer and does not touch the query's
+   * main fetch slot, so paging and whole-list refetches keep running in parallel.
+   * @internal
+   * @param index - The index into the cached pages array captured at the call.
+   * @param options - The initiating observer's options, providing retry/retryDelay/networkMode
+   * and the queryFn/context configuration.
+   * @returns The refresh outcome promise.
+   */
+  startPageRefresh(
+    index: number,
+    options: Parameters<PageRefreshManager['start']>[1],
+  ): Promise<RefreshPageResult> {
+    return this.getPageRefreshManager().start(index, options)
+  }
+
+  /**
+   * Whether any single-page refresh for this query is currently in flight. Shared by all
+   * observers of the query to derive the `isRefreshingPage` result flag.
+   * @internal
+   * @returns `true` while at least one page refresh is active.
+   */
+  isPageRefreshing(): boolean {
+    return this.#pageRefreshManager?.isRefreshing() ?? false
+  }
+
+  /**
+   * Atomically writes a refreshed infinite-query list (the targeted page replaced, pages and
+   * pageParams still paired) into the query. Unlike {@link Query#setData}, this does not reset
+   * the main fetch status/error state, so a concurrent paging or group refetch is not
+   * disturbed.
+   * @internal
+   * @param newData - The complete next `InfiniteData` value.
+   * @returns The structurally shared data that was dispatched.
+   */
+  replacePageRefreshData(newData: TData): TData {
+    const data = replaceData(this.state.data, newData, this.options)
+
+    this.#dispatch({ type: 'pageRefresh', data })
+
+    return data
+  }
+
+  /**
    * Merges the given partial state directly into this query's state, notifying observers. Used
    * by persistence and broadcast plugins to restore a state snapshot, and by devtools to let a
    * user manually trigger a loading/error state or edit the cached data.
@@ -429,6 +509,7 @@ export class Query<
   cancel(options?: CancelOptions): Promise<void> {
     const promise = this.#retryer?.promise
     this.#retryer?.cancel(options)
+    this.#pageRefreshManager?.cancelAll(options)
     return promise ? promise.then(noop).catch(noop) : Promise.resolve()
   }
 
@@ -593,6 +674,7 @@ export class Query<
 
     // Continue fetch if currently paused
     this.#retryer?.continue()
+    this.#pageRefreshManager?.continueAll()
   }
 
   /**
@@ -607,6 +689,7 @@ export class Query<
 
     // Continue fetch if currently paused
     this.#retryer?.continue()
+    this.#pageRefreshManager?.continueAll()
   }
 
   /**
@@ -1002,6 +1085,20 @@ export class Query<
 
           return newState
         }
+        case 'pageRefresh': {
+          // A single-page refresh only replaces one page of an infinite list. It updates the
+          // data bookkeeping but intentionally leaves fetchStatus/fetchMeta/failure counters
+          // untouched so a concurrent paging or group refetch keeps its own state and flags.
+          return {
+            ...state,
+            data: action.data,
+            dataUpdatedAt: Date.now(),
+            dataUpdateCount: state.dataUpdateCount + 1,
+            error: null,
+            isInvalidated: false,
+            status: 'success' as const,
+          }
+        }
         case 'error': {
           const error = action.error
           return {
@@ -1032,6 +1129,13 @@ export class Query<
     }
 
     this.state = reducer(this.state)
+
+    // Keep page-residency tokens in sync with every committed list change (paging, full
+    // refetch, manual setQueryData, page refresh writes) so stale refresh responses can be
+    // recognized after eviction/re-entry.
+    this.#pageRefreshManager?.reconcile(
+      this.state.data as InfiniteData<unknown> | undefined,
+    )
 
     notifyManager.batch(() => {
       // Keep the current iteration stable if an observer unsubscribes
