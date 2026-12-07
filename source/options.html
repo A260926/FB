@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<meta charset="UTF-8" />
+<base target="_blank" />
+<title>GhostText options</title>
+<!-- Don't upset Parcel nor Safari  -->
+<style>@import './options.css';</style>
+<form id="options-form">
+	<p class="field">
+		<label for="serverPort">
+			Server Port
+		</label>
+		<input
+			name="serverPort"
+			id="serverPort"
+			type="number"
+			min="1"
+			max="65536"
+			step="1"
+			placeholder="4001"
+			value="4001"
+			required
+		/>
+	</p>
+	<p class="field">
+		<input
+			name="notifyOnConnect"
+			id="notifyOnConnect"
+			type="checkbox"
+			checked
+		/>
+		<label for="notifyOnConnect">
+			Display notifications when connected and disconnected
+		</label>
+	</p>
+	<p class="field">
+		<input
+			name="focusOnDisconnect"
+			id="focusOnDisconnect"
+			type="checkbox"
+			checked
+		/>
+		<label for="focusOnDisconnect">
+			Bring the focus back to the browser when disconnected. <br>
+			Some operating systems maybe just 'flash' the browser icon in the taskbar instead.
+		</label>
+	</p>
+</form>
+<div class="firefox-only">
+	<h3>Shortcuts</h3>
+	<p>You can customize the keyboard shortcuts by clicking the gear icon in the upper-right corner and selecting "Manage Extension Shortcuts".</p>
+</div>
+<div class="chrome-only">
+	<h3>Shortcuts</h3>
+	<p>You can customize the keyboard shortcuts by visiting Chrome’s extensions shortcuts page. Copy-paste this URL: <code>chrome://extensions/shortcuts</code></p>
+</div>
+<h3>Info</h3>
+<p>You can find information on how GhostText works and how to troubleshoot any issues on <a href="https://github.com/fregante/GhostText">its repo</a>.</p>
+<p>If you find this useful, consider supporting its development by <a href="https://github.com/sponsors/fregante">donating or sponsoring me on GitHub</a>.</p>
+<p>Made with 🍕 by <a href="https://fregante.com">fregante</a>.</p>
+<!-- This breaks when using `npm run build`; Use `npm run prepare:safari` -->
+<script type="module" src="options.js"></script>
