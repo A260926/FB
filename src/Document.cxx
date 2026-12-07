@@ -45,6 +45,7 @@
 #include "Decoration.h"
 #include "CaseFolder.h"
 #include "Document.h"
+#include "DiagnosticTracker.h"
 #include "RESearch.h"
 #include "UniConversion.h"
 #include "ElapsedPeriod.h"
@@ -177,6 +178,7 @@ Document::Document(DocumentOption options) :
 	perLineData[ldEOLAnnotation] = std::make_unique<LineAnnotation>();
 
 	decorations = DecorationListCreate(IsLarge());
+	diagnosticTracker = std::make_unique<DiagnosticTracker>(*this);
 
 	cb.SetPerLine(this);
 	cb.SetUTF8Substance(CpUtf8 == dbcsCodePage);
@@ -186,6 +188,8 @@ Document::~Document() {
 	for (const WatcherWithUserData &watcher : watchers) {
 		watcher.watcher->NotifyDeleted(this, watcher.userData);
 	}
+	// Release diagnostic indicators while the decoration list is still alive.
+	diagnosticTracker.reset();
 }
 
 // Increase reference count and return its previous value.
@@ -2692,6 +2696,12 @@ void Document::NotifyModified(DocModification mh) {
 		decorations->InsertSpace(mh.position, mh.length);
 	} else if (FlagSet(mh.modificationType, ModificationFlags::DeleteText)) {
 		decorations->DeleteRange(mh.position, mh.length);
+	}
+	// Update the diagnostic tracker after the document text and Scintilla's own
+	// decoration ranges reflect this delta but before watchers run, so every
+	// watcher observes a consistent post-delta revision regardless of order.
+	if (diagnosticTracker) {
+		diagnosticTracker->ObserveModification(mh);
 	}
 	for (const WatcherWithUserData &watcher : watchers) {
 		watcher.watcher->NotifyModified(this, mh, watcher.userData);

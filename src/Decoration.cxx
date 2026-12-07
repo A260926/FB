@@ -121,6 +121,10 @@ public:
 
 	void DeleteLexerDecorations() override;
 
+	void DeleteIndicator(int indicator) override {
+		Delete(indicator);
+	}
+
 	int AllOnFor(Sci::Position position) const noexcept override;
 	int ValueAt(int indicator, Sci::Position position) noexcept override;
 	Sci::Position Start(int indicator, Sci::Position position) noexcept override;

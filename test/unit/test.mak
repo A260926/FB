@@ -20,6 +20,7 @@ TESTEDSRC=\
  ../../src/CharClassify.cxx \
  ../../src/ContractionState.cxx \
  ../../src/Decoration.cxx \
+ ../../src/DiagnosticTracker.cxx \
  ../../src/Document.cxx \
  ../../src/Geometry.cxx \
  ../../src/PerLine.cxx \

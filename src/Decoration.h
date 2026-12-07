@@ -40,6 +40,9 @@ public:
 	virtual void InsertSpace(Sci::Position position, Sci::Position insertLength) = 0;
 	virtual void DeleteRange(Sci::Position position, Sci::Position deleteLength) = 0;
 	virtual void DeleteLexerDecorations() = 0;
+	// Remove the decoration associated with a single indicator, leaving all
+	// other indicators untouched.
+	virtual void DeleteIndicator(int indicator) = 0;
 
 	virtual int AllOnFor(Sci::Position position) const noexcept = 0;
 	virtual int ValueAt(int indicator, Sci::Position position) noexcept = 0;

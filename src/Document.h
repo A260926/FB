@@ -13,6 +13,7 @@ namespace Scintilla::Internal {
 class DocWatcher;
 class DocModification;
 class Document;
+class DiagnosticTracker;
 class LineMarkers;
 class LineLevels;
 class LineState;
@@ -304,6 +305,7 @@ private:
 	bool matchesValid;
 	std::unique_ptr<RegexSearchBase> regex;
 	std::unique_ptr<LexInterface> pli;
+	std::unique_ptr<DiagnosticTracker> diagnosticTracker;
 
 public:
 
@@ -559,6 +561,12 @@ public:
 
 	bool AddWatcher(DocWatcher *watcher, void *userData);
 	bool RemoveWatcher(DocWatcher *watcher, void *userData) noexcept;
+
+	/// The diagnostic tracker owned by this document. It is shared by all views
+	/// of the document; call Enable() to start tracking. Always non-null.
+	DiagnosticTracker *GetDiagnosticTracker() const noexcept {
+		return diagnosticTracker.get();
+	}
 
 	CharacterClass WordCharacterClass(unsigned int ch) const;
 	bool IsWordPartSeparator(unsigned int ch) const;

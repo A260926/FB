@@ -63,6 +63,7 @@ CharacterCategoryMap.o \
 CharClassify.o \
 ContractionState.o \
 Decoration.o \
+DiagnosticTracker.o \
 Document.o \
 Geometry.o \
 PerLine.o \
