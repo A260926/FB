@@ -615,6 +615,12 @@ int block_manager_open_buffered(block_manager_t **bm, const char *file_path, con
     if (rc != 0) return rc;
     block_manager_t *b = *bm;
 
+    /* a crash can leave the previous process's last append half-written. trim it before the ring and
+     * flush thread exist, so the buffered watermarks below anchor at the last complete block and no
+     * append ever lands over an unreadable frame. the torn block never committed -- a commit returns
+     * only after its whole frame is durable -- so discarding it loses nothing acknowledged */
+    (void)block_manager_repair_torn_tail(b, NULL);
+
     uint64_t R = ring_size ? ring_size : BM_BUF_DEFAULT_RING;
     if (R < BM_BUF_MIN_RING) R = BM_BUF_MIN_RING;
     /* reuse a retired, warm buffer pair when one of this size is pooled; else allocate fresh */

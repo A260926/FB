@@ -143,7 +143,14 @@ int engine_open_wal_sealed(tidesdb_t *db, const char *wal_path, block_manager_t 
      * is spent only on the active log that actually needs it */
     const int bm_sync = engine_wal_sync_mode(db->config.memtable_sync_mode);
     const int rc = fd_manager_bm_open(&db->fdm, out_bm, wal_path, bm_sync, FD_LABEL_WAL_LOG);
-    if (rc == 0) fd_manager_note_open(&db->fdm, FD_LABEL_WAL_LOG);
+    if (rc == 0)
+    {
+        /* a crash can leave the last generation's final append torn; trim it before replay so the
+         * file ends at the last committed batch. checksummed batches before the seam are untouched
+         * and every one of them either re-applies or is filtered as already durable */
+        (void)block_manager_repair_torn_tail(*out_bm, NULL);
+        fd_manager_note_open(&db->fdm, FD_LABEL_WAL_LOG);
+    }
     return rc;
 }
 

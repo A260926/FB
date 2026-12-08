@@ -537,6 +537,168 @@ void test_block_manager_validate_last_block()
     remove("validate_test.db");
 }
 
+/* a power cut in the middle of an append leaves the final block unfinished. repair must trim the
+ * seam so the file ends exactly at the last complete block, and a block appended afterwards must be
+ * readable on a fresh open rather than stranded past an unreadable frame */
+void test_block_manager_repair_torn_tail()
+{
+    const char *path = "repair_torn_tail.db";
+    (void)remove(path);
+
+    block_manager_t *bm = NULL;
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    const char *payloads[3] = {"first-block", "second-block", "third-block"};
+    for (int i = 0; i < 3; i++)
+    {
+        block_manager_block_t *block =
+            block_manager_block_create(strlen(payloads[i]), payloads[i]);
+        ASSERT_TRUE(block != NULL);
+        ASSERT_TRUE(block_manager_block_write(bm, block) >= 0);
+        block_manager_block_free(block);
+    }
+    ASSERT_EQ(block_manager_close(bm), 0);
+
+    struct stat st;
+    ASSERT_EQ(stat(path, &st), 0);
+    const uint64_t good_size = (uint64_t)st.st_size;
+
+    /* cut four bytes into the final block's header, leaving the first two blocks whole */
+    FILE *f = fopen(path, "r+b");
+    ASSERT_TRUE(f != NULL);
+    ASSERT_EQ(ftruncate(fileno(f), (off_t)(good_size - 4)), 0);
+    fclose(f);
+    ASSERT_EQ(stat(path, &st), 0);
+    ASSERT_TRUE((uint64_t)st.st_size < good_size);
+
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    int trimmed = 0;
+    ASSERT_EQ(block_manager_repair_torn_tail(bm, &trimmed), 0);
+    ASSERT_EQ(trimmed, 1);
+    ASSERT_EQ(stat(path, &st), 0);
+
+    /* appending after the repair lands at a block boundary and survives a fresh open */
+    block_manager_block_t *extra = block_manager_block_create(6, "after!");
+    ASSERT_TRUE(extra != NULL);
+    ASSERT_TRUE(block_manager_block_write(bm, extra) >= 0);
+    block_manager_block_free(extra);
+    ASSERT_EQ(block_manager_close(bm), 0);
+
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    int trimmed_again = 7;
+    ASSERT_EQ(block_manager_repair_torn_tail(bm, &trimmed_again), 0);
+    ASSERT_EQ(trimmed_again, 0); /* a whole file needs no repair and must not be truncated */
+
+    block_manager_cursor_t cursor;
+    ASSERT_EQ(block_manager_cursor_init_stack(&cursor, bm), 0);
+    ASSERT_EQ(block_manager_cursor_goto_first(&cursor), 0);
+    int count = 0;
+    const char *expected[3] = {"first-block", "second-block", "after!"};
+    block_manager_block_t *block;
+    while ((block = block_manager_cursor_read_and_advance(&cursor)) != NULL)
+    {
+        ASSERT_TRUE(count < 3);
+        ASSERT_EQ(block->size, strlen(expected[count]));
+        ASSERT_EQ(memcmp(block->data, expected[count], block->size), 0);
+        block_manager_block_free(block);
+        count++;
+    }
+    ASSERT_EQ(count, 3);
+    ASSERT_EQ(block_manager_close(bm), 0);
+    (void)remove(path);
+}
+
+/* a crash before the first block finishes leaves only the file header and a torn frame. repair must
+ * reduce the log to a valid empty one rather than fail the open, and a later append must work */
+void test_block_manager_repair_torn_first_block()
+{
+    const char *path = "repair_torn_first.db";
+    (void)remove(path);
+
+    block_manager_t *bm = NULL;
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    block_manager_block_t *block = block_manager_block_create(8, "seeddata");
+    ASSERT_TRUE(block != NULL);
+    ASSERT_TRUE(block_manager_block_write(bm, block) >= 0);
+    block_manager_block_free(block);
+    ASSERT_EQ(block_manager_close(bm), 0);
+
+    /* truncate back into the sole block, leaving the header and an unusable fragment */
+    FILE *f = fopen(path, "r+b");
+    ASSERT_TRUE(f != NULL);
+    ASSERT_EQ(ftruncate(fileno(f), BLOCK_MANAGER_HEADER_SIZE + 3), 0);
+    fclose(f);
+
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    int trimmed = 0;
+    ASSERT_EQ(block_manager_repair_torn_tail(bm, &trimmed), 0);
+    ASSERT_EQ(trimmed, 1);
+
+    struct stat st;
+    ASSERT_EQ(stat(path, &st), 0);
+    ASSERT_EQ((uint64_t)st.st_size, BLOCK_MANAGER_HEADER_SIZE);
+
+    block_manager_block_t *next = block_manager_block_create(5, "again");
+    ASSERT_TRUE(next != NULL);
+    ASSERT_TRUE(block_manager_block_write(bm, next) >= 0);
+    block_manager_block_free(next);
+    ASSERT_EQ(block_manager_close(bm), 0);
+
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    block_manager_cursor_t cursor;
+    ASSERT_EQ(block_manager_cursor_init_stack(&cursor, bm), 0);
+    block_manager_block_t *read_back = block_manager_cursor_read_and_advance(&cursor);
+    ASSERT_TRUE(read_back != NULL);
+    ASSERT_EQ(read_back->size, 5);
+    ASSERT_EQ(memcmp(read_back->data, "again", 5), 0);
+    block_manager_block_free(read_back);
+    ASSERT_EQ(block_manager_close(bm), 0);
+    (void)remove(path);
+}
+
+/* an untrimmed preallocation tail -- a valid block followed by zeros -- must be cut back to the
+ * logical end, since that reservation belongs to no block and would otherwise strand an append */
+void test_block_manager_repair_trims_preallocation_tail()
+{
+    const char *path = "repair_prealloc_tail.db";
+    (void)remove(path);
+
+    block_manager_t *bm = NULL;
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    block_manager_block_t *block = block_manager_block_create(4, "data");
+    ASSERT_TRUE(block != NULL);
+    ASSERT_TRUE(block_manager_block_write(bm, block) >= 0);
+    block_manager_block_free(block);
+    ASSERT_EQ(block_manager_close(bm), 0);
+
+    /* extend the closed file with an unwritten preallocation-style zero tail */
+    struct stat st;
+    ASSERT_EQ(stat(path, &st), 0);
+    const uint64_t logical = (uint64_t)st.st_size;
+    FILE *ext = fopen(path, "r+b");
+    ASSERT_TRUE(ext != NULL);
+    ASSERT_EQ(ftruncate(fileno(ext), (off_t)(logical + 4096)), 0);
+    fclose(ext);
+    ASSERT_EQ(stat(path, &st), 0);
+    ASSERT_TRUE((uint64_t)st.st_size == logical + 4096);
+
+    ASSERT_EQ(block_manager_open(&bm, path, BLOCK_MANAGER_SYNC_NONE), 0);
+    int trimmed = 0;
+    ASSERT_EQ(block_manager_repair_torn_tail(bm, &trimmed), 0);
+    ASSERT_EQ(trimmed, 1);
+    uint64_t tracked = 0;
+    ASSERT_EQ(block_manager_get_size(bm, &tracked), 0);
+    ASSERT_EQ(tracked, logical);
+
+    block_manager_cursor_t cursor;
+    ASSERT_EQ(block_manager_cursor_init_stack(&cursor, bm), 0);
+    block_manager_block_t *read_back = block_manager_cursor_read_and_advance(&cursor);
+    ASSERT_TRUE(read_back != NULL);
+    ASSERT_EQ(read_back->size, 4);
+    block_manager_block_free(read_back);
+    ASSERT_EQ(block_manager_close(bm), 0);
+    (void)remove(path);
+}
+
 void test_block_manager_validation_edge_cases()
 {
     block_manager_t *bm = NULL;
@@ -3420,6 +3582,9 @@ int main(int argc, char **argv)
     RUN_TEST(test_block_manager_concurrent_file_extension, tests_passed);
     RUN_TEST(test_block_manager_open_safety, tests_passed);
     RUN_TEST(test_block_manager_validate_last_block, tests_passed);
+    RUN_TEST(test_block_manager_repair_torn_tail, tests_passed);
+    RUN_TEST(test_block_manager_repair_torn_first_block, tests_passed);
+    RUN_TEST(test_block_manager_repair_trims_preallocation_tail, tests_passed);
     RUN_TEST(test_block_manager_get_size, tests_passed);
     RUN_TEST(test_block_manager_seek_and_goto, tests_passed);
     RUN_TEST(test_block_manager_validation_edge_cases, tests_passed);

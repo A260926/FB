@@ -278,6 +278,97 @@ static int validate_tail_block(block_manager_t *bm, uint64_t file_size, uint32_t
     return 0; /* the last block is valid, no truncation needed */
 }
 
+/**
+ * block_manager_repair_torn_tail
+ * trim an unfinished append off an append-only log so the next append starts at a block boundary
+ * rather than overwriting bytes that never formed a valid block.
+ *
+ * the framed layout is self-describing: a forward scan stops at the first frame that does not fit
+ * the file or whose footer does not validate, which is exactly the torn write a power cut can leave
+ * in the tail, including one that landed only its first half. everything before it is checksummed
+ * history and is never touched; the tail is discarded rather than healed because a block whose
+ * checksum cannot validate never committed.
+ *
+ * unlike validate_last_block this does not treat a malformed tail as a reason to discard the whole
+ * log. a healthy prefix followed by a torn tail is the ordinary shape of a crash, and losing the
+ * catalogue's prefix would force a rebuild that cannot recover column-family names.
+ *
+ * @param bm an open handle on the file; its tracked size is reset to the trimmed extent on success
+ * @param out_trimmed when non-NULL, receives 1 if bytes were discarded and 0 if the file already
+ *                    ended on a block boundary
+ * @return 0 when the file ends on a block boundary or was trimmed to one, -1 on an io error
+ */
+int block_manager_repair_torn_tail(block_manager_t *bm, int *out_trimmed)
+{
+    if (out_trimmed) *out_trimmed = 0;
+    if (!bm) return -1;
+
+    uint64_t file_size;
+    if (get_file_size(bm->fd, &file_size) != 0) return -1;
+
+    if (file_size < BLOCK_MANAGER_HEADER_SIZE) return -1;
+    if (file_size == BLOCK_MANAGER_HEADER_SIZE)
+    {
+        atomic_store(&bm->current_file_size, file_size);
+        atomic_store(&bm->preallocated_size, file_size);
+        return 0;
+    }
+
+    /* O(1) fast path: a cleanly closed log ends with a valid footer whose size reaches back to its
+     * header. only a failed footer forces the forward scan that locates the torn frame, so a healthy
+     * multi-hundred-megabyte value-log segment never pays a full scan just to be told it is whole */
+    unsigned char footer_buf[BLOCK_MANAGER_FOOTER_SIZE];
+    if (pread(bm->fd, footer_buf, BLOCK_MANAGER_FOOTER_SIZE,
+               (off_t)(file_size - BLOCK_MANAGER_FOOTER_SIZE)) == BLOCK_MANAGER_FOOTER_SIZE)
+    {
+        const uint32_t footer_size = decode_uint32_le_compat(footer_buf);
+        const uint32_t footer_magic =
+            decode_uint32_le_compat(footer_buf + BLOCK_MANAGER_FOOTER_MAGIC_OFFSET);
+        const uint64_t min_required =
+            (uint64_t)BLOCK_MANAGER_FOOTER_SIZE + footer_size + BLOCK_MANAGER_BLOCK_HEADER_SIZE;
+        if (footer_magic == BLOCK_MANAGER_FOOTER_MAGIC && footer_size > 0 &&
+            file_size >= min_required + BLOCK_MANAGER_HEADER_SIZE)
+        {
+            unsigned char header_size_buf[BLOCK_MANAGER_SIZE_FIELD_SIZE];
+            const uint64_t block_start = file_size - min_required;
+            if (pread(bm->fd, header_size_buf, BLOCK_MANAGER_SIZE_FIELD_SIZE,
+                      (off_t)block_start) == BLOCK_MANAGER_SIZE_FIELD_SIZE &&
+                decode_uint32_le_compat(header_size_buf) == footer_size)
+            {
+                atomic_store(&bm->current_file_size, file_size);
+                atomic_store(&bm->preallocated_size, file_size);
+                return 0;
+            }
+        }
+    }
+
+    int corrupt = 0;
+    const uint64_t valid_size = validate_scan_extent(bm, file_size, &corrupt);
+    if (valid_size == file_size)
+    {
+        /* the file already ends on a complete frame; nothing to repair, just re-anchor the tracked
+         * extents so a handle that opened before the file was measured reports the real boundary */
+        atomic_store(&bm->current_file_size, file_size);
+        atomic_store(&bm->preallocated_size, file_size);
+        return 0;
+    }
+
+    /* a zero size field inside the data region marks an unwritten preallocation reservation rather
+     * than a torn write, and the scan already reports the extent before it as the valid end. either
+     * way the tail goes: a reservation belongs to no block and must not strand a future append */
+    if (ftruncate(bm->fd, (off_t)valid_size) != 0) return -1;
+    if (bm_sync_after_truncate(bm) != 0) return -1;
+
+    atomic_store(&bm->current_file_size, valid_size);
+    atomic_store(&bm->preallocated_size, valid_size);
+    if (out_trimmed) *out_trimmed = 1;
+
+    TDB_DEBUG_LOG(TDB_LOG_WARN, "block manager trimmed a torn tail in %s from %llu to %llu bytes",
+                  bm->file_path, (unsigned long long)file_size, (unsigned long long)valid_size);
+    (void)corrupt; /* the first unreadable frame is the tail by construction; nothing follows it */
+    return 0;
+}
+
 int block_manager_validate_last_block(block_manager_t *bm,
                                       const tidesdb_block_validation_mode_t validation)
 {

@@ -372,6 +372,7 @@ static tidesdb_manifest_t *manifest_alloc(const char *path)
     manifest->records_since_snapshot = 0;
     manifest->self_healed = 0;
     manifest->dir_sync_failed = 0;
+    manifest->torn_tail_repaired = 0;
     atomic_init(&manifest->active_ops, 0);
     /* the struct is malloc'd, so every field is set here or holds what the allocator left */
     tdb_wait_init(&manifest->commit_wait);
@@ -428,26 +429,48 @@ static int manifest_discard_empty_file(const char *path)
  * manifest is discarded for a fresh log rather than failing the open, and the caller checks
  * tidesdb_manifest_self_healed to know it must readopt the sstables on disk into the empty
  * catalogue this leaves behind
+ *
+ * a log whose header is fine but whose tail holds an unfinished append -- the state a power cut in
+ * the middle of a commit leaves -- is trimmed back to the last complete block rather than left for
+ * replay to skip. leaving the seam in place would make the next append overwrite the torn bytes and
+ * strand itself past a frame no reader can cross, so the catalogue would silently stop replaying at
+ * the seam on every later open
  * @param manifest the manifest whose log to open, marked self-healed if it had to be discarded
  * @return 0 on success, -1 when even a fresh log could not be created
  */
 static int manifest_open_log(tidesdb_manifest_t *manifest)
 {
     if (block_manager_open_pre(&manifest->bm, manifest->path, BLOCK_MANAGER_SYNC_NONE,
-                               0 /* preallocation disabled */) == 0)
-        return 0;
-
-    manifest->bm = NULL;
-    manifest->self_healed = 1;
-    TDB_DEBUG_LOG(TDB_LOG_WARN, "manifest unreadable header in %s self-healing to a fresh log",
-                  manifest->path[0] ? manifest->path : "(unknown)");
-    remove(manifest->path);
-
-    if (block_manager_open_pre(&manifest->bm, manifest->path, BLOCK_MANAGER_SYNC_NONE,
                                0 /* preallocation disabled */) != 0)
     {
         manifest->bm = NULL;
-        return -1;
+        manifest->self_healed = 1;
+        TDB_DEBUG_LOG(TDB_LOG_WARN, "manifest unreadable header in %s self-healing to a fresh log",
+                      manifest->path[0] ? manifest->path : "(unknown)");
+        remove(manifest->path);
+
+        if (block_manager_open_pre(&manifest->bm, manifest->path, BLOCK_MANAGER_SYNC_NONE,
+                                   0 /* preallocation disabled */) != 0)
+        {
+            manifest->bm = NULL;
+            return -1;
+        }
+        return 0;
+    }
+
+    /* trim a crash-torn append before anything reads or appends the log. the complete prefix is
+     * untouched; a failure leaves the replay path's own torn-tail tolerance as the backstop, so it
+     * is logged rather than turned into an open failure */
+    int trimmed = 0;
+    if (block_manager_repair_torn_tail(manifest->bm, &trimmed) != 0)
+    {
+        TDB_DEBUG_LOG(TDB_LOG_WARN,
+                      "could not trim a torn manifest tail in %s, replay will skip it instead",
+                      manifest->path[0] ? manifest->path : "(unknown)");
+    }
+    else
+    {
+        manifest->torn_tail_repaired = trimmed;
     }
     return 0;
 }
@@ -486,6 +509,27 @@ tidesdb_manifest_t *tidesdb_manifest_open(const char *path)
         {
             tidesdb_manifest_close(manifest);
             return NULL;
+        }
+        return manifest;
+    }
+
+    /* rewrite a heavy history, or a log whose tail was just trimmed, as one snapshot while the
+     * database is already paying for an open. left until commit time, a worker that is killed
+     * before its first manifest commit would never reach the rollover bound, so every restart would
+     * replay the whole log and an old node would pay that cost on every open. the replay above is
+     * still paid once; every later open reads only the snapshot. best effort -- the replayed set in
+     * memory and the trimmed log on disk are both valid if this cannot land */
+    if (!manifest->self_healed)
+    {
+        uint64_t log_bytes = 0;
+        if (block_manager_get_size(manifest->bm, &log_bytes) == 0 &&
+            (manifest->torn_tail_repaired || log_bytes > MANIFEST_OPEN_ROLLOVER_BYTES))
+        {
+            if (manifest_rollover_locked(manifest, 1) != 0)
+                TDB_DEBUG_LOG(TDB_LOG_WARN,
+                              "open-time manifest rollover failed for %s, the replayed log stays in "
+                              "use",
+                              manifest->path[0] ? manifest->path : "(unknown)");
         }
     }
     return manifest;

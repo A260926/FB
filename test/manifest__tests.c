@@ -1162,6 +1162,122 @@ void test_manifest_self_heals_on_corruption(void)
     remove(test_path);
 }
 
+/* a crash mid-commit leaves the manifest ending in a torn block. open must trim it, keep the
+ * checksummed prefix (including the cf name), and let a later commit append cleanly so the record
+ * survives another open rather than stranding itself past the seam */
+void test_manifest_torn_tail_keeps_catalogue_and_appends_cleanly(void)
+{
+    const char *test_path = "." PATH_SEPARATOR "test_torn_tail_manifest";
+    remove(test_path);
+
+    tidesdb_manifest_t *manifest = tidesdb_manifest_open(test_path);
+    ASSERT_TRUE(manifest != NULL);
+    ASSERT_EQ(tidesdb_manifest_add_cf(manifest, 1, "orders", NULL, 0), 0);
+    ASSERT_EQ(tidesdb_manifest_add_sstable(manifest, 1, 1, 100, 1000, 65536, MANIFEST_NO_PARTITION),
+              0);
+    ASSERT_EQ(tidesdb_manifest_commit(manifest, test_path, 0), 0);
+    tidesdb_manifest_close(manifest);
+
+    struct stat st;
+    ASSERT_EQ(stat(test_path, &st), 0);
+    const uint64_t good_size = (uint64_t)st.st_size;
+
+    /* simulate a power cut halfway through a commit: the frame's full header and part of its
+     * payload landed, its checksum and footer did not */
+    FILE *w = tdb_fopen(test_path, "ab");
+    ASSERT_TRUE(w != NULL);
+    unsigned char frame_hdr[8];
+    frame_hdr[0] = 0x40;
+    frame_hdr[1] = frame_hdr[2] = frame_hdr[3] = 0; /* payload size 64 */
+    frame_hdr[4] = 0x01;
+    frame_hdr[5] = 0x02;
+    frame_hdr[6] = 0x03;
+    frame_hdr[7] = 0x04;
+    ASSERT_EQ(fwrite(frame_hdr, 1, sizeof(frame_hdr), w), sizeof(frame_hdr));
+    unsigned char partial[24];
+    memset(partial, 0, sizeof(partial));
+    partial[0] = MANIFEST_VERSION;
+    ASSERT_EQ(fwrite(partial, 1, sizeof(partial), w), sizeof(partial));
+    fclose(w);
+    ASSERT_EQ(stat(test_path, &st), 0);
+    ASSERT_TRUE((uint64_t)st.st_size == good_size + sizeof(frame_hdr) + sizeof(partial));
+
+    manifest = tidesdb_manifest_open(test_path);
+    ASSERT_TRUE(manifest != NULL);
+    ASSERT_EQ(manifest->num_entries, 1);
+    ASSERT_TRUE(tidesdb_manifest_has_sstable(manifest, 1, 1, 100));
+    uint64_t cf_id = 0;
+    ASSERT_EQ(tidesdb_manifest_cf_id_by_name(manifest, "orders", &cf_id), 0);
+    ASSERT_EQ(cf_id, 1);
+
+    /* the next record appends after the trimmed seam and must be visible on every later open */
+    ASSERT_EQ(tidesdb_manifest_add_sstable(manifest, 1, 1, 101, 1001, 65537,
+                                           MANIFEST_NO_PARTITION),
+              0);
+    ASSERT_EQ(tidesdb_manifest_commit(manifest, test_path, 0), 0);
+    tidesdb_manifest_close(manifest);
+
+    tidesdb_manifest_t *reloaded = tidesdb_manifest_open(test_path);
+    ASSERT_TRUE(reloaded != NULL);
+    ASSERT_TRUE(tidesdb_manifest_has_sstable(reloaded, 1, 1, 100));
+    ASSERT_TRUE(tidesdb_manifest_has_sstable(reloaded, 1, 1, 101));
+    ASSERT_EQ(tidesdb_manifest_cf_id_by_name(reloaded, "orders", &cf_id), 0);
+    tidesdb_manifest_close(reloaded);
+    remove(test_path);
+}
+
+/* an old, never-compacted log is rewritten as a snapshot on open even when no commit ever runs --
+ * the worker-killed-before-write case. the first open still replays it; every open afterwards only
+ * reads the snapshot, and the replayed state round-trips */
+void test_manifest_open_rollover_bounds_replay_for_killed_workers(void)
+{
+    const char *test_path = "." PATH_SEPARATOR "test_open_rollover_manifest";
+    remove(test_path);
+
+    /* one record per commit, the shape a long-lived database's history actually has: many small
+     * framed blocks carrying per-commit overhead rather than one large one */
+    const int commits = MANIFEST_OPEN_ROLLOVER_BYTES / 32;
+    tidesdb_manifest_t *manifest = tidesdb_manifest_open(test_path);
+    ASSERT_TRUE(manifest != NULL);
+    ASSERT_EQ(tidesdb_manifest_add_cf(manifest, 1, "orders", NULL, 0), 0);
+    ASSERT_EQ(tidesdb_manifest_commit(manifest, test_path, 0), 0);
+    for (int i = 0; i < commits; i++)
+    {
+        ASSERT_EQ(tidesdb_manifest_add_sstable(manifest, 1, 1, (uint64_t)(100 + i), 1, 1,
+                                               MANIFEST_NO_PARTITION),
+                  0);
+        ASSERT_EQ(tidesdb_manifest_commit(manifest, test_path, 0), 0);
+    }
+    const int expected = manifest->num_entries;
+    tidesdb_manifest_close(manifest);
+
+    struct stat st;
+    ASSERT_EQ(stat(test_path, &st), 0);
+    ASSERT_TRUE((uint64_t)st.st_size > MANIFEST_OPEN_ROLLOVER_BYTES);
+
+    /* open without a single follow-up commit, the way a worker killed right after start leaves it */
+    manifest = tidesdb_manifest_open(test_path);
+    ASSERT_TRUE(manifest != NULL);
+    ASSERT_EQ(manifest->num_entries, expected);
+    tidesdb_manifest_close(manifest);
+
+    /* the history is now one snapshot block, so a later open replays a single frame */
+    block_manager_t *bm = NULL;
+    ASSERT_EQ(block_manager_open_pre(&bm, test_path, BLOCK_MANAGER_SYNC_NONE, 0), 0);
+    ASSERT_EQ(block_manager_count_blocks(bm), 1);
+    ASSERT_EQ(block_manager_close(bm), 0);
+
+    tidesdb_manifest_t *reloaded = tidesdb_manifest_open(test_path);
+    ASSERT_TRUE(reloaded != NULL);
+    ASSERT_EQ(reloaded->num_entries, expected);
+    ASSERT_TRUE(tidesdb_manifest_has_sstable(reloaded, 1, 1, 100));
+    ASSERT_TRUE(tidesdb_manifest_has_sstable(reloaded, 1, 1, 100 + commits - 1));
+    uint64_t cf_id = 0;
+    ASSERT_EQ(tidesdb_manifest_cf_id_by_name(reloaded, "orders", &cf_id), 0);
+    tidesdb_manifest_close(reloaded);
+    remove(test_path);
+}
+
 void test_manifest_cf_registry(void)
 {
     tidesdb_manifest_t *manifest = tidesdb_manifest_open(TEST_MANIFEST_PATH);
@@ -1558,6 +1674,8 @@ int main(int argc, char **argv)
     RUN_TEST(test_manifest_large_uint64_roundtrip, tests_passed);
     RUN_TEST(test_manifest_binary_format_roundtrip, tests_passed);
     RUN_TEST(test_manifest_self_heals_on_corruption, tests_passed);
+    RUN_TEST(test_manifest_torn_tail_keeps_catalogue_and_appends_cleanly, tests_passed);
+    RUN_TEST(test_manifest_open_rollover_bounds_replay_for_killed_workers, tests_passed);
     RUN_TEST(test_manifest_cf_registry, tests_passed);
     RUN_TEST(test_manifest_cf_isolation, tests_passed);
     RUN_TEST(test_manifest_an_abandoned_half_batch_lands_on_the_next_commit, tests_passed);

@@ -11,8 +11,10 @@
 #include <string.h>
 
 #include "../include/db.h"
-#include "../src/compat.h" /* pthreads and usleep via the platform shim */
+#include "../src/base/encoding/serialization.h" /* TDB_WAL_EXT */
+#include "../src/compat.h" /* pthreads and usleep via the platform shim, opendir/readdir */
 #include "../src/io/block_manager_fault.h"
+#include "../src/txn/wal_record.h" /* TDB_WAL_FORMAT_VERSION for the torn-frame payload */
 #include "test_utils.h" /* spawn-self and the stdio sync, plus _exit on either platform */
 
 static int tests_passed = 0;
@@ -417,6 +419,120 @@ void test_crash_recovery_torn_compaction(void)
     (void)remove_directory(CR_DIR);
 }
 
+/* an open after a crash must trim a half-written WAL frame before replaying, and a key the last
+ * durable commit deleted must stay deleted across repeated reopen-and-write cycles. the fault
+ * injector leaves the exact on-disk state a power cut at that write leaves, so this needs no real
+ * crash; the reopen assertions are the regression */
+void test_crash_recovery_torn_wal_keeps_deletes_across_reopens(void)
+{
+    (void)remove_directory(CR_DIR);
+    tidesdb_config_t cfg = cr_config(CR_DIR);
+
+    /* a database with a committed put and a committed delete, both flushed so the tombstone reaches
+     * an sstable as well as the write-ahead log */
+    tidesdb_t *db = NULL;
+    ASSERT_EQ(tidesdb_open(&cfg, &db), TDB_SUCCESS);
+    tidesdb_column_family_config_t cc = tidesdb_default_column_family_config();
+    ASSERT_EQ(tidesdb_create_column_family(db, CR_CF, &cc), TDB_SUCCESS);
+    tidesdb_column_family_t *cf = tidesdb_get_column_family(db, CR_CF);
+    uint8_t val[CR_VAL_LEN];
+    memset(val, 'v', sizeof(val));
+    const char *gone = "gone-key";
+    const char *live = "live-key";
+    tidesdb_txn_t *t = NULL;
+    ASSERT_EQ(tidesdb_txn_begin(db, &t), TDB_SUCCESS);
+    ASSERT_EQ(tidesdb_txn_put(t, cf, (const uint8_t *)gone, strlen(gone), val, sizeof(val), -1),
+              TDB_SUCCESS);
+    ASSERT_EQ(tidesdb_txn_put(t, cf, (const uint8_t *)live, strlen(live), val, sizeof(val), -1),
+              TDB_SUCCESS);
+    ASSERT_EQ(tidesdb_txn_commit(t), TDB_SUCCESS);
+    tidesdb_txn_free(t);
+
+    t = NULL;
+    ASSERT_EQ(tidesdb_txn_begin(db, &t), TDB_SUCCESS);
+    ASSERT_EQ(tidesdb_txn_delete(t, cf, (const uint8_t *)gone, strlen(gone)), TDB_SUCCESS);
+    ASSERT_EQ(tidesdb_txn_commit(t), TDB_SUCCESS);
+    tidesdb_txn_free(t);
+    ASSERT_EQ(tidesdb_flush_memtable(db), TDB_SUCCESS);
+    ASSERT_EQ(tidesdb_close(db), TDB_SUCCESS);
+
+    /* tear a surviving WAL generation's tail directly: append a half frame (header plus part of a
+     * payload) that no commit ever completed, mirroring a power cut mid-append. the active log's
+     * generation is not fixed, so take the largest plain .log the directory holds */
+    DIR *d = opendir(CR_DIR);
+    ASSERT_TRUE(d != NULL);
+    char wal_name[256] = {0};
+    unsigned long long best_gen = 0;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL)
+    {
+        const char *nm = ent->d_name;
+        size_t len = strlen(nm);
+        const size_t ext_len = strlen(TDB_WAL_EXT);
+        if (len <= ext_len || strcmp(nm + len - ext_len, TDB_WAL_EXT) != 0) continue;
+        char *end = NULL;
+        const unsigned long long gen = strtoull(nm, &end, 10);
+        if (end && *end == '.' && gen >= best_gen)
+        {
+            best_gen = gen;
+            snprintf(wal_name, sizeof(wal_name), "%s", nm);
+        }
+    }
+    closedir(d);
+    ASSERT_TRUE(wal_name[0] != 0);
+
+    char wal_path[512];
+    snprintf(wal_path, sizeof(wal_path), "%s%s%s", CR_DIR, PATH_SEPARATOR, wal_name);
+    FILE *f = fopen(wal_path, "ab");
+    ASSERT_TRUE(f != NULL);
+    unsigned char hdr[8];
+    hdr[0] = 0x30;
+    hdr[1] = hdr[2] = hdr[3] = 0;
+    hdr[4] = 0x09;
+    hdr[5] = 0x09;
+    hdr[6] = 0x09;
+    hdr[7] = 0x09;
+    ASSERT_EQ(fwrite(hdr, 1, sizeof(hdr), f), sizeof(hdr));
+    unsigned char half[16];
+    memset(half, 0, sizeof(half));
+    half[0] = TDB_WAL_FORMAT_VERSION;
+    ASSERT_EQ(fwrite(half, 1, sizeof(half), f), sizeof(half));
+    fclose(f);
+
+    /* repeated open/write/flush/close cycles: the delete must not be resurrected by the replay of a
+     * later log, and the database must open every time */
+    for (int round = 0; round < 3; round++)
+    {
+        ASSERT_EQ(tidesdb_open(&cfg, &db), TDB_SUCCESS);
+        cf = tidesdb_get_column_family(db, CR_CF);
+        ASSERT_TRUE(cf != NULL);
+
+        tidesdb_txn_t *r = NULL;
+        ASSERT_EQ(tidesdb_txn_begin(db, &r), TDB_SUCCESS);
+        uint8_t *v = NULL;
+        size_t vl = 0;
+        ASSERT_EQ(tidesdb_txn_get(r, cf, (const uint8_t *)gone, strlen(gone), &v, &vl),
+                  TDB_ERR_NOT_FOUND);
+        ASSERT_EQ(tidesdb_txn_get(r, cf, (const uint8_t *)live, strlen(live), &v, &vl),
+                  TDB_SUCCESS);
+        ASSERT_EQ(vl, sizeof(val));
+        free(v);
+        tidesdb_txn_free(r);
+
+        char key[32];
+        snprintf(key, sizeof(key), "round-%d", round);
+        t = NULL;
+        ASSERT_EQ(tidesdb_txn_begin(db, &t), TDB_SUCCESS);
+        ASSERT_EQ(tidesdb_txn_put(t, cf, (const uint8_t *)key, strlen(key), val, sizeof(val), -1),
+                  TDB_SUCCESS);
+        ASSERT_EQ(tidesdb_txn_commit(t), TDB_SUCCESS);
+        tidesdb_txn_free(t);
+        ASSERT_EQ(tidesdb_flush_memtable(db), TDB_SUCCESS);
+        ASSERT_EQ(tidesdb_close(db), TDB_SUCCESS);
+    }
+    (void)remove_directory(CR_DIR);
+}
+
 /* the open phase's child: try to open the database another process may hold, and report what the
  * open returned through the exit status */
 static void cr_open_child(char *dir)
@@ -493,6 +609,7 @@ int main(int argc, char **argv)
     RUN_TEST(test_crash_recovery_torn_flush, tests_passed);
     RUN_TEST(test_crash_recovery_torn_wal_append, tests_passed);
     RUN_TEST(test_crash_recovery_torn_compaction, tests_passed);
+    RUN_TEST(test_crash_recovery_torn_wal_keeps_deletes_across_reopens, tests_passed);
     RUN_TEST(test_open_refused_across_processes_after_a_same_process_refusal, tests_passed);
     PRINT_TEST_RESULTS(tests_passed, tests_failed);
     return tests_failed > 0 ? 1 : 0;

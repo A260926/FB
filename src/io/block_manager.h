@@ -647,6 +647,22 @@ int block_manager_validate_last_block(block_manager_t *bm,
                                       tidesdb_block_validation_mode_t validation);
 
 /**
+ * block_manager_repair_torn_tail
+ * trim an unfinished append off an append-only log so it ends exactly at the last complete,
+ * checksum-valid block. a power cut can leave that tail as anything from a few bytes to a full frame
+ * missing only its footer, and leaving it in place makes the next append overwrite the tail rather
+ * than follow it, which strands every later block past a frame the reader cannot cross. the complete
+ * prefix is never altered, and the truncation is fdatasync'd under sync-full so a second crash cannot
+ * bring the tail back. used by logs that append across process lifetimes (the manifest and the WAL);
+ * sstables instead validate once because they are never appended after they are built.
+ * @param bm an open handle on the file; its tracked size is reset to the trimmed extent
+ * @param out_trimmed when non-NULL, receives 1 if bytes were discarded and 0 if the file already
+ *                    ended on a block boundary
+ * @return 0 when the file ends on a block boundary or was trimmed to one, -1 on an io error
+ */
+int block_manager_repair_torn_tail(block_manager_t *bm, int *out_trimmed);
+
+/**
  * convert_sync_mode
  * converts TidesDB sync mode enum values to block manager sync mode enum values
  * this method provides compatibility between the public TidesDB API (which uses

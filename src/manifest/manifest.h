@@ -70,6 +70,11 @@
  * the live set and amortizes the O(N) snapshot to O(1) per commit */
 #define MANIFEST_ROLLOVER_MIN_RECORDS   512
 #define MANIFEST_ROLLOVER_LIVE_MULTIPLE 2
+/* a replayed log past this size is rewritten as one snapshot while the database is open anyway. a
+ * worker that opens and is killed before its first commit never triggers the commit-time rollover,
+ * so without this every restart replays the whole history and an old node pays that cost forever.
+ * the first open still pays the replay; every open afterwards reads only the snapshot */
+#define MANIFEST_OPEN_ROLLOVER_BYTES (64u * 1024u)
 
 #include "base/lockfree.h" /* the writer-preferring rwlock the manifest is guarded by */
 #include "base/waitstat.h" /* tdb_wait_stat_t for the commit wait point */
@@ -181,6 +186,11 @@ typedef struct
     int records_since_snapshot;
     int self_healed;
     int dir_sync_failed;
+    /* set when open trimmed a torn append off the log's tail. the trimmed bytes never formed a
+     * valid block, so no committed record was lost, but the log now differs from what was on disk
+     * and an open-time rollover rewrites it as a clean snapshot rather than appending over the seam
+     */
+    int torn_tail_repaired;
     tdb_wprwlock_t lock;
     _Atomic(int) active_ops;
     tdb_wait_stat_t commit_wait;

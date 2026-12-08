@@ -3747,6 +3747,115 @@ void test_engine_open_keeps_sstables_when_manifest_self_healed(void)
     (void)remove_directory(ENGINE_TEST_DB_DIR);
 }
 
+/* the power-cut regression: a torn manifest tail must not let a later reopen rename the surviving
+ * column family, and committed data -- including deletes -- must survive any number of restarts */
+void test_engine_torn_manifest_tail_keeps_family_name_and_commits(void)
+{
+    (void)remove_directory(ENGINE_TEST_DB_DIR);
+    char db_path[] = ENGINE_TEST_DB_DIR;
+    tidesdb_config_t cfg = engine_test_config(db_path);
+    cfg.memtable_sync_mode = TDB_SYNC_FULL;
+
+    tidesdb_t *db = NULL;
+    tidesdb_column_family_t *cf = NULL;
+    ASSERT_EQ(tidesdb_open(&cfg, &db), TDB_SUCCESS);
+    tidesdb_column_family_config_t cc = tidesdb_default_column_family_config();
+    ASSERT_EQ(tidesdb_create_column_family(db, "kv", &cc), TDB_SUCCESS);
+    cf = tidesdb_get_column_family(db, "kv");
+    ASSERT_TRUE(cf != NULL);
+    for (int i = 0; i < 24; i++) engine_put(db, cf, i);
+    ASSERT_EQ(tidesdb_flush_memtable(db), TDB_SUCCESS);
+
+    /* delete some committed keys while the rest stay live, then flush so the tombstones reach an
+     * sstable rather than only the memtable */
+    for (int i = 4; i < 10; i++)
+    {
+        tidesdb_txn_t *t = NULL;
+        ASSERT_EQ(tidesdb_txn_begin(db, &t), TDB_SUCCESS);
+        char key[16];
+        snprintf(key, sizeof(key), "key%05d", i);
+        ASSERT_EQ(tidesdb_txn_delete(t, cf, (const uint8_t *)key, strlen(key)), TDB_SUCCESS);
+        ASSERT_EQ(tidesdb_txn_commit(t), TDB_SUCCESS);
+        tidesdb_txn_free(t);
+    }
+    ASSERT_EQ(tidesdb_flush_memtable(db), TDB_SUCCESS);
+    ASSERT_EQ(tidesdb_close(db), TDB_SUCCESS);
+
+    /* power fails mid-append: a half-written frame left on disk -- its full 8-byte header and the
+     * first half of the payload, but no checksum or footer. this is the exact shape the order
+     * service's power-cut directory held, and the seam the old code overwrote */
+    char manifest_path[512];
+    snprintf(manifest_path, sizeof(manifest_path), "%s%sMANIFEST", db_path, PATH_SEPARATOR);
+    struct stat st_before;
+    ASSERT_EQ(stat(manifest_path, &st_before), 0);
+    FILE *w = tdb_fopen(manifest_path, "ab");
+    ASSERT_TRUE(w != NULL);
+    unsigned char frame_hdr[8];
+    frame_hdr[0] = 0x40;
+    frame_hdr[1] = frame_hdr[2] = frame_hdr[3] = 0; /* little-endian payload size 64 */
+    frame_hdr[4] = 0x01;
+    frame_hdr[5] = 0x02;
+    frame_hdr[6] = 0x03;
+    frame_hdr[7] = 0x04; /* an unverified checksum placeholder */
+    ASSERT_EQ(fwrite(frame_hdr, 1, sizeof(frame_hdr), w), sizeof(frame_hdr));
+    unsigned char partial_payload[32];
+    memset(partial_payload, 0, sizeof(partial_payload));
+    partial_payload[0] = MANIFEST_VERSION;
+    ASSERT_EQ(fwrite(partial_payload, 1, sizeof(partial_payload), w), sizeof(partial_payload));
+    fflush(w);
+    fclose(w);
+    struct stat st_after;
+    ASSERT_EQ(stat(manifest_path, &st_after), 0);
+    ASSERT_EQ(st_after.st_size,
+              st_before.st_size + (off_t)(sizeof(frame_hdr) + sizeof(partial_payload)));
+
+    /* repeated clean restarts, exactly the sequence that used to rename the family away. the first
+     * reopen also writes and flushes, which commits the manifest over the torn seam -- the point at
+     * which a surviving family used to be re-registered under a rebuilt name */
+    for (int round = 0; round < 3; round++)
+    {
+        ASSERT_EQ(tidesdb_open(&cfg, &db), TDB_SUCCESS);
+        cf = tidesdb_get_column_family(db, "kv");
+        ASSERT_TRUE(cf != NULL);
+        ASSERT_TRUE(tidesdb_get_column_family(db, "cf_0000000000") == NULL);
+
+        if (round == 0)
+        {
+            tidesdb_txn_t *w = NULL;
+            ASSERT_EQ(tidesdb_txn_begin(db, &w), TDB_SUCCESS);
+            char key[16];
+            snprintf(key, sizeof(key), "key%05d", 24);
+            ASSERT_EQ(tidesdb_txn_put(w, cf, (const uint8_t *)key, strlen(key),
+                                      (const uint8_t *)"after", 5, -1),
+                      TDB_SUCCESS);
+            ASSERT_EQ(tidesdb_txn_commit(w), TDB_SUCCESS);
+            tidesdb_txn_free(w);
+            ASSERT_EQ(tidesdb_flush_memtable(db), TDB_SUCCESS);
+        }
+
+        for (int i = 0; i < 24; i++)
+        {
+            char key[16];
+            snprintf(key, sizeof(key), "key%05d", i);
+            tidesdb_txn_t *t = NULL;
+            ASSERT_EQ(tidesdb_txn_begin(db, &t), TDB_SUCCESS);
+            uint8_t *v = NULL;
+            size_t vl = 0;
+            const int rc = tidesdb_txn_get(t, cf, (const uint8_t *)key, strlen(key), &v, &vl);
+            if (i >= 4 && i < 10)
+                ASSERT_EQ(rc, TDB_ERR_NOT_FOUND);
+            else
+            {
+                ASSERT_EQ(rc, TDB_SUCCESS);
+                free(v);
+            }
+            tidesdb_txn_free(t);
+        }
+        ASSERT_EQ(tidesdb_close(db), TDB_SUCCESS);
+    }
+    (void)remove_directory(ENGINE_TEST_DB_DIR);
+}
+
 void test_engine_create_completes_under_sustained_flush(void)
 {
     (void)remove_directory(ENGINE_TEST_DB_DIR);
@@ -7930,6 +8039,7 @@ int main(int argc, char **argv)
     RUN_TEST(test_engine_create_cf_refuses_an_id_past_the_key_prefix, tests_passed);
     RUN_TEST(test_engine_open_sweeps_orphaned_sstables, tests_passed);
     RUN_TEST(test_engine_open_keeps_sstables_when_manifest_self_healed, tests_passed);
+    RUN_TEST(test_engine_torn_manifest_tail_keeps_family_name_and_commits, tests_passed);
     RUN_TEST(test_engine_runtime_config_rejects_an_unbacked_encoding, tests_passed);
     RUN_TEST(test_engine_compaction_drops_versions_a_range_tombstone_covers, tests_passed);
     RUN_TEST(test_engine_range_tombstone_lives_as_long_as_a_table_carries_it, tests_passed);

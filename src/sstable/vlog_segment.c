@@ -198,6 +198,10 @@ int vlog_segment_open(vlog_t *v, uint64_t number, uint32_t *out_slot)
     if (opened != 0) return VLOG_ERR_IO;
     if (v->fdm) fd_manager_note_open(v->fdm, FD_LABEL_VLOG_SEGMENT);
 
+    /* same crash-torn append guard as vlog_segment_ensure_open, on the roll path that creates a
+     * segment outside an ensure call */
+    (void)block_manager_repair_torn_tail(bm, NULL);
+
     atomic_store_explicit(&v->segments[slot].bm, bm, memory_order_relaxed);
     v->segments[slot].number = number;
     atomic_store_explicit(&v->segments[slot].rc, VLOG_SEG_BASELINE, memory_order_relaxed);
@@ -395,6 +399,12 @@ block_manager_t *vlog_segment_ensure_open(vlog_t *v, uint32_t slot)
         v->fdm ? fd_manager_bm_open(v->fdm, &opened, path, v->sync_mode, FD_LABEL_VLOG_SEGMENT)
                : block_manager_open(&opened, path, v->sync_mode);
     if (rc != 0) return NULL;
+
+    /* a crash can leave the segment's last value block half-written. trim it before this handle is
+     * published so recovery indexing and later appends both start at a block boundary. the torn
+     * block held no committed reference -- the WAL record naming it never made it to disk -- so no
+     * readable value can point into it */
+    (void)block_manager_repair_torn_tail(opened, NULL);
 
     block_manager_t *expected = NULL;
     if (atomic_compare_exchange_strong(&v->segments[slot].bm, &expected, opened))
