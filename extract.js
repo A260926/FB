@@ -5,6 +5,7 @@ const headers = require('./headers')
 
 const EMPTY = b4a.alloc(0)
 const MAX_HEADER_SIZE = 4 * 1024 * 1024 // arbitrary big number
+const MIN_STREAM_CHUNK = 4 * 1024 // coalesce tiny incoming chunks up to this before emitting
 
 class BufferList {
   constructor () {
@@ -115,7 +116,7 @@ class Extract extends Writable {
     this._stream = null
     this._missing = 0
     this._longHeader = false
-    this._longHeaderText = ''
+    this._longHeaderBuffers = []
     this._callback = noop
     this._locked = false
     this._updating = false
@@ -211,21 +212,21 @@ class Extract extends Writable {
     }
   }
 
-  _decodeLongHeader (text) {
+  _decodeLongHeader (buf) {
     switch (this._header.type) {
       case 'gnu-long-path':
-        this._gnuLongPath = cutNull(text)
+        this._gnuLongPath = headers.decodeLongPath(buf, this._filenameEncoding)
         break
       case 'gnu-long-link-path':
-        this._gnuLongLinkPath = cutNull(text)
+        this._gnuLongLinkPath = headers.decodeLongPath(buf, this._filenameEncoding)
         break
       case 'pax-global-header':
-        this._paxGlobal = validatePax(headers.decodePax(b4a.from(text)))
+        this._paxGlobal = validatePax(headers.decodePax(buf))
         break
       case 'pax-header':
         this._pax = this._paxGlobal === null
-          ? validatePax(headers.decodePax(b4a.from(text)))
-          : Object.assign({}, this._paxGlobal, validatePax(headers.decodePax(b4a.from(text))))
+          ? validatePax(headers.decodePax(buf))
+          : Object.assign({}, this._paxGlobal, validatePax(headers.decodePax(buf)))
         break
     }
   }
@@ -235,19 +236,19 @@ class Extract extends Writable {
     if (buf === null) return false
 
     this._missing -= buf.byteLength
-    this._longHeaderText += this._header.type.startsWith('gnu')
-      ? b4a.toString(buf, this._filenameEncoding)
-      : b4a.toString(buf)
+    this._longHeaderBuffers.push(buf)
 
     if (this._missing > 0) return true
 
-    const text = this._longHeaderText
-    this._longHeaderText = ''
+    // decode the header in one shot so multibyte characters and binary
+    // values split across incoming chunks are not corrupted
+    const buffers = this._longHeaderBuffers
+    this._longHeaderBuffers = []
     this._longHeader = false
     this._missing = overflow(this._header.size)
 
     try {
-      this._decodeLongHeader(text)
+      this._decodeLongHeader(buffers.length === 1 ? buffers[0] : b4a.concat(buffers))
     } catch (err) {
       this._continueWrite(err)
       return false
@@ -257,8 +258,9 @@ class Extract extends Writable {
   }
 
   _consumeStream () {
-    const buf = this._buffer.shiftFirst(this._missing)
-    if (buf === null) return false
+    // drain everything available (up to what is left of the entry) in one go,
+    // so tiny incoming chunks are coalesced into a single data event
+    const buf = this._buffer.shift(Math.min(this._missing, this._buffer.buffered))
 
     this._missing -= buf.byteLength
     const drained = this._stream.push(buf)
@@ -288,7 +290,9 @@ class Extract extends Writable {
     while (this._buffer.buffered > 0 && !this.destroying) {
       if (this._missing > 0) {
         if (this._stream !== null) {
-          if (this._missing > this._buffer.buffered) break
+          // more of the entry is still to arrive, so hold back tiny amounts
+          // and coalesce them once more data comes in
+          if (this._missing > this._buffer.buffered && this._buffer.buffered < MIN_STREAM_CHUNK) break
           if (this._consumeStream() === false) return false
           continue
         }
@@ -438,11 +442,6 @@ function noop () {}
 function validatePax (pax) {
   if (hasNull(pax.path) || hasNull(pax.linkpath)) throw new Error('Invalid tar header: pax path contains a null byte.')
   return pax
-}
-
-function cutNull (str) {
-  const i = str.indexOf('\0')
-  return i === -1 ? str : str.slice(0, i)
 }
 
 function hasNull (str) {
