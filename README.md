@@ -3,7 +3,12 @@
 ### Features
 * No dependencies
 * Works with chunks of a data - no need to buffer the whole request
-* Part data is coalesced: `on_part_data` is called with pieces of up to 256 KiB instead of one call per network read
+* Streaming, chunking-independent parsing: feeding the same body split at any
+  byte boundaries (even one byte at a time, or in the middle of a boundary
+  line) produces exactly the same headers, part data and callback ordering as
+  feeding it whole. `on_part_data` may be split differently across chunkings;
+  the pieces concatenate to the same bytes. Each input byte is scanned a
+  constant number of times, so small network reads stay fast.
 
 Tested as part of [Cosmonaut](https://github.com/iafonov/cosmonaut) HTTP server.
 

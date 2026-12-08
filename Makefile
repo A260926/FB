@@ -10,8 +10,14 @@ solib: multipart_parser.o
 tools/replay: tools/replay.c multipart_parser.c multipart_parser.h
 	$(CC) -O2 -Wall -o $@ tools/replay.c multipart_parser.c
 
+tools/fuzz: tools/fuzz.c multipart_parser.c multipart_parser.h
+	$(CC) -O2 -Wall -o $@ tools/fuzz.c multipart_parser.c
+
 replay: tools/replay
 	./tools/replay
 
+fuzz: tools/fuzz
+	./tools/fuzz
+
 clean:
-	rm -f *.o *.so tools/replay
+	rm -f *.o *.so tools/replay tools/fuzz
