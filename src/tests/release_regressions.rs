@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use bytes::Bytes;
@@ -20,7 +21,7 @@ use crossbeam_skiplist::SkipMap;
 use tempfile::tempdir;
 
 use crate::{
-    compact::CompactionOptions,
+    compact::{CompactionOptions, LeveledCompactionOptions},
     key::KeySlice,
     lsm_storage::{LsmStorageOptions, MiniLsm, WriteBatchRecord},
     manifest::{Manifest, ManifestRecord},
@@ -226,6 +227,90 @@ fn test_release_wal_corruption_and_oversized_fields_fail_closed() {
     wal.sync().unwrap();
     drop(wal);
     assert_eq!(std::fs::metadata(empty_path).unwrap().len(), 0);
+}
+
+#[test]
+fn test_release_orphan_files_do_not_block_reopen() {
+    let dir = tempdir().unwrap();
+    let storage = MiniLsm::open(&dir, options(true)).unwrap();
+    storage.put(b"key", b"value").unwrap();
+    storage.sync().unwrap();
+    storage.close().unwrap();
+    drop(storage);
+
+    // A memtable freeze interrupted by kill -9 can leave behind a WAL whose manifest
+    // record never became durable; the same file id is handed out again on the next
+    // open. An interrupted flush or compaction can likewise leave an unreferenced SST
+    // behind. Reopening must clean these files up instead of failing with
+    // `File exists (os error 17)`.
+    std::fs::write(dir.path().join("00001.wal"), b"orphan").unwrap();
+    std::fs::write(dir.path().join("00007.sst"), b"orphan").unwrap();
+
+    let storage = MiniLsm::open(&dir, options(true)).unwrap();
+    assert_eq!(
+        storage.get(b"key").unwrap(),
+        Some(Bytes::copy_from_slice(b"value"))
+    );
+    assert!(!dir.path().join("00007.sst").exists());
+    storage.close().unwrap();
+}
+
+#[test]
+fn test_release_leveled_append_only_compaction_is_trivial_move() {
+    let dir = tempdir().unwrap();
+    let storage = MiniLsm::open(
+        &dir,
+        LsmStorageOptions::default_for_week2_test(CompactionOptions::Leveled(
+            LeveledCompactionOptions {
+                level0_file_num_compaction_trigger: 2,
+                level_size_multiplier: 2,
+                base_level_size_mb: 1,
+                max_levels: 4,
+            },
+        )),
+    )
+    .unwrap();
+    // Two batches of strictly increasing, non-overlapping keys, one SST per flush.
+    for batch in 0..2u32 {
+        for i in 0..500u32 {
+            storage
+                .put(format!("{:08}", batch * 500 + i).as_bytes(), b"value")
+                .unwrap();
+        }
+        storage.force_flush().unwrap();
+    }
+
+    // Wait until the background compactor has nothing left to do.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let snapshot = storage.inner.state.read().clone();
+        if storage
+            .inner
+            .compaction_controller
+            .generate_compaction_task(&snapshot)
+            .is_none()
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "compaction did not converge within 60 seconds"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // The two flushes produced SSTs 0 and 1 (memtable ids) and the L0 compaction only
+    // relocated them, so no new SST id was ever allocated for rewritten data.
+    assert_eq!(storage.inner.next_sst_id(), 3);
+    assert_eq!(
+        storage.get(b"00000000").unwrap(),
+        Some(Bytes::from_static(b"value"))
+    );
+    assert_eq!(
+        storage.get(b"00000999").unwrap(),
+        Some(Bytes::from_static(b"value"))
+    );
+    storage.close().unwrap();
 }
 
 #[test]

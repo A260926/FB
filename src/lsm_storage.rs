@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
@@ -368,6 +368,11 @@ impl LsmStorageInner {
         }
         let manifest_path = path.join("MANIFEST");
         if !manifest_path.exists() {
+            // A directory without a manifest has no durable state. Drop any stray
+            // SST/WAL files (e.g. left behind by a process killed before it finished
+            // creating the manifest) so freshly assigned file ids cannot collide with
+            // them.
+            Self::remove_orphan_files(path, &HashSet::new(), &HashSet::new())?;
             if options.enable_wal {
                 state.memtable = Arc::new(MemTable::create_with_wal(
                     state.memtable.id(),
@@ -405,6 +410,20 @@ impl LsmStorageInner {
                     }
                 }
             }
+
+            // The manifest is the source of truth: SST/WAL files it does not reference
+            // are remnants of operations interrupted before their manifest record became
+            // durable (e.g. kill -9 between creating a WAL file and recording the new
+            // memtable). Remove them so that reused file ids cannot collide with them
+            // and disk space is not leaked.
+            let live_ssts = state
+                .l0_sstables
+                .iter()
+                .chain(state.levels.iter().flat_map(|(_, files)| files))
+                .copied()
+                .collect::<HashSet<_>>();
+            let live_wals = memtables.iter().copied().collect::<HashSet<_>>();
+            Self::remove_orphan_files(path, &live_ssts, &live_wals)?;
 
             let mut sst_cnt = 0;
             // recover SSTs
@@ -644,6 +663,47 @@ impl LsmStorageInner {
 
     pub(super) fn sync_dir(&self) -> Result<()> {
         File::open(&self.path)?.sync_all()?;
+        Ok(())
+    }
+
+    /// Remove SST/WAL files under `path` that are not referenced by the manifest. Such
+    /// files are remnants of operations (memtable freeze, flush, compaction) that were
+    /// interrupted before their manifest record became durable; they can never become
+    /// visible again, and leaving them behind would make reused file ids fail with
+    /// `File exists` when a new WAL is created.
+    fn remove_orphan_files(
+        path: &Path,
+        live_ssts: &HashSet<usize>,
+        live_wals: &HashSet<usize>,
+    ) -> Result<()> {
+        let mut removed_any = false;
+        for entry in std::fs::read_dir(path).context("failed to list DB dir")? {
+            let entry = entry?;
+            let file_name = entry.file_name();
+            let Some(file_name) = file_name.to_str() else {
+                continue;
+            };
+            let Some((id, ext)) = file_name.split_once('.') else {
+                continue;
+            };
+            let Ok(id) = id.parse::<usize>() else {
+                continue;
+            };
+            let is_live = match ext {
+                "sst" => live_ssts.contains(&id),
+                "wal" => live_wals.contains(&id),
+                _ => continue,
+            };
+            if !is_live {
+                std::fs::remove_file(entry.path())
+                    .with_context(|| format!("failed to remove orphan file {file_name}"))?;
+                removed_any = true;
+            }
+        }
+        if removed_any {
+            // Make the removals durable before the freed file names are handed out again.
+            File::open(path)?.sync_all()?;
+        }
         Ok(())
     }
 

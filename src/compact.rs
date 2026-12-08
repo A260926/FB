@@ -332,6 +332,46 @@ impl LsmStorageInner {
         Ok(())
     }
 
+    /// A leveled compaction task is a trivial move when the upper-level SSTs overlap
+    /// nothing in the lower level (already checked by the controller) and do not overlap
+    /// each other, so they can be relocated to the lower level without being rewritten.
+    fn is_trivial_move(snapshot: &LsmStorageState, task: &LeveledCompactionTask) -> bool {
+        if task.upper_level_sst_ids.is_empty() || !task.lower_level_sst_ids.is_empty() {
+            return false;
+        }
+        let mut key_ranges = task
+            .upper_level_sst_ids
+            .iter()
+            .map(|sst_id| {
+                let sst = &snapshot.sstables[sst_id];
+                (sst.first_key(), sst.last_key())
+            })
+            .collect::<Vec<_>>();
+        key_ranges.sort_by(|a, b| a.0.cmp(b.0));
+        key_ranges.windows(2).all(|pair| pair[0].1 < pair[1].0)
+    }
+
+    /// Apply a leveled compaction task that only relocates SSTs: the output of the task
+    /// is the input SSTs themselves, so no data is rewritten and no file is deleted.
+    fn apply_trivial_move(&self, task: CompactionTask) -> Result<()> {
+        let output = match &task {
+            CompactionTask::Leveled(leveled_task) => leveled_task.upper_level_sst_ids.clone(),
+            _ => unreachable!("only leveled tasks can be trivial moves"),
+        };
+        println!("trivial move: relocate SSTs {output:?} without rewriting");
+        let state_lock = self.state_lock.lock();
+        let snapshot = self.state.read().as_ref().clone();
+        let (new_state, _) = self
+            .compaction_controller
+            .apply_compaction_result(&snapshot, &task, &output, false);
+        *self.state.write() = Arc::new(new_state);
+        self.manifest
+            .as_ref()
+            .unwrap()
+            .add_record(&state_lock, ManifestRecord::Compaction(task, output))?;
+        Ok(())
+    }
+
     fn trigger_compaction(&self) -> Result<()> {
         let snapshot = {
             let state = self.state.read();
@@ -343,6 +383,14 @@ impl LsmStorageInner {
         let Some(task) = task else {
             return Ok(());
         };
+        // Fast path: a leveled task whose upper-level SSTs overlap nothing in the lower
+        // level (nor each other) only relocates files. Move the SSTs as-is instead of
+        // rewriting their data; on append-mostly workloads this avoids rewriting the
+        // whole key range once per level.
+        if matches!(&task, CompactionTask::Leveled(leveled_task) if Self::is_trivial_move(&snapshot, leveled_task))
+        {
+            return self.apply_trivial_move(task);
+        }
         self.dump_structure();
         println!("running compaction task: {:?}", task);
         let sstables = self.compact(&task)?;
