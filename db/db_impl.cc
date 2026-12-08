@@ -76,6 +76,14 @@ struct DBImpl::CompactionState {
   // we can drop all entries for the same key with sequence numbers < S.
   SequenceNumber smallest_snapshot;
 
+  // Sequence numbers of all snapshots that were live when the compaction
+  // started (ascending).  A snapshot can only observe an entry if no newer
+  // entry for the same key is also visible to it, so an older entry may be
+  // dropped as soon as no live snapshot can see it.  Using the full set
+  // rather than just the oldest snapshot avoids pinning every version
+  // written while a long-lived snapshot is outstanding.
+  std::vector<SequenceNumber> snapshot_sequences;
+
   std::vector<Output> outputs;
 
   // State kept for output being generated
@@ -911,6 +919,8 @@ Status DBImpl::DoCompactionWork(CompactionState* compact) {
     compact->smallest_snapshot = versions_->LastSequence();
   } else {
     compact->smallest_snapshot = snapshots_.oldest()->sequence_number();
+    compact->snapshot_sequences.clear();
+    snapshots_.AppendSequenceNumbers(&compact->snapshot_sequences);
   }
 
   Iterator* input = versions_->MakeInputIterator(compact->compaction);
@@ -964,18 +974,45 @@ Status DBImpl::DoCompactionWork(CompactionState* compact) {
         last_sequence_for_key = kMaxSequenceNumber;
       }
 
-      if (last_sequence_for_key <= compact->smallest_snapshot) {
-        // Hidden by an newer entry for same user key
+      // A snapshot with sequence number S observes this entry iff
+      // ikey.sequence <= S < last_sequence_for_key: S must be high enough
+      // to include this entry but low enough that the newer entry for the
+      // same user key (already seen) is not visible to it.  snapshots_ is
+      // ascending, so only the first snapshot at or above ikey.sequence can
+      // fall inside that window.
+      bool needed_by_snapshot = false;
+      if (last_sequence_for_key != kMaxSequenceNumber) {
+        auto it = std::lower_bound(compact->snapshot_sequences.begin(),
+                                   compact->snapshot_sequences.end(),
+                                   ikey.sequence);
+        needed_by_snapshot =
+            (it != compact->snapshot_sequences.end() &&
+             *it < last_sequence_for_key);
+      }
+
+      if (last_sequence_for_key == kMaxSequenceNumber) {
+        // Newest entry for this user key: must be kept for readers that do
+        // not use a snapshot, unless the rules below drop a tombstone.
+      } else if (!needed_by_snapshot) {
+        // No live snapshot observes this entry, and the newer entry is
+        // visible to every reader that does not use a snapshot, so this
+        // entry can never be returned again.
         drop = true;  // (A)
-      } else if (ikey.type == kTypeDeletion &&
-                 compact->compaction->IsBaseLevelForKey(ikey.user_key)) {
+      }
+
+      if (!drop && ikey.type == kTypeDeletion &&
+          ikey.sequence <= compact->smallest_snapshot &&
+          compact->compaction->IsBaseLevelForKey(ikey.user_key)) {
         // For this user key:
         // (1) there is no data in higher levels
         // (2) data in lower levels will have larger sequence numbers
         // (3) data in layers that are being compacted here and have
         //     smaller sequence numbers will be dropped in the next
         //     few iterations of this loop (by rule (A) above).
-        // Therefore this deletion marker is obsolete and can be dropped.
+        // Every live snapshot is at or above this deletion's sequence
+        // number, so each of them sees the deletion and none of them
+        // needs the older entries.  Therefore this deletion marker is
+        // obsolete and can be dropped.
         drop = true;
       }
 
