@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"strconv"
+	"math"
 	"strings"
 	"unicode"
 
@@ -63,6 +63,7 @@ type Decoder struct {
 	crlf      bool
 	listDepth int
 	readBytes int64
+	scratch   []byte
 }
 
 // NewDecoder creates a new decoder.
@@ -225,7 +226,10 @@ func (dec *Decoder) Special(b byte) bool {
 }
 
 func (dec *Decoder) ExpectSpecial(b byte) bool {
-	return dec.Expect(dec.Special(b), fmt.Sprintf("'%v'", string(b)))
+	if dec.Special(b) {
+		return true
+	}
+	return dec.Expect(false, fmt.Sprintf("'%v'", string(b)))
 }
 
 func (dec *Decoder) Text(ptr *string) bool {
@@ -298,34 +302,81 @@ func (dec *Decoder) DiscardValue() bool {
 	return false
 }
 
-func (dec *Decoder) numberStr() (s string, ok bool) {
-	var sb strings.Builder
+// Token reads a sequence of characters accepted by valid and returns it.
+//
+// The returned slice is owned by the Decoder and is only valid until the next
+// Token call. Unlike Func, it doesn't allocate for the common case.
+func (dec *Decoder) Token(valid func(ch byte) bool) ([]byte, bool) {
+	dec.scratch = dec.scratch[:0]
+	for {
+		b, ok := dec.readByte()
+		if !ok {
+			return nil, false
+		}
+
+		if !valid(b) {
+			dec.mustUnreadByte()
+			break
+		}
+
+		dec.scratch = append(dec.scratch, b)
+	}
+	if len(dec.scratch) == 0 {
+		return nil, false
+	}
+	return dec.scratch, true
+}
+
+// uint reads an unsigned integer and returns false if there are no digits or
+// the value doesn't fit in bitSize bits. It doesn't allocate.
+func (dec *Decoder) uint(bitSize uint) (uint64, bool) {
+	var (
+		v        uint64
+		ndigits  int
+		overflow bool
+	)
 	for {
 		ch, ok := dec.readByte()
 		if !ok {
-			return "", false
+			return 0, false
 		} else if ch < '0' || ch > '9' {
 			dec.mustUnreadByte()
 			break
 		}
-		sb.WriteByte(ch)
+		ndigits++
+		if !overflow {
+			d := uint64(ch - '0')
+			if v > (math.MaxUint64-d)/10 {
+				overflow = true
+			} else {
+				v = v*10 + d
+			}
+		}
 	}
-	if sb.Len() == 0 {
-		return "", false
+	if ndigits == 0 || overflow {
+		return 0, false
 	}
-	return sb.String(), true
+	var max uint64
+	switch bitSize {
+	case 32:
+		max = math.MaxUint32
+	case 63:
+		max = math.MaxInt64
+	default:
+		max = math.MaxUint64
+	}
+	if v > max {
+		return 0, false
+	}
+	return v, true
 }
 
 func (dec *Decoder) Number(ptr *uint32) bool {
-	s, ok := dec.numberStr()
+	v, ok := dec.uint(32)
 	if !ok {
 		return false
 	}
-	v64, err := strconv.ParseUint(s, 10, 32)
-	if err != nil {
-		return false // can happen on overflow
-	}
-	*ptr = uint32(v64)
+	*ptr = uint32(v)
 	return true
 }
 
@@ -345,15 +396,11 @@ func (dec *Decoder) ExpectBodyFldOctets(ptr *uint32) bool {
 }
 
 func (dec *Decoder) Number64(ptr *int64) bool {
-	s, ok := dec.numberStr()
+	v, ok := dec.uint(63)
 	if !ok {
 		return false
 	}
-	v, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return false // can happen on overflow
-	}
-	*ptr = v
+	*ptr = int64(v)
 	return true
 }
 
@@ -362,13 +409,9 @@ func (dec *Decoder) ExpectNumber64(ptr *int64) bool {
 }
 
 func (dec *Decoder) ModSeq(ptr *uint64) bool {
-	s, ok := dec.numberStr()
+	v, ok := dec.uint(64)
 	if !ok {
 		return false
-	}
-	v, err := strconv.ParseUint(s, 10, 64)
-	if err != nil {
-		return false // can happen on overflow
 	}
 	*ptr = v
 	return true
@@ -586,13 +629,18 @@ func (dec *Decoder) Literal(ptr *string) bool {
 			return false
 		}
 	}
-	buf := make([]byte, lit.Size())
-	n, err := lit.Read(buf)
-	if err == nil || err == io.EOF {
-		_, err = io.Copy(io.Discard, lit)
+	var sb strings.Builder
+	sb.Grow(int(lit.Size()))
+	var scratch [256]byte
+	var err error
+	for err == nil {
+		var n int
+		n, err = lit.Read(scratch[:])
+		sb.Write(scratch[:n])
 	}
-	if err == nil {
-		*ptr = string(buf[:n])
+	if err == io.EOF && int64(sb.Len()) == lit.Size() {
+		*ptr = sb.String()
+		return true
 	}
 	return dec.returnErr(err)
 }
@@ -615,7 +663,7 @@ func (dec *Decoder) LiteralReader() (lit *LiteralReader, nonSync, ok bool) {
 	lit = &LiteralReader{
 		dec:  dec,
 		size: size,
-		r:    io.LimitReader(dec.r, size),
+		n:    size,
 	}
 	return lit, nonSync, true
 }
@@ -628,10 +676,16 @@ func (dec *Decoder) ExpectLiteralReader() (lit *LiteralReader, nonSync bool, err
 	return lit, nonSync, nil
 }
 
+// A LiteralReader reads a literal's contents.
+//
+// Read returns the data which has been received so far, without waiting for
+// the whole literal to be transmitted. Callers willing to read the whole
+// literal into a buffer should use io.ReadFull or io.Copy.
 type LiteralReader struct {
 	dec  *Decoder
 	size int64
-	r    io.Reader
+	n    int64     // number of bytes left to read from dec, if dec != nil
+	r    io.Reader // underlying reader for in-memory literals, if dec == nil
 }
 
 func newLiteralReaderFromString(s string) *LiteralReader {
@@ -646,11 +700,23 @@ func (lit *LiteralReader) Size() int64 {
 }
 
 func (lit *LiteralReader) Read(b []byte) (int, error) {
-	n, err := io.ReadFull(lit.r, b)
-	if err == io.ErrUnexpectedEOF && n > 0 {
-		err = io.EOF
+	if lit.r != nil {
+		return lit.r.Read(b)
 	}
-	if err == io.EOF {
+	if lit.dec == nil {
+		// already cancelled
+		return 0, io.EOF
+	}
+	if lit.n <= 0 {
+		lit.cancel()
+		return 0, io.EOF
+	}
+	if int64(len(b)) > lit.n {
+		b = b[:lit.n]
+	}
+	n, err := lit.dec.r.Read(b)
+	lit.n -= int64(n)
+	if err != nil {
 		lit.cancel()
 	}
 	return n, err

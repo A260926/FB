@@ -493,6 +493,19 @@ type FetchBinarySectionBuffer struct {
 	Bytes   []byte
 }
 
+// readLiteralFull reads a literal's contents into b, which must have room for
+// the whole literal. Any remaining data is discarded.
+func readLiteralFull(lit imap.LiteralReader, b []byte) (int, error) {
+	n, err := io.ReadFull(lit, b)
+	if err == io.ErrUnexpectedEOF {
+		err = io.EOF
+	}
+	if err == nil || err == io.EOF {
+		_, err = io.Copy(io.Discard, lit)
+	}
+	return n, err
+}
+
 // FetchMessageBuffer is a buffer for the data returned by FetchMessageData.
 //
 // The SeqNum field is always populated. All remaining fields are optional.
@@ -516,10 +529,7 @@ func (buf *FetchMessageBuffer) populateItemData(item FetchItemData) error {
 		var b []byte
 		if item.Literal != nil {
 			b = make([]byte, item.Literal.Size())
-			n, err := item.Literal.Read(b)
-			if err == nil || err == io.EOF {
-				_, err = io.Copy(io.Discard, item.Literal)
-			}
+			n, err := readLiteralFull(item.Literal, b)
 			if err != nil {
 				return err
 			}
@@ -533,10 +543,7 @@ func (buf *FetchMessageBuffer) populateItemData(item FetchItemData) error {
 		var b []byte
 		if item.Literal != nil {
 			b = make([]byte, item.Literal.Size())
-			n, err := item.Literal.Read(b)
-			if err == nil || err == io.EOF {
-				_, err = io.Copy(io.Discard, item.Literal)
-			}
+			n, err := readLiteralFull(item.Literal, b)
 			if err != nil {
 				return err
 			}
@@ -652,17 +659,24 @@ func (c *Client) handleFetch(seqNum uint32) error {
 
 	numAtts := 0
 	return dec.ExpectList(func() error {
-		var attName string
-		if !dec.Expect(dec.Func(&attName, isMsgAttNameChar), "msg-att name") {
+		tok, ok := dec.Token(isMsgAttNameChar)
+		if !dec.Expect(ok, "msg-att name") {
 			return dec.Err()
 		}
-		attName = strings.ToUpper(attName)
+		// Uppercase ASCII letters in place: tok is a scratch buffer owned by
+		// the decoder. Non-ASCII bytes are left as-is: they can't match any
+		// known msg-att name.
+		for i, ch := range tok {
+			if 'a' <= ch && ch <= 'z' {
+				tok[i] = ch - ('a' - 'A')
+			}
+		}
 
 		var (
 			item FetchItemData
 			done chan struct{}
 		)
-		switch attName {
+		switch string(tok) {
 		case "FLAGS":
 			if !dec.ExpectSP() {
 				return dec.Err()
@@ -712,7 +726,7 @@ func (c *Client) handleFetch(seqNum uint32) error {
 		case "BODY", "BINARY":
 			if dec.Special('[') {
 				var section interface{}
-				switch attName {
+				switch string(tok) {
 				case "BODY":
 					var err error
 					section, err = readSectionSpec(dec)
@@ -735,7 +749,7 @@ func (c *Client) handleFetch(seqNum uint32) error {
 				}
 
 				// Ignore literal8 marker, if any
-				if attName == "BINARY" {
+				if string(tok) == "BINARY" {
 					dec.Special('~')
 				}
 
@@ -767,7 +781,7 @@ func (c *Client) handleFetch(seqNum uint32) error {
 				}
 				break
 			}
-			if !dec.Expect(attName == "BODY", "'['") {
+			if !dec.Expect(string(tok) == "BODY", "'['") {
 				return dec.Err()
 			}
 			fallthrough
@@ -783,7 +797,7 @@ func (c *Client) handleFetch(seqNum uint32) error {
 
 			item = FetchItemDataBodyStructure{
 				BodyStructure: bodyStruct,
-				IsExtended:    attName == "BODYSTRUCTURE",
+				IsExtended:    string(tok) == "BODYSTRUCTURE",
 			}
 		case "BINARY.SIZE":
 			if !dec.ExpectSpecial('[') {
@@ -810,7 +824,7 @@ func (c *Client) handleFetch(seqNum uint32) error {
 			}
 			item = FetchItemDataModSeq{ModSeq: modSeq}
 		default:
-			return fmt.Errorf("unsupported msg-att name: %q", attName)
+			return fmt.Errorf("unsupported msg-att name: %q", string(tok))
 		}
 
 		numAtts++
@@ -848,7 +862,7 @@ func readEnvelope(dec *imapwire.Decoder, options *Options) (*imap.Envelope, erro
 		return nil, dec.Err()
 	}
 	// TODO: handle error
-	envelope.Date, _ = netmail.ParseDate(date)
+	envelope.Date, _ = parseDate(date)
 	envelope.Subject, _ = options.decodeText(subject)
 
 	addrLists := []struct {
@@ -893,13 +907,13 @@ func readAddressList(dec *imapwire.Decoder, options *Options) ([]imap.Address, e
 		if err != nil {
 			return err
 		}
-		l = append(l, *addr)
+		l = append(l, addr)
 		return nil
 	})
 	return l, err
 }
 
-func readAddress(dec *imapwire.Decoder, options *Options) (*imap.Address, error) {
+func readAddress(dec *imapwire.Decoder, options *Options) (imap.Address, error) {
 	var (
 		addr     imap.Address
 		name     string
@@ -911,23 +925,234 @@ func readAddress(dec *imapwire.Decoder, options *Options) (*imap.Address, error)
 		dec.ExpectNString(&addr.Mailbox) && dec.ExpectSP() &&
 		dec.ExpectNString(&addr.Host) && dec.ExpectSpecial(')')
 	if !ok {
-		return nil, fmt.Errorf("in address: %w", dec.Err())
+		return addr, fmt.Errorf("in address: %w", dec.Err())
 	}
 	// TODO: handle error
 	addr.Name, _ = options.decodeText(name)
-	return &addr, nil
+	return addr, nil
+}
+
+// parseDate parses an RFC 5322 date-time string, as found in ENVELOPE.
+//
+// net/mail.ParseDate tries a long list of layouts until one matches, and each
+// failed attempt allocates. Almost all dates have one of a few shapes, so
+// sniff the shape first and try a single matching layout. Anything unusual
+// falls back to net/mail.ParseDate.
+func parseDate(s string) (time.Time, error) {
+	if layout, n, ok := sniffDateLayout(s); ok {
+		if t, err := time.Parse(layout, s[:n]); err == nil {
+			return t, nil
+		}
+	}
+	return netmail.ParseDate(s)
+}
+
+// sniffDateLayout matches s against the most common RFC 5322 date-time shape:
+//
+//	[Www ", "] D|DD " " Mmm " " YYYY " " HH:MM:SS " " ("+"|"-") DDDD [comments]
+//
+// It returns the layout matching the shape and the length of the date prefix
+// (excluding trailing whitespace and comments). ok is false if s has any
+// other shape.
+func sniffDateLayout(s string) (layout string, n int, ok bool) {
+	i := 0
+	// Optional day-of-week, e.g. "Wed, "
+	weekday := false
+	if len(s) >= 5 && isAlpha(s[0]) && isAlpha(s[1]) && isAlpha(s[2]) && s[3] == ',' && s[4] == ' ' {
+		weekday = true
+		i = 5
+	}
+	// Day of month: 1 or 2 digits
+	start := i
+	for i < len(s) && isDigit(s[i]) {
+		i++
+	}
+	twoDigitDay := false
+	switch i - start {
+	case 1:
+	case 2:
+		twoDigitDay = true
+	default:
+		return "", 0, false
+	}
+	// Month, e.g. " Dec "
+	if i+5 > len(s) || s[i] != ' ' || !isAlpha(s[i+1]) || !isAlpha(s[i+2]) || !isAlpha(s[i+3]) || s[i+4] != ' ' {
+		return "", 0, false
+	}
+	i += 5
+	// Year: exactly 4 digits
+	if i+5 > len(s) || !isDigit(s[i]) || !isDigit(s[i+1]) || !isDigit(s[i+2]) || !isDigit(s[i+3]) || s[i+4] != ' ' {
+		return "", 0, false
+	}
+	i += 5
+	// Time of day: "15:04:05"
+	if i+8 > len(s) ||
+		!isDigit(s[i]) || !isDigit(s[i+1]) || s[i+2] != ':' ||
+		!isDigit(s[i+3]) || !isDigit(s[i+4]) || s[i+5] != ':' ||
+		!isDigit(s[i+6]) || !isDigit(s[i+7]) {
+		return "", 0, false
+	}
+	i += 8
+	// Numeric zone: " +0000"
+	if i+6 > len(s) || s[i] != ' ' || (s[i+1] != '+' && s[i+1] != '-') ||
+		!isDigit(s[i+2]) || !isDigit(s[i+3]) || !isDigit(s[i+4]) || !isDigit(s[i+5]) {
+		return "", 0, false
+	}
+	i += 6
+	// Only trailing whitespace and parenthesized comments may follow
+	if !isDateTrailingComment(s[i:]) {
+		return "", 0, false
+	}
+	switch {
+	case weekday && twoDigitDay:
+		layout = "Mon, 02 Jan 2006 15:04:05 -0700"
+	case weekday:
+		layout = "Mon, 2 Jan 2006 15:04:05 -0700"
+	case twoDigitDay:
+		layout = "02 Jan 2006 15:04:05 -0700"
+	default:
+		layout = "2 Jan 2006 15:04:05 -0700"
+	}
+	return layout, i, true
+}
+
+// isDateTrailingComment reports whether s only contains whitespace and
+// (possibly nested) parenthesized comments.
+func isDateTrailingComment(s string) bool {
+	for {
+		for len(s) > 0 && (s[0] == ' ' || s[0] == '\t') {
+			s = s[1:]
+		}
+		if s == "" {
+			return true
+		}
+		if s[0] != '(' {
+			return false
+		}
+		depth := 0
+		i := 0
+		for i < len(s) {
+			switch s[i] {
+			case '\\':
+				i++ // skip quoted pair
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					i++
+					s = s[i:]
+					goto next
+				}
+			}
+			i++
+		}
+		return false // unclosed comment
+	next:
+	}
+}
+
+func isAlpha(ch byte) bool {
+	return ('a' <= ch && ch <= 'z') || ('A' <= ch && ch <= 'Z')
+}
+
+func isDigit(ch byte) bool {
+	return '0' <= ch && ch <= '9'
 }
 
 func parseMsgID(s string) (string, error) {
+	if id, ok := msgIDFastPath(s); ok {
+		return id, nil
+	}
 	var h mail.Header
 	h.Set("Message-Id", s)
 	return h.MessageID()
 }
 
 func parseMsgIDList(s string) ([]string, error) {
+	if l, ok := msgIDListFastPath(s); ok {
+		return l, nil
+	}
 	var h mail.Header
 	h.Set("In-Reply-To", s)
 	return h.MsgIDList("In-Reply-To")
+}
+
+// msgIDFastPath extracts the message ID from s if it has the common shape
+// "<id-left@id-right>" surrounded by optional whitespace. It avoids going
+// through mail.Header, which allocates.
+func msgIDFastPath(s string) (string, bool) {
+	if s == "" {
+		return "", true
+	}
+	s = strings.Trim(s, " \t")
+	if s == "" {
+		return "", false
+	}
+	id, n, ok := scanMsgID(s)
+	if !ok || strings.Trim(s[n:], " \t") != "" {
+		return "", false
+	}
+	return id, true
+}
+
+// msgIDListFastPath is msgIDFastPath for a list of message IDs.
+func msgIDListFastPath(s string) ([]string, bool) {
+	if s == "" {
+		return nil, true
+	}
+	s = strings.Trim(s, " \t")
+	if s == "" {
+		return nil, false
+	}
+	var l []string
+	for len(s) > 0 {
+		id, n, ok := scanMsgID(s)
+		if !ok {
+			return nil, false
+		}
+		l = append(l, id)
+		s = strings.TrimLeft(s[n:], " \t")
+	}
+	return l, true
+}
+
+// scanMsgID scans a single "<left@right>" message ID at the beginning of s
+// and returns it without its angle brackets, along with the number of bytes
+// consumed. Both sides must be non-empty and contain only printable ASCII
+// characters other than RFC 5322 specials.
+func scanMsgID(s string) (id string, n int, ok bool) {
+	if len(s) == 0 || s[0] != '<' {
+		return "", 0, false
+	}
+	i := 1
+	start := i
+	for i < len(s) && isMsgIDChar(s[i]) {
+		i++
+	}
+	if i == start || i >= len(s) || s[i] != '@' {
+		return "", 0, false
+	}
+	i++
+	start = i
+	for i < len(s) && isMsgIDChar(s[i]) {
+		i++
+	}
+	if i == start || i >= len(s) || s[i] != '>' {
+		return "", 0, false
+	}
+	return s[1:i], i + 1, true
+}
+
+func isMsgIDChar(ch byte) bool {
+	if ch <= ' ' || ch > '~' {
+		return false
+	}
+	switch ch {
+	case '(', ')', '[', ']', ';', '@', '\\', ',', '<', '>', '"', ':':
+		return false
+	}
+	return true
 }
 
 func readBody(dec *imapwire.Decoder, options *Options) (imap.BodyStructure, error) {
