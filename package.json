@@ -1,0 +1,17 @@
+{
+  "name": "saxes",
+  "private": true,
+  "description": "An evented streaming XML parser in JavaScript",
+  "author": "Louis-Dominique Dubeau <ldd@lddubeau.com>",
+  "version": "6.0.0",
+  "type": "module",
+  "main": "src/saxes.ts",
+  "license": "ISC",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "split-check": "node scripts/split-check.mjs"
+  },
+  "repository": "https://github.com/lddubeau/saxes.git"
+}
