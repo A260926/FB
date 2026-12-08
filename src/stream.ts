@@ -88,7 +88,14 @@ export class EventSourceParserStream extends TransformStream<
 > {
   constructor({onError, onRetry, onComment, onId, maxBufferSize}: StreamOptions = {}) {
     let parser!: EventSourceParser
+    // `stream: true` keeps a partial multi-byte UTF-8 sequence buffered inside the
+    // decoder until the rest of it arrives. Decoding each byte chunk independently
+    // would emit U+FFFD for a character split across chunks.
     const decoder = new TextDecoder()
+    // Whether the previous transformed chunk was bytes. Decoder state must only be
+    // flushed when a string follows a partial byte sequence, or between byte chunks
+    // at the end of the stream.
+    let inByteMode = false
 
     super({
       start(controller) {
@@ -119,7 +126,26 @@ export class EventSourceParserStream extends TransformStream<
         })
       },
       transform(chunk) {
-        parser.feed(typeof chunk === 'string' ? chunk : decoder.decode(chunk))
+        if (typeof chunk === 'string') {
+          if (inByteMode) {
+            // Flush what the decoder buffered before switching to text. Stray bytes
+            // are decoded with replacement, so a lone partial sequence still yields
+            // text rather than being silently dropped.
+            const buffered = decoder.decode()
+            inByteMode = false
+            parser.feed(buffered)
+          }
+          parser.feed(chunk)
+          return
+        }
+
+        inByteMode = true
+        parser.feed(decoder.decode(chunk, {stream: true}))
+      },
+      flush() {
+        if (inByteMode) {
+          parser.feed(decoder.decode())
+        }
       },
     })
   }
