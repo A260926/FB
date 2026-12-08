@@ -92,6 +92,16 @@ func (b *packetPool) addUnlocked(p *Packet) (ps []*Packet) {
 		return
 	}
 
+	// Null packets (PID 0x1FFF) are padding: they never start a PES/PSI
+	// payload, never set the payload-unit-start indicator and are never
+	// reported as DemuxerData. Queuing them per PID would make the
+	// accumulator grow for the whole lifetime of a long-running demuxer on
+	// streams stuffed with null packets, so discard them here. NextPacket
+	// still hands raw null packets to callers that ask for packets directly.
+	if p.Header.PID == PIDNull {
+		return
+	}
+
 	// Throw away packets that don't have a payload until we figure out what we're going to do with them
 	// TODO figure out what we're going to do with them :D
 	if !p.Header.HasPayload {
