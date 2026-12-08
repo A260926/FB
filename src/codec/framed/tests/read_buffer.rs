@@ -175,7 +175,9 @@ fn read_buffer_pending_and_errors_preserve_buffered_data_and_recovery_state() {
             assert!(result.is_pending());
         }
         let buffered_len = reader.pending_read_start.unwrap_or(reader.buffer.len());
-        assert_eq!(&reader.buffer[..buffered_len], b"partial frame");
+        // The initialized tail beyond `buffered_len` belongs to the in-flight
+        // read and must stay hidden until the transport reports its length.
+        assert_eq!(&reader.buffer.as_bytes()[..buffered_len], b"partial frame");
         assert_eq!(reader.read_chunk_size, MAX_READ_CHUNK_SIZE);
         assert_eq!(reader.short_reads, 1);
     }

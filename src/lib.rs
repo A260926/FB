@@ -379,16 +379,18 @@ impl SocketOptions {
     /// chunk count toward `short_reads`; a larger positive read resets the count.
     /// Recovery leaves twice the next power of two above the observed read size,
     /// with a floor of twice `initial_size`, capped at the current chunk size.
-    /// Frames larger than twice `max_size` reserve one maximum chunk of headroom
-    /// to avoid growing shared storage at the frame boundary. This reduces allocation and
-    /// initialization traffic for bursty inputs, but can increase the capacity
-    /// retained by a single large message. It is not a message-size or memory limit.
-    /// Set these values before constructing the socket; they affect receive I/O only.
-    /// Recovery is always enabled. Counts refer to transport reads, not packets or messages.
+    /// Each transport read grows the receive buffer by at most one maximum chunk,
+    /// independently of any frame length field, and consumed prefixes are reclaimed
+    /// (the buffer is released entirely once drained). This keeps allocation and
+    /// initialization traffic low for bursty inputs while a frame header can never
+    /// reserve the frame's announced length. It is not a message-size or memory
+    /// limit. Set these values before constructing the socket; they affect receive
+    /// I/O only. Recovery is always enabled. Counts refer to transport reads, not
+    /// packets or messages.
     ///
     /// # Panics
     /// Panics unless `0 < initial_size <= max_size <= isize::MAX / 2` and
-    /// `short_reads > 0`. The maximum leaves room for chunk growth and frame headroom.
+    /// `short_reads > 0`. The maximum leaves room for one chunk of read headroom.
     ///
     /// ```
     /// use zeromq::{Socket, SocketOptions, SubSocket};

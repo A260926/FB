@@ -57,7 +57,13 @@ impl ZmqCommand {
 impl TryFrom<Bytes> for ZmqCommand {
     type Error = CodecError;
 
-    fn try_from(mut buf: Bytes) -> Result<Self, Self::Error> {
+    fn try_from(value: Bytes) -> Result<Self, Self::Error> {
+        // Parse over a borrowed view and copy every value into its own tight
+        // allocation. A retained property (the peer Identity is kept by the
+        // socket) then never strands the whole command frame, which may also
+        // carry large, short-lived metadata.
+        let mut buf: &[u8] = value.as_ref();
+
         if buf.is_empty() {
             return Err(CodecError::Decode("Missing command length"));
         }
@@ -82,10 +88,11 @@ impl TryFrom<Bytes> for ZmqCommand {
                 return Err(CodecError::Decode("Property name exceeds frame length"));
             }
 
-            let property = match String::from_utf8(buf.split_to(prop_len).to_vec()) {
+            let property = match String::from_utf8(buf[..prop_len].to_vec()) {
                 Ok(p) => p,
                 Err(_) => return Err(CodecError::Decode("Invalid property identifier")),
             };
+            buf.advance(prop_len);
 
             if buf.len() < 4 {
                 return Err(CodecError::Decode("Missing property value length"));
@@ -96,7 +103,8 @@ impl TryFrom<Bytes> for ZmqCommand {
                 return Err(CodecError::Decode("Property value exceeds frame length"));
             }
 
-            let prop_value = buf.split_to(prop_val_len);
+            let prop_value = Bytes::copy_from_slice(&buf[..prop_val_len]);
+            buf.advance(prop_val_len);
             properties.insert(property, prop_value);
         }
         Ok(Self {

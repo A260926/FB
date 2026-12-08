@@ -74,7 +74,7 @@ fn pending_read_reuses_initialized_space() {
         reader.poll_read_into_buffer(&mut cx, 1),
         Poll::Ready(Ok(3))
     ));
-    assert_eq!(&reader.buffer[..], b"prefixend");
+    assert_eq!(reader.buffer.as_bytes(), b"prefixend");
 }
 
 #[async_rt::test]

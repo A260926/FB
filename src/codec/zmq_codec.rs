@@ -1,3 +1,4 @@
+use super::buffer::ReadBuffer;
 use super::command::ZmqCommand;
 use super::error::CodecError;
 use super::greeting::ZmqGreeting;
@@ -22,6 +23,54 @@ enum DecoderState {
     FrameHeader,
     FrameLen(Frame),
     Frame(Frame),
+}
+
+/// Byte source consumed by the ZMTP decoding state machine.
+///
+/// The machine only ever asks for the exact bytes of the next protocol unit,
+/// never for the (untrusted) announced length of a frame ahead of time.
+pub(crate) trait DecodeBuf {
+    fn len(&self) -> usize;
+    fn as_bytes(&self) -> &[u8];
+    fn take_u8(&mut self) -> u8;
+    fn take_u64(&mut self) -> u64;
+    fn take_bytes(&mut self, n: usize) -> Bytes;
+}
+
+impl DecodeBuf for ReadBuffer {
+    fn len(&self) -> usize {
+        ReadBuffer::len(self)
+    }
+    fn as_bytes(&self) -> &[u8] {
+        ReadBuffer::as_bytes(self)
+    }
+    fn take_u8(&mut self) -> u8 {
+        ReadBuffer::read_u8(self)
+    }
+    fn take_u64(&mut self) -> u64 {
+        ReadBuffer::read_u64_be(self)
+    }
+    fn take_bytes(&mut self, n: usize) -> Bytes {
+        ReadBuffer::take(self, n)
+    }
+}
+
+impl DecodeBuf for BytesMut {
+    fn len(&self) -> usize {
+        BytesMut::len(self)
+    }
+    fn as_bytes(&self) -> &[u8] {
+        self
+    }
+    fn take_u8(&mut self) -> u8 {
+        self.get_u8()
+    }
+    fn take_u64(&mut self) -> u64 {
+        self.get_u64()
+    }
+    fn take_bytes(&mut self, n: usize) -> Bytes {
+        self.split_to(n).freeze()
+    }
 }
 
 #[derive(Debug)]
@@ -53,40 +102,34 @@ impl ZmqCodec {
     pub(crate) fn bytes_needed(&self, buffered_len: usize) -> usize {
         self.waiting_for.saturating_sub(buffered_len)
     }
-}
 
-impl Default for ZmqCodec {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Decoder for ZmqCodec {
-    type Error = CodecError;
-    type Item = Message;
-
-    fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
+    /// Decodes as many complete protocol units as `src` currently holds.
+    ///
+    /// Returns `Ok(None)` when more bytes are required. In contrast to a
+    /// length-prefixed reservation, this never asks the source to allocate
+    /// according to a frame's announced length: a hostile header advertising
+    /// terabytes only consumes the bytes that actually arrive.
+    pub(crate) fn decode_next<B: DecodeBuf>(
+        &mut self,
+        src: &mut B,
+    ) -> Result<Option<Message>, CodecError> {
         // A single read can contain thousands of frames; keep stack use independent of that count.
         loop {
             if src.len() < self.waiting_for {
-                // Make room for the rest of this item plus one read chunk so the
-                // next read does not have to grow the buffer again.
-                src.reserve(self.waiting_for + self.max_read_chunk_size - src.len());
                 return Ok(None);
             }
             match self.state {
                 DecoderState::Greeting => {
-                    if src[0] != 0xff {
+                    if src.as_bytes()[0] != 0xff {
                         return Err(CodecError::Decode("Bad first byte of greeting"));
                     }
+                    let data = src.take_bytes(64);
                     self.state = DecoderState::FrameHeader;
                     self.waiting_for = 1;
-                    return Ok(Some(Message::Greeting(ZmqGreeting::try_from(
-                        src.split_to(64).freeze(),
-                    )?)));
+                    return Ok(Some(Message::Greeting(ZmqGreeting::try_from(data)?)));
                 }
                 DecoderState::FrameHeader => {
-                    let flags = src.get_u8();
+                    let flags = src.take_u8();
 
                     let frame = Frame {
                         command: (flags & 0b0000_0100) != 0,
@@ -98,11 +141,12 @@ impl Decoder for ZmqCodec {
                 }
                 DecoderState::FrameLen(frame) => {
                     let frame_len = if frame.long {
-                        let len = usize::try_from(src.get_u64()).map_err(|_error| {
+                        let len = usize::try_from(src.take_u64()).map_err(|_error| {
                             CodecError::Decode("Frame length exceeds read buffer capacity")
                         })?;
-                        // The reader may prepare a full read chunk at the frame tail.
-                        // Reject unrepresentable lengths here, before reserve or resize.
+                        // Keep the announced length representable alongside one read
+                        // chunk of headroom. This is a capacity sanity check, not a
+                        // message-size limit: the reader grows only by real bytes.
                         len.checked_add(self.max_read_chunk_size)
                             .filter(|&capacity| isize::try_from(capacity).is_ok())
                             .ok_or(CodecError::Decode(
@@ -110,23 +154,23 @@ impl Decoder for ZmqCodec {
                             ))?;
                         len
                     } else {
-                        usize::from(src.get_u8())
+                        usize::from(src.take_u8())
                     };
                     self.state = DecoderState::Frame(frame);
                     self.waiting_for = frame_len;
                 }
                 DecoderState::Frame(frame) => {
-                    let data = src.split_to(self.waiting_for);
+                    let data = src.take_bytes(self.waiting_for);
                     self.state = DecoderState::FrameHeader;
                     self.waiting_for = 1;
                     if frame.command {
-                        return Ok(Some(Message::Command(ZmqCommand::try_from(data.freeze())?)));
+                        return Ok(Some(Message::Command(ZmqCommand::try_from(data)?)));
                     }
 
                     // process incoming message frame
                     match &mut self.buffered_message {
-                        Some(v) => v.push_back(data.freeze()),
-                        None => self.buffered_message = Some(ZmqMessage::from(data.freeze())),
+                        Some(v) => v.push_back(data),
+                        None => self.buffered_message = Some(ZmqMessage::from(data)),
                     }
 
                     if !frame.more {
@@ -140,6 +184,21 @@ impl Decoder for ZmqCodec {
                 }
             }
         }
+    }
+}
+
+impl Default for ZmqCodec {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Decoder for ZmqCodec {
+    type Error = CodecError;
+    type Item = Message;
+
+    fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
+        self.decode_next(src)
     }
 }
 

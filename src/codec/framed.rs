@@ -1,11 +1,11 @@
+use super::buffer::ReadBuffer;
 use crate::codec::ZmqCodec;
 use crate::SocketOptions;
 
 use super::error::{CodecError, CodecResult};
 use super::Message;
 
-use asynchronous_codec::{Decoder, FramedWrite};
-use bytes::BytesMut;
+use asynchronous_codec::FramedWrite;
 use futures::{ready, AsyncRead, AsyncWrite, Stream};
 
 use std::io;
@@ -27,10 +27,15 @@ pub(crate) type ZmqFramedWrite = asynchronous_codec::FramedWrite<Box<dyn Frameab
 /// filling the requested space. This avoids a large default allocation while
 /// still reducing read/poll loops for large receive bursts. Short-read
 /// recovery reduces initialization and allocation traffic after a burst ends.
+///
+/// The backing [`ReadBuffer`] never grows beyond the bytes actually received
+/// plus one maximum read chunk, compacts consumed prefixes, and releases its
+/// allocation entirely once it has been drained. A frame header therefore
+/// cannot make the reader reserve the frame's announced length.
 pub struct ZmqFramedRead {
     inner: Box<dyn FrameableRead>,
     codec: ZmqCodec,
-    buffer: BytesMut,
+    buffer: ReadBuffer,
     // Bytes after this offset are initialized read space, not decoder input.
     pending_read_start: Option<usize>,
     read_chunk_size: usize,
@@ -44,7 +49,10 @@ impl ZmqFramedRead {
         Self {
             inner,
             codec: ZmqCodec::with_options(&options),
-            buffer: BytesMut::with_capacity(options.read_buffer_initial_size),
+            buffer: ReadBuffer::new(
+                options.read_buffer_initial_size,
+                options.read_buffer_max_size,
+            ),
             pending_read_start: None,
             read_chunk_size: options.read_buffer_initial_size,
             options,
@@ -63,18 +71,15 @@ impl ZmqFramedRead {
             .max(min_read_size)
             .min(self.options.read_buffer_max_size);
 
-        // futures::AsyncRead requires an initialized &mut [u8]. Grow BytesMut
-        // first, then trim back to the actual read length so the read path does
-        // not need a scratch buffer and a second data copy.
-        // Pending keeps the initialized tail; resuming the same read makes
-        // resize a no-op until the transport reports bytes or an error.
-        // The decoder checks frame length + maximum chunk size at the wire
-        // boundary, so preparing this slice cannot overflow its length.
-        self.buffer.resize(start + read_size, 0);
+        // Grow only by the bounded slice we are about to pass to the
+        // transport, then trim back to the actual read length. Pending keeps
+        // the initialized tail; resuming the same read prepares the same
+        // range and makes growth a no-op until bytes or an error are reported.
+        self.buffer.prepare_read(start, read_size);
 
-        match Pin::new(&mut self.inner).poll_read(cx, &mut self.buffer[start..]) {
+        match Pin::new(&mut self.inner).poll_read(cx, self.buffer.read_slice(start, read_size)) {
             Poll::Ready(Ok(bytes_read)) => {
-                self.buffer.truncate(start + bytes_read);
+                self.buffer.commit_read(start, bytes_read);
                 if bytes_read >= read_size
                     && self.read_chunk_size < self.options.read_buffer_max_size
                 {
@@ -98,7 +103,7 @@ impl ZmqFramedRead {
                 Poll::Ready(Ok(bytes_read))
             }
             Poll::Ready(Err(error)) => {
-                self.buffer.truncate(start);
+                self.buffer.rollback_read(start);
                 Poll::Ready(Err(error))
             }
             Poll::Pending => {
@@ -120,7 +125,7 @@ impl Stream for ZmqFramedRead {
         // A pending read already exhausted decoder input. Its initialized tail
         // must stay hidden until the transport reports how many bytes it read.
         if this.pending_read_start.is_none() {
-            if let Some(item) = this.codec.decode(&mut this.buffer)? {
+            if let Some(item) = this.codec.decode_next(&mut this.buffer)? {
                 return Poll::Ready(Some(Ok(item)));
             }
         }
@@ -130,7 +135,7 @@ impl Stream for ZmqFramedRead {
             let min_read_size = this.codec.bytes_needed(buffered_len);
             let n = ready!(this.poll_read_into_buffer(cx, min_read_size))?;
             let ended = n == 0;
-            match this.codec.decode(&mut this.buffer)? {
+            match this.codec.decode_next(&mut this.buffer)? {
                 Some(item) => return Poll::Ready(Some(Ok(item))),
                 None if ended => {
                     // Give the decoder one final chance at EOF; leftover bytes
@@ -138,7 +143,7 @@ impl Stream for ZmqFramedRead {
                     if this.buffer.is_empty() {
                         return Poll::Ready(None);
                     }
-                    match this.codec.decode_eof(&mut this.buffer)? {
+                    match this.codec.decode_next(&mut this.buffer)? {
                         Some(item) => return Poll::Ready(Some(Ok(item))),
                         None if this.buffer.is_empty() => return Poll::Ready(None),
                         None => {
