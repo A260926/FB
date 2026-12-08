@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io/ioutil"
 	"os"
 	"path/filepath"
@@ -124,16 +125,24 @@ type Log struct {
 	sfile      *os.File    // tail segment file handle
 	wbatch     Batch       // reusable write batch
 	scache     tinylru.LRU // segment entries cache
+
+	// newBinaryFormat is set when the log directory was written by a version
+	// that uses the checksummed binary format. It disambiguates a tail
+	// segment whose header was torn away from an old-format segment.
+	newBinaryFormat bool
 }
 
 // segment represents a single segment file.
 type segment struct {
-	path  string // path of segment file
-	index uint64 // first index of segment
-	ebuf  []byte // cached entries buffer
-	epos  []bpos // cached entries positions in buffer
+	path      string // path of segment file
+	index     uint64 // first index of segment
+	ebuf      []byte // cached entries buffer (starts at dataStart in the file)
+	epos      []bpos // cached entries positions in buffer
+	legacy    bool   // binary segment uses the pre-checksum record format
+	header    bool   // the binary segment header is present
+	forceNew  bool   // tail of a log known to use the new binary format
+	dataStart int    // file offset where the entries buffer begins
 }
-
 type bpos struct {
 	pos int // byte position
 	end int // one byte past pos
@@ -231,7 +240,10 @@ func (l *Log) load() error {
 		l.lastIndex = 0
 		l.sfile, err = os.OpenFile(l.segments[0].path,
 			os.O_CREATE|os.O_RDWR|os.O_TRUNC, l.opts.FilePerms)
-		return err
+		if err != nil {
+			return err
+		}
+		return l.writeSegmentHeader()
 	}
 	// Open existing log. Clean up log if START of END segments exists.
 	if startIdx != -1 {
@@ -280,22 +292,64 @@ func (l *Log) load() error {
 		l.segments[len(l.segments)-1].path = finalPath
 	}
 	l.firstIndex = l.segments[0].index
-	// Open the last segment for appending
-	lseg := l.segments[len(l.segments)-1]
-	l.sfile, err = os.OpenFile(lseg.path, os.O_WRONLY, l.opts.FilePerms)
-	if err != nil {
+	if err := l.detectBinaryFormat(); err != nil {
 		return err
 	}
-	if _, err := l.sfile.Seek(0, 2); err != nil {
+	// Open the last segment for appending
+	lseg := l.segments[len(l.segments)-1]
+	lseg.forceNew = l.newBinaryFormat
+	l.sfile, err = os.OpenFile(lseg.path, os.O_RDWR, l.opts.FilePerms)
+	if err != nil {
 		return err
 	}
 	// Load the last segment entries
 	if err := l.loadSegmentEntries(lseg); err != nil {
 		return err
 	}
+	if err := l.prepareTailSegment(lseg); err != nil {
+		return err
+	}
 	l.lastIndex = lseg.index + uint64(len(lseg.epos)) - 1
 	if l.lastIndex > 0 && l.firstIndex > l.lastIndex && !l.opts.AllowEmpty {
 		return ErrEmptyLog
+	}
+	return nil
+}
+
+// writeSegmentHeader starts a new binary segment file with the segment header.
+func (l *Log) writeSegmentHeader() error {
+	if l.opts.LogFormat != Binary {
+		return nil
+	}
+	if _, err := l.sfile.Write(segmentHeader); err != nil {
+		return err
+	}
+	if !l.opts.NoSync {
+		return l.sfile.Sync()
+	}
+	return nil
+}
+
+// detectBinaryFormat looks at the newest and oldest segments to decide
+// whether an old-format or a checksummed binary log is being opened. The tail
+// is the cheapest and most reliable signal: segments are upgraded when they
+// become the tail.
+func (l *Log) detectBinaryFormat() error {
+	if l.opts.LogFormat != Binary {
+		return nil
+	}
+	for _, s := range []*segment{
+		l.segments[len(l.segments)-1],
+		l.segments[0],
+	} {
+		raw, err := ioutil.ReadFile(s.path)
+		if err != nil {
+			return err
+		}
+		if isSegmentHeader(raw) {
+			l.newBinaryFormat = true
+			return nil
+		}
 	}
 	return nil
 }
@@ -343,10 +397,13 @@ func (l *Log) Write(index uint64, data []byte) error {
 	return l.writeBatch(&l.wbatch)
 }
 
-func (l *Log) appendEntry(dst []byte, index uint64, data []byte) (out []byte,
-	epos bpos) {
+func (l *Log) appendEntry(dst []byte, index uint64, data []byte,
+	legacy bool) (out []byte, epos bpos) {
 	if l.opts.LogFormat == JSON {
 		return appendJSONEntry(dst, index, data)
+	}
+	if legacy {
+		return appendLegacyBinaryEntry(dst, data)
 	}
 	return appendBinaryEntry(dst, data)
 }
@@ -372,7 +429,7 @@ func (l *Log) cycle() error {
 		return err
 	}
 	l.segments = append(l.segments, s)
-	return nil
+	return l.writeSegmentHeader()
 }
 
 func appendJSONEntry(dst []byte, index uint64, data []byte) (out []byte,
@@ -399,6 +456,13 @@ func appendJSONData(dst []byte, s []byte) []byte {
 }
 
 func appendBinaryEntry(dst []byte, data []byte) (out []byte, epos bpos) {
+	// tag + data_size + crc + data
+	pos := len(dst)
+	dst = appendBinaryRecord(dst, data)
+	return dst, bpos{pos, len(dst)}
+}
+
+func appendLegacyBinaryEntry(dst []byte, data []byte) (out []byte, epos bpos) {
 	// data_size + data
 	pos := len(dst)
 	dst = appendUvarint(dst, uint64(len(data)))
@@ -411,6 +475,102 @@ func appendUvarint(dst []byte, x uint64) []byte {
 	n := binary.PutUvarint(buf[:], x)
 	dst = append(dst, buf[:n]...)
 	return dst
+}
+
+// Binary segment files start with an 8-byte header, so that a file whose first
+// record was never written (or was lost) can be told apart from a file that
+// holds a valid empty entry at index 0.
+//
+// Every record after the header begins with a tag byte that is never zero and
+// carries a CRC of the record's size and payload. Power cuts can leave the
+// tail of a segment truncated, zero-filled, or both; such damage is detected
+// at the newest record and the segment is rolled back to the last intact
+// record instead of failing the open.
+const (
+	segmentHeaderSize = 8
+
+	binaryRecordTag = 0x5a
+
+	// binaryRecordMinLen is the smallest possible record: tag, one size byte,
+	// and the checksum.
+	binaryRecordMinLen = 2 + 4
+)
+
+var segmentHeader = []byte{'t', 'w', 'w', 'a', 'l', 'b', 'i', 'n'}
+
+func isSegmentHeader(data []byte) bool {
+	if len(data) < segmentHeaderSize {
+		return false
+	}
+	for i := 0; i < segmentHeaderSize; i++ {
+		if data[i] != segmentHeader[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// appendBinaryRecord appends one record: tag, payload size, the payload, and
+// the checksum of everything before it.
+func appendBinaryRecord(dst []byte, data []byte) []byte {
+	pos := len(dst)
+	dst = append(dst, binaryRecordTag)
+	dst = appendUvarint(dst, uint64(len(data)))
+	dst = append(dst, data...)
+	crc := crc32.ChecksumIEEE(dst[pos:])
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], crc)
+	return append(dst, buf[:]...)
+}
+
+// parseBinaryRecord parses one record starting at data[0]. It returns the
+// total record length, the offset of the payload, the payload size, and
+// whether the record is intact.
+func parseBinaryRecord(data []byte) (n int, off int, size int, ok bool) {
+	if len(data) < binaryRecordMinLen || data[0] != binaryRecordTag {
+		return 0, 0, 0, false
+	}
+	val, szn := binary.Uvarint(data[1:])
+	if szn <= 0 {
+		return 0, 0, 0, false
+	}
+	hdr := 1 + szn
+	if hdr > len(data)-4 || val > uint64(len(data)-hdr-4) {
+		return 0, 0, 0, false
+	}
+	n = hdr + int(val) + 4
+	want := binary.BigEndian.Uint32(data[hdr+int(val):])
+	got := crc32.ChecksumIEEE(data[:hdr+int(val)])
+	if want != got {
+		return 0, 0, 0, false
+	}
+	return n, hdr, int(val), true
+}
+
+// uvarintValue parses a uvarint field. It returns the value and the number of
+// bytes consumed, or ok=false when the field is incomplete or non-canonical.
+func uvarintValue(b []byte) (uint64, int, bool) {
+	v, n := binary.Uvarint(b)
+	if n <= 0 {
+		return 0, 0, false
+	}
+	// Reject encodings that are not the shortest possible form; otherwise a
+	// stray zero byte could be read as a zero-length entry.
+	var buf [10]byte
+	if binary.PutUvarint(buf[:], v) != n {
+		return 0, 0, false
+	}
+	return v, n, true
+}
+
+// legacyBinaryRecordLen reports the length of one record in the old binary
+// format, which was a bare uvarint size followed by the data.
+func legacyBinaryRecordLen(data []byte) (int, bool) {
+	size, num, ok := uvarintValue(data)
+	if !ok || uint64(len(data)-num) < size {
+		return 0, false
+	}
+	return num + int(size), true
 }
 
 // Batch of entries. Used to write multiple entries at once using WriteBatch().
@@ -471,14 +631,23 @@ func (l *Log) writeBatch(b *Batch) error {
 
 	mark := len(s.ebuf)
 	datas := b.datas
+	doWrite := func(end int) error {
+		if end > mark {
+			if _, err := l.sfile.Write(s.ebuf[mark:end]); err != nil {
+				return err
+			}
+			mark = end
+		}
+		return nil
+	}
 	for i := 0; i < len(b.entries); i++ {
 		data := datas[:b.entries[i].size]
 		var epos bpos
-		s.ebuf, epos = l.appendEntry(s.ebuf, b.entries[i].index, data)
+		s.ebuf, epos = l.appendEntry(s.ebuf, b.entries[i].index, data, s.legacy)
 		s.epos = append(s.epos, epos)
 		if len(s.ebuf) >= l.opts.SegmentSize {
 			// segment has reached capacity, cycle now
-			if _, err := l.sfile.Write(s.ebuf[mark:]); err != nil {
+			if err := doWrite(len(s.ebuf)); err != nil {
 				return err
 			}
 			l.lastIndex = b.entries[i].index
@@ -491,7 +660,7 @@ func (l *Log) writeBatch(b *Batch) error {
 		datas = datas[b.entries[i].size:]
 	}
 	if len(s.ebuf)-mark > 0 {
-		if _, err := l.sfile.Write(s.ebuf[mark:]); err != nil {
+		if err := doWrite(len(s.ebuf)); err != nil {
 			return err
 		}
 		l.lastIndex = b.entries[len(b.entries)-1].index
@@ -555,33 +724,6 @@ func (l *Log) findSegment(index uint64) int {
 	return i - 1
 }
 
-func (l *Log) loadSegmentEntries(s *segment) error {
-	data, err := ioutil.ReadFile(s.path)
-	if err != nil {
-		return err
-	}
-	ebuf := data
-	var epos []bpos
-	var pos int
-	for exidx := s.index; len(data) > 0; exidx++ {
-		var n int
-		if l.opts.LogFormat == JSON {
-			n, err = loadNextJSONEntry(data)
-		} else {
-			n, err = loadNextBinaryEntry(data)
-		}
-		if err != nil {
-			return err
-		}
-		data = data[n:]
-		epos = append(epos, bpos{pos, pos + n})
-		pos += n
-	}
-	s.ebuf = ebuf
-	s.epos = epos
-	return nil
-}
-
 func loadNextJSONEntry(data []byte) (n int, err error) {
 	// {"index":number,"data":string}
 	idx := bytes.IndexByte(data, '\n')
@@ -596,16 +738,305 @@ func loadNextJSONEntry(data []byte) (n int, err error) {
 	return idx + 1, nil
 }
 
-func loadNextBinaryEntry(data []byte) (n int, err error) {
-	// data_size + data
-	size, n := binary.Uvarint(data)
-	if n <= 0 {
-		return 0, ErrCorrupt
+func loadNextJSONEntryOK(data []byte) (int, bool) {
+	n, err := loadNextJSONEntry(data)
+	return n, err == nil
+}
+
+func loadNextBinaryEntry(data []byte) (n int, size int, err error) {
+	n, _, size, ok := parseBinaryRecord(data)
+	if !ok {
+		return 0, 0, ErrCorrupt
 	}
-	if uint64(len(data)-n) < size {
-		return 0, ErrCorrupt
+	return n, size, nil
+}
+
+// segmentLayout describes the records found at the start of a segment. Any
+// bytes after those records are damage left behind by a power cut.
+type segmentLayout struct {
+	header bool   // the binary segment header is present
+	legacy bool   // records use the old binary format
+	epos   []bpos // record positions, relative to the end of the header
+}
+
+// scanSegment scans the records in a segment file starting right after the
+// header. Parsing stops at the first byte that does not begin a valid record;
+// the rest of the file is treated as a torn tail. For JSON segments any
+// structural error is still reported as ErrCorrupt.
+func (l *Log) scanSegment(raw []byte, forceNew bool) (segmentLayout, error) {
+	var layout segmentLayout
+	data := raw
+	if l.opts.LogFormat == Binary {
+		switch {
+		case isSegmentHeader(raw):
+			layout.header = true
+			data = raw[segmentHeaderSize:]
+		case forceNew:
+			// The log uses the new format but this segment's header was torn
+			// off, so there is nothing trustworthy to scan.
+			data = nil
+		default:
+			layout.legacy = true
+		}
 	}
-	return n + int(size), nil
+	var pos int
+	for len(data) > 0 {
+		var n int
+		var ok bool
+		if l.opts.LogFormat == JSON {
+			// JSON keeps its existing strict behavior.
+			n, ok = loadNextJSONEntryOK(data)
+			if !ok {
+				return layout, ErrCorrupt
+			}
+		} else if layout.legacy {
+			n, ok = legacyBinaryRecordLen(data)
+		} else {
+			n, ok = parseBinaryRecordOK(data)
+		}
+		if !ok {
+			break
+		}
+		layout.epos = append(layout.epos, bpos{pos, pos + n})
+		pos += n
+		data = data[n:]
+	}
+	return layout, nil
+}
+
+func parseBinaryRecordOK(data []byte) (int, bool) {
+	n, _, _, ok := parseBinaryRecord(data)
+	return n, ok
+}
+
+// prepareTailSegment makes the tail segment ready for appending. A binary
+// segment that still uses the old record format is rewritten in the
+// checksummed format. The write position is set just past the last intact
+// record, which discards any bytes left by a torn write.
+func (l *Log) prepareTailSegment(s *segment) error {
+	if l.opts.LogFormat == Binary {
+		if !s.forceNew {
+			// The tail predates the checksummed format (possibly torn). Rewrite
+			// it so later appends use the current format.
+			if err := l.convertLegacySegment(s); err != nil {
+				return err
+			}
+		}
+		if !s.header {
+			// The new-format segment's header was torn off, which means no
+			// record of it survived either. Start the segment over.
+			if err := l.resetTailSegment(s); err != nil {
+				return err
+			}
+		}
+	}
+	// Point the file at the end of the last intact record. Anything after it
+	// was never acknowledged and is dropped.
+	end := endOfLast(s.epos)
+	if err := l.sfile.Truncate(int64(s.dataStart + end)); err != nil {
+		return err
+	}
+	if _, err := l.sfile.Seek(int64(s.dataStart+end), 0); err != nil {
+		return err
+	}
+	s.ebuf = s.ebuf[:end]
+	return nil
+}
+
+// segmentFileBytes returns the bytes that make up a segment file for the
+// given entries. Binary segments always use the checksummed format, so a
+// truncation upgrades a legacy segment as a side effect.
+func (l *Log) segmentFileBytes(s *segment, entries []byte) []byte {
+	if l.opts.LogFormat != Binary {
+		return entries
+	}
+	s.legacy = false
+	s.header = true
+	out := make([]byte, 0, segmentHeaderSize+len(entries))
+	out = append(out, segmentHeader...)
+	return append(out, entries...)
+}
+
+// truncateBytes returns the on-disk bytes for the entries from s at epos. A
+// legacy segment is re-encoded in the new format, so truncation moves the
+// whole directory toward the checksummed format and leaves no segment in the
+// old layout behind.
+func (l *Log) truncateBytes(s *segment, epos []bpos) []byte {
+	if l.opts.LogFormat != Binary || !s.legacy {
+		return s.ebuf[epos[0].pos:epos[len(epos)-1].end]
+	}
+	// The old layout is size + payload; re-encode each record with the
+	// checksummed format.
+	var out []byte
+	for _, e := range epos {
+		var num int
+		for num = 0; s.ebuf[e.pos+num]&0x80 != 0; num++ {
+		}
+		out = appendBinaryRecord(out, s.ebuf[e.pos+num+1:e.end])
+	}
+	return out
+}
+
+func endOfLast(epos []bpos) int {
+	if len(epos) == 0 {
+		return 0
+	}
+	return epos[len(epos)-1].end
+}
+
+// resetTailSegment replaces the content of the tail segment with an empty
+// segment in the new binary format.
+func (l *Log) resetTailSegment(s *segment) error {
+	if err := l.sfile.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := l.sfile.WriteAt(segmentHeader, 0); err != nil {
+		return err
+	}
+	if _, err := l.sfile.Seek(segmentHeaderSize, 0); err != nil {
+		return err
+	}
+	s.ebuf = nil
+	s.epos = nil
+	s.legacy = false
+	s.header = true
+	s.forceNew = true
+	s.dataStart = segmentHeaderSize
+	return nil
+}
+
+// convertLegacySegment rewrites the records of an old-format binary segment
+// using the checksummed record format. The records are bigger than the old
+// ones, so the segment is rebuilt in a temporary file and renamed into place.
+// The segment always starts with its first record; any bytes in front of it
+// (entries removed by TruncateFront) are dropped.
+func (l *Log) convertLegacySegment(s *segment) error {
+	raw, err := ioutil.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	layout, err := l.scanSegment(raw, false)
+	if err != nil {
+		return err
+	}
+	// The rewritten segment starts with its first record; anything in front
+	// of it (entries removed by TruncateFront) is dropped.
+	entries := l.encodeEntries(raw, layout)
+	if len(layout.epos) > 0 && (layout.epos[0].pos > 0 || layout.header) {
+		drop := layout.epos[0].pos
+		if layout.header {
+			drop += segmentHeaderSize
+		}
+		entries = l.encodeEntries(raw[drop:], segmentLayout{
+			epos:   shiftEpos(layout.epos, layout.epos[0].pos),
+			legacy: layout.legacy,
+		})
+	}
+	newData := l.segmentFileBytes(s, entries)
+	if err := l.sfile.Close(); err != nil {
+		return err
+	}
+	tempName := s.path + ".TEMP"
+	defer os.Remove(tempName)
+	f, err := os.OpenFile(tempName, os.O_CREATE|os.O_RDWR|os.O_TRUNC,
+		l.opts.FilePerms)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Write(newData); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tempName, s.path); err != nil {
+		return err
+	}
+	l.sfile, err = os.OpenFile(s.path, os.O_RDWR, l.opts.FilePerms)
+	if err != nil {
+		return err
+	}
+	s.legacy = false
+	s.header = true
+	s.forceNew = true
+	s.dataStart = segmentHeaderSize
+	if err := l.loadSegmentEntries(s); err != nil {
+		return err
+	}
+	return nil
+}
+
+// encodeEntries re-encodes the payloads found in the layout using the
+// checksummed binary format.
+func (l *Log) encodeEntries(raw []byte, layout segmentLayout) []byte {
+	data := raw
+	if layout.header {
+		data = raw[segmentHeaderSize:]
+	}
+	var out []byte
+	for _, e := range layout.epos {
+		if layout.legacy {
+			// The old layout is size + payload; drop the size prefix.
+			var num int
+			for num = 0; data[e.pos+num]&0x80 != 0; num++ {
+			}
+			out = appendBinaryRecord(out, data[e.pos+num+1:e.end])
+		} else {
+			_, off, size, _ := parseBinaryRecord(data[e.pos:e.end])
+			out = appendBinaryRecord(out, data[e.pos+off:e.pos+off+size])
+		}
+	}
+	return out
+}
+
+// shiftEpos returns positions relative to drop.
+func shiftEpos(epos []bpos, drop int) []bpos {
+	out := make([]bpos, len(epos))
+	for i, e := range epos {
+		out[i] = bpos{e.pos - drop, e.end - drop}
+	}
+	return out
+}
+
+// loadSegmentEntries loads the segment entries into memory. The segment's
+// entries buffer always starts with the first entry, even when the segment
+// kept the bytes of entries that were truncated from the front.
+func (l *Log) loadSegmentEntries(s *segment) error {
+	raw, err := ioutil.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	layout, err := l.scanSegment(raw, s.forceNew)
+	if err != nil {
+		return err
+	}
+	start := 0
+	if layout.header {
+		start = segmentHeaderSize
+	}
+	if len(layout.epos) > 0 {
+		// Drop anything before the first record (removed entries kept in a
+		// segment produced by TruncateFront).
+		drop := layout.epos[0].pos
+		for i := range layout.epos {
+			layout.epos[i].pos -= drop
+			layout.epos[i].end -= drop
+		}
+		start += drop
+	}
+	if start > len(raw) {
+		return ErrCorrupt
+	}
+	s.ebuf = raw[start:]
+	s.epos = layout.epos
+	s.legacy = layout.legacy
+	s.header = layout.header
+	s.dataStart = start
+	return nil
 }
 
 // loadSegment loads the segment entries into memory, pushes it to the front
@@ -663,19 +1094,29 @@ func (l *Log) Read(index uint64) (data []byte, err error) {
 	if l.opts.LogFormat == JSON {
 		return readJSON(edata)
 	}
-	// binary read
-	size, n := binary.Uvarint(edata)
-	if n <= 0 {
+	if s.legacy {
+		size, n := binary.Uvarint(edata)
+		if n <= 0 || uint64(len(edata)-n) < size {
+			return nil, ErrCorrupt
+		}
+		if l.opts.NoCopy {
+			data = edata[n : uint64(n)+size]
+		} else {
+			data = make([]byte, size)
+			copy(data, edata[n:])
+		}
+		return data, nil
+	}
+	_, off, size, ok := parseBinaryRecord(edata)
+	if !ok {
 		return nil, ErrCorrupt
 	}
-	if uint64(len(edata)-n) < size {
-		return nil, ErrCorrupt
-	}
+	end := off + size
 	if l.opts.NoCopy {
-		data = edata[n : uint64(n)+size]
+		data = edata[off:end]
 	} else {
 		data = make([]byte, size)
-		copy(data, edata[n:])
+		copy(data, edata[off:end])
 	}
 	return data, nil
 }
@@ -796,11 +1237,11 @@ func (l *Log) truncateFront(index uint64) (err error) {
 			return err
 		}
 		epos := s.epos[index-s.index:]
-		ebuf = s.ebuf[epos[0].pos:]
+		ebuf = l.truncateBytes(s, epos)
 	}
 	// Create a START file contains the truncated segment.
 	startName := filepath.Join(l.path, segmentName(index)+".START")
-	if err = l.atomicWrite(startName, ebuf); err != nil {
+	if err = l.atomicWrite(startName, l.segmentFileBytes(s, ebuf)); err != nil {
 		return fmt.Errorf("failed to create start segment: %w", err)
 	}
 	// The log was truncated but still needs some file cleanup. Any errors
@@ -837,7 +1278,7 @@ func (l *Log) truncateFront(index uint64) (err error) {
 	s.index = index
 	if segIdx == len(l.segments)-1 {
 		// Reopen the tail segment file
-		l.sfile, err = os.OpenFile(newName, os.O_WRONLY, l.opts.FilePerms)
+		l.sfile, err = os.OpenFile(newName, os.O_RDWR, l.opts.FilePerms)
 		if err != nil {
 			return err
 		}
@@ -845,18 +1286,18 @@ func (l *Log) truncateFront(index uint64) (err error) {
 		if n, err = l.sfile.Seek(0, 2); err != nil {
 			return err
 		}
-		if n != int64(len(ebuf)) {
+		if n != int64(len(l.segmentFileBytes(s, ebuf))) {
 			err = errors.New("invalid seek")
 			return err
 		}
-		// Load the last segment entries
-		if err = l.loadSegmentEntries(s); err != nil {
-			return err
-		}
 	}
+	s.forceNew = l.newBinaryFormat
 	l.segments = append([]*segment{}, l.segments[segIdx:]...)
 	l.firstIndex = index
 	l.clearCache()
+	if err = l.loadSegmentEntries(s); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -904,11 +1345,11 @@ func (l *Log) truncateBack(index uint64) (err error) {
 			return err
 		}
 		epos := s.epos[:index-s.index+1]
-		ebuf = s.ebuf[:epos[len(epos)-1].end]
+		ebuf = l.truncateBytes(s, epos)
 	}
 	// Create an END file contains the truncated segment.
 	endName := filepath.Join(l.path, segmentName(s.index)+".END")
-	if err = l.atomicWrite(endName, ebuf); err != nil {
+	if err = l.atomicWrite(endName, l.segmentFileBytes(s, ebuf)); err != nil {
 		return fmt.Errorf("failed to create end segment: %w", err)
 	}
 	// The log was truncated but still needs some file cleanup. Any errors
@@ -941,7 +1382,7 @@ func (l *Log) truncateBack(index uint64) (err error) {
 		return err
 	}
 	// Reopen the tail segment file
-	l.sfile, err = os.OpenFile(newName, os.O_WRONLY, l.opts.FilePerms)
+	l.sfile, err = os.OpenFile(newName, os.O_RDWR, l.opts.FilePerms)
 	if err != nil {
 		return err
 	}
@@ -950,11 +1391,11 @@ func (l *Log) truncateBack(index uint64) (err error) {
 	if err != nil {
 		return err
 	}
-	if n != int64(len(ebuf)) {
+	if n != int64(len(l.segmentFileBytes(s, ebuf))) {
 		err = errors.New("invalid seek")
 		return err
 	}
-	s.path = newName
+	s.forceNew = l.newBinaryFormat
 	l.segments = append([]*segment{}, l.segments[:segIdx+1]...)
 	l.lastIndex = index
 	l.clearCache()
