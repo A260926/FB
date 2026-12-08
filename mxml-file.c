@@ -579,50 +579,24 @@ mxml_get_entity(
 
 
   // Read a HTML character entity of the form "&NAME;", "&#NUMBER;", or "&#xHEX"...
+  //
+  // Entity name characters are gathered one at a time through mxml_getc() so
+  // that an entity may span any number of read callback arrivals and internal
+  // buffer fills - a buffer boundary in the middle of "#x1F600" must not be
+  // mistaken for the entity terminator...
   entptr = entity;
 
-  if (*encoding == _MXML_ENCODING_UTF8)
+  while ((ch = mxml_getc(options, r, encoding)) != EOF)
   {
-    // Copy the entity name straight from the read buffer...
-    if (r->bufpos >= r->buflen && !mxml_read_fill(r, 1))
+    if (ch > 126 || (!isalnum(ch) && ch != '#'))
+      break;
+
+    if (entptr < (entity + sizeof(entity) - 1))
+      *entptr++ = (char)ch;
+    else
+    {
+      _mxml_error(options, "Entity name too long under parent <%s> on line %d.", mxmlGetElement(parent), *line);
       return (EOF);
-
-    while (r->bufpos < r->buflen)
-    {
-      ch = r->buffer[r->bufpos];
-
-      if (ch > 126 || (!isalnum(ch) && ch != '#'))
-        break;
-
-      if (entptr >= (entity + sizeof(entity) - 1))
-      {
-        _mxml_error(options, "Entity name too long under parent <%s> on line %d.", mxmlGetElement(parent), *line);
-        return (EOF);
-      }
-
-      *entptr++ = ch;
-      r->bufpos ++;
-    }
-
-    ch = mxml_getc(options, r, encoding);
-  }
-  else
-  {
-    while ((ch = mxml_getc(options, r, encoding)) != EOF)
-    {
-      if (ch > 126 || (!isalnum(ch) && ch != '#'))
-      {
-        break;
-      }
-      else if (entptr < (entity + sizeof(entity) - 1))
-      {
-        *entptr++ = ch;
-      }
-      else
-      {
-        _mxml_error(options, "Entity name too long under parent <%s> on line %d.", mxmlGetElement(parent), *line);
-        break;
-      }
     }
   }
 
@@ -1860,28 +1834,46 @@ mxml_read_fill(_mxml_read_t *r,		// I - Read buffer
   unsigned char	*temp;			// New buffer
 
 
-  if (r->bufpos >= r->buflen)
+  // Make sure at least "count" unconsumed bytes are available.  The read
+  // callback is allowed to return fewer bytes than requested - a socket or
+  // pipe read does the same - so keep filling until the lookahead is satisfied
+  // or the source reports EOF/error...
+  while ((r->buflen - r->bufpos) < count)
   {
-    // Buffer is empty, start over at the beginning...
-    r->bufpos = 0;
-    r->buflen = 0;
-  }
-  else if ((r->bufsize - r->buflen) < count)
-  {
-    // Expand the buffer to hold the rest of the sequence...
-    if ((temp = realloc(r->buffer, 2 * r->bufsize)) == NULL)
+    if (r->bufpos > 0)
+    {
+      // Move the unconsumed tail to the start of the buffer so the space
+      // already consumed can be reused instead of growing the buffer with
+      // the input length...
+      memmove(r->buffer, r->buffer + r->bufpos, r->buflen - r->bufpos);
+      r->buflen -= r->bufpos;
+      r->bufpos = 0;
+    }
+
+    if (r->buflen + count > r->bufsize)
+    {
+      // The requested lookahead does not fit in the current buffer...
+      size_t	newsize = r->bufsize;	// New buffer size
+
+
+      while (newsize < r->buflen + count)
+        newsize *= 2;
+
+      if ((temp = realloc(r->buffer, newsize)) == NULL)
+        return (false);
+
+      r->buffer  = temp;
+      r->bufsize = newsize;
+    }
+
+    if ((rbytes = (r->io_cb)(r->io_cbdata, r->buffer + r->buflen,
+                             r->bufsize - r->buflen)) == 0)
       return (false);
 
-    r->buffer  = temp;
-    r->bufsize *= 2;
+    r->buflen += rbytes;
   }
 
-  if ((rbytes = (r->io_cb)(r->io_cbdata, r->buffer + r->buflen, r->bufsize - r->buflen)) == 0)
-    return (false);
-
-  r->buflen += rbytes;
-
-  return ((r->buflen - r->bufpos) >= count);
+  return (true);
 }
 
 

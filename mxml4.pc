@@ -1,0 +1,10 @@
+prefix=/usr/local
+exec_prefix=/usr/local
+libdir=/usr/local/lib
+includedir=/usr/local/include/libmxml4
+
+Name: Mini-XML
+Description: Lightweight XML support library
+Version: 4.0.7
+Libs: -lmxml4
+Cflags: -I${includedir} 

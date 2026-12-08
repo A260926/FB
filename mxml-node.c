@@ -880,7 +880,7 @@ mxml_free(mxml_node_t *node)		// I - Node
 
 	if (node->value.element.num_attrs)
 	{
-	  for (i = node->value.element.num_attrs - 1; i > 0; i --)
+	  for (i = 0; i < node->value.element.num_attrs; i ++)
 	  {
 	    _mxml_strfree(node->value.element.attrs[i].name);
 	    _mxml_strfree(node->value.element.attrs[i].value);
