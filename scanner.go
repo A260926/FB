@@ -75,14 +75,24 @@ func (s *scanner) back() {
 // position, reading ahead from the underlying reader if needed
 func (s *scanner) ensure(n int64) bool {
 	for s.ifill-s.ipos < n {
-		p := s.read()
-		if p == nil {
+		s.drop()
+		// compact the buffer in place, keeping the current byte and
+		// any unread bytes
+		keep := s.ifill - s.ipos + 1
+		copy(s.buf, s.buf[s.ipos:s.ipos+keep])
+		s.buf = s.buf[:keep]
+		s.ipos = 0
+		s.ifill = keep - 1
+		// grow the buffer if it cannot hold another chunk
+		if int64(cap(s.buf))-keep < n {
+			nb := make([]byte, keep, 2*(keep+n))
+			copy(nb, s.buf)
+			s.buf = nb
+		}
+		if !s.read() {
 			return false
 		}
-		s.buf = append(s.buf[s.ipos:s.ifill+1:s.ifill+1], p...)
-		s.ifill -= s.ipos
-		s.ifill += int64(len(p))
-		s.ipos = 0
+		s.ifill = int64(len(s.buf)) - 1
 	}
 	return true
 }
@@ -91,25 +101,29 @@ func (s *scanner) ensure(n int64) bool {
 // next chunk from the underlying reader, keeping the current byte as
 // lookback. It returns false once the reader is exhausted.
 func (s *scanner) fill() bool {
-	p := s.read()
-	if p == nil {
+	s.drop()
+	// compact the buffer in place, keeping only the current byte as
+	// lookback, then read into the spare capacity
+	s.buf[0] = s.buf[s.ipos]
+	s.buf = s.buf[:1]
+	s.ipos = 0
+	s.ifill = 0
+	if !s.read() {
 		return false
 	}
-	s.drop()
-	s.buf = append(s.buf[s.ipos:s.ipos+1:s.ipos+1], p...)
-	s.ipos = 0
-	s.ifill = int64(len(p))
+	s.ifill = int64(len(s.buf)) - 1
 	return true
 }
 
-// read returns the next non-empty chunk from the underlying reader, or
-// nil after recording the end position if the reader is exhausted
-func (s *scanner) read() []byte {
-	p := make([]byte, chunk)
+// read reads the next chunk from the underlying reader into the spare
+// capacity of the internal buffer. It returns false once the reader is
+// exhausted, after recording the end position.
+func (s *scanner) read() bool {
 	for {
-		n, err := s.r.Read(p)
+		n, err := s.r.Read(s.buf[len(s.buf):cap(s.buf)])
 		if n > 0 {
-			return p[:n]
+			s.buf = s.buf[:len(s.buf)+n]
+			return true
 		}
 		switch err {
 		case nil: // no data and no error, retry
@@ -118,8 +132,8 @@ func (s *scanner) read() []byte {
 		default: // unexpected reader error
 			s.readerErr = err
 		}
-		s.end = s.pos
-		return nil
+		s.end = s.pos + (s.ifill - s.ipos)
+		return false
 	}
 }
 

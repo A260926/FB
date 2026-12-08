@@ -75,6 +75,10 @@ type Decoder struct {
 	scratch *scratch
 	metaCh  chan *MetaValue
 	err     error
+
+	// keys interns object keys so that repeated keys across values do
+	// not allocate a new string for every occurrence
+	keys map[string]string
 }
 
 // NewDecoder creates new Decoder to read JSON values at the provided
@@ -239,24 +243,52 @@ func (d *Decoder) any() (interface{}, ValueType, error) {
 // string called by `any` or `object`(for map keys) after reading `"`
 func (d *Decoder) string() (string, error) {
 	d.scratch.reset()
+	if err := d.scanString(); err != nil {
+		return "", err
+	}
+	return string(d.scratch.bytes()), nil
+}
 
+// key called by `object` after reading `"` for an object key; repeated
+// keys are returned from an intern table to avoid allocating a new
+// string for every occurrence
+func (d *Decoder) key() (string, error) {
+	d.scratch.reset()
+	if err := d.scanString(); err != nil {
+		return "", err
+	}
+	b := d.scratch.bytes()
+	if k, ok := d.keys[string(b)]; ok {
+		return k, nil
+	}
+	k := string(b)
+	if d.keys == nil {
+		d.keys = make(map[string]string)
+	}
+	d.keys[k] = k
+	return k, nil
+}
+
+// scanString scans a string literal into the scratch buffer, called
+// after reading the opening `"`
+func (d *Decoder) scanString() error {
 	var c = d.next()
 
 scan:
 	for {
 		switch {
 		case c == '"':
-			return string(d.scratch.bytes()), nil
+			return nil
 		case c == '\\':
 			c = d.next()
 			goto scan_esc
 		case c < 0x20:
-			return "", d.mkError(ErrSyntax, "in string literal")
+			return d.mkError(ErrSyntax, "in string literal")
 		// Coerce to well-formed UTF-8.
 		default:
 			d.scratch.add(c)
 			if d.remaining() == 0 {
-				return "", d.mkError(ErrSyntax, "in string literal")
+				return d.mkError(ErrSyntax, "in string literal")
 			}
 			c = d.next()
 		}
@@ -279,7 +311,7 @@ scan_esc:
 	case 't':
 		d.scratch.add('\t')
 	default:
-		return "", d.mkError(ErrSyntax, "in string escape code")
+		return d.mkError(ErrSyntax, "in string escape code")
 	}
 	c = d.next()
 	goto scan
@@ -287,7 +319,7 @@ scan_esc:
 scan_u:
 	r := d.u4()
 	if r < 0 {
-		return "", d.mkError(ErrSyntax, "in unicode escape sequence")
+		return d.mkError(ErrSyntax, "in unicode escape sequence")
 	}
 
 	// check for proceeding surrogate pair
@@ -303,7 +335,7 @@ scan_u:
 
 	r2 := d.u4()
 	if r2 < 0 {
-		return "", d.mkError(ErrSyntax, "in unicode escape sequence")
+		return d.mkError(ErrSyntax, "in unicode escape sequence")
 	}
 
 	// write surrogate pair
@@ -483,7 +515,7 @@ scan:
 			err = d.mkError(ErrSyntax, "looking for beginning of object key string")
 			break
 		}
-		if k, err = d.string(); err != nil {
+		if k, err = d.key(); err != nil {
 			break
 		}
 
@@ -568,7 +600,7 @@ scan:
 			err = d.mkError(ErrSyntax, "looking for beginning of object key string")
 			break
 		}
-		if k, err = d.string(); err != nil {
+		if k, err = d.key(); err != nil {
 			break
 		}
 
