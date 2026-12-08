@@ -1,0 +1,105 @@
+[package]
+name = "zeromq"
+version = "0.7.0"
+authors = [
+    "Alexei Kornienko <alexei.kornienko@gmail.com>",
+    "Ryan Butler <thebutlah@gmail.com>",
+    "Kyle Kelley <rgbkrk@gmail.com>",
+]
+edition = "2021"
+description = "A native Rust implementation of ZeroMQ"
+license = "MIT"
+repository = "https://github.com/zeromq/zmq.rs"
+rust-version = "1.89.0"
+
+[features]
+default = ["tokio-runtime", "all-transport"]
+tokio-runtime = ["tokio", "tokio-util", "dep:socket2"]
+async-std-runtime = ["async-std", "async-std/attributes"]
+async-dispatcher-runtime = ["async-std", "async-dispatcher"]
+async-dispatcher-macros = ["async-dispatcher/macros"]
+all-transport = ["ipc-transport", "tcp-transport"]
+ipc-transport = ["dep:async-io", "dep:socket2"]
+tcp-transport = []
+bench-internals = []
+
+[dependencies]
+async-dispatcher = { version = "0.1", optional = true }
+thiserror = "2"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+# write_queue.rs uses mpsc::Receiver::try_recv, added in futures-channel 0.3.32.
+# The futures meta-crate's "0.3" range would otherwise allow 0.3.31, which lacks it.
+futures-channel = { version = "0.3.32", default-features = false, features = ["std"] }
+async-trait = "0.1"
+parking_lot = "0.12"
+rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
+bytes = "1"
+tokio = { version = "1", default-features = false, features = [
+    "fs",
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "rt-multi-thread",
+    "time",
+], optional = true }
+tokio-util = { version = "0.7", default-features = false, features = ["compat"], optional = true }
+scc = "3.7"
+crossbeam-queue = "0.3"
+uuid = { version = "1", default-features = false, features = ["v4"] }
+regex = { version = "1", default-features = false, features = ["std"] }
+log = "0.4"
+asynchronous-codec = "0.7"
+async-std = { version = "1", optional = true }
+socket2 = { version = "0.6", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+async-io = { version = "2", optional = true }
+
+[dev-dependencies]
+async-io = "2"
+socket2 = "0.6"
+# Bytes::is_unique needs 1.6; 1.6.1 fixes its BytesMut-sharing result.
+bytes = "1.6.1"
+async-dispatcher = { version = "0.1", features = ["macros"] }
+chrono = "0.4"
+criterion = "0.7"
+futures = "0.3"
+pretty_env_logger = "0.5"
+tokio = { version = "1", features = ["full"] }
+zmq2 = "0.5"
+hex = "0.4"
+
+[lib]
+bench = false
+
+[[example]]
+name = "recv_replay"
+required-features = ["bench-internals"]
+
+[[bench]]
+name = "codec"
+harness = false
+required-features = ["bench-internals"]
+
+[[bench]]
+name = "framed_read"
+harness = false
+required-features = ["bench-internals"]
+
+[[bench]]
+name = "compare_libzmq"
+harness = false
+
+[[bench]]
+name = "throughput"
+harness = false
+
+[[bench]]
+name = "hotpath"
+harness = false
+required-features = ["bench-internals"]
+
+[[bench]]
+name = "fanout_queue"
+harness = false
