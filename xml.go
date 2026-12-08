@@ -847,10 +847,16 @@ func (d *Decoder) rawToken() (Token, error) {
 	}
 
 	attr = []Attr{}
+	// Parse the first few attributes into a fixed scratch array and
+	// allocate the returned slice only once, when the count is known,
+	// instead of growing it by repeated appends. The scratch array
+	// never escapes: the returned slice always owns its backing store.
+	var scratch [8]Attr
+	nattr := 0
 	for {
 		d.space()
 		if b, ok = d.mustgetc(); !ok {
-			if len(attr) > 0 && !d.Strict {
+			if nattr > 0 && !d.Strict {
 				break // When not strict, an attribute might end with EOF
 			}
 			return nil, d.err
@@ -896,7 +902,21 @@ func (d *Decoder) rawToken() (Token, error) {
 			}
 			a.Value = string(data)
 		}
+		if nattr < len(scratch) {
+			scratch[nattr] = a
+			nattr++
+			continue
+		}
+		if nattr == len(scratch) {
+			attr = make([]Attr, nattr, 2*nattr)
+			copy(attr, scratch[:])
+		}
 		attr = append(attr, a)
+		nattr++
+	}
+	if nattr <= len(scratch) && nattr > 0 {
+		attr = make([]Attr, nattr)
+		copy(attr, scratch[:nattr])
 	}
 	if empty {
 		d.needClose = true
@@ -1047,28 +1067,33 @@ func (d *Decoder) text(quote int, cdata bool) []byte {
 	d.buf.Reset()
 Input:
 	for {
-		if !cdata && b1 != '\r' {
+		// A '>' immediately following "]]" must go through the
+		// byte-at-a-time path below, which is where the "unescaped ]]>"
+		// check lives; a bulk run never contains ']', so that check can
+		// only straddle the boundary between the history bytes and the
+		// next input byte.
+		if !cdata && b1 != '\r' && (b0 != ']' || b1 != ']') {
 			if w := d.window(); len(w) > 0 {
 				if n := plainText(w, quote); n > 0 {
 					run := w[:n]
-					if !utf8.Valid(run) {
-						d.err = d.syntaxError("invalid UTF-8")
-						return nil
-					}
-					for i := 0; i < len(run); {
-						r, size := utf8.DecodeRune(run[i:])
-						if !isInCharacterRange(r) {
-							d.err = d.syntaxError(fmt.Sprintf("illegal character code %U", r))
-							return nil
-						}
-						i += size
-					}
 					d.buf.Write(run)
 					if k := bytes.LastIndexByte(run, '\n'); k >= 0 {
 						d.line += bytes.Count(run, []byte{'\n'})
 						d.linestart = d.offset + int64(k) + 1
 					}
 					d.skip(n)
+					// Keep the trailing-byte history in sync with the
+					// byte-at-a-time path below, so that detection of
+					// "]]>" and of line-end rewriting sees the same
+					// bytes no matter how the input was split into
+					// reads. A run never ends in '\r' (plainText stops
+					// there), so the b1 != '\r' guard above stays
+					// correct across runs.
+					if n >= 2 {
+						b0, b1 = run[n-2], run[n-1]
+					} else {
+						b0, b1 = b1, run[0]
+					}
 					continue Input
 				}
 			}
@@ -1323,7 +1348,7 @@ func (d *Decoder) name() (s string, ok bool) {
 		d.err = d.syntaxError("invalid XML name: " + string(b))
 		return "", false
 	}
-	return string(b), true
+	return d.intern(b), true
 }
 
 // Read a name and append its bytes to d.buf.
