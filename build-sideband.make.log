@@ -1,0 +1,9 @@
+nice: setpriority: Operation not permitted
+[  1%] Built target llhttp
+[  5%] Built target zlib
+[  8%] Built target xdiff
+[ 14%] Built target reftable
+[ 27%] Built target pcre2
+[ 43%] Built target util
+[100%] Built target libgit2
+[100%] Built target libgit2package

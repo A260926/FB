@@ -37,9 +37,29 @@ typedef struct {
 	/* Last console update, avoid too frequent updates. */
 	uint64_t last_update;
 
-	/* Accumulators for partial output and deferred updates. */
-	git_str sideband;
-	git_str onscreen;
+	/*
+	 * Streaming state for the remote sideband output.  The bytes are
+	 * written to the console as they arrive rather than accumulated,
+	 * so that a single very long line (eg, a hook printing megabytes
+	 * without a newline) does not grow the heap; only a handful of
+	 * scalars is kept between callbacks.
+	 *
+	 * onscreen_len: width of the line currently shown on screen, so a
+	 *   shorter line printed over a carriage return can pad spaces.
+	 * sideband_line_open: a logical line's "remote: " prefix/content
+	 *   has been emitted and its terminating delimiter run not yet seen.
+	 * sideband_delim_open: the previous chunk ended in a run of line
+	 *   delimiters which the next chunk may continue.
+	 * sideband_width: width emitted for the line currently open.
+	 * sideband_segwidth: width of the segment owning the open run.
+	 */
+	size_t onscreen_len;
+	unsigned sideband_line_open;
+	unsigned sideband_delim_open;
+	size_t sideband_width;
+	size_t sideband_segwidth;
+
+	/* Deferred updates from the local progress callbacks. */
 	git_str deferred;
 
 	/* Last update about throughput */

@@ -74,8 +74,8 @@ static int progress_write(cli_progress *progress, bool force, git_str *line)
 	if (printf("%.*s", (int)no_nl, line->ptr) < 0)
 		return_os_error("could not print status");
 
-	if (progress->onscreen.size) {
-		for (i = no_nl; i < progress->onscreen.size; i++) {
+	if (progress->onscreen_len) {
+		for (i = no_nl; i < progress->onscreen_len; i++) {
 			if (printf(" ") < 0)
 				return_os_error("could not print status");
 		}
@@ -85,17 +85,16 @@ static int progress_write(cli_progress *progress, bool force, git_str *line)
 	    fflush(stdout) != 0)
 		return_os_error("could not print status");
 
-	git_str_clear(&progress->onscreen);
-
 	if (line->ptr[line->size - 1] == '\n') {
+		progress->onscreen_len = 0;
 		progress->last_update = 0;
 	} else {
-		git_str_put(&progress->onscreen, line->ptr, line->size);
+		progress->onscreen_len = line->size;
 		progress->last_update = now;
 	}
 
 	git_str_clear(&progress->deferred);
-	return git_str_oom(&progress->onscreen) ? -1 : 0;
+	return 0;
 }
 
 static int progress_printf(cli_progress *progress, bool force, const char *fmt, ...)
@@ -125,12 +124,12 @@ static int progress_complete(cli_progress *progress)
 	if (progress->deferred.size)
 		progress_write(progress, true, &progress->deferred);
 
-	if (progress->onscreen.size)
+	if (progress->onscreen_len)
 		if (printf("\n") < 0)
 			return_os_error("could not print status");
 
 	git_str_clear(&progress->deferred);
-	git_str_clear(&progress->onscreen);
+	progress->onscreen_len = 0;
 	progress->last_update = 0;
 	progress->action_start = 0;
 	progress->action_finish = 0;
@@ -146,41 +145,96 @@ GIT_INLINE(int) percent(size_t completed, size_t total)
 	return (int)(((double)completed / (double)total) * 100);
 }
 
+#define REMOTE_PREFIX "remote: "
+#define REMOTE_PREFIX_LEN (CONST_STRLEN(REMOTE_PREFIX))
+
+/*
+ * Stream remote sideband data to the console.
+ *
+ * The transport hands us the side-band payload one packet at a time,
+ * and a proxy may split the same logical output into packets at any
+ * byte boundary, so we cannot assume a chunk contains whole lines.
+ * The bytes are written straight through and only a few scalar values
+ * are kept between calls, which keeps the heap flat even when a single
+ * line runs to several megabytes.
+ *
+ * A line break is any run of `\r`/`\n` characters; such a run may span
+ * consecutive chunks and must be treated as one break, otherwise the
+ * rendered bytes would depend on the packet boundaries.  `remote: ` is
+ * prefixed to each logical line, and a shorter line written over a
+ * carriage return pads spaces up to the width still on screen - the
+ * same rules the buffered, whole-line renderer followed.
+ */
 int cli_progress_fetch_sideband(const char *str, int len, void *payload)
 {
 	cli_progress *progress = (cli_progress *)payload;
-	size_t remain;
+	size_t i = 0;
 
 	if (len <= 0)
 		return 0;
 
-	/* Accumulate the sideband data, then print it line-at-a-time. */
-	if (git_str_put(&progress->sideband, str, len) < 0)
-		return -1;
+	while (i < (size_t)len) {
+		bool delim = is_nl(str[i]);
+		size_t j = i, run, spaces, k;
 
-	str = progress->sideband.ptr;
-	remain = progress->sideband.size;
+		while (j < (size_t)len && (is_nl(str[j]) == delim))
+			j++;
+		run = j - i;
 
-	while (remain) {
-		bool has_nl;
-		size_t line_len = nl_len(&has_nl, str, remain);
+		if (!delim) {
+			/* Starting a logical line; the prefix is emitted once. */
+			if (!progress->sideband_line_open) {
+				if (fputs(REMOTE_PREFIX, stdout) == EOF)
+					return_os_error("could not print status");
+				progress->sideband_width = REMOTE_PREFIX_LEN;
+				progress->sideband_line_open = 1;
+			}
 
-		if (!has_nl)
-			break;
+			if (fwrite(str + i, 1, run, stdout) != run)
+				return_os_error("could not print status");
 
-		if (line_len < INT_MAX) {
-			int error = progress_printf(progress, true,
-				"remote: %.*s", (int)line_len, str);
+			progress->sideband_width += run;
+			progress->sideband_delim_open = 0;
+		} else {
+			if (!progress->sideband_delim_open) {
+				/* A delimiter-only segment still carries the prefix. */
+				if (!progress->sideband_line_open) {
+					if (fputs(REMOTE_PREFIX, stdout) == EOF)
+						return_os_error("could not print status");
+					progress->sideband_width = REMOTE_PREFIX_LEN;
+				}
 
-			if (error < 0)
-				return error;
+				/* Pad out any wider line still shown on screen. */
+				if (progress->sideband_width < progress->onscreen_len) {
+					spaces = progress->onscreen_len -
+						progress->sideband_width;
+					for (k = 0; k < spaces; k++) {
+						if (fputc(' ', stdout) == EOF)
+							return_os_error("could not print status");
+					}
+				}
+
+				progress->sideband_line_open = 0;
+				progress->sideband_segwidth =
+					progress->sideband_width + run;
+			} else {
+				/* Continuation of a delimiter run from the last chunk. */
+				progress->sideband_segwidth += run;
+			}
+
+			if (fwrite(str + i, 1, run, stdout) != run)
+				return_os_error("could not print status");
+
+			progress->onscreen_len = (str[j - 1] == '\n') ?
+				0 : progress->sideband_segwidth;
+			progress->sideband_delim_open = 1;
 		}
 
-		str += line_len;
-		remain -= line_len;
+		i = j;
 	}
 
-	git_str_consume_bytes(&progress->sideband, (progress->sideband.size - remain));
+	if (fflush(stdout) != 0)
+		return_os_error("could not print status");
 
 	return 0;
 }
@@ -368,7 +422,7 @@ void cli_progress_checkout(
 
 int cli_progress_abort(cli_progress *progress)
 {
-	if (progress->onscreen.size > 0 && printf("\n") < 0)
+	if (progress->onscreen_len > 0 && printf("\n") < 0)
 	    return_os_error("could not print status");
 
 	return 0;
@@ -387,8 +441,6 @@ void cli_progress_dispose(cli_progress *progress)
 	if (progress == NULL)
 		return;
 
-	git_str_dispose(&progress->sideband);
-	git_str_dispose(&progress->onscreen);
 	git_str_dispose(&progress->deferred);
 
 	memset(progress, 0, sizeof(cli_progress));

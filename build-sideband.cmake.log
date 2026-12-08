@@ -1,0 +1,42 @@
+CMake Warning (deprecated) at CMakeLists.txt:7 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+to suppress it.
+
+-- Found Security /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework
+-- Found CoreFoundation /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/CoreFoundation.framework
+-- Could NOT find PCRE (missing: PCRE_INCLUDE_DIR) 
+-- Found Iconv: -L/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib -liconv
+-- Checking for module 'heimdal-gssapi'
+--   Package 'heimdal-gssapi' not found
+-- Could NOT find GSSAPI (missing: GSSAPI_LIBRARIES) 
+-- Found GSS.framework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/GSS.framework
+-- Enabled features:
+ * Threads, using pthreads
+ * Nanosecond support, using mtimespec
+ * HTTP, HTTP transport support
+ * SHA1, using bundled collision detection implementation
+ * SHA256, using bundled implementation
+ * HTTP Parser, using bundled parser
+ * Regular expressions, using bundled implementation
+ * Xdiff, using bundled provider
+ * Compression, using bundled zlib
+
+-- Disabled features:
+ * Debug pool, debug-mode struct pool allocators
+ * Debug alloc, debug-mode strict allocators
+ * Debug open, strict path validation in open
+ * HTTPS, HTTPS support is disabled
+ * SSH, SSH transport support
+ * Internationalization, internationalization support is disabled
+ * NTLM authentication, NTLM support is disabled
+ * Negotiate authentication, SPNEGO support is disabled
+
+-- Configuring done (0.7s)
+-- Generating done (0.1s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FS54DFC017AFA8U70637/attempts/20261208T173430996441Z/repo/build-sideband

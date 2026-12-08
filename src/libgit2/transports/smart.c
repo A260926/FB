@@ -434,7 +434,6 @@ static void git_smart__free(git_transport *transport)
 	git_remote_connect_options_dispose(&t->connect_opts);
 
 	git_array_dispose(t->shallow_roots);
-	git_str_dispose(&t->progress);
 
 	git__free(t->caps.object_format);
 	git__free(t->caps.agent);
@@ -528,7 +527,6 @@ int git_transport_smart(git_transport **out, git_remote *owner, void *param)
 	}
 
 	git_staticstr_init(&t->buffer, GIT_SMART_BUFFER_SIZE);
-	git_str_init(&t->progress, 0);
 
 	*out = (git_transport *) t;
 	return 0;

@@ -676,26 +676,27 @@ static int network_packetsize(size_t received, void *payload)
 
 /*
  * Remote progress messages may be split across several side-band
- * packets; hand them to the callback a whole line at a time.
+ * packets, and where the split happens depends on whatever is
+ * proxying the connection.  Forward each packet's payload to the
+ * progress callback unchanged; the callback itself is responsible for
+ * reassembling the stream.  Buffering the data here would make the
+ * amount of memory used depend on how chatty the remote is (a single
+ * line can be several megabytes long), so no progress data is retained
+ * across packets.
  */
-static int flush_progress(transport_smart *t)
+static int forward_progress(transport_smart *t, const char *data, size_t len)
 {
-	int error = 0;
+	git_transport_message_cb cb = t->connect_opts.callbacks.sideband_progress;
 
-	if (!t->progress.size)
+	if (!cb || len == 0)
 		return 0;
 
-	if (t->progress.size > INT_MAX) {
+	if (len > INT_MAX) {
 		git_error_set(GIT_ERROR_NET, "oversized progress message");
-		error = GIT_ERROR;
-	} else {
-		error = t->connect_opts.callbacks.sideband_progress(
-			t->progress.ptr, (int)t->progress.size,
-			t->connect_opts.callbacks.payload);
+		return -1;
 	}
 
-	git_str_clear(&t->progress);
-	return error;
+	return cb(data, (int)len, t->connect_opts.callbacks.payload);
 }
 
 int git_smart__download_pack(
@@ -713,7 +714,6 @@ int git_smart__download_pack(
 	void *progress_payload = t->connect_opts.callbacks.payload;
 
 	memset(stats, 0, sizeof(git_indexer_progress));
-	git_str_clear(&t->progress);
 
 	if (progress_cb) {
 		npp.callback = progress_cb;
@@ -759,14 +759,9 @@ int git_smart__download_pack(
 				git_error_clear();
 				error = GIT_EUSER;
 			} else if (pkt->type == GIT_PKT_PROGRESS) {
-				if (t->connect_opts.callbacks.sideband_progress) {
-					git_pkt_progress *p = (git_pkt_progress *) pkt;
+				git_pkt_progress *p = (git_pkt_progress *) pkt;
 
-					if (git_str_put(&t->progress, p->data, p->len) < 0)
-						error = -1;
-					else if (p->len && p->data[p->len - 1] == '\n')
-						error = flush_progress(t);
-				}
+				error = forward_progress(t, p->data, p->len);
 			} else if (pkt->type == GIT_PKT_DATA) {
 				git_pkt_data *p = (git_pkt_data *) pkt;
 
@@ -775,9 +770,6 @@ int git_smart__download_pack(
 			} else if (pkt->type == GIT_PKT_FLUSH) {
 				/* A flush indicates the end of the packfile */
 				git__free(pkt);
-
-				if ((error = flush_progress(t)) < 0)
-					goto done;
 
 				break;
 			}
