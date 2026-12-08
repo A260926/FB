@@ -1,0 +1,14 @@
+*.swp
+*.swo
+/doc
+*~
+/target/
+/Cargo.lock
+.idea/
+*.iml
+/tests/xmlconf/
+.DS_Store
+
+cobertura.xml
+lcov.info
+tarpaulin-report.*
