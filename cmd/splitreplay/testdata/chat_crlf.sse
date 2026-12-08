@@ -1,0 +1,1585 @@
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather call to 零 blank"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives ünïcödé 零 celsius weather hand"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments every"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller should soon"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller as every as stream result"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call result call"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens should stream call"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as result tokens the result ünïcödé"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 city weather caller result"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 三 ünïcödé deltas the 天气"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the the"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to ok as"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 the 一 caller"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand 天气 as tool parser"}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 零 tokens line 东京 as"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to 天气"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream city"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 stream as"}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments weather 晴"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 三 东京 stream"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank ünïcödé call as"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 tool celsius 一 line"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line as deltas as"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller soon as"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as line city ok city"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius the arrives 天气 soon tokens"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 stream its 🙂 deltas"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé tool soon call celsius unit"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n"}}]}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should line parser parser result weather"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as 三"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every result to result"}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call"}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream 🙂"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as event the 天气 零"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": "}}]}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand caller city 天气 blank"}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as soon the"}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 一 arguments the 东京 一"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool unit"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 66}"}}]}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 event 🙂 its"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \""}}]}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every 零 unit soon"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 2"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city"}}]}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to stream the"}}]}
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit event event 零 to every"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 21}"}}]}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should parser tokens"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 tokens as 东京 晴 parser"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens deltas parser tokens arguments"}}]}
+
+data: {"id": "chatcmpl-0", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank ünïcödé tokens"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank call every ok 二 stream"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\""}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool unit"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 ünïcödé tool event ünïcödé"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius line call"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call to deltas deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\""}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the should 🙂 三 line 天气"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 67}"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 77"}}]}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 44}"}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream unit line 三 event 零"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream city"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as the every parser stream should"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 stream arrives"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\","}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 零 一 stream"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 weather weather"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result call hand parser"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser its parser soon"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo"}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens tokens should 三 as its"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city blank the stream every 三"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments parser as deltas"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as soon line as"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city line"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"P"}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every 零"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius tool deltas 晴 一"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 ok result"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas the 零 should should should"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 caller the parser"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit 零 ünïcödé 零 晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the event event every blank 零"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 天气 call"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit unit 晴 result arguments"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 三 晴 event parser celsius"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 blank"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé deltas every"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line tool 三 一 result"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok soon unit arguments line"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", "}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tok"}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 as parser"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius 东京 blank to"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius tokens stream 二 to"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas 三"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 ünïcödé 晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \""}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 city should 三 line"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments soon arrives"}}]}
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather to 🙂 晴 celsius"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé caller"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\":"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every should as"}}]}
+
+data: {"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream 零 caller tokens the 天气"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank 零 tokens 东京"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 every parser result celsius caller"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pari"}}]}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens arguments ok tokens"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \""}}]}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 the celsius 三"}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call 天气 arrives celsius 二"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 soon"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event 一 ünïcödé parser"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens arguments deltas city as call"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 晴 to 天气 ünïcödé"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon soon 一 its every 🙂"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the 一 晴 一 soon"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call celsius weather 🙂 blank"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 every"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas arrives 三 东京 arguments stream"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 2"}}]}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives ok the 🙂"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream the 东京 line celsius parser"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should event arguments celsius tool weather"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 soon the celsius"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 unit 天气 ok deltas its"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line weather its"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call call should its"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream stream result caller result"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser arguments city 晴 the"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok stream should the"}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas event celsius parser"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": "}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 10"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\":"}}]}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool ünïcödé 🙂"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event event celsius"}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius arrives 三"}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": "}}]}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its 零 blank as arguments"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": "}}]}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 ok to tokens"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call soon 零 result stream"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank event 晴 weather 东京"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 东京 stream to 二"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool city stream arguments as to"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream ok 东京 零 parser"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments as"}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 tool tokens as parser"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Par"}}]}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller"}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 caller should unit"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\":"}}]}}]}
+
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 as caller 一"}}]}
+data: {"id": "chatcmpl-2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"T"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \""}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas tokens 天气 晴 call event"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the stream tool deltas"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool weather ok"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its deltas line weather every"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event line"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool 晴 二 东京 ok the"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the celsius 东京"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit celsius"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon tokens arguments 东京 tool"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\","}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as to its"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the soon 天气 event"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok unit tokens 🙂 should"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as arguments result result parser deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\""}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool soon arrives weather tool"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas blank 零 to 二 blank"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank deltas"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 soon"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool as unit"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 65"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Par"}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 city unit 零 weather the"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 hand 晴 event"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\","}}]}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 parser"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller arrives as"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas blank its result to"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to caller deltas line"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 deltas 二 二 三"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 hand 一 二 line"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé weather 天气 as"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 一"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city"}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 every 一"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments stream event"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon celsius event"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 the 晴"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line stream stream 晴 一 line"}}]}
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Par"}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller the"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius 三 🙂 ünïcödé the"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should line blank blank as"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments 晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 result to 东京 hand"}}]}
+
+data: {"id": "chatcmpl-3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank tokens celsius soon ünïcödé celsius"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should tokens"}}]}
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 arguments 二"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments 天气 line 二 celsius"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 66}"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser 一"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives should every"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather line should"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 the 零 东京"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 deltas"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pa"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 the as"}}]}
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every should celsius city"}}]}
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather every 零"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon tokens stream"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 12}"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon the celsius city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": "}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result line ok celsius caller event"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok deltas result 晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event arrives as 天气 as"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank the the the event parser"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to the soon"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": "}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should the line city as"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream parser"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every the"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives tokens"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand 三"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\""}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as the arrives stream"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\","}}]}}]}
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city tokens blank arguments its"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to 零 hand arguments"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 city as celsius stream"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\","}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the 一 parser"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius unit"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 should"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 tokens every as"}}]}
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank 三 to its city caller"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Par"}}]}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 天气 ok city the"}}]}
+
+data: {"id": "chatcmpl-4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as 三"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 as 🙂 as tokens result"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 一 ok ok stream celsius"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé city"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call 三 line unit city deltas"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city arrives unit every 🙂"}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller 零 every"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 30"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens should tokens soon"}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call arguments 零 result caller caller"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every blank the should 零"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius city caller tokens"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 12"}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event caller"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its blank 晴 零"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives stream to hand parser"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as line result caller line"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\":"}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 零"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result unit"}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the arguments 东京 一 arrives celsius"}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result hand arrives city caller caller"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", "}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas arguments 🙂 ok"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok ünïcödé"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result 🙂 every line event 东京"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser 一 一 event should line"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller the 一"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\":"}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as every stream ok"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city 晴 ünïcödé"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should tool 天气 ok 天气"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Par"}}]}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 hand 零 deltas ünïcödé 东京"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\""}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas 零 the the soon every"}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments its call"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result caller as"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank should parser stream blank 晴"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every 零 as blank"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 unit the city tool"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon tokens the celsius 晴 city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 84"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every its"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens hand arguments soon"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n"}}]}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens 一 天气 blank celsius every"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather 三 line"}}]}
+
+data: {"id": "chatcmpl-5", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its deltas as tool"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pari"}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius celsius"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand line event the"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 72}"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \""}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the the caller every city to"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon call the"}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city tool weather hand"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": "}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to weather 二"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零"}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok call weather"}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas 晴 to the"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius event"}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the 一 should arguments the"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\""}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to to ok celsius"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments tokens"}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 零"}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 event 🙂 blank caller to"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city hand"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives line"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 line"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as arguments"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 tool parser"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event hand event soon"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 deltas its every"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 to 二"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool result"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result the the ok 晴"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 weather line city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 19}"}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments as 🙂 🙂"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 call hand should"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé call 晴"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 🙂 arrives the"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", "}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool weather"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool stream 东京 should 天气"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit 天气 arrives unit tool"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its arguments its arguments stream tokens"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line 东京 东京"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 二 hand"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 blank"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens arrives the result"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments line should as"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 6"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\":"}}]}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments"}}]}
+
+data: {"id": "chatcmpl-6", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream call"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 celsius"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the parser 三"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 32"}}]}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 unit should call"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments tokens 东京 line result parser"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should arguments tool call 零"}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 city 🙂"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 parser 晴 result"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 soon"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\":"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n"}}]}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 its to 🙂"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments should"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 arrives"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line 零"}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to celsius blank soon tool"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": 73"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo"}}]}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event hand"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as 🙂 as 🙂 deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream call caller stream line"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 晴 晴"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank result"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 as its"}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas caller city the hand"}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its hand celsius tokens celsius call"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit 天气 🙂"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok to as unit ok 东京"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives line celsius 🙂"}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result event hand its unit parser"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the deltas"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank ünïcödé ünïcödé"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tok"}}]}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the stream event unit"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as parser 一 call"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens city 零"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call caller the arrives call deltas"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to should tokens"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream stream the hand 🙂"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city ünïcödé 天气 ok"}}]}
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line event 一"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank hand unit ünïcödé"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every arrives event should parser unit"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pa"}}]}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 东京 tool caller ünïcödé"}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 its celsius 天气 deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+
+data: {"id": "chatcmpl-7", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok arguments 东京 ünïcödé 🙂 deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": "}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 event soon 一 ok 晴"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event arguments"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", "}}]}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result the weather to ok 🙂"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴"}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 arrives"}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius soon as"}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather 三 晴 二"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit call result call the"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its 🙂 the"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives stream caller the 晴 the"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the weather 零 arrives"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool its to"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every 零 arguments ünïcödé"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the 🙂 ünïcödé ünïcödé ünïcödé every"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line 东京 the"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 8"}}]}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 晴 tool deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 4"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit arrives 一"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius 东京 arguments"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \""}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event deltas weather"}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius the"}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the ok 东京 blank celsius"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to parser arrives as result 三"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 三 一 零 东京"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the 三 line arrives"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller stream 一 ok arrives"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result arrives hand to arrives 东京"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should arrives"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo"}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 1"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\","}}]}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather ünïcödé tokens as stream"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas soon line every"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit ünïcödé"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok as stream 天气 event"}}]}
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand 二 arguments tokens 一 parser"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 arrives call"}}]}
+
+data: {"id": "chatcmpl-8", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool arguments stream parser event"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments ok as"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool deltas should ünïcödé 天气"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 🙂 零 should arrives"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit celsius as as should should"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call deltas every soon deltas"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 晴 一 天气 零 line"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit weather caller"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", "}}]}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 二 ok"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank the arguments the"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city 晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上"}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit 晴 blank to 东京 arguments"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 三 celsius"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the to 晴 tokens"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every should"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius its arrives deltas celsius"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather parser deltas city 🙂"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon 东京 东京"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as 二"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 unit stream result"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 97}"}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as ünïcödé"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas arrives arguments 一 tool"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", "}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments the"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas arguments caller hand"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 event unit to"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should ünïcödé"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon stream caller event parser should"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call result tool tool as"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens to 🙂 city"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every 二 晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \""}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result unit tokens 晴"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 42"}}]}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives 🙂 blank should line as"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas tool unit should"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives arrives event result 三 晴"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius tool every celsius 一"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its the ok unit 晴 blank"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather every"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should"}}]}
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool hand 一 零"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 to city tool the"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius 零 三"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool line celsius 三 as"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result event to event 东京 hand"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 🙂 ok tool ünïcödé"}}]}
+
+data: {"id": "chatcmpl-9", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city deltas 🙂"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every should as 零 arrives"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city to every"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 三"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\","}}]}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit caller the result as"}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives parser caller arrives"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather 🙂 should should hand ünïcödé"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line stream its 🙂 caller stream"}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 city unit arrives"}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives 晴"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city the ok"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the stream parser 零 stream"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"P"}}]}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 stream 一"}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line ünïcödé event the 🙂 as"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool city city"}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its ok 东京 every"}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit event arrives"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool every city result"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon 东京 the 东京 to"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 3"}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every event"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result parser ünïcödé event deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pari"}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 arguments"}}]}
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens 东京 二 东京 ünïcödé 一"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as weather as parser"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event result deltas 天气 ünïcödé parser"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 line"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"P"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its city"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 event 一 ok"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool stream event unit soon 零"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 the unit as"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result city ok soon"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result every"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 一 stream"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 一 🙂"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the ok"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit the"}}]}
+
+data: {"id": "chatcmpl-10", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 tool the hand the hand"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments line 一 unit the 一"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the every unit tokens deltas result"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the should"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call 二 hand line 天气"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as result tool hand tool parser"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens 零 东京 result ok"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\""}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 should"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon to"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\""}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every 东京 celsius the deltas"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "city deltas 东京"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser city"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens 一 天气 celsius 一 hand"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon the event"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city"}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result arguments ünïcödé 天气 as"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 unit tool call"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as 🙂 its blank unit"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 result"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\":"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"P"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n"}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as as as"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather as"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand tokens soon 零 as"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "soon city unit every"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line unit"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"P"}}]}}]}
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 stream 晴"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Par"}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the as as deltas"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\":"}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand ok parser"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 its stream its 一"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 tool ünïcödé caller"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius hand event as"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand"}}]}
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser celsius caller"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé its the 三 一 result"}}]}
+
+data: {"id": "chatcmpl-11", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok should call caller"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "unit parser event as should city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", "}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\","}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 二 the 一"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand 🙂 东京 every"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas deltas deltas arguments as ok"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives line line arrives line the"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 weather"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n"}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 tool 三 arrives the 晴"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二 二 晴 as 天气 零"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "deltas"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok to city city caller"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius the ok city tool"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": "}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line blank 🙂"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 arguments 二"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Par"}}]}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tool 一"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should weather tool hand 零"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its 一 stream"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result weather to caller caller parser"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "line unit 东京"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the 东京 东京 🙂"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 东京 city 东京"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result to"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "parser every tokens arguments to 天气"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens ünïcödé 东京 call ok"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result the"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", "}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 its 东京"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "天气 line tool"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 its result"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens ünïcödé"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "🙂 🙂 the unit blank line"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"ci"}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\""}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 its should"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 to 天气 weather"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand its every blank"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 the"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius ok arguments"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "should arguments arrives"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank to blank city"}}]}
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather should caller"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the unit to"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call 零 arrives"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the celsius parser city city"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "东京 soon arguments"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather 二 东京 celsius event hand"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its 天气 二"}}]}
+
+data: {"id": "chatcmpl-12", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零 tool 一 零 hand result"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "caller 天气 the 零"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius 零 as 零 result city"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\", \"n\": 46}"}}]}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand soon line"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "二"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 一 soon tokens 东京 the"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "三 as 晴 零 city unit"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream deltas stream tokens parser"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "hand as the blank as"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 arrives"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments arrives stream"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pari"}}]}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the line tokens as event"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as arguments to arrives"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments tool hand 🙂 stream"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call 零"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"c"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cit"}}]}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé 天气"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arrives"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "weather result ünïcödé weather"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every parser deltas tool arguments"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ünïcödé as arguments to 三 city"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens as city 一 blank tokens"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "every 零 as stream 🙂 to"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "its result tool"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event tool parser should arrives"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream blank line the deltas weather"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\""}}]}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the 零 零 三 hand 一"}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "the the"}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "晴 as"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pa"}}]}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "as stream 零 arguments blank"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "tokens ok hand"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event caller"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pa"}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"P"}}]}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "call as arrives should"}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "一 晴 its 晴"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "stream should blank as 东京 celsius"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "to ünïcödé ünïcödé"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \""}}]}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\", \"n\": "}}]}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "event 三 its the"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\""}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"上海\", \"n\": 1"}}]}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "celsius 一 零"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "blank unit tool 三"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result 二 arguments"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Pari"}}]}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零"}}]}
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Paris\""}}]}}]}
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "arguments its soon the soon the"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "result as 二 caller celsius"}}]}
+
+data: {"id": "chatcmpl-13", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "零"}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Tokyo\","}}]}}]}
+
+data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"To"}}]}}]}
+
+data: [DONE]
+
