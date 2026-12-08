@@ -1,0 +1,27 @@
+# github.com/RussellLuo/timingwheel v0.0.0-20220218152713-54845bda3108
+## explicit; go 1.14
+github.com/RussellLuo/timingwheel
+github.com/RussellLuo/timingwheel/delayqueue
+# github.com/bwmarrin/snowflake v0.3.0
+## explicit
+github.com/bwmarrin/snowflake
+# github.com/edsrzf/mmap-go v1.2.0
+## explicit; go 1.17
+github.com/edsrzf/mmap-go
+# github.com/gofrs/flock v0.13.0
+## explicit; go 1.24.0
+github.com/gofrs/flock
+# github.com/pkg/errors v0.9.1
+## explicit
+github.com/pkg/errors
+# github.com/tidwall/btree v1.8.1
+## explicit; go 1.20
+github.com/tidwall/btree
+# github.com/xujiajun/utils v0.0.0-20220904132955-5f7c5b914235
+## explicit; go 1.13
+github.com/xujiajun/utils/filesystem
+github.com/xujiajun/utils/strconv2
+# golang.org/x/sys v0.39.0
+## explicit; go 1.24.0
+golang.org/x/sys/unix
+golang.org/x/sys/windows
