@@ -48,6 +48,12 @@ void yajl_buf_clear(yajl_buf buf);
 /* empty the buffer and hand its storage back to the allocator */
 void yajl_buf_release(yajl_buf buf);
 
+/* empty the buffer and, if its storage has grown well beyond what a
+ * freshly allocated buffer would use, hand the oversized storage back
+ * to the allocator.  Keeps peak-sized allocations from being retained
+ * after a single unusually large value has been processed. */
+void yajl_buf_compact(yajl_buf buf);
+
 /* get a pointer to the beginning of the buffer */
 const unsigned char * yajl_buf_data(yajl_buf buf);
 

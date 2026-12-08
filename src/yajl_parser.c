@@ -251,7 +251,9 @@ yajl_do_parse(yajl_handle hand, const unsigned char * jsonText,
                         _CC_CHK(hand->callbacks->yajl_string(
                                     hand->ctx, yajl_buf_data(hand->decodeBuf),
                                     yajl_buf_len(hand->decodeBuf)));
-                        yajl_buf_release(hand->decodeBuf);
+                        /* keep reasonably sized storage for reuse, but
+                         * don't hold memory from an unusually large value */
+                        yajl_buf_compact(hand->decodeBuf);
                     }
                     break;
                 case yajl_tok_bool:
@@ -326,7 +328,7 @@ yajl_do_parse(yajl_handle hand, const unsigned char * jsonText,
                                 else *offset = 0;
                                 goto around_again;
                             }
-                            yajl_buf_release(hand->decodeBuf);
+                            yajl_buf_compact(hand->decodeBuf);
                             _CC_CHK(hand->callbacks->yajl_double(hand->ctx,
                                                                  d));
                         }
@@ -400,6 +402,7 @@ yajl_do_parse(yajl_handle hand, const unsigned char * jsonText,
                     if (hand->callbacks && hand->callbacks->yajl_map_key) {
                         _CC_CHK(hand->callbacks->yajl_map_key(hand->ctx, buf,
                                                               bufLen));
+                        yajl_buf_compact(hand->decodeBuf);
                     }
                     yajl_bs_set(hand->stateStack, yajl_state_map_sep);
                     goto around_again;
@@ -494,7 +497,11 @@ yajl_do_parse(yajl_handle hand, const unsigned char * jsonText,
         }
     }
 
-    abort();
+    /* every parser state is handled above; reaching here is an internal
+     * inconsistency rather than malformed input.  report an error instead
+     * of terminating the host process. */
+    yajl_bs_set(hand->stateStack, yajl_state_parse_error);
+    hand->parseError = "internal error: unhandled parser state";
     return yajl_status_error;
 }
 

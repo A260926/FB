@@ -128,6 +128,8 @@ yajl_parse(yajl_handle hand, const unsigned char * jsonText,
     }
 
     status = yajl_do_parse(hand, jsonText, jsonTextLen);
+    /* don't retain oversized scratch storage between client calls */
+    yajl_buf_compact(hand->decodeBuf);
     return status;
 }
 
@@ -135,6 +137,8 @@ yajl_parse(yajl_handle hand, const unsigned char * jsonText,
 yajl_status
 yajl_complete_parse(yajl_handle hand)
 {
+    yajl_status status;
+
     /* The lexer is lazy allocated in the first call to parse.  if parse is
      * never called, then no data was provided to parse at all.  This is a
      * "premature EOF" error unless yajl_allow_partial_values is specified.
@@ -147,7 +151,9 @@ yajl_complete_parse(yajl_handle hand)
                                      !(hand->flags & yajl_dont_validate_strings));
     }
 
-    return yajl_do_finish(hand);
+    status = yajl_do_finish(hand);
+    yajl_buf_compact(hand->decodeBuf);
+    return status;
 }
 
 unsigned char *

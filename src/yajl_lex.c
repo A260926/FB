@@ -41,6 +41,7 @@ tokToStr(yajl_tok tok)
         case yajl_tok_right_bracket: return "bracket";
         case yajl_tok_string: return "string";
         case yajl_tok_string_with_escapes: return "string_with_escapes";
+        case yajl_tok_comment: return "comment";
     }
     return "unknown";
 }
@@ -48,21 +49,25 @@ tokToStr(yajl_tok tok)
 
 /* Impact of the stream parsing feature on the lexer:
  *
- * YAJL support stream parsing.  That is, the ability to parse the first
+ * YAJL supports stream parsing.  That is, the ability to parse the first
  * bits of a chunk of JSON before the last bits are available (still on
- * the network or disk).  This makes the lexer more complex.  The
- * responsibility of the lexer is to handle transparently the case where
- * a chunk boundary falls in the middle of a token.  This is
- * accomplished is via a buffer and a character reading abstraction.
+ * the network or disk).  The lexer transparently handles the case where a
+ * chunk boundary falls in the middle of a token.
  *
  * Overview of implementation
  *
- * When we lex to end of input string before end of token is hit, we
- * copy all of the input text composing the token into our lexBuf.
+ * When the end of a chunk is reached before a token is complete, the
+ * bytes that make up the partial token are copied into lexer->buf and
+ * bufInUse is set.  On the next yajl_lex_lex() call the new chunk is
+ * appended to that buffer and the token is lexed out of the buffer, so a
+ * token always sees a contiguous byte stream regardless of how the input
+ * is split.
  *
- * Every time we read a character, we do so through the readChar function.
- * readChar's responsibility is to handle pulling all chars from the buffer
- * before pulling chars from input text
+ * Every character is read through the readChar() helper, which pulls
+ * from the buffer while a token is being accumulated, and directly from
+ * the client's input text otherwise.  A buffer is only ever allocated for
+ * a token that actually spans two chunks; tokens that fit in a chunk are
+ * returned as pointers straight into the client's buffer.
  */
 
 struct yajl_lexer_t {
@@ -73,22 +78,30 @@ struct yajl_lexer_t {
     /* error */
     yajl_lex_error error;
 
-    /* a input buffer to handle the case where a token is spread over
-     * multiple chunks */
+    /* an input buffer holding the bytes of a token that spans chunk
+     * boundaries.  NULL storage while no token is in flight. */
     yajl_buf buf;
 
-    /* in the case where we have data in the lexBuf, bufOff holds
-     * the current offset into the lexBuf. */
+    /* when bufInUse is set, bufOff is the read cursor inside buf.  For
+     * strings it marks the exact point at which lexing resumes; other
+     * tokens are re-lexed from the start of the buffer. */
     size_t bufOff;
 
-    /* are we using the lex buf? */
+    /* buffer-relative start of the token currently being lexed.  leading
+     * whitespace advances this so buffered output never includes it. */
+    size_t bufTokStart;
+
+    /* are we accumulating a token across chunks? */
     unsigned int bufInUse;
 
-    /* when a string is spread over multiple chunks, the part already
-     * sitting in the lex buf has been scanned; scanOff marks how far so
-     * the next chunk does not walk it again. */
-    size_t scanOff;
-    unsigned int resumeString;
+    /* when set, the buffered token is a string.  strings keep their
+     * resume cursor, every other buffered token is re-lexed from the
+     * beginning of the buffer. */
+    unsigned int inString;
+
+    /* sticky per-string flag: set once a string contains an escape,
+     * survives the chunk boundaries that split the string. */
+    unsigned int stringHasEscapes;
 
     /* shall we allow comments? */
     unsigned int allowComments;
@@ -99,12 +112,29 @@ struct yajl_lexer_t {
     yajl_alloc_funcs * alloc;
 };
 
-#define readChar(lxr, txt, off)                      \
-    (((lxr)->bufInUse && yajl_buf_len((lxr)->buf) && lxr->bufOff < yajl_buf_len((lxr)->buf)) ? \
-     (*((const unsigned char *) yajl_buf_data((lxr)->buf) + ((lxr)->bufOff)++)) : \
-     ((txt)[(*(off))++]))
+static inline unsigned char
+readChar(yajl_lexer lxr, const unsigned char * txt, size_t * off)
+{
+    if (lxr->bufInUse && lxr->bufOff < yajl_buf_len(lxr->buf)) {
+        return ((const unsigned char *) yajl_buf_data(lxr->buf))[lxr->bufOff++];
+    }
+    return txt[(*off)++];
+}
 
-#define unreadChar(lxr, off) ((*(off) > 0) ? (*(off))-- : ((lxr)->bufOff--))
+static inline void
+unreadChar(yajl_lexer lxr, size_t * off)
+{
+    if (lxr->bufInUse) lxr->bufOff--;
+    else (*off)--;
+}
+
+/* non-zero when another character can be read from the active source */
+static inline int
+haveChar(yajl_lexer lxr, size_t off, size_t jsonTextLen)
+{
+    if (lxr->bufInUse) return lxr->bufOff < yajl_buf_len(lxr->buf);
+    return off < jsonTextLen;
+}
 
 yajl_lexer
 yajl_lex_alloc(yajl_alloc_funcs * alloc,
@@ -195,7 +225,8 @@ static const char charLookupTable[256] =
  *
  *  NOTE: on error the offset will point to the first char of the
  *  invalid utf8 */
-#define UTF8_CHECK_EOF if (*offset >= jsonTextLen) { return yajl_tok_eof; }
+#define UTF8_CHECK_EOF \
+    if (!haveChar(lexer, *offset, jsonTextLen)) { return yajl_tok_eof; }
 
 static yajl_tok
 yajl_lex_utf8_char(yajl_lexer lexer, const unsigned char * jsonText,
@@ -248,10 +279,10 @@ yajl_lex_utf8_char(yajl_lexer lexer, const unsigned char * jsonText,
  *               points to the offending char
  */
 #define STR_CHECK_EOF \
-if (*offset >= jsonTextLen) { \
-   tok = yajl_tok_eof; \
-   goto finish_string_lex; \
-}
+    if (!haveChar(lexer, *offset, jsonTextLen)) { \
+        tok = yajl_tok_eof; \
+        goto finish_string_lex; \
+    }
 
 /** scan a string for interesting characters that might need further
  *  review.  return the number of chars that are uninteresting and can
@@ -275,32 +306,37 @@ yajl_lex_string(yajl_lexer lexer, const unsigned char * jsonText,
                 size_t jsonTextLen, size_t * offset)
 {
     yajl_tok tok = yajl_tok_error;
-    int hasEscapes = 0;
+    /* markers for the start of the segment currently being processed:
+     * if the chunk ends inside an escape or multibyte utf8 sequence,
+     * rewinding here makes the next chunk reprocess the whole sequence
+     * rather than picking up in the middle of it. */
+    size_t segBufOff = 0;
+    size_t segOffset = 0;
+
+    /* a freshly entered string starts without escapes; a continued
+     * string keeps whatever earlier chunks already established */
+    if (!lexer->bufInUse) lexer->stringHasEscapes = 0;
 
     for (;;) {
         unsigned char curChar;
 
         /* now jump into a faster scanning routine to skip as much
          * of the buffers as possible */
-        {
-            const unsigned char * p;
-            size_t len;
-
-            if ((lexer->bufInUse && yajl_buf_len(lexer->buf) &&
-                 lexer->bufOff < yajl_buf_len(lexer->buf)))
-            {
-                p = ((const unsigned char *) yajl_buf_data(lexer->buf) +
-                     (lexer->bufOff));
-                len = yajl_buf_len(lexer->buf) - lexer->bufOff;
-                lexer->bufOff += yajl_string_scan(p, len, lexer->validateUTF8);
-            }
-            else if (*offset < jsonTextLen)
-            {
-                p = jsonText + *offset;
-                len = jsonTextLen - *offset;
-                *offset += yajl_string_scan(p, len, lexer->validateUTF8);
-            }
+        if (lexer->bufInUse) {
+            const unsigned char * p =
+                ((const unsigned char *) yajl_buf_data(lexer->buf) +
+                 lexer->bufOff);
+            size_t len = yajl_buf_len(lexer->buf) - lexer->bufOff;
+            lexer->bufOff +=
+                yajl_string_scan(p, len, lexer->validateUTF8);
+        } else if (*offset < jsonTextLen) {
+            const unsigned char * p = jsonText + *offset;
+            size_t len = jsonTextLen - *offset;
+            *offset += yajl_string_scan(p, len, lexer->validateUTF8);
         }
+
+        segBufOff = lexer->bufOff;
+        segOffset = *offset;
 
         STR_CHECK_EOF;
 
@@ -313,7 +349,7 @@ yajl_lex_string(yajl_lexer lexer, const unsigned char * jsonText,
         }
         /* backslash escapes a set of control chars, */
         else if (curChar == '\\') {
-            hasEscapes = 1;
+            lexer->stringHasEscapes = 1;
             STR_CHECK_EOF;
 
             /* special case \u */
@@ -362,16 +398,28 @@ yajl_lex_string(yajl_lexer lexer, const unsigned char * jsonText,
         /* accept it, and move on */
     }
   finish_string_lex:
+    /* if the chunk ended in the middle of something, rewind to the start
+     * of the unfinished segment so the next chunk processes it as a whole.
+     * in the buffered case the cursor moves inside the buffer; otherwise
+     * the resume position (an absolute offset in the client's chunk) is
+     * stashed in bufOff, while *offset keeps the furthest consumed
+     * position so the caller can buffer every byte, including the
+     * opening quote and the segment's first byte. */
+    if (tok == yajl_tok_eof) {
+        if (lexer->bufInUse) lexer->bufOff = segBufOff;
+        else lexer->bufOff = segOffset;
+    }
+
     /* tell our buddy, the parser, wether he needs to process this string
      * again */
-    if (hasEscapes && tok == yajl_tok_string) {
+    if (lexer->stringHasEscapes && tok == yajl_tok_string) {
         tok = yajl_tok_string_with_escapes;
     }
 
     return tok;
 }
 
-#define RETURN_IF_EOF if (*offset >= jsonTextLen) return yajl_tok_eof;
+#define RETURN_IF_EOF if (!haveChar(lexer, *offset, jsonTextLen)) return yajl_tok_eof;
 
 static yajl_tok
 yajl_lex_number(yajl_lexer lexer, const unsigned char * jsonText,
@@ -509,24 +557,44 @@ yajl_lex_lex(yajl_lexer lexer, const unsigned char * jsonText,
     yajl_tok tok = yajl_tok_error;
     unsigned char c;
     size_t startOffset = *offset;
-    unsigned int inString = 0;
+    unsigned int inString = lexer->inString;
 
     *outBuf = NULL;
     *outLen = 0;
 
-    /* continue a string that was cut by the end of the previous chunk */
-    if (lexer->bufInUse && lexer->resumeString) {
-        lexer->bufOff = lexer->scanOff;
-        inString = 1;
-        tok = yajl_lex_string(lexer, (const unsigned char *) jsonText,
-                              jsonTextLen, offset);
-        goto lexed;
+    /* storage left over from a previously completed token is only kept
+     * while it is small; if an unusually large token made it grow, hand
+     * the excess back to the allocator before reusing the buffer. */
+    if (!lexer->bufInUse) yajl_buf_compact(lexer->buf);
+
+    if (lexer->bufInUse) {
+        if (lexer->inString) {
+            /* strings resume exactly where they stopped; just append the
+             * new chunk behind the bytes already scanned. */
+            lexer->bufTokStart = 0;
+            if (*offset < jsonTextLen) {
+                yajl_buf_append(lexer->buf, jsonText + *offset,
+                                jsonTextLen - *offset);
+                *offset = jsonTextLen;
+            }
+            tok = yajl_lex_string(lexer, (const unsigned char *) jsonText,
+                                  jsonTextLen, offset);
+            goto lexed;
+        }
+        /* other tokens are short enough to simply re-lex from the start */
+        lexer->bufOff = 0;
+        lexer->bufTokStart = 0;
+        if (*offset < jsonTextLen) {
+            yajl_buf_append(lexer->buf, jsonText + *offset,
+                            jsonTextLen - *offset);
+            *offset = jsonTextLen;
+        }
     }
 
     for (;;) {
         assert(*offset <= jsonTextLen);
 
-        if (*offset >= jsonTextLen) {
+        if (!haveChar(lexer, *offset, jsonTextLen)) {
             tok = yajl_tok_eof;
             goto lexed;
         }
@@ -553,12 +621,13 @@ yajl_lex_lex(yajl_lexer lexer, const unsigned char * jsonText,
                 tok = yajl_tok_colon;
                 goto lexed;
             case '\t': case '\n': case '\v': case '\f': case '\r': case ' ':
-                startOffset++;
+                if (lexer->bufInUse) lexer->bufTokStart = lexer->bufOff;
+                else startOffset++;
                 break;
             case 't': {
                 const char * want = "rue";
                 do {
-                    if (*offset >= jsonTextLen) {
+                    if (!haveChar(lexer, *offset, jsonTextLen)) {
                         tok = yajl_tok_eof;
                         goto lexed;
                     }
@@ -576,7 +645,7 @@ yajl_lex_lex(yajl_lexer lexer, const unsigned char * jsonText,
             case 'f': {
                 const char * want = "alse";
                 do {
-                    if (*offset >= jsonTextLen) {
+                    if (!haveChar(lexer, *offset, jsonTextLen)) {
                         tok = yajl_tok_eof;
                         goto lexed;
                     }
@@ -594,7 +663,7 @@ yajl_lex_lex(yajl_lexer lexer, const unsigned char * jsonText,
             case 'n': {
                 const char * want = "ull";
                 do {
-                    if (*offset >= jsonTextLen) {
+                    if (!haveChar(lexer, *offset, jsonTextLen)) {
                         tok = yajl_tok_eof;
                         goto lexed;
                     }
@@ -644,9 +713,17 @@ yajl_lex_lex(yajl_lexer lexer, const unsigned char * jsonText,
                 if (tok == yajl_tok_comment) {
                     /* "error" is silly, but that's the initial
                      * state of tok.  guilty until proven innocent. */
+                    size_t leftOver = 0;
                     tok = yajl_tok_error;
+                    if (lexer->bufInUse) {
+                        leftOver = yajl_buf_len(lexer->buf) - lexer->bufOff;
+                    }
                     yajl_buf_clear(lexer->buf);
                     lexer->bufInUse = 0;
+                    lexer->bufOff = 0;
+                    lexer->bufTokStart = 0;
+                    lexer->inString = 0;
+                    if (leftOver) *offset = jsonTextLen - leftOver;
                     startOffset = *offset;
                     break;
                 }
@@ -661,22 +738,51 @@ yajl_lex_lex(yajl_lexer lexer, const unsigned char * jsonText,
 
 
   lexed:
-    /* need to append to buffer if the buffer is in use or
-     * if it's an EOF token */
-    if (tok == yajl_tok_eof || lexer->bufInUse) {
-        if (!lexer->bufInUse) yajl_buf_release(lexer->buf);
-        lexer->bufInUse = 1;
-        yajl_buf_append(lexer->buf, jsonText + startOffset, *offset - startOffset);
-        lexer->bufOff = 0;
-        lexer->resumeString = (tok == yajl_tok_eof && inString);
-        lexer->scanOff = yajl_buf_len(lexer->buf);
+    if (tok == yajl_tok_eof) {
+        if (lexer->bufInUse) {
+            /* continuation still incomplete: keep everything.  a string
+             * has already positioned its resume cursor; other tokens
+             * simply remember how far the walk got. */
+            lexer->inString = inString;
+        } else if (*offset > startOffset) {
+            /* a token in this chunk ran out of input: park every byte we
+             * walked (including, for strings, the opening quote and the
+             * first byte of the unfinished segment) in the buffer.
+             * yajl_lex_string stashed its resume position in bufOff;
+             * other tokens resume at the end of the walk. */
+            size_t walkLen = *offset - startOffset;
+            size_t resumeOff = inString ? lexer->bufOff : *offset;
 
-        if (tok != yajl_tok_eof) {
-            *outBuf = yajl_buf_data(lexer->buf);
-            *outLen = yajl_buf_len(lexer->buf);
-            lexer->bufInUse = 0;
+            yajl_buf_append(lexer->buf, jsonText + startOffset, walkLen);
+            lexer->bufInUse = 1;
+            lexer->inString = inString;
+            lexer->bufOff = resumeOff - startOffset;
+            lexer->bufTokStart = 0;
         }
-    } else if (tok != yajl_tok_error) {
+        /* else: nothing started yet (whitespace only chunk); no state to
+         * preserve, the next call simply starts fresh */
+    } else if (tok == yajl_tok_error) {
+        /* the parser never calls again once an error was reported */
+        return tok;
+    } else if (lexer->bufInUse) {
+        size_t leftOver = yajl_buf_len(lexer->buf) - lexer->bufOff;
+
+        /* hand back any input trapped in the buffer beyond the completed
+         * token so it gets lexed from the client's buffer next time */
+        if (leftOver) *offset = jsonTextLen - leftOver;
+        else *offset = jsonTextLen;
+        /* the token spans bufTokStart..bufOff; leading whitespace that
+         * advanced bufTokStart must not be part of the output */
+        *outBuf = yajl_buf_data(lexer->buf) + lexer->bufTokStart;
+        *outLen = lexer->bufOff - lexer->bufTokStart;
+        /* do not clear the buffer here: outBuf aliases its storage and
+         * the parser still has to read the token.  the next lex call
+         * compacts (or reuses) the buffer before anything is appended. */
+        lexer->bufInUse = 0;
+        lexer->bufOff = 0;
+        lexer->bufTokStart = 0;
+        lexer->inString = 0;
+    } else {
         *outBuf = jsonText + startOffset;
         *outLen = *offset - startOffset;
     }
@@ -768,14 +874,18 @@ yajl_tok yajl_lex_peek(yajl_lexer lexer, const unsigned char * jsonText,
     size_t outLen;
     size_t bufLen = yajl_buf_len(lexer->buf);
     size_t bufOff = lexer->bufOff;
+    size_t bufTokStart = lexer->bufTokStart;
     unsigned int bufInUse = lexer->bufInUse;
+    unsigned int inString = lexer->inString;
     yajl_tok tok;
 
     tok = yajl_lex_lex(lexer, jsonText, jsonTextLen, &offset,
                        &outBuf, &outLen);
 
     lexer->bufOff = bufOff;
+    lexer->bufTokStart = bufTokStart;
     lexer->bufInUse = bufInUse;
+    lexer->inString = inString;
     yajl_buf_truncate(lexer->buf, bufLen);
 
     return tok;

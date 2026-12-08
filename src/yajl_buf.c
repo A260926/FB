@@ -88,6 +88,21 @@ void yajl_buf_release(yajl_buf buf)
     buf->used = 0;
 }
 
+void yajl_buf_compact(yajl_buf buf)
+{
+    assert(buf != NULL);
+    buf->used = 0;
+    if (buf->data) buf->data[buf->used] = 0;
+
+    /* only reclaim storage that is far larger than the initial size;
+     * ordinary working-set storage is kept so it can be reused. */
+    if (buf->data && buf->len > YAJL_BUF_INIT_SIZE * 2) {
+        if (buf->data) YA_FREE(buf->alloc, buf->data);
+        buf->data = NULL;
+        buf->len = 0;
+    }
+}
+
 void yajl_buf_clear(yajl_buf buf)
 {
     buf->used = 0;
