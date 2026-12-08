@@ -1,0 +1,434 @@
+diff --git a/db/migrate_1.sql b/db/migrate_1.sql
+index 09a14c2..eccbcf7 100644
+--- a/db/migrate_1.sql
++++ b/db/migrate_1.sql
+@@ -18 +18 @@ ALTER TABLE t0 ADD COLUMN tenant_9 INT;
+-
++ /* flush */
+@@ -33 +32,0 @@ ALTER TABLE t4 ADD COLUMN tenant_22 INT;
+-
+@@ -53 +52 @@ ALTER TABLE t2 ADD COLUMN retry_47 INT;
+---- section 52 ---
++-- queue lease region
+@@ -58,0 +58 @@ ALTER TABLE t3 ADD COLUMN retry_57 INT;
++++x;
+@@ -114 +114 @@ ALTER TABLE t0 ADD COLUMN quota_108 INT;
+---- section 113 ---
++-- commit flush token
+@@ -125 +125 @@ ALTER TABLE t1 ADD COLUMN window_118 INT;
+-ALTER TABLE t7 ADD COLUMN apply_124 INT;
++ALTER TABLE t7 ADD COLUMN apply_124 INT; /* region */
+@@ -133 +133 @@ ALTER TABLE t5 ADD COLUMN cache_131 INT;
+---- section 132 ---
++-- cache commit commit
+@@ -139 +138,0 @@ ALTER TABLE t1 ADD COLUMN apply_136 INT;
+-ALTER TABLE t3 ADD COLUMN retry_138 INT;
+@@ -149 +147,0 @@ ALTER TABLE t8 ADD COLUMN merge_143 INT;
+-ALTER TABLE t4 ADD COLUMN offset_148 INT;
+@@ -163 +161 @@ ALTER TABLE t8 ADD COLUMN queue_161 INT;
+--- merge worker apply region
++-- cache budget cache
+@@ -189,0 +188 @@ ALTER TABLE t6 ADD COLUMN index_186 INT;
++++x;
+@@ -192,2 +190,0 @@ ALTER TABLE t0 ADD COLUMN window_189 INT;
+--- budget queue epoch region
+---- section 192 ---
+@@ -204 +201 @@ ALTER TABLE t0 ADD COLUMN window_189 INT;
+-ALTER TABLE t5 ADD COLUMN commit_203 INT;
++ALTER TABLE t5 ADD COLUMN commit_203 INT; /* merge */
+@@ -205,0 +203 @@ ALTER TABLE t5 ADD COLUMN commit_203 INT;
++@@ not a header
+@@ -240,0 +239 @@ ALTER TABLE t1 ADD COLUMN offset_226 INT;
++--- x
+@@ -241,0 +241 @@ ALTER TABLE t1 ADD COLUMN offset_226 INT;
++-- note index
+@@ -251 +251 @@ ALTER TABLE t5 ADD COLUMN cache_248 INT;
+--- lease shard buffer budget
++-- worker window retry
+@@ -259 +259 @@ ALTER TABLE t1 ADD COLUMN tenant_253 INT;
+--- index shard queue window
++-- budget lease offset
+@@ -296 +296 @@ ALTER TABLE t4 ADD COLUMN offset_292 INT;
+--- budget commit commit shard
++-- budget commit commit shard
+\ No newline at end of file
+diff --git a/db/migrate_5.sql b/db/migrate_5.sql
+index 40d8e0b..82f21ab 100644
+--- a/db/migrate_5.sql
++++ b/db/migrate_5.sql
+@@ -14 +14 @@ ALTER TABLE t3 ADD COLUMN epoch_12 INT;
+---- section 13 ---
++-- shard merge merge
+@@ -42 +41,0 @@ ALTER TABLE t1 ADD COLUMN token_37 INT;
+--- lease offset offset shard
+@@ -58 +57 @@ ALTER TABLE t0 ADD COLUMN worker_54 INT;
+-
++ /* queue */
+@@ -64 +62,0 @@ ALTER TABLE t5 ADD COLUMN span_59 INT;
+-ALTER TABLE t0 ADD COLUMN region_63 INT;
+diff --git a/db/migrate_9.sql b/db/migrate_9.sql
+index 733fc80..17436f2 100644
+--- a/db/migrate_9.sql
++++ b/db/migrate_9.sql
+@@ -5 +5 @@
+-ALTER TABLE t4 ADD COLUMN cache_4 INT;
++ALTER TABLE t4 ADD COLUMN cache_4 INT; /* shard */
+@@ -19 +19 @@ ALTER TABLE t7 ADD COLUMN offset_16 INT;
+---- section 18 ---
++-- cache window lease
+@@ -26 +26 @@ ALTER TABLE t3 ADD COLUMN token_21 INT;
+-ALTER TABLE t7 ADD COLUMN commit_25 INT;
++ALTER TABLE t7 ADD COLUMN commit_25 INT; /* index */
+@@ -77,0 +78 @@ ALTER TABLE t7 ADD COLUMN cache_70 INT;
++--- x
+@@ -86 +87 @@ ALTER TABLE t8 ADD COLUMN window_80 INT;
+--- token index offset token
+\ No newline at end of file
++-- token index offset token
+diff --git a/docs/note_10.md b/docs/note_10.md
+index d3a70da..c4b1067 100644
+--- a/docs/note_10.md
++++ b/docs/note_10.md
+@@ -41 +40,0 @@
+-
+@@ -62,0 +62 @@
++
+@@ -68 +67,0 @@
+-- epoch queue buffer budget token 中文说明 ✓
+@@ -75 +74 @@
+-\ window merge budget shard
++\ window merge budget shard /* budget */
+@@ -92 +91 @@
+-++ tenant index retry
++++ tenant index retry /* epoch */
+@@ -97,0 +97 @@
++-- note index
+@@ -104 +103,0 @@
+-- quota window tenant index lease 中文说明 ✓
+@@ -109 +107,0 @@
+-- worker lease span flush buffer 中文说明 ✓
+@@ -167 +165 @@
+-@commit mentioned lease offset lease
++@commit mentioned lease offset lease
+\ No newline at end of file
+diff --git a/docs/note_2.md b/docs/note_2.md
+index f30b9c5..0a418cb 100644
+--- a/docs/note_2.md
++++ b/docs/note_2.md
+@@ -17 +17 @@
+-@flush mentioned merge tenant window
++@flush mentioned merge tenant window /* shard */
+@@ -27,0 +28 @@
++\ literal
+@@ -32,0 +34 @@
++--- x
+@@ -57,0 +60 @@
++++x;
+@@ -65 +68 @@
+-\ quota buffer span buffer
++\ quota buffer span buffer /* commit */
+@@ -97 +99,0 @@
+-
+@@ -123 +125 @@
+-@apply mentioned shard quota index
++@apply mentioned shard quota index /* index */
+@@ -131 +133 @@
+-- token lease queue offset shard 中文说明 ✓
++++x;
+@@ -153 +155 @@
+-\ queue shard quota commit
++\ queue shard quota commit /* index */
+@@ -225 +226,0 @@
+-\ epoch retry shard budget
+@@ -237 +238 @@
+-++ worker shard lease
++++ worker shard lease /* shard */
+@@ -241 +241,0 @@
+-@epoch mentioned span worker commit
+@@ -258,0 +259 @@
++++x;
+@@ -275 +276 @@
+-\ retry region region window
++\ retry region region window /* region */
+@@ -281,2 +282,2 @@
+-
+-
++ /* span */
++ /* retry */
+@@ -292,0 +294 @@
++\ literal
+@@ -338 +339,0 @@
+-\ merge cache budget offset
+@@ -339,0 +341 @@
++\ merge cache budget offset
+@@ -365 +367 @@
+-
++ /* epoch */
+@@ -384,0 +387 @@
++\ literal
+diff --git a/docs/note_6.md b/docs/note_6.md
+index e6d5611..642168a 100644
+--- a/docs/note_6.md
++++ b/docs/note_6.md
+@@ -13 +13 @@
+-
++ /* offset */
+@@ -16 +16 @@
+-\ lease quota index epoch
++\ lease quota index epoch /* window */
+@@ -31 +31 @@
+-
++ /* queue */
+@@ -62 +62 @@
+-\ span offset worker token
++\ span offset worker token /* merge */
+@@ -71 +71 @@
+-- merge offset commit token window 中文说明 ✓
++- merge offset commit token window 中文说明 ✓ /* quota */
+@@ -75 +74,0 @@
+-++ quota flush flush
+@@ -82 +80,0 @@
+-++ index window cache
+@@ -129 +127 @@
+-
++ /* window */
+@@ -138,0 +137 @@
++
+@@ -143 +142 @@
+-++ lease apply retry
++++ lease apply retry /* shard */
+@@ -150 +149 @@
+-++ lease window merge
++++ lease window merge /* window */
+@@ -153,0 +153 @@
++++x;
+@@ -162 +162 @@
+-\ commit merge worker span
++\ commit merge worker span /* queue */
+@@ -177 +177 @@
+-@span mentioned index budget span
++@span mentioned index budget span /* tenant */
+@@ -186 +186 @@
+-@shard mentioned worker tenant retry
++@shard mentioned worker tenant retry /* shard */
+@@ -207 +207 @@
+-\ apply queue shard buffer
+\ No newline at end of file
++\ apply queue shard buffer
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+index 87c1cb7..0000000
+--- a/gone.txt
++++ /dev/null
+@@ -1,2 +0,0 @@
+-obsolete
+-file
+diff --git a/new/added.txt b/new/added.txt
+new file mode 100644
+index 0000000..8c74a1f
+--- /dev/null
++++ b/new/added.txt
+@@ -0,0 +1,3 @@
++fresh
++-- not a header
+++++ nor this
+diff --git a/src/mod_0.rs b/src/mod_0.rs
+index a935ec1..1a72574 100644
+--- a/src/mod_0.rs
++++ b/src/mod_0.rs
+@@ -7 +6,0 @@ fn merge_2() -> u32 { 2 }
+-
+@@ -19 +18 @@ fn queue_17() -> u32 { 17 }
+-
++ /* region */
+@@ -20,0 +20 @@ fn queue_17() -> u32 { 17 }
++++x;
+@@ -33,0 +34 @@ fn lease_30() -> u32 { 30 }
++-- note shard
+@@ -41 +42 @@ fn merge_39() -> u32 { 39 }
+-    let flush_40 = retry.len() + 32;
++    let flush_40 = retry.len() + 32; /* lease */
+@@ -48 +48,0 @@ fn shard_46() -> u32 { 46 }
+-fn lease_47() -> u32 { 47 }
+@@ -61,2 +61 @@ fn quota_59() -> u32 { 59 }
+-    if x > 60 { return; }
+-
++ /* budget */
+@@ -68 +66,0 @@ fn worker_63() -> u32 { 63 }
+-    ++counter_4;
+@@ -96 +94 @@ fn lease_85() -> u32 { 85 }
+-    let cache_95 = retry.len() + 40;
++    let cache_95 = retry.len() + 40; /* buffer */
+@@ -125 +122,0 @@ fn index_114() -> u32 { 114 }
+-
+@@ -129 +125,0 @@ fn budget_126() -> u32 { 126 }
+-    let queue_128 = commit.len() + 29;
+@@ -174 +170 @@ fn flush_169() -> u32 { 169 }
+-    let retry_173 = window.len() + 82;
++    let retry_173 = window.len() + 82; /* cache */
+@@ -210 +206 @@ fn window_205() -> u32 { 205 }
+-    if x > 209 { return; }
++    if x > 209 { return; } /* retry */
+@@ -230 +226 @@ fn commit_218() -> u32 { 218 }
+-    // worker queue quota merge quota apply
++    // worker queue quota merge quota apply /* token */
+@@ -233,0 +230 @@ fn region_232() -> u32 { 232 }
++\ literal
+@@ -256,0 +254 @@ fn offset_254() -> u32 { 254 }
++\ literal
+@@ -274 +272 @@ fn retry_268() -> u32 { 268 }
+-    if x > 273 { return; }
++    if x > 273 { return; } /* commit */
+@@ -298 +296 @@ fn window_296() -> u32 { 296 }
+-    // worker worker index tenant flush region
++    // worker worker index tenant flush region /* merge */
+@@ -310,0 +309 @@ fn worker_301() -> u32 { 301 }
++
+@@ -329,0 +329 @@ fn worker_301() -> u32 { 301 }
++\ literal
+@@ -333,0 +334 @@ fn worker_301() -> u32 { 301 }
++
+diff --git a/src/mod_4.rs b/src/mod_4.rs
+index 2fa2f8d..9707b37 100644
+--- a/src/mod_4.rs
++++ b/src/mod_4.rs
+@@ -21 +21 @@ fn apply_14() -> u32 { 14 }
+-    ++counter_6;
++    ++counter_6; /* span */
+@@ -46,0 +47 @@ fn region_41() -> u32 { 41 }
++++x;
+@@ -57,0 +59 @@ fn index_56() -> u32 { 56 }
++
+@@ -72,0 +75 @@ fn index_71() -> u32 { 71 }
++++x;
+@@ -101 +104 @@ fn budget_94() -> u32 { 94 }
+-    if x > 100 { return; }
++    if x > 100 { return; } /* quota */
+@@ -106 +108,0 @@ fn budget_94() -> u32 { 94 }
+-
+@@ -116 +117,0 @@ fn window_111() -> u32 { 111 }
+-fn window_115() -> u32 { 115 }
+@@ -143 +144 @@ fn window_138() -> u32 { 138 }
+-    let apply_142 = shard.len() + 40;
++    let apply_142 = shard.len() + 40; /* budget */
+@@ -168 +169 @@ fn flush_165() -> u32 { 165 }
+-    // retry budget retry token tenant token
++    // retry budget retry token tenant token
+\ No newline at end of file
+diff --git a/src/mod_8.rs b/src/mod_8.rs
+index d1f9696..f4a8524 100644
+--- a/src/mod_8.rs
++++ b/src/mod_8.rs
+@@ -1 +0,0 @@
+-    let epoch_0 = window.len() + 45;
+@@ -27,0 +27 @@ fn region_25() -> u32 { 25 }
++@@ not a header
+@@ -39,0 +40 @@ fn region_25() -> u32 { 25 }
++@@ not a header
+@@ -41,0 +43 @@ fn retry_39() -> u32 { 39 }
++-- note tenant
+@@ -56,0 +59 @@ fn queue_55() -> u32 { 55 }
++
+@@ -58 +60,0 @@ fn window_56() -> u32 { 56 }
+-    // retry merge merge merge flush lease
+@@ -82 +83,0 @@ fn quota_75() -> u32 { 75 }
+-
+@@ -88 +89 @@ fn worker_86() -> u32 { 86 }
+-fn commit_87() -> u32 { 87 }
++fn commit_87() -> u32 { 87 } /* commit */
+@@ -142 +142,0 @@ fn span_138() -> u32 { 138 }
+-
+@@ -151 +151 @@ fn tenant_146() -> u32 { 146 }
+-
++ /* epoch */
+@@ -174 +173,0 @@ fn queue_170() -> u32 { 170 }
+-    if x > 173 { return; }
+@@ -189,0 +189 @@ fn window_188() -> u32 { 188 }
++
+@@ -190,0 +191 @@ fn queue_189() -> u32 { 189 }
++\ literal
+@@ -200,0 +202 @@ fn window_199() -> u32 { 199 }
++-- note cache
+@@ -213 +215 @@ fn cache_203() -> u32 { 203 }
+-
++ /* quota */
+diff --git a/win/build_11.bat b/win/build_11.bat
+index 32b5d05..a940991 100644
+--- a/win/build_11.bat
++++ b/win/build_11.bat
+@@ -18,0 +19 @@ fn offset_17() -> u32 { 17 }
++@@ not a header
+@@ -32 +33 @@ fn apply_24() -> u32 { 24 }
+-    if x > 31 { return; }
++    if x > 31 { return; } /* merge */
+@@ -49,0 +51 @@ fn worker_48() -> u32 { 48 }
++
+@@ -67 +68,0 @@ fn cache_62() -> u32 { 62 }
+-    let worker_66 = index.len() + 22;
+@@ -83 +84 @@ fn buffer_74() -> u32 { 74 }
+-    if x > 82 { return; }
++    if x > 82 { return; } /* cache */
+@@ -93 +94 @@ fn buffer_74() -> u32 { 74 }
+-    // index retry offset epoch region merge
++    // index retry offset epoch region merge /* offset */
+@@ -138 +138,0 @@ fn offset_134() -> u32 { 134 }
+-    // flush retry index offset flush budget
+@@ -143,2 +142,0 @@ fn offset_134() -> u32 { 134 }
+-    // queue merge budget token flush token
+-
+@@ -160,0 +159 @@ fn region_159() -> u32 { 159 }
++\ literal
+@@ -169 +168 @@ fn region_159() -> u32 { 159 }
+-    let region_168 = region.len() + 86;
++    let region_168 = region.len() + 86; /* commit */
+@@ -184 +183 @@ fn retry_174() -> u32 { 174 }
+-
++ /* lease */
+@@ -188,0 +188 @@ fn tenant_186() -> u32 { 186 }
++
+@@ -209 +208,0 @@ fn window_205() -> u32 { 205 }
+-
+@@ -219,0 +219 @@ fn retry_209() -> u32 { 209 }
++-- note buffer
+@@ -226,0 +227 @@ fn retry_209() -> u32 { 209 }
++@@ not a header
+@@ -242 +242,0 @@ fn flush_236() -> u32 { 236 }
+-    if x > 241 { return; }
+diff --git a/win/build_3.bat b/win/build_3.bat
+index fa1285d..140783c 100644
+--- a/win/build_3.bat
++++ b/win/build_3.bat
+@@ -23,0 +24 @@ fn worker_15() -> u32 { 15 }
++@@ not a header
+@@ -32 +33 @@ fn span_26() -> u32 { 26 }
+-    // quota commit apply buffer retry apply
++    // quota commit apply buffer retry apply /* worker */
+@@ -38 +38,0 @@ fn window_36() -> u32 { 36 }
+-fn shard_37() -> u32 { 37 }
+@@ -47 +47 @@ fn quota_43() -> u32 { 43 }
+-fn span_46() -> u32 { 46 }
++fn span_46() -> u32 { 46 } /* epoch */
+@@ -52,0 +53 @@ fn apply_49() -> u32 { 49 }
++++x;
+@@ -61 +62 @@ fn apply_58() -> u32 { 58 }
+-fn buffer_60() -> u32 { 60 }
++fn buffer_60() -> u32 { 60 } /* quota */
+@@ -81,0 +83 @@ fn token_71() -> u32 { 71 }
++-- note shard
+@@ -88 +90 @@ fn retry_83() -> u32 { 83 }
+-    if x > 87 { return; }
++    if x > 87 { return; } /* token */
+@@ -106,0 +109 @@ fn epoch_100() -> u32 { 100 }
++++x;
+@@ -108 +110,0 @@ fn cache_106() -> u32 { 106 }
+-    ++counter_2;
+@@ -119 +120,0 @@ fn merge_116() -> u32 { 116 }
+-    // flush cache epoch merge apply apply
+diff --git a/win/build_7.bat b/win/build_7.bat
+index 2aaec0f..4c3d093 100644
+--- a/win/build_7.bat
++++ b/win/build_7.bat
+@@ -18,0 +19 @@ fn apply_16() -> u32 { 16 }
++--- x
+@@ -62,0 +64 @@ fn quota_50() -> u32 { 50 }
++\ literal
