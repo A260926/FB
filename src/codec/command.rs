@@ -96,7 +96,12 @@ impl TryFrom<Bytes> for ZmqCommand {
                 return Err(CodecError::Decode("Property value exceeds frame length"));
             }
 
-            let prop_value = buf.split_to(prop_val_len);
+            // Copy the value into its own right-sized allocation rather than
+            // sharing the whole command frame. A retained Identity (the only
+            // READY property the sockets keep) then costs its own bytes instead
+            // of pinning every other property that shared the same frame.
+            let prop_value = Bytes::copy_from_slice(&buf[..prop_val_len]);
+            buf.advance(prop_val_len);
             properties.insert(property, prop_value);
         }
         Ok(Self {

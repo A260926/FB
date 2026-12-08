@@ -24,6 +24,23 @@ enum DecoderState {
     Frame(Frame),
 }
 
+/// Outcome of one [`ZmqCodec::decode_progress`] call.
+#[derive(Debug)]
+pub(crate) enum DecodeProgress {
+    /// A complete greeting, command, or message was parsed.
+    Item(Message),
+    /// `needed` more bytes are required before another item can complete.
+    NeedMore { needed: usize },
+}
+
+/// Incremental ZMTP decoder.
+///
+/// The codec only parses bytes that are already present in the caller's
+/// buffer: it never reserves, grows, or allocates storage for an announced
+/// frame. A frame length read off the wire therefore only sets parse state and
+/// cannot trigger a multi-gigabyte allocation; there is deliberately no
+/// message-size limit. Frames too large for one read chunk are accumulated by
+/// the framed reader and handed back through [`ZmqCodec::complete_frame`].
 #[derive(Debug)]
 pub struct ZmqCodec {
     state: DecoderState,
@@ -32,7 +49,10 @@ pub struct ZmqCodec {
     // This allows to encapsulate its processing inside codec and not expose
     // internal details to higher levels
     buffered_message: Option<ZmqMessage>,
-    max_read_chunk_size: usize,
+    // A frame at least this large may share the scratch allocation when it is
+    // already fully present; smaller frames are copied into a right-sized
+    // allocation so a retained frame cannot pin a much larger scratch buffer.
+    compact_limit: usize,
 }
 
 impl ZmqCodec {
@@ -45,13 +65,27 @@ impl ZmqCodec {
             state: DecoderState::Greeting,
             waiting_for: 64, // len of the greeting frame
             buffered_message: None,
-            max_read_chunk_size: options.read_buffer_max_size,
+            compact_limit: options.read_buffer_max_size,
         }
     }
 
     /// Returns the minimum additional bytes needed before decode can progress.
+    /// The framed reader caps its own read chunk, so a hostile frame length
+    /// cannot inflate a read request through this value.
     pub(crate) fn bytes_needed(&self, buffered_len: usize) -> usize {
         self.waiting_for.saturating_sub(buffered_len)
+    }
+
+    /// True while the codec is positioned at the start of a frame body, i.e.
+    /// the next bytes consumed belong to the frame whose length was parsed.
+    pub(crate) fn is_frame_body(&self) -> bool {
+        matches!(self.state, DecoderState::Frame(_))
+    }
+
+    /// Length of the frame body currently being collected.
+    pub(crate) fn frame_len(&self) -> usize {
+        debug_assert!(self.is_frame_body());
+        self.waiting_for
     }
 }
 
@@ -61,18 +95,24 @@ impl Default for ZmqCodec {
     }
 }
 
-impl Decoder for ZmqCodec {
-    type Error = CodecError;
-    type Item = Message;
-
-    fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
+impl ZmqCodec {
+    /// Parses as many complete protocol steps and in-buffer frames as `src`
+    /// holds. On [`DecodeProgress::NeedMore`], `src` is left positioned at the
+    /// start of the next parse step. A frame body that does not fully fit is
+    /// left untouched in `src` for the reader to stream in bounded chunks.
+    pub(crate) fn decode_progress(
+        &mut self,
+        src: &mut BytesMut,
+    ) -> Result<DecodeProgress, CodecError> {
         // A single read can contain thousands of frames; keep stack use independent of that count.
         loop {
             if src.len() < self.waiting_for {
-                // Make room for the rest of this item plus one read chunk so the
-                // next read does not have to grow the buffer again.
-                src.reserve(self.waiting_for + self.max_read_chunk_size - src.len());
-                return Ok(None);
+                // Never reserve for the bytes we are waiting on. The reader
+                // decides the read size; an announced frame length therefore
+                // cannot trigger an allocation here.
+                return Ok(DecodeProgress::NeedMore {
+                    needed: self.waiting_for - src.len(),
+                });
             }
             match self.state {
                 DecoderState::Greeting => {
@@ -81,9 +121,9 @@ impl Decoder for ZmqCodec {
                     }
                     self.state = DecoderState::FrameHeader;
                     self.waiting_for = 1;
-                    return Ok(Some(Message::Greeting(ZmqGreeting::try_from(
-                        src.split_to(64).freeze(),
-                    )?)));
+                    return Ok(DecodeProgress::Item(Message::Greeting(
+                        ZmqGreeting::try_from(src.split_to(64).freeze())?,
+                    )));
                 }
                 DecoderState::FrameHeader => {
                     let flags = src.get_u8();
@@ -97,18 +137,15 @@ impl Decoder for ZmqCodec {
                     self.waiting_for = if frame.long { 8 } else { 1 };
                 }
                 DecoderState::FrameLen(frame) => {
+                    // Parse the announced length but never act on its size:
+                    // no reserve, no capacity check, no allocation. Frames of
+                    // any addressable length are accepted; a peer that
+                    // disconnects midway leaves the buffered kilobytes, not a
+                    // reservation for the announced length.
                     let frame_len = if frame.long {
-                        let len = usize::try_from(src.get_u64()).map_err(|_error| {
-                            CodecError::Decode("Frame length exceeds read buffer capacity")
-                        })?;
-                        // The reader may prepare a full read chunk at the frame tail.
-                        // Reject unrepresentable lengths here, before reserve or resize.
-                        len.checked_add(self.max_read_chunk_size)
-                            .filter(|&capacity| isize::try_from(capacity).is_ok())
-                            .ok_or(CodecError::Decode(
-                                "Frame length exceeds read buffer capacity",
-                            ))?;
-                        len
+                        usize::try_from(src.get_u64()).map_err(|_error| {
+                            CodecError::Decode("Frame length exceeds addressable memory")
+                        })?
                     } else {
                         usize::from(src.get_u8())
                     };
@@ -116,29 +153,86 @@ impl Decoder for ZmqCodec {
                     self.waiting_for = frame_len;
                 }
                 DecoderState::Frame(frame) => {
-                    let data = src.split_to(self.waiting_for);
+                    let len = self.waiting_for;
+                    // Sharing the scratch allocation is only worthwhile when
+                    // the frame occupies a good share of it. A small frame is
+                    // copied out so retaining it cannot keep scratch storage,
+                    // sized for a burst, alive for the connection's lifetime.
+                    let data = if len >= self.compact_limit {
+                        src.split_to(len).freeze()
+                    } else {
+                        let data = Bytes::copy_from_slice(&src[..len]);
+                        src.advance(len);
+                        data
+                    };
                     self.state = DecoderState::FrameHeader;
                     self.waiting_for = 1;
-                    if frame.command {
-                        return Ok(Some(Message::Command(ZmqCommand::try_from(data.freeze())?)));
+                    if let Some(item) = self.finish_frame(frame, data)? {
+                        return Ok(DecodeProgress::Item(item));
                     }
-
-                    // process incoming message frame
-                    match &mut self.buffered_message {
-                        Some(v) => v.push_back(data.freeze()),
-                        None => self.buffered_message = Some(ZmqMessage::from(data.freeze())),
-                    }
-
-                    if !frame.more {
-                        // Quoth the Raven “Nevermore.”
-                        return Ok(Some(Message::Message(
-                            self.buffered_message
-                                .take()
-                                .expect("Corrupted decoder state"),
-                        )));
-                    }
+                    // A `more` part: state is back at FrameHeader, so loop.
                 }
             }
+        }
+    }
+
+    /// Completes a frame whose body the reader streamed into its own
+    /// right-sized allocation. Returns `None` for a `more` part, in which case
+    /// the codec is already positioned for the next frame.
+    pub(crate) fn complete_frame(
+        &mut self,
+        data: Bytes,
+    ) -> Result<Option<Message>, CodecError> {
+        let frame = match self.state {
+            DecoderState::Frame(frame) => frame,
+            _ => panic!("complete_frame called outside of a frame body"),
+        };
+        debug_assert_eq!(data.len(), self.waiting_for);
+        self.state = DecoderState::FrameHeader;
+        self.waiting_for = 1;
+        self.finish_frame(frame, data)
+    }
+
+    fn finish_frame(
+        &mut self,
+        frame: Frame,
+        data: Bytes,
+    ) -> Result<Option<Message>, CodecError> {
+        if frame.command {
+            return Ok(Some(Message::Command(ZmqCommand::try_from(data)?)));
+        }
+
+        // process incoming message frame
+        match &mut self.buffered_message {
+            Some(v) => v.push_back(data),
+            None => self.buffered_message = Some(ZmqMessage::from(data)),
+        }
+
+        if frame.more {
+            Ok(None)
+        } else {
+            // Quoth the Raven “Nevermore.”
+            Ok(Some(Message::Message(
+                self.buffered_message
+                    .take()
+                    .expect("Corrupted decoder state"),
+            )))
+        }
+    }
+}
+
+impl Decoder for ZmqCodec {
+    type Error = CodecError;
+    type Item = Message;
+
+    fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
+        // Adapter for asynchronous_codec::FramedRead (used by benchmarks).
+        // The production framed reader drives `decode_progress` directly so it
+        // can cap its own read sizes; this adapter never reserves storage and
+        // simply asks for another poll when more bytes are needed.
+        match self.decode_progress(src)? {
+            DecodeProgress::Item(item) => Ok(Some(item)),
+            DecodeProgress::NeedMore { .. } => Ok(None),
         }
     }
 }

@@ -178,10 +178,12 @@ ZMQRS_BENCH_TRANSPORTS=tcp cargo bench --bench compare_libzmq -- --test
 
 Receive-buffer recovery is always enabled. By default the reader starts at
 128 bytes, doubles full reads up to 64 KiB, and waits for two consecutive
-qualifying short positive reads before shrinking. Frames larger than twice
-the configured maximum reserve a full maximum chunk of headroom, including
-space for the read after a retained frame is split. Single large messages may
-retain more capacity. These settings are not message-size or total-memory limits.
+qualifying short positive reads before shrinking. Every transport read is
+capped at the current chunk, so a frame length announced on the wire never
+enlarges a read or reserves memory ahead of the bytes that actually arrive.
+Frames larger than a chunk are streamed into their own right-sized allocation
+and retained without a second copy. These settings are not message-size or
+total-memory limits.
 
 Tune the initial size, maximum size, and short-read confirmation count before
 constructing a socket:
@@ -234,18 +236,18 @@ cargo bench --bench throughput
 cargo bench --bench compare_libzmq
 ```
 
-The decoder rejects wire frame lengths that cannot fit the reader's configured
-frame-plus-chunk capacity before reserving memory. This converts an existing
-capacity panic into a decode error; it does not make allocation failure recoverable.
-
+The decoder never reserves storage for a frame length read off the wire: an
+announced length only sets parse state, and the body is filled in reads capped
+at the configured chunk. There is no message-size limit; a peer that advertises
+a huge frame and disconnects after a few kilobytes leaves only those kilobytes.
+The only length-related decode error is a width the platform cannot address
+(frames larger than `usize::MAX` on a 32-bit target).
 
 The retained and steady groups also include `frame_65535_boundaries`,
 `frame_65536_boundaries`, `frame_65537_boundaries`, `frame_131071_boundaries`,
 `frame_131072_boundaries`, and `frame_131073_boundaries`. Each cycle contains 64
 single-frame messages, with reads stopping at each message boundary and up to
-64 messages retained. These cases cover both sides of the reader chunk and
-headroom cutoffs. Sharing a spare chunk with a retained preceding frame can
-force `BytesMut::reserve` to allocate and copy an almost-complete next frame;
-realloc counters alone do not observe that copy. The headroom cutoff therefore
-excludes frames of at most two chunks; it is a measured policy, not a claim of a
-universally optimal allocation boundary.
+64 messages retained. These cases cover the boundary at the configured maximum
+chunk (64 KiB by default) between a frame that fits in the scratch buffer and a
+frame that is streamed into its own right-sized allocation, including frames on
+both sides of that boundary.

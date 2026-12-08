@@ -372,23 +372,24 @@ impl Default for SocketOptions {
 
 impl SocketOptions {
     /// Tunes adaptive receive-buffer sizing for all peers, including accepted
-    /// and reconnected peers. Defaults to 128-byte initial reads, a 64 KiB maximum,
-    /// and two consecutive short positive reads before shrinking.
+    /// and reconnected peers. Defaults to 128-byte initial reads, a 64 KiB maximum
+    /// read chunk, and two consecutive short positive reads before shrinking.
     ///
     /// Full reads double the chunk up to `max_size`. Reads below half the current
     /// chunk count toward `short_reads`; a larger positive read resets the count.
     /// Recovery leaves twice the next power of two above the observed read size,
     /// with a floor of twice `initial_size`, capped at the current chunk size.
-    /// Frames larger than twice `max_size` reserve one maximum chunk of headroom
-    /// to avoid growing shared storage at the frame boundary. This reduces allocation and
-    /// initialization traffic for bursty inputs, but can increase the capacity
-    /// retained by a single large message. It is not a message-size or memory limit.
+    /// Every transport read is capped at the current chunk, so a frame length
+    /// announced on the wire never enlarges a read or reserves memory ahead of
+    /// the bytes that actually arrive. Frames larger than a chunk are streamed
+    /// into their own right-sized allocation and retained without a second copy.
+    /// These settings are not a message-size or total-memory limit.
     /// Set these values before constructing the socket; they affect receive I/O only.
     /// Recovery is always enabled. Counts refer to transport reads, not packets or messages.
     ///
     /// # Panics
     /// Panics unless `0 < initial_size <= max_size <= isize::MAX / 2` and
-    /// `short_reads > 0`. The maximum leaves room for chunk growth and frame headroom.
+    /// `short_reads > 0`. The maximum bounds the largest single read slice.
     ///
     /// ```
     /// use zeromq::{Socket, SocketOptions, SubSocket};

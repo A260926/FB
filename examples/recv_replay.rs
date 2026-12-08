@@ -197,23 +197,68 @@ fn main() {
     );
     drop(kept_msgs);
 
-    // 3. A peer whose next frame header announces 16 GiB, then stalls after a
-    //    few kilobytes and disconnects.
+    // 3. Peers whose next frame header announces an enormous length, send a few
+    //    kilobytes, then disconnect. The reader must end in an error while the
+    //    heap peak stays tiny instead of booking the announced length.
+    for (label, announced) in [
+        ("16 GiB", 16_u64 << 30),
+        ("1 TiB", 1_u64 << 40),
+        ("2^62", 1_u64 << 62),
+    ] {
+        let mut w = greeting();
+        ready(&mut w, "PUSH", b"");
+        w.push(2);
+        w.extend_from_slice(&announced.to_be_bytes());
+        w.extend_from_slice(&[0x11; 4096]);
+        let base = LIVE.load(Relaxed);
+        PEAK.store(base, Relaxed);
+        let wire = Arc::new(w);
+        let outcome = poll_all(
+            Recorded { wire: Arc::clone(&wire), pos: 0, reads: vec![10, 11, 64], next: 0 },
+            |_| {},
+        );
+        let peak = PEAK.load(Relaxed) - base;
+        println!(
+            "[stalled peer] header announces {label}, 4 KiB received, heap peak {:.2} MiB, outcome: {}",
+            mib(peak),
+            outcome.unwrap_or_else(|| "closed".into())
+        );
+        assert!(peak < 1024 * 1024, "stalled frame booked more than 1 MiB");
+        assert!(outcome.is_some(), "a truncated frame must report an error");
+    }
+
+    // 4. Large frames (1-3 MiB) that the caller keeps. The retained heap should
+    //    track the payload closely: the streamed frame shares its own exact-fit
+    //    allocation instead of pinning a much larger scratch buffer.
     let mut w = greeting();
     ready(&mut w, "PUSH", b"");
-    w.push(2);
-    w.extend_from_slice(&(16_u64 << 30).to_be_bytes());
-    w.extend_from_slice(&[0x11; 4096]);
+    let sizes = [1024 * 1024, 2 * 1024 * 1024, 3 * 1024 * 1024];
+    let mut payload = 0usize;
+    for size in sizes {
+        let body = vec![0x33_u8; size];
+        payload += body.len();
+        frame(&mut w, 0, &body);
+    }
     let base = LIVE.load(Relaxed);
     PEAK.store(base, Relaxed);
     let wire = Arc::new(w);
-    let outcome = poll_all(
+    let mut kept_large = Vec::new();
+    poll_all(
         Recorded { wire: Arc::clone(&wire), pos: 0, reads: vec![10, 11, 64], next: 0 },
-        |_| {},
+        |m| {
+            if let Message::Message(m) = m {
+                kept_large.push(m);
+            }
+        },
     );
+    let kept = LIVE.load(Relaxed) - base;
+    let peak = PEAK.load(Relaxed) - base;
     println!(
-        "[stalled peer] 4 KiB actually received, heap peak while waiting {:.1} MiB, outcome: {}",
-        mib(PEAK.load(Relaxed) - base),
-        outcome.unwrap_or_else(|| "closed".into())
+        "[large frames] {:.2} MiB payload retained, heap kept {:.2} MiB ({:.1}x), peak overhead {:.1}%",
+        mib(payload),
+        mib(kept),
+        kept as f64 / payload as f64,
+        (peak as f64 / payload as f64 - 1.0) * 100.0
     );
+    drop(kept_large);
 }
