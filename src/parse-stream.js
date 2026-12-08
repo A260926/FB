@@ -37,11 +37,6 @@ const attributeSeparator = function() {
   return new RegExp('(?:^|,)(' + keyvalue + ')');
 };
 
-// Live playlists repeat the same attribute lists on every reload (KEY, MAP,
-// STREAM-INF, MEDIA, PART ...) and splitting them is the hot spot of
-// ParseStream, so remember the split result per distinct attribute string.
-const attributeCache = new Map();
-
 /**
  * Parse attributes from a line given the separator
  *
@@ -50,13 +45,6 @@ const attributeCache = new Map();
 const parseAttributes = function(attributes) {
   if (!attributes) {
     return {};
-  }
-
-  const cached = attributeCache.get(attributes);
-
-  if (cached) {
-    // hand out a copy: callers convert values in place
-    return Object.assign({}, cached);
   }
 
   const result = {};
@@ -80,42 +68,8 @@ const parseAttributes = function(attributes) {
     attr[1] = attr[1].replace(/^['"](.*)['"]$/g, '$1');
     result[attr[0]] = attr[1];
   }
-  attributeCache.set(attributes, result);
-  return Object.assign({}, result);
-};
 
-// Tags that never carry a value.
-const BARE_TAGS = /^#EXT(M3U|-X-ENDLIST|-X-DISCONTINUITY|-X-GAP|-X-INDEPENDENT-SEGMENTS|-X-I-FRAMES-ONLY|-X-CUE-IN)$/;
-// Segment and part URIs end with the media file name.
-const MEDIA_URI = /\.(ts|m4s|mp4|aac|ac3|ec3|vtt|webvtt|m3u8)$/i;
-
-/**
- * Whether a line that has not seen its newline yet can already be parsed,
- * i.e. nothing more can follow on it: a bare tag, an attribute list closed by
- * a quoted value, or a media URI.
- *
- * @param {string} line the pending text after the last newline
- * @return {boolean}
- */
-export const isCompleteLine = function(line) {
-  const text = line.trim();
-
-  if (!text) {
-    return false;
-  }
-
-  if (text[0] !== '#') {
-    return MEDIA_URI.test(text);
-  }
-
-  if (BARE_TAGS.test(text)) {
-    return true;
-  }
-
-  // an attribute list is done once its last value is a closed quoted string
-  const quotes = text.split('"').length - 1;
-
-  return quotes > 0 && quotes % 2 === 0 && text[text.length - 1] === '"';
+  return result;
 };
 
 /**
