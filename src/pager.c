@@ -899,31 +899,44 @@ static int pager_write_journal_header(Pager *pPager,unsigned char *zBuf)
 	return UNQLITE_OK;
 }
 /*
-** Parameter aData must point to a buffer of pPager->pageSize bytes
-** of data. Compute and return a checksum based ont the contents of the 
-** page of data and the current value of pPager->cksumInit.
+** Compute the checksum stored in a journal page record. aData must point
+** to a buffer of pPager->iPageSize bytes of page data and iNum is the page
+** number the record is tagged with.
 **
-** This is not a real checksum. It is really just the sum of the 
-** random initial value (pPager->cksumInit) and every 200th byte
-** of the page data, starting with byte offset (pPager->pageSize%200).
-** Each byte is interpreted as an 8-bit unsigned integer.
+** This is not a cryptographic checksum. It is the sum of the random
+** initial value (pPager->cksumInit), the eight big-endian bytes of the
+** page number, and every byte of the page data, each interpreted as an
+** 8-bit unsigned integer.
 **
-** Changing the formula used to compute this checksum results in an
-** incompatible journal file format.
+** The on-disk journal record layout (8-byte page number, page data,
+** 4-byte checksum) is unchanged: only the contents of the existing
+** 4-byte checksum field are computed over the page number and the whole
+** page instead of a sparse every-200th-byte sample of the data.
 **
-** If journal corruption occurs due to a power failure, the most likely 
-** scenario is that one end or the other of the record will be changed. 
-** It is much less likely that the two ends of the journal record will be
-** correct and the middle be corrupt.  Thus, this "checksum" scheme,
-** though fast and simple, catches the mostly likely kind of corruption.
+** Covering every byte matters for crash safety. A power failure can drop
+** a whole 512-byte sector of a not-yet-synced journal record; the missing
+** sector reads back as zero. The previous sparse sample could miss the
+** zeroed sector entirely, so the checksum still matched and a torn
+** before-image was played back over a healthy committed page. Including
+** the page number also closes the case where a torn page-number field
+** decodes to a valid-but-wrong (non-zero, in-range) page number while the
+** page data itself survived: zeroing any page-number byte that was not
+** already zero changes the sum and the record is rejected instead of
+** being written to the wrong page. With every byte included, dropping a
+** sector only goes undetected when every lost byte was already zero, in
+** which case the zero fill reproduces the original contents exactly.
 */
-static sxu32 pager_cksum(Pager *pPager,const unsigned char *zData)
+static sxu32 pager_cksum(Pager *pPager,pgno iNum,const unsigned char *zData)
 {
   sxu32 cksum = pPager->cksumInit;         /* Checksum value to return */
-  int i = pPager->iPageSize-200;          /* Loop counter */
-  while( i>0 ){
+  int i;                                   /* Loop counter */
+  /* Fold in the eight big-endian on-disk bytes of the page number. */
+  for( i = 7 ; i >= 0 ; --i ){
+    cksum += (unsigned char)(iNum >> (8 * i));
+  }
+  /* Fold in every byte of the page data. */
+  for( i = 0 ; i < pPager->iPageSize ; ++i ){
     cksum += zData[i];
-    i -= 200;
   }
   return cksum;
 }
@@ -955,7 +968,20 @@ static int pager_play_back_one_page(Pager *pPager,sxi64 *pOfft,unsigned char *zT
 	/* Synchronize pointers */
 	*pOfft = iOfft;
 	/* Make sure we are dealing with a valid page */
-	if( ckSum != pager_cksum(pPager,zData) ){
+	if( ckSum != pager_cksum(pPager,iNum,zData) ){
+		/* Ignore that page */
+		return SXERR_IGNORE;
+	}
+	/* Page number 0 is the pager's own database header. It is made dirty
+	** directly at database creation time (see pager_create_header()) and is
+	** never passed through the xWrite()/page_write() path, so a well-formed
+	** journal never contains a record numbered 0. A record that decodes to
+	** page 0 therefore has a torn page-number field (a sector zeroed by a
+	** power loss reads back as 0) and must never be played back, otherwise
+	** the live header/free-list page would be overwritten with unrelated
+	** data. Treat it like any other corrupted record.
+	*/
+	if( iNum == 0 ){
 		/* Ignore that page */
 		return SXERR_IGNORE;
 	}
@@ -1020,14 +1046,31 @@ static int pager_playback(Pager *pPager)
 	unsigned char *zTmp = 0; /* cc warning */
 	sxu32 n,nRec;
 	sxi64 iOfft;
+	sxi64 iJrnlSize = 0;      /* Total size of the journal file on disk */
+	sxi64 iRecSize;           /* Size of a single page record */
 	int rc;
 	/* Read the journal header*/
 	rc = pager_read_journal_header(pPager,&nRec,&pPager->dbSize);
 	if( rc != UNQLITE_OK ){
 		if( rc == UNQLITE_DONE ){
+			/* Not a valid (hot) journal: nothing to roll back. */
 			goto end_playback;
 		}
 		unqliteGenErrorFormat(pPager->pDb,"IO error while reading journal file '%s' header",pPager->zJournal);
+		return rc;
+	}
+	/* Length of one page record: page number (8) + page data + checksum (4) */
+	iRecSize = 8 + pPager->iPageSize + 4;
+	/* Actual size of the journal file. A power loss can leave the file
+	** shorter than the nRec field in its header advertises (the header is
+	** synced first and may survive while later records never made it to
+	** disk). Such missing records must simply be treated as the end of the
+	** journal: the journal is always fully synced before any database page
+	** is overwritten, so the corresponding database pages still hold their
+	** pre-transaction contents.
+	*/
+	rc = unqliteOsFileSize(pPager->pjfd,&iJrnlSize);
+	if( rc != UNQLITE_OK ){
 		return rc;
 	}
 	/* Truncate the database back to its original size */
@@ -1043,28 +1086,46 @@ static int pager_playback(Pager *pPager)
 		return UNQLITE_NOMEM;
 	}
 	SyZero((void *)zTmp,(sxu32)pPager->iPageSize);
-	/* Copy original pages out of the journal and back into the 
+	/* Copy original pages out of the journal and back into the
     ** database file and/or page cache.
     */
 	iOfft = pPager->iJournalOfft;
 	for( n = 0 ; n < nRec ; ++n ){
+		if( (iOfft + iRecSize) > iJrnlSize ){
+			/* The journal ends before this record: everything that follows
+			** was never made durable, so the affected database pages were not
+			** durably overwritten either. Stop here and keep what was rolled
+			** back so far.
+			*/
+			break;
+		}
 		rc = pager_play_back_one_page(pPager,&iOfft,zTmp);
+		if( rc == SXERR_IGNORE ){
+			/* Corrupt/torn record: skip it but keep processing the rest. */
+			rc = UNQLITE_OK;
+			continue;
+		}
 		if( rc != UNQLITE_OK ){
-			if( rc != SXERR_IGNORE ){
-				unqliteGenError(pPager->pDb,"Page playback error");
-				goto end_playback;
-			}
+			/* A record that cannot be decoded means the journal effectively
+			** ends at this point. The database pages for the missing records
+			** still hold their original contents, so finish the rollback
+			** successfully instead of failing the whole open.
+			*/
+			rc = UNQLITE_OK;
+			break;
 		}
 	}
+	/* Playback completed (possibly on a truncated journal). */
+	rc = UNQLITE_OK;
 end_playback:
+	if( rc == UNQLITE_DONE ){
+		rc = UNQLITE_OK;
+	}
 	/* Release the temp page */
 	SyMemBackendFree(pPager->pAllocator,(void *)zTmp);
 	if( rc == UNQLITE_OK ){
 		/* Sync the database file */
 		unqliteOsSync(pPager->pfd,UNQLITE_SYNC_FULL);
-	}
-	if( rc == UNQLITE_DONE ){
-		rc = UNQLITE_OK;
 	}
 	/* Return to the caller */
 	return rc;
@@ -1699,15 +1760,18 @@ static int unqliteFinalizeJournal(Pager *pPager,int *pRetry,int close_jrnl)
 	return UNQLITE_OK;
 }
 /*
- * Mark a single data page as writeable. The page is written into the 
+ * Mark a single data page as writeable. The page is written into the
  * main journal as required.
  */
 static int page_write(Pager *pPager,Page *pPage)
 {
 	int rc;
-	if( !pPager->is_mem && !pPager->no_jrnl ){
-		/* Write the page to the transaction journal */
-		if( pPage->pgno <= pPager->dbSize && !unqliteBitvecTest(pPager->pVec,pPage->pgno) ){
+	if( !pPager->is_mem && !pPager->no_jrnl && !unqliteBitvecTest(pPager->pVec,pPage->pgno) ){
+		if( pPage->pgno < pPager->dbOrigSize ){
+			/* This page already existed when the transaction started, so a
+			** rollback must be able to restore its previous contents: write
+			** the before-image to the transaction journal.
+			*/
 			sxu32 cksum;
 			if( pPager->nRec == SXU32_HIGH ){
 				/* Journal Limit reached */
@@ -1722,15 +1786,21 @@ static int page_write(Pager *pPager,Page *pPage)
 			rc = unqliteOsWrite(pPager->pjfd,pPage->zData,pPager->iPageSize,pPager->iJournalOfft + 8);
 			if( rc != UNQLITE_OK ){ return rc; }
 			/* Compute the checksum */
-			cksum = pager_cksum(pPager,pPage->zData);
+			cksum = pager_cksum(pPager,pPage->pgno,pPage->zData);
 			rc = WriteInt32(pPager->pjfd,cksum,pPager->iJournalOfft + 8 + pPager->iPageSize);
 			if( rc != UNQLITE_OK ){ return rc; }
 			/* Update the journal offset */
 			pPager->iJournalOfft += 8 /* page num */ + pPager->iPageSize + 4 /* cksum */;
 			pPager->nRec++;
-			/* Mark as journalled  */
-			unqliteBitvecSet(pPager->pVec,pPage->pgno);
 		}
+		/* Mark the page as journalled. For pages allocated by this
+		** transaction (pgno >= dbOrigSize) no record is emitted: they live
+		** past the original end of the file and a rollback truncates the
+		** database back to dbOrigSize pages, which drops them automatically.
+		** Setting the bit keeps the same "already handled" invariant as an
+		** explicit xDontJournal() call.
+		*/
+		unqliteBitvecSet(pPager->pVec,pPage->pgno);
 	}
 	/* Add the page to the dirty list */
 	pager_page_to_dirty_list(pPager,pPage);
@@ -1741,7 +1811,7 @@ static int page_write(Pager *pPager,Page *pPage)
 			unqliteGenError(pPager->pDb,"Database maximum page limit (64-bit) reached");
 			return UNQLITE_LIMIT;
 		}
-	}	
+	}
 	return UNQLITE_OK;
 }
 /*

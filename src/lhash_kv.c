@@ -1029,8 +1029,15 @@ static int lhAcquirePage(lhash_kv_engine *pEngine,unqlite_page **ppOut)
 				return rc;
 			}
 			SyBigEndianPack64(&pEngine->pHeader->zData[4/*Magic*/+4/*Hash*/],pEngine->nFreeList);
-			/* Tell the pager do not journal this page */
-			pEngine->pIo->xDontJournal(pPage);
+			/* This recycled page still belongs to the on-disk free list until
+			** the caller overwrites it. Its current contents (the next free
+			** list pointer) MUST be journalled: on rollback the database header
+			** free-list pointer is restored to this very page, so the page itself
+			** must be restored to its free-list-node contents as well. The page
+			** is therefore left alone here and journalled normally on the first
+			** xWrite() performed by the caller (it predates this transaction, so
+			** page_write() emits its before-image).
+			*/
 			/* Return to the caller */
 			*ppOut = pPage;
 			/* All done */
