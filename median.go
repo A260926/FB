@@ -18,7 +18,9 @@ func Median(input Float64Data) (median float64, err error) {
 			return c[m], nil
 		}
 		selectRank(c, m-1, true)
-		return (c[m-1] + c[m]) / 2, nil
+		// Type-7 interpolation at p=50, evaluated overflow-safe so two
+		// near-MaxFloat64 middle values cannot sum to +Inf.
+		return linearInterpolate(c[m-1], c[m], 0.5), nil
 	}
 
 	// Start by sorting a copy of the slice

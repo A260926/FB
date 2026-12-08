@@ -11,9 +11,9 @@ const selectCutoff = 12
 
 // selectRank reorders c so that c[k] holds the value a full sort would put
 // there, with every element before k no greater and every element after k
-// no smaller. When pair is true and k+1 < len(c), c[k+1] is settled as well,
-// so callers that interpolate between neighbouring ranks can read both.
-// The expected running time is linear in len(c).
+// no smaller. When pair is true and k+1 < len(c), c[k+1] is settled as the
+// next order statistic as well, so callers that interpolate between
+// neighbouring ranks can read both. The expected running time is linear.
 func selectRank(c Float64Data, k int, pair bool) {
 	lo, hi := 0, len(c)-1
 	for hi-lo > selectCutoff {
@@ -25,14 +25,25 @@ func selectRank(c Float64Data, k int, pair bool) {
 		}
 	}
 
-	// The window [lo, hi] holds rank k. Sorting it settles every rank
-	// inside; reach one slot further when the caller also needs k+1 and
-	// k sits on the window's last slot.
-	end := hi
-	if pair && k == hi && hi+1 < len(c) {
-		end = hi + 1
+	// The narrowing invariant keeps k inside [lo, hi] and every element
+	// outside the window on the correct side of it, so sorting the small
+	// window settles c[k] exactly.
+	insertionSortRange(c, lo, hi)
+
+	if !pair || k+1 >= len(c) || k+1 <= hi {
+		return
 	}
-	insertionSortRange(c, lo, end)
+
+	// Here k == hi: rank k+1 belongs to the upper region c[hi+1:], which
+	// the partitions kept as the greater side but never ordered. The next
+	// order statistic is the minimum of that region; bring it into c[k+1].
+	min := hi + 1
+	for i := hi + 2; i < len(c); i++ {
+		if c[i] < c[min] {
+			min = i
+		}
+	}
+	c[hi+1], c[min] = c[min], c[hi+1]
 }
 
 // partitionHoare partitions c[lo..hi] around a median-of-three pivot and

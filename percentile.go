@@ -19,9 +19,11 @@ import (
 //  3. Result = data[k] + f * (data[k+1] - data[k]), or data[k] when f is 0
 //     or data[k] equals data[k+1]
 //
-// When data[k+1] - data[k] is infinite, because it overflows or an endpoint
-// is infinite, the endpoints are weighted separately as
-// (1 - f) * data[k] + f * data[k+1] so large finite inputs stay finite.
+// When data[k+1] - data[k] overflows because the endpoints are opposite-sign
+// values near the float64 limits or an endpoint is infinite, the
+// interpolation is evaluated overflow-safe (weighted endpoints, and a
+// power-of-two scaled fallback at the extreme boundary), so finite inputs
+// scaled close to math.MaxFloat64 stay finite and scale-equivariant.
 //
 // If the input contains a NaN the result is NaN.
 //
@@ -57,34 +59,72 @@ func Percentile(input Float64Data, percent float64) (percentile float64, err err
 	k := int(rank)
 	f := rank - float64(k)
 
-	// Large inputs only need ranks k and k+1 in place
+	// Large inputs only need ranks k and k+1 in place; selectRank settles
+	// both so the same interpolation applies.
 	if length >= selectThreshold {
 		c := copyslice(input)
 		selectRank(c, k, f != 0)
-		if k+1 < length && f != 0 && c[k+1] != c[k] {
-			return c[k] + f*(c[k+1]-c[k]), nil
-		}
-		return c[k], nil
+		return interpolateRank(c, k, f, length), nil
 	}
 
 	// Start by sorting a copy of the slice
 	c := sortedCopy(input)
+	return interpolateRank(c, k, f, length), nil
+}
 
-	if k+1 < length && f != 0 && c[k+1] != c[k] {
-		delta := c[k+1] - c[k]
-		if math.IsInf(delta, 1) {
-			// Weight the endpoints separately when their difference is
-			// infinite, from overflow or from an infinite endpoint.
-			percentile = (1-f)*c[k] + f*c[k+1]
-		} else {
-			percentile = c[k] + f*delta
+// interpolateRank applies the documented type-7 linear interpolation to the
+// neighbours at ranks k and k+1 of c, which is either fully sorted or has
+// had those ranks settled by selectRank. It returns c[k] for an exact rank
+// (f == 0), a missing neighbour, or equal neighbours.
+func interpolateRank(c Float64Data, k int, f float64, length int) float64 {
+	if f == 0 || k+1 >= length || c[k+1] == c[k] {
+		return c[k]
+	}
+	return linearInterpolate(c[k], c[k+1], f)
+}
+
+// linearInterpolate returns the Hyndman & Fan type-7 interpolated value
+// x + f*(y-x) for sorted neighbours x <= y and 0 < f < 1, using the same
+// operation order as the documented definition. The evaluation is guarded
+// against overflow so that finite endpoints near the float64 range limits
+// (for example gauge readings multiplied up to ~1e308) never yield Inf or
+// NaN; infinite endpoints keep the library's documented limit behaviour.
+func linearInterpolate(x, y, f float64) float64 {
+	delta := y - x
+	if !math.IsInf(delta, 0) {
+		if r := x + f*delta; !math.IsInf(r, 0) && !math.IsNaN(r) {
+			return r
 		}
-	} else {
-		percentile = c[k]
 	}
 
-	return percentile, nil
+	// Weight the endpoints separately. For finite opposite-sign endpoints
+	// the two terms have opposite signs and their sum cannot overflow.
+	r := (1-f)*x + f*y
+	if !math.IsInf(r, 0) && !math.IsNaN(r) {
+		return r
+	}
 
+	// An infinite or NaN endpoint defines the result as Inf or NaN,
+	// matching the behaviour of the plain formula at those limits.
+	if math.IsInf(x, 0) || math.IsInf(y, 0) || math.IsNaN(x) || math.IsNaN(y) {
+		return r
+	}
+
+	// Last resort at the extreme boundary: scale both endpoints by an
+	// exact power of two into the normal range, interpolate there, and
+	// scale back. The interpolant is bounded by the finite endpoints, so
+	// a rounded-back Inf can only be the top of the representable range.
+	_, e := math.Frexp(math.Max(math.Abs(x), math.Abs(y)))
+	xs := math.Ldexp(x, -e)
+	ys := math.Ldexp(y, -e)
+	out := math.Ldexp(xs+f*(ys-xs), e)
+	if math.IsInf(out, 0) {
+		if xs+f*(ys-xs) < 0 {
+			return -math.MaxFloat64
+		}
+		return math.MaxFloat64
+	}
+	return out
 }
 
 // PercentileNearestRank finds the relative standing in a slice of floats using the Nearest Rank method.
