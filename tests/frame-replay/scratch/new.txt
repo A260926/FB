@@ -1,0 +1,1288 @@
+== valid bs0 lk0 cs0 bc0 cc0 (n=296)
+  seg=0      cap=16       : WAIT hint=7 out=4000
+  seg=0      cap=1024     : DONE out=4000
+  seg=0      cap=65536    : DONE out=4000
+  seg=0      cap=1048576  : DONE out=4000
+  seg=0      cap=4194304  : DONE out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=7 out=4000
+  seg=18446744073709551615 cap=1024     : DONE out=4000
+  seg=18446744073709551615 cap=65536    : DONE out=4000
+  seg=18446744073709551615 cap=1048576  : DONE out=4000
+  seg=18446744073709551615 cap=4194304  : DONE out=4000
+  seg=1      cap=16       : DONE out=4000
+  seg=1      cap=1024     : DONE out=4000
+  seg=1      cap=65536    : DONE out=4000
+  seg=1      cap=1048576  : DONE out=4000
+  seg=1      cap=4194304  : DONE out=4000
+  seg=3      cap=16       : DONE out=4000
+  seg=3      cap=1024     : DONE out=4000
+  seg=3      cap=65536    : DONE out=4000
+  seg=3      cap=1048576  : DONE out=4000
+  seg=3      cap=4194304  : DONE out=4000
+  seg=7      cap=16       : DONE out=4000
+  seg=7      cap=1024     : DONE out=4000
+  seg=7      cap=65536    : DONE out=4000
+  seg=7      cap=1048576  : DONE out=4000
+  seg=7      cap=4194304  : DONE out=4000
+  seg=16     cap=16       : WAIT hint=7 out=4000
+  seg=16     cap=1024     : DONE out=4000
+  seg=16     cap=65536    : DONE out=4000
+  seg=16     cap=1048576  : DONE out=4000
+  seg=16     cap=4194304  : DONE out=4000
+  seg=64     cap=16       : WAIT hint=7 out=4000
+  seg=64     cap=1024     : DONE out=4000
+  seg=64     cap=65536    : DONE out=4000
+  seg=64     cap=1048576  : DONE out=4000
+  seg=64     cap=4194304  : DONE out=4000
+  seg=4096   cap=16       : WAIT hint=7 out=4000
+  seg=4096   cap=1024     : DONE out=4000
+  seg=4096   cap=65536    : DONE out=4000
+  seg=4096   cap=1048576  : DONE out=4000
+  seg=4096   cap=4194304  : DONE out=4000
+  seg=65536  cap=16       : WAIT hint=7 out=4000
+  seg=65536  cap=1024     : DONE out=4000
+  seg=65536  cap=65536    : DONE out=4000
+  seg=65536  cap=1048576  : DONE out=4000
+  seg=65536  cap=4194304  : DONE out=4000
+== valid bs0 lk0 cs0 bc0 cc1 (n=300)
+  seg=0      cap=16       : WAIT hint=7 out=4000
+  seg=0      cap=1024     : DONE out=4000
+  seg=0      cap=65536    : DONE out=4000
+  seg=0      cap=1048576  : DONE out=4000
+  seg=0      cap=4194304  : DONE out=4000
+  seg=18446744073709551615 cap=16       : DONE out=4000
+  seg=18446744073709551615 cap=1024     : DONE out=4000
+  seg=18446744073709551615 cap=65536    : DONE out=4000
+  seg=18446744073709551615 cap=1048576  : DONE out=4000
+  seg=18446744073709551615 cap=4194304  : DONE out=4000
+  seg=1      cap=16       : DONE out=4000
+  seg=1      cap=1024     : DONE out=4000
+  seg=1      cap=65536    : DONE out=4000
+  seg=1      cap=1048576  : DONE out=4000
+  seg=1      cap=4194304  : DONE out=4000
+  seg=3      cap=16       : DONE out=4000
+  seg=3      cap=1024     : DONE out=4000
+  seg=3      cap=65536    : DONE out=4000
+  seg=3      cap=1048576  : DONE out=4000
+  seg=3      cap=4194304  : DONE out=4000
+  seg=7      cap=16       : DONE out=4000
+  seg=7      cap=1024     : DONE out=4000
+  seg=7      cap=65536    : DONE out=4000
+  seg=7      cap=1048576  : DONE out=4000
+  seg=7      cap=4194304  : DONE out=4000
+  seg=16     cap=16       : WAIT hint=7 out=4000
+  seg=16     cap=1024     : DONE out=4000
+  seg=16     cap=65536    : DONE out=4000
+  seg=16     cap=1048576  : DONE out=4000
+  seg=16     cap=4194304  : DONE out=4000
+  seg=64     cap=16       : WAIT hint=7 out=4000
+  seg=64     cap=1024     : DONE out=4000
+  seg=64     cap=65536    : DONE out=4000
+  seg=64     cap=1048576  : DONE out=4000
+  seg=64     cap=4194304  : DONE out=4000
+  seg=4096   cap=16       : WAIT hint=7 out=4000
+  seg=4096   cap=1024     : DONE out=4000
+  seg=4096   cap=65536    : DONE out=4000
+  seg=4096   cap=1048576  : DONE out=4000
+  seg=4096   cap=4194304  : DONE out=4000
+  seg=65536  cap=16       : WAIT hint=7 out=4000
+  seg=65536  cap=1024     : DONE out=4000
+  seg=65536  cap=65536    : DONE out=4000
+  seg=65536  cap=1048576  : DONE out=4000
+  seg=65536  cap=4194304  : DONE out=4000
+== valid bs0 lk0 cs0 bc1 cc0 (n=300)
+  seg=0      cap=16       : WAIT hint=7 out=4000
+  seg=0      cap=1024     : DONE out=4000
+  seg=0      cap=65536    : DONE out=4000
+  seg=0      cap=1048576  : DONE out=4000
+  seg=0      cap=4194304  : DONE out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=7 out=4000
+  seg=18446744073709551615 cap=1024     : DONE out=4000
+  seg=18446744073709551615 cap=65536    : DONE out=4000
+  seg=18446744073709551615 cap=1048576  : DONE out=4000
+  seg=18446744073709551615 cap=4194304  : DONE out=4000
+  seg=1      cap=16       : DONE out=4000
+  seg=1      cap=1024     : DONE out=4000
+  seg=1      cap=65536    : DONE out=4000
+  seg=1      cap=1048576  : DONE out=4000
+  seg=1      cap=4194304  : DONE out=4000
+  seg=3      cap=16       : DONE out=4000
+  seg=3      cap=1024     : DONE out=4000
+  seg=3      cap=65536    : DONE out=4000
+  seg=3      cap=1048576  : DONE out=4000
+  seg=3      cap=4194304  : DONE out=4000
+  seg=7      cap=16       : WAIT hint=7 out=4000
+  seg=7      cap=1024     : DONE out=4000
+  seg=7      cap=65536    : DONE out=4000
+  seg=7      cap=1048576  : DONE out=4000
+  seg=7      cap=4194304  : DONE out=4000
+  seg=16     cap=16       : WAIT hint=7 out=4000
+  seg=16     cap=1024     : DONE out=4000
+  seg=16     cap=65536    : DONE out=4000
+  seg=16     cap=1048576  : DONE out=4000
+  seg=16     cap=4194304  : DONE out=4000
+  seg=64     cap=16       : WAIT hint=7 out=4000
+  seg=64     cap=1024     : DONE out=4000
+  seg=64     cap=65536    : DONE out=4000
+  seg=64     cap=1048576  : DONE out=4000
+  seg=64     cap=4194304  : DONE out=4000
+  seg=4096   cap=16       : WAIT hint=7 out=4000
+  seg=4096   cap=1024     : DONE out=4000
+  seg=4096   cap=65536    : DONE out=4000
+  seg=4096   cap=1048576  : DONE out=4000
+  seg=4096   cap=4194304  : DONE out=4000
+  seg=65536  cap=16       : WAIT hint=7 out=4000
+  seg=65536  cap=1024     : DONE out=4000
+  seg=65536  cap=65536    : DONE out=4000
+  seg=65536  cap=1048576  : DONE out=4000
+  seg=65536  cap=4194304  : DONE out=4000
+== valid bs0 lk0 cs0 bc1 cc1 (n=304)
+  seg=0      cap=16       : WAIT hint=7 out=4000
+  seg=0      cap=1024     : DONE out=4000
+  seg=0      cap=65536    : DONE out=4000
+  seg=0      cap=1048576  : DONE out=4000
+  seg=0      cap=4194304  : DONE out=4000
+  seg=18446744073709551615 cap=16       : DONE out=4000
+  seg=18446744073709551615 cap=1024     : DONE out=4000
+  seg=18446744073709551615 cap=65536    : DONE out=4000
+  seg=18446744073709551615 cap=1048576  : DONE out=4000
+  seg=18446744073709551615 cap=4194304  : DONE out=4000
+  seg=1      cap=16       : DONE out=4000
+  seg=1      cap=1024     : DONE out=4000
+  seg=1      cap=65536    : DONE out=4000
+  seg=1      cap=1048576  : DONE out=4000
+  seg=1      cap=4194304  : DONE out=4000
+  seg=3      cap=16       : DONE out=4000
+  seg=3      cap=1024     : DONE out=4000
+  seg=3      cap=65536    : DONE out=4000
+  seg=3      cap=1048576  : DONE out=4000
+  seg=3      cap=4194304  : DONE out=4000
+  seg=7      cap=16       : DONE out=4000
+  seg=7      cap=1024     : DONE out=4000
+  seg=7      cap=65536    : DONE out=4000
+  seg=7      cap=1048576  : DONE out=4000
+  seg=7      cap=4194304  : DONE out=4000
+  seg=16     cap=16       : WAIT hint=7 out=4000
+  seg=16     cap=1024     : DONE out=4000
+  seg=16     cap=65536    : DONE out=4000
+  seg=16     cap=1048576  : DONE out=4000
+  seg=16     cap=4194304  : DONE out=4000
+  seg=64     cap=16       : WAIT hint=7 out=4000
+  seg=64     cap=1024     : DONE out=4000
+  seg=64     cap=65536    : DONE out=4000
+  seg=64     cap=1048576  : DONE out=4000
+  seg=64     cap=4194304  : DONE out=4000
+  seg=4096   cap=16       : WAIT hint=7 out=4000
+  seg=4096   cap=1024     : DONE out=4000
+  seg=4096   cap=65536    : DONE out=4000
+  seg=4096   cap=1048576  : DONE out=4000
+  seg=4096   cap=4194304  : DONE out=4000
+  seg=65536  cap=16       : WAIT hint=7 out=4000
+  seg=65536  cap=1024     : DONE out=4000
+  seg=65536  cap=65536    : DONE out=4000
+  seg=65536  cap=1048576  : DONE out=4000
+  seg=65536  cap=4194304  : DONE out=4000
+== valid bs0 lk0 cs1 bc0 cc0 (n=304)
+  seg=0      cap=16       : WAIT hint=7 out=4000
+  seg=0      cap=1024     : DONE out=4000
+  seg=0      cap=65536    : DONE out=4000
+  seg=0      cap=1048576  : DONE out=4000
+  seg=0      cap=4194304  : DONE out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=7 out=4000
+  seg=18446744073709551615 cap=1024     : DONE out=4000
+  seg=18446744073709551615 cap=65536    : DONE out=4000
+  seg=18446744073709551615 cap=1048576  : DONE out=4000
+  seg=18446744073709551615 cap=4194304  : DONE out=4000
+  seg=1      cap=16       : DONE out=4000
+  seg=1      cap=1024     : DONE out=4000
+  seg=1      cap=65536    : DONE out=4000
+  seg=1      cap=1048576  : DONE out=4000
+  seg=1      cap=4194304  : DONE out=4000
+  seg=3      cap=16       : DONE out=4000
+  seg=3      cap=1024     : DONE out=4000
+  seg=3      cap=65536    : DONE out=4000
+  seg=3      cap=1048576  : DONE out=4000
+  seg=3      cap=4194304  : DONE out=4000
+  seg=7      cap=16       : DONE out=4000
+  seg=7      cap=1024     : DONE out=4000
+  seg=7      cap=65536    : DONE out=4000
+  seg=7      cap=1048576  : DONE out=4000
+  seg=7      cap=4194304  : DONE out=4000
+  seg=16     cap=16       : WAIT hint=7 out=4000
+  seg=16     cap=1024     : DONE out=4000
+  seg=16     cap=65536    : DONE out=4000
+  seg=16     cap=1048576  : DONE out=4000
+  seg=16     cap=4194304  : DONE out=4000
+  seg=64     cap=16       : WAIT hint=7 out=4000
+  seg=64     cap=1024     : DONE out=4000
+  seg=64     cap=65536    : DONE out=4000
+  seg=64     cap=1048576  : DONE out=4000
+  seg=64     cap=4194304  : DONE out=4000
+  seg=4096   cap=16       : WAIT hint=7 out=4000
+  seg=4096   cap=1024     : DONE out=4000
+  seg=4096   cap=65536    : DONE out=4000
+  seg=4096   cap=1048576  : DONE out=4000
+  seg=4096   cap=4194304  : DONE out=4000
+  seg=65536  cap=16       : WAIT hint=7 out=4000
+  seg=65536  cap=1024     : DONE out=4000
+  seg=65536  cap=65536    : DONE out=4000
+  seg=65536  cap=1048576  : DONE out=4000
+  seg=65536  cap=4194304  : DONE out=4000
+== valid bs0 lk0 cs1 bc0 cc1 (n=308)
+  seg=0      cap=16       : WAIT hint=7 out=4000
+  seg=0      cap=1024     : DONE out=4000
+  seg=0      cap=65536    : DONE out=4000
+  seg=0      cap=1048576  : DONE out=4000
+  seg=0      cap=4194304  : DONE out=4000
+  seg=18446744073709551615 cap=16       : DONE out=4000
+  seg=18446744073709551615 cap=1024     : DONE out=4000
+  seg=18446744073709551615 cap=65536    : DONE out=4000
+  seg=18446744073709551615 cap=1048576  : DONE out=4000
+  seg=18446744073709551615 cap=4194304  : DONE out=4000
+  seg=1      cap=16       : DONE out=4000
+  seg=1      cap=1024     : DONE out=4000
+  seg=1      cap=65536    : DONE out=4000
+  seg=1      cap=1048576  : DONE out=4000
+  seg=1      cap=4194304  : DONE out=4000
+  seg=3      cap=16       : DONE out=4000
+  seg=3      cap=1024     : DONE out=4000
+  seg=3      cap=65536    : DONE out=4000
+  seg=3      cap=1048576  : DONE out=4000
+  seg=3      cap=4194304  : DONE out=4000
+  seg=7      cap=16       : DONE out=4000
+  seg=7      cap=1024     : DONE out=4000
+  seg=7      cap=65536    : DONE out=4000
+  seg=7      cap=1048576  : DONE out=4000
+  seg=7      cap=4194304  : DONE out=4000
+  seg=16     cap=16       : DONE out=4000
+  seg=16     cap=1024     : DONE out=4000
+  seg=16     cap=65536    : DONE out=4000
+  seg=16     cap=1048576  : DONE out=4000
+  seg=16     cap=4194304  : DONE out=4000
+  seg=64     cap=16       : WAIT hint=7 out=4000
+  seg=64     cap=1024     : DONE out=4000
+  seg=64     cap=65536    : DONE out=4000
+  seg=64     cap=1048576  : DONE out=4000
+  seg=64     cap=4194304  : DONE out=4000
+  seg=4096   cap=16       : WAIT hint=7 out=4000
+  seg=4096   cap=1024     : DONE out=4000
+  seg=4096   cap=65536    : DONE out=4000
+  seg=4096   cap=1048576  : DONE out=4000
+  seg=4096   cap=4194304  : DONE out=4000
+  seg=65536  cap=16       : WAIT hint=7 out=4000
+  seg=65536  cap=1024     : DONE out=4000
+  seg=65536  cap=65536    : DONE out=4000
+  seg=65536  cap=1048576  : DONE out=4000
+  seg=65536  cap=4194304  : DONE out=4000
+== bad magic (n=304)
+  seg=0      cap=16       : ERROR_frameType_unknown
+  seg=0      cap=1024     : ERROR_frameType_unknown
+  seg=0      cap=65536    : ERROR_frameType_unknown
+  seg=0      cap=1048576  : ERROR_frameType_unknown
+  seg=0      cap=4194304  : ERROR_frameType_unknown
+  seg=18446744073709551615 cap=16       : ERROR_frameType_unknown
+  seg=18446744073709551615 cap=1024     : ERROR_frameType_unknown
+  seg=18446744073709551615 cap=65536    : ERROR_frameType_unknown
+  seg=18446744073709551615 cap=1048576  : ERROR_frameType_unknown
+  seg=18446744073709551615 cap=4194304  : ERROR_frameType_unknown
+  seg=1      cap=16       : ERROR_frameType_unknown
+  seg=1      cap=1024     : ERROR_frameType_unknown
+  seg=1      cap=65536    : ERROR_frameType_unknown
+  seg=1      cap=1048576  : ERROR_frameType_unknown
+  seg=1      cap=4194304  : ERROR_frameType_unknown
+  seg=3      cap=16       : ERROR_frameType_unknown
+  seg=3      cap=1024     : ERROR_frameType_unknown
+  seg=3      cap=65536    : ERROR_frameType_unknown
+  seg=3      cap=1048576  : ERROR_frameType_unknown
+  seg=3      cap=4194304  : ERROR_frameType_unknown
+  seg=7      cap=16       : ERROR_frameType_unknown
+  seg=7      cap=1024     : ERROR_frameType_unknown
+  seg=7      cap=65536    : ERROR_frameType_unknown
+  seg=7      cap=1048576  : ERROR_frameType_unknown
+  seg=7      cap=4194304  : ERROR_frameType_unknown
+  seg=16     cap=16       : ERROR_frameType_unknown
+  seg=16     cap=1024     : ERROR_frameType_unknown
+  seg=16     cap=65536    : ERROR_frameType_unknown
+  seg=16     cap=1048576  : ERROR_frameType_unknown
+  seg=16     cap=4194304  : ERROR_frameType_unknown
+  seg=64     cap=16       : ERROR_frameType_unknown
+  seg=64     cap=1024     : ERROR_frameType_unknown
+  seg=64     cap=65536    : ERROR_frameType_unknown
+  seg=64     cap=1048576  : ERROR_frameType_unknown
+  seg=64     cap=4194304  : ERROR_frameType_unknown
+  seg=4096   cap=16       : ERROR_frameType_unknown
+  seg=4096   cap=1024     : ERROR_frameType_unknown
+  seg=4096   cap=65536    : ERROR_frameType_unknown
+  seg=4096   cap=1048576  : ERROR_frameType_unknown
+  seg=4096   cap=4194304  : ERROR_frameType_unknown
+  seg=65536  cap=16       : ERROR_frameType_unknown
+  seg=65536  cap=1024     : ERROR_frameType_unknown
+  seg=65536  cap=65536    : ERROR_frameType_unknown
+  seg=65536  cap=1048576  : ERROR_frameType_unknown
+  seg=65536  cap=4194304  : ERROR_frameType_unknown
+== bad header checksum (n=304)
+  seg=0      cap=16       : ERROR_headerChecksum_invalid
+  seg=0      cap=1024     : ERROR_headerChecksum_invalid
+  seg=0      cap=65536    : ERROR_headerChecksum_invalid
+  seg=0      cap=1048576  : ERROR_headerChecksum_invalid
+  seg=0      cap=4194304  : ERROR_headerChecksum_invalid
+  seg=18446744073709551615 cap=16       : ERROR_headerChecksum_invalid
+  seg=18446744073709551615 cap=1024     : ERROR_headerChecksum_invalid
+  seg=18446744073709551615 cap=65536    : ERROR_headerChecksum_invalid
+  seg=18446744073709551615 cap=1048576  : ERROR_headerChecksum_invalid
+  seg=18446744073709551615 cap=4194304  : ERROR_headerChecksum_invalid
+  seg=1      cap=16       : ERROR_headerChecksum_invalid
+  seg=1      cap=1024     : ERROR_headerChecksum_invalid
+  seg=1      cap=65536    : ERROR_headerChecksum_invalid
+  seg=1      cap=1048576  : ERROR_headerChecksum_invalid
+  seg=1      cap=4194304  : ERROR_headerChecksum_invalid
+  seg=3      cap=16       : ERROR_headerChecksum_invalid
+  seg=3      cap=1024     : ERROR_headerChecksum_invalid
+  seg=3      cap=65536    : ERROR_headerChecksum_invalid
+  seg=3      cap=1048576  : ERROR_headerChecksum_invalid
+  seg=3      cap=4194304  : ERROR_headerChecksum_invalid
+  seg=7      cap=16       : ERROR_headerChecksum_invalid
+  seg=7      cap=1024     : ERROR_headerChecksum_invalid
+  seg=7      cap=65536    : ERROR_headerChecksum_invalid
+  seg=7      cap=1048576  : ERROR_headerChecksum_invalid
+  seg=7      cap=4194304  : ERROR_headerChecksum_invalid
+  seg=16     cap=16       : ERROR_headerChecksum_invalid
+  seg=16     cap=1024     : ERROR_headerChecksum_invalid
+  seg=16     cap=65536    : ERROR_headerChecksum_invalid
+  seg=16     cap=1048576  : ERROR_headerChecksum_invalid
+  seg=16     cap=4194304  : ERROR_headerChecksum_invalid
+  seg=64     cap=16       : ERROR_headerChecksum_invalid
+  seg=64     cap=1024     : ERROR_headerChecksum_invalid
+  seg=64     cap=65536    : ERROR_headerChecksum_invalid
+  seg=64     cap=1048576  : ERROR_headerChecksum_invalid
+  seg=64     cap=4194304  : ERROR_headerChecksum_invalid
+  seg=4096   cap=16       : ERROR_headerChecksum_invalid
+  seg=4096   cap=1024     : ERROR_headerChecksum_invalid
+  seg=4096   cap=65536    : ERROR_headerChecksum_invalid
+  seg=4096   cap=1048576  : ERROR_headerChecksum_invalid
+  seg=4096   cap=4194304  : ERROR_headerChecksum_invalid
+  seg=65536  cap=16       : ERROR_headerChecksum_invalid
+  seg=65536  cap=1024     : ERROR_headerChecksum_invalid
+  seg=65536  cap=65536    : ERROR_headerChecksum_invalid
+  seg=65536  cap=1048576  : ERROR_headerChecksum_invalid
+  seg=65536  cap=4194304  : ERROR_headerChecksum_invalid
+== reserved flag (n=304)
+  seg=0      cap=16       : ERROR_reservedFlag_set
+  seg=0      cap=1024     : ERROR_reservedFlag_set
+  seg=0      cap=65536    : ERROR_reservedFlag_set
+  seg=0      cap=1048576  : ERROR_reservedFlag_set
+  seg=0      cap=4194304  : ERROR_reservedFlag_set
+  seg=18446744073709551615 cap=16       : ERROR_reservedFlag_set
+  seg=18446744073709551615 cap=1024     : ERROR_reservedFlag_set
+  seg=18446744073709551615 cap=65536    : ERROR_reservedFlag_set
+  seg=18446744073709551615 cap=1048576  : ERROR_reservedFlag_set
+  seg=18446744073709551615 cap=4194304  : ERROR_reservedFlag_set
+  seg=1      cap=16       : ERROR_reservedFlag_set
+  seg=1      cap=1024     : ERROR_reservedFlag_set
+  seg=1      cap=65536    : ERROR_reservedFlag_set
+  seg=1      cap=1048576  : ERROR_reservedFlag_set
+  seg=1      cap=4194304  : ERROR_reservedFlag_set
+  seg=3      cap=16       : ERROR_reservedFlag_set
+  seg=3      cap=1024     : ERROR_reservedFlag_set
+  seg=3      cap=65536    : ERROR_reservedFlag_set
+  seg=3      cap=1048576  : ERROR_reservedFlag_set
+  seg=3      cap=4194304  : ERROR_reservedFlag_set
+  seg=7      cap=16       : ERROR_reservedFlag_set
+  seg=7      cap=1024     : ERROR_reservedFlag_set
+  seg=7      cap=65536    : ERROR_reservedFlag_set
+  seg=7      cap=1048576  : ERROR_reservedFlag_set
+  seg=7      cap=4194304  : ERROR_reservedFlag_set
+  seg=16     cap=16       : ERROR_reservedFlag_set
+  seg=16     cap=1024     : ERROR_reservedFlag_set
+  seg=16     cap=65536    : ERROR_reservedFlag_set
+  seg=16     cap=1048576  : ERROR_reservedFlag_set
+  seg=16     cap=4194304  : ERROR_reservedFlag_set
+  seg=64     cap=16       : ERROR_reservedFlag_set
+  seg=64     cap=1024     : ERROR_reservedFlag_set
+  seg=64     cap=65536    : ERROR_reservedFlag_set
+  seg=64     cap=1048576  : ERROR_reservedFlag_set
+  seg=64     cap=4194304  : ERROR_reservedFlag_set
+  seg=4096   cap=16       : ERROR_reservedFlag_set
+  seg=4096   cap=1024     : ERROR_reservedFlag_set
+  seg=4096   cap=65536    : ERROR_reservedFlag_set
+  seg=4096   cap=1048576  : ERROR_reservedFlag_set
+  seg=4096   cap=4194304  : ERROR_reservedFlag_set
+  seg=65536  cap=16       : ERROR_reservedFlag_set
+  seg=65536  cap=1024     : ERROR_reservedFlag_set
+  seg=65536  cap=65536    : ERROR_reservedFlag_set
+  seg=65536  cap=1048576  : ERROR_reservedFlag_set
+  seg=65536  cap=4194304  : ERROR_reservedFlag_set
+== truncated @304/312 (n=304)
+  seg=0      cap=16       : WAIT hint=4 out=4000
+  seg=0      cap=1024     : WAIT hint=4 out=4000
+  seg=0      cap=65536    : WAIT hint=4 out=4000
+  seg=0      cap=1048576  : WAIT hint=4 out=4000
+  seg=0      cap=4194304  : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=4 out=4000
+  seg=1      cap=16       : WAIT hint=4 out=4000
+  seg=1      cap=1024     : WAIT hint=4 out=4000
+  seg=1      cap=65536    : WAIT hint=4 out=4000
+  seg=1      cap=1048576  : WAIT hint=4 out=4000
+  seg=1      cap=4194304  : WAIT hint=4 out=4000
+  seg=3      cap=16       : WAIT hint=4 out=4000
+  seg=3      cap=1024     : WAIT hint=4 out=4000
+  seg=3      cap=65536    : WAIT hint=4 out=4000
+  seg=3      cap=1048576  : WAIT hint=4 out=4000
+  seg=3      cap=4194304  : WAIT hint=4 out=4000
+  seg=7      cap=16       : WAIT hint=4 out=4000
+  seg=7      cap=1024     : WAIT hint=4 out=4000
+  seg=7      cap=65536    : WAIT hint=4 out=4000
+  seg=7      cap=1048576  : WAIT hint=4 out=4000
+  seg=7      cap=4194304  : WAIT hint=4 out=4000
+  seg=16     cap=16       : WAIT hint=4 out=4000
+  seg=16     cap=1024     : WAIT hint=4 out=4000
+  seg=16     cap=65536    : WAIT hint=4 out=4000
+  seg=16     cap=1048576  : WAIT hint=4 out=4000
+  seg=16     cap=4194304  : WAIT hint=4 out=4000
+  seg=64     cap=16       : WAIT hint=4 out=4000
+  seg=64     cap=1024     : WAIT hint=4 out=4000
+  seg=64     cap=65536    : WAIT hint=4 out=4000
+  seg=64     cap=1048576  : WAIT hint=4 out=4000
+  seg=64     cap=4194304  : WAIT hint=4 out=4000
+  seg=4096   cap=16       : WAIT hint=4 out=4000
+  seg=4096   cap=1024     : WAIT hint=4 out=4000
+  seg=4096   cap=65536    : WAIT hint=4 out=4000
+  seg=4096   cap=1048576  : WAIT hint=4 out=4000
+  seg=4096   cap=4194304  : WAIT hint=4 out=4000
+  seg=65536  cap=16       : WAIT hint=4 out=4000
+  seg=65536  cap=1024     : WAIT hint=4 out=4000
+  seg=65536  cap=65536    : WAIT hint=4 out=4000
+  seg=65536  cap=1048576  : WAIT hint=4 out=4000
+  seg=65536  cap=4194304  : WAIT hint=4 out=4000
+== truncated @305/312 (n=305)
+  seg=0      cap=16       : WAIT hint=3 out=4000
+  seg=0      cap=1024     : WAIT hint=3 out=4000
+  seg=0      cap=65536    : WAIT hint=3 out=4000
+  seg=0      cap=1048576  : WAIT hint=3 out=4000
+  seg=0      cap=4194304  : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=3 out=4000
+  seg=1      cap=16       : WAIT hint=3 out=4000
+  seg=1      cap=1024     : WAIT hint=3 out=4000
+  seg=1      cap=65536    : WAIT hint=3 out=4000
+  seg=1      cap=1048576  : WAIT hint=3 out=4000
+  seg=1      cap=4194304  : WAIT hint=3 out=4000
+  seg=3      cap=16       : WAIT hint=3 out=4000
+  seg=3      cap=1024     : WAIT hint=3 out=4000
+  seg=3      cap=65536    : WAIT hint=3 out=4000
+  seg=3      cap=1048576  : WAIT hint=3 out=4000
+  seg=3      cap=4194304  : WAIT hint=3 out=4000
+  seg=7      cap=16       : WAIT hint=3 out=4000
+  seg=7      cap=1024     : WAIT hint=3 out=4000
+  seg=7      cap=65536    : WAIT hint=3 out=4000
+  seg=7      cap=1048576  : WAIT hint=3 out=4000
+  seg=7      cap=4194304  : WAIT hint=3 out=4000
+  seg=16     cap=16       : WAIT hint=3 out=4000
+  seg=16     cap=1024     : WAIT hint=3 out=4000
+  seg=16     cap=65536    : WAIT hint=3 out=4000
+  seg=16     cap=1048576  : WAIT hint=3 out=4000
+  seg=16     cap=4194304  : WAIT hint=3 out=4000
+  seg=64     cap=16       : WAIT hint=3 out=4000
+  seg=64     cap=1024     : WAIT hint=3 out=4000
+  seg=64     cap=65536    : WAIT hint=3 out=4000
+  seg=64     cap=1048576  : WAIT hint=3 out=4000
+  seg=64     cap=4194304  : WAIT hint=3 out=4000
+  seg=4096   cap=16       : WAIT hint=3 out=4000
+  seg=4096   cap=1024     : WAIT hint=3 out=4000
+  seg=4096   cap=65536    : WAIT hint=3 out=4000
+  seg=4096   cap=1048576  : WAIT hint=3 out=4000
+  seg=4096   cap=4194304  : WAIT hint=3 out=4000
+  seg=65536  cap=16       : WAIT hint=3 out=4000
+  seg=65536  cap=1024     : WAIT hint=3 out=4000
+  seg=65536  cap=65536    : WAIT hint=3 out=4000
+  seg=65536  cap=1048576  : WAIT hint=3 out=4000
+  seg=65536  cap=4194304  : WAIT hint=3 out=4000
+== truncated @306/312 (n=306)
+  seg=0      cap=16       : WAIT hint=2 out=4000
+  seg=0      cap=1024     : WAIT hint=2 out=4000
+  seg=0      cap=65536    : WAIT hint=2 out=4000
+  seg=0      cap=1048576  : WAIT hint=2 out=4000
+  seg=0      cap=4194304  : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=2 out=4000
+  seg=1      cap=16       : WAIT hint=2 out=4000
+  seg=1      cap=1024     : WAIT hint=2 out=4000
+  seg=1      cap=65536    : WAIT hint=2 out=4000
+  seg=1      cap=1048576  : WAIT hint=2 out=4000
+  seg=1      cap=4194304  : WAIT hint=2 out=4000
+  seg=3      cap=16       : WAIT hint=2 out=4000
+  seg=3      cap=1024     : WAIT hint=2 out=4000
+  seg=3      cap=65536    : WAIT hint=2 out=4000
+  seg=3      cap=1048576  : WAIT hint=2 out=4000
+  seg=3      cap=4194304  : WAIT hint=2 out=4000
+  seg=7      cap=16       : WAIT hint=2 out=4000
+  seg=7      cap=1024     : WAIT hint=2 out=4000
+  seg=7      cap=65536    : WAIT hint=2 out=4000
+  seg=7      cap=1048576  : WAIT hint=2 out=4000
+  seg=7      cap=4194304  : WAIT hint=2 out=4000
+  seg=16     cap=16       : WAIT hint=2 out=4000
+  seg=16     cap=1024     : WAIT hint=2 out=4000
+  seg=16     cap=65536    : WAIT hint=2 out=4000
+  seg=16     cap=1048576  : WAIT hint=2 out=4000
+  seg=16     cap=4194304  : WAIT hint=2 out=4000
+  seg=64     cap=16       : WAIT hint=2 out=4000
+  seg=64     cap=1024     : WAIT hint=2 out=4000
+  seg=64     cap=65536    : WAIT hint=2 out=4000
+  seg=64     cap=1048576  : WAIT hint=2 out=4000
+  seg=64     cap=4194304  : WAIT hint=2 out=4000
+  seg=4096   cap=16       : WAIT hint=2 out=4000
+  seg=4096   cap=1024     : WAIT hint=2 out=4000
+  seg=4096   cap=65536    : WAIT hint=2 out=4000
+  seg=4096   cap=1048576  : WAIT hint=2 out=4000
+  seg=4096   cap=4194304  : WAIT hint=2 out=4000
+  seg=65536  cap=16       : WAIT hint=2 out=4000
+  seg=65536  cap=1024     : WAIT hint=2 out=4000
+  seg=65536  cap=65536    : WAIT hint=2 out=4000
+  seg=65536  cap=1048576  : WAIT hint=2 out=4000
+  seg=65536  cap=4194304  : WAIT hint=2 out=4000
+== truncated @307/312 (n=307)
+  seg=0      cap=16       : WAIT hint=1 out=4000
+  seg=0      cap=1024     : WAIT hint=1 out=4000
+  seg=0      cap=65536    : WAIT hint=1 out=4000
+  seg=0      cap=1048576  : WAIT hint=1 out=4000
+  seg=0      cap=4194304  : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=1 out=4000
+  seg=1      cap=16       : WAIT hint=1 out=4000
+  seg=1      cap=1024     : WAIT hint=1 out=4000
+  seg=1      cap=65536    : WAIT hint=1 out=4000
+  seg=1      cap=1048576  : WAIT hint=1 out=4000
+  seg=1      cap=4194304  : WAIT hint=1 out=4000
+  seg=3      cap=16       : WAIT hint=1 out=4000
+  seg=3      cap=1024     : WAIT hint=1 out=4000
+  seg=3      cap=65536    : WAIT hint=1 out=4000
+  seg=3      cap=1048576  : WAIT hint=1 out=4000
+  seg=3      cap=4194304  : WAIT hint=1 out=4000
+  seg=7      cap=16       : WAIT hint=1 out=4000
+  seg=7      cap=1024     : WAIT hint=1 out=4000
+  seg=7      cap=65536    : WAIT hint=1 out=4000
+  seg=7      cap=1048576  : WAIT hint=1 out=4000
+  seg=7      cap=4194304  : WAIT hint=1 out=4000
+  seg=16     cap=16       : WAIT hint=1 out=4000
+  seg=16     cap=1024     : WAIT hint=1 out=4000
+  seg=16     cap=65536    : WAIT hint=1 out=4000
+  seg=16     cap=1048576  : WAIT hint=1 out=4000
+  seg=16     cap=4194304  : WAIT hint=1 out=4000
+  seg=64     cap=16       : WAIT hint=1 out=4000
+  seg=64     cap=1024     : WAIT hint=1 out=4000
+  seg=64     cap=65536    : WAIT hint=1 out=4000
+  seg=64     cap=1048576  : WAIT hint=1 out=4000
+  seg=64     cap=4194304  : WAIT hint=1 out=4000
+  seg=4096   cap=16       : WAIT hint=1 out=4000
+  seg=4096   cap=1024     : WAIT hint=1 out=4000
+  seg=4096   cap=65536    : WAIT hint=1 out=4000
+  seg=4096   cap=1048576  : WAIT hint=1 out=4000
+  seg=4096   cap=4194304  : WAIT hint=1 out=4000
+  seg=65536  cap=16       : WAIT hint=1 out=4000
+  seg=65536  cap=1024     : WAIT hint=1 out=4000
+  seg=65536  cap=65536    : WAIT hint=1 out=4000
+  seg=65536  cap=1048576  : WAIT hint=1 out=4000
+  seg=65536  cap=4194304  : WAIT hint=1 out=4000
+== truncated @308/312 (n=308)
+  seg=0      cap=16       : WAIT hint=4 out=4000
+  seg=0      cap=1024     : WAIT hint=4 out=4000
+  seg=0      cap=65536    : WAIT hint=4 out=4000
+  seg=0      cap=1048576  : WAIT hint=4 out=4000
+  seg=0      cap=4194304  : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=4 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=4 out=4000
+  seg=1      cap=16       : WAIT hint=4 out=4000
+  seg=1      cap=1024     : WAIT hint=4 out=4000
+  seg=1      cap=65536    : WAIT hint=4 out=4000
+  seg=1      cap=1048576  : WAIT hint=4 out=4000
+  seg=1      cap=4194304  : WAIT hint=4 out=4000
+  seg=3      cap=16       : WAIT hint=4 out=4000
+  seg=3      cap=1024     : WAIT hint=4 out=4000
+  seg=3      cap=65536    : WAIT hint=4 out=4000
+  seg=3      cap=1048576  : WAIT hint=4 out=4000
+  seg=3      cap=4194304  : WAIT hint=4 out=4000
+  seg=7      cap=16       : WAIT hint=4 out=4000
+  seg=7      cap=1024     : WAIT hint=4 out=4000
+  seg=7      cap=65536    : WAIT hint=4 out=4000
+  seg=7      cap=1048576  : WAIT hint=4 out=4000
+  seg=7      cap=4194304  : WAIT hint=4 out=4000
+  seg=16     cap=16       : WAIT hint=4 out=4000
+  seg=16     cap=1024     : WAIT hint=4 out=4000
+  seg=16     cap=65536    : WAIT hint=4 out=4000
+  seg=16     cap=1048576  : WAIT hint=4 out=4000
+  seg=16     cap=4194304  : WAIT hint=4 out=4000
+  seg=64     cap=16       : WAIT hint=4 out=4000
+  seg=64     cap=1024     : WAIT hint=4 out=4000
+  seg=64     cap=65536    : WAIT hint=4 out=4000
+  seg=64     cap=1048576  : WAIT hint=4 out=4000
+  seg=64     cap=4194304  : WAIT hint=4 out=4000
+  seg=4096   cap=16       : WAIT hint=4 out=4000
+  seg=4096   cap=1024     : WAIT hint=4 out=4000
+  seg=4096   cap=65536    : WAIT hint=4 out=4000
+  seg=4096   cap=1048576  : WAIT hint=4 out=4000
+  seg=4096   cap=4194304  : WAIT hint=4 out=4000
+  seg=65536  cap=16       : WAIT hint=4 out=4000
+  seg=65536  cap=1024     : WAIT hint=4 out=4000
+  seg=65536  cap=65536    : WAIT hint=4 out=4000
+  seg=65536  cap=1048576  : WAIT hint=4 out=4000
+  seg=65536  cap=4194304  : WAIT hint=4 out=4000
+== truncated @309/312 (n=309)
+  seg=0      cap=16       : WAIT hint=3 out=4000
+  seg=0      cap=1024     : WAIT hint=3 out=4000
+  seg=0      cap=65536    : WAIT hint=3 out=4000
+  seg=0      cap=1048576  : WAIT hint=3 out=4000
+  seg=0      cap=4194304  : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=3 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=3 out=4000
+  seg=1      cap=16       : WAIT hint=3 out=4000
+  seg=1      cap=1024     : WAIT hint=3 out=4000
+  seg=1      cap=65536    : WAIT hint=3 out=4000
+  seg=1      cap=1048576  : WAIT hint=3 out=4000
+  seg=1      cap=4194304  : WAIT hint=3 out=4000
+  seg=3      cap=16       : WAIT hint=3 out=4000
+  seg=3      cap=1024     : WAIT hint=3 out=4000
+  seg=3      cap=65536    : WAIT hint=3 out=4000
+  seg=3      cap=1048576  : WAIT hint=3 out=4000
+  seg=3      cap=4194304  : WAIT hint=3 out=4000
+  seg=7      cap=16       : WAIT hint=3 out=4000
+  seg=7      cap=1024     : WAIT hint=3 out=4000
+  seg=7      cap=65536    : WAIT hint=3 out=4000
+  seg=7      cap=1048576  : WAIT hint=3 out=4000
+  seg=7      cap=4194304  : WAIT hint=3 out=4000
+  seg=16     cap=16       : WAIT hint=3 out=4000
+  seg=16     cap=1024     : WAIT hint=3 out=4000
+  seg=16     cap=65536    : WAIT hint=3 out=4000
+  seg=16     cap=1048576  : WAIT hint=3 out=4000
+  seg=16     cap=4194304  : WAIT hint=3 out=4000
+  seg=64     cap=16       : WAIT hint=3 out=4000
+  seg=64     cap=1024     : WAIT hint=3 out=4000
+  seg=64     cap=65536    : WAIT hint=3 out=4000
+  seg=64     cap=1048576  : WAIT hint=3 out=4000
+  seg=64     cap=4194304  : WAIT hint=3 out=4000
+  seg=4096   cap=16       : WAIT hint=3 out=4000
+  seg=4096   cap=1024     : WAIT hint=3 out=4000
+  seg=4096   cap=65536    : WAIT hint=3 out=4000
+  seg=4096   cap=1048576  : WAIT hint=3 out=4000
+  seg=4096   cap=4194304  : WAIT hint=3 out=4000
+  seg=65536  cap=16       : WAIT hint=3 out=4000
+  seg=65536  cap=1024     : WAIT hint=3 out=4000
+  seg=65536  cap=65536    : WAIT hint=3 out=4000
+  seg=65536  cap=1048576  : WAIT hint=3 out=4000
+  seg=65536  cap=4194304  : WAIT hint=3 out=4000
+== truncated @310/312 (n=310)
+  seg=0      cap=16       : WAIT hint=2 out=4000
+  seg=0      cap=1024     : WAIT hint=2 out=4000
+  seg=0      cap=65536    : WAIT hint=2 out=4000
+  seg=0      cap=1048576  : WAIT hint=2 out=4000
+  seg=0      cap=4194304  : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=2 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=2 out=4000
+  seg=1      cap=16       : WAIT hint=2 out=4000
+  seg=1      cap=1024     : WAIT hint=2 out=4000
+  seg=1      cap=65536    : WAIT hint=2 out=4000
+  seg=1      cap=1048576  : WAIT hint=2 out=4000
+  seg=1      cap=4194304  : WAIT hint=2 out=4000
+  seg=3      cap=16       : WAIT hint=2 out=4000
+  seg=3      cap=1024     : WAIT hint=2 out=4000
+  seg=3      cap=65536    : WAIT hint=2 out=4000
+  seg=3      cap=1048576  : WAIT hint=2 out=4000
+  seg=3      cap=4194304  : WAIT hint=2 out=4000
+  seg=7      cap=16       : WAIT hint=2 out=4000
+  seg=7      cap=1024     : WAIT hint=2 out=4000
+  seg=7      cap=65536    : WAIT hint=2 out=4000
+  seg=7      cap=1048576  : WAIT hint=2 out=4000
+  seg=7      cap=4194304  : WAIT hint=2 out=4000
+  seg=16     cap=16       : WAIT hint=2 out=4000
+  seg=16     cap=1024     : WAIT hint=2 out=4000
+  seg=16     cap=65536    : WAIT hint=2 out=4000
+  seg=16     cap=1048576  : WAIT hint=2 out=4000
+  seg=16     cap=4194304  : WAIT hint=2 out=4000
+  seg=64     cap=16       : WAIT hint=2 out=4000
+  seg=64     cap=1024     : WAIT hint=2 out=4000
+  seg=64     cap=65536    : WAIT hint=2 out=4000
+  seg=64     cap=1048576  : WAIT hint=2 out=4000
+  seg=64     cap=4194304  : WAIT hint=2 out=4000
+  seg=4096   cap=16       : WAIT hint=2 out=4000
+  seg=4096   cap=1024     : WAIT hint=2 out=4000
+  seg=4096   cap=65536    : WAIT hint=2 out=4000
+  seg=4096   cap=1048576  : WAIT hint=2 out=4000
+  seg=4096   cap=4194304  : WAIT hint=2 out=4000
+  seg=65536  cap=16       : WAIT hint=2 out=4000
+  seg=65536  cap=1024     : WAIT hint=2 out=4000
+  seg=65536  cap=65536    : WAIT hint=2 out=4000
+  seg=65536  cap=1048576  : WAIT hint=2 out=4000
+  seg=65536  cap=4194304  : WAIT hint=2 out=4000
+== truncated @311/312 (n=311)
+  seg=0      cap=16       : WAIT hint=1 out=4000
+  seg=0      cap=1024     : WAIT hint=1 out=4000
+  seg=0      cap=65536    : WAIT hint=1 out=4000
+  seg=0      cap=1048576  : WAIT hint=1 out=4000
+  seg=0      cap=4194304  : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=16       : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=1024     : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=65536    : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=1048576  : WAIT hint=1 out=4000
+  seg=18446744073709551615 cap=4194304  : WAIT hint=1 out=4000
+  seg=1      cap=16       : WAIT hint=1 out=4000
+  seg=1      cap=1024     : WAIT hint=1 out=4000
+  seg=1      cap=65536    : WAIT hint=1 out=4000
+  seg=1      cap=1048576  : WAIT hint=1 out=4000
+  seg=1      cap=4194304  : WAIT hint=1 out=4000
+  seg=3      cap=16       : WAIT hint=1 out=4000
+  seg=3      cap=1024     : WAIT hint=1 out=4000
+  seg=3      cap=65536    : WAIT hint=1 out=4000
+  seg=3      cap=1048576  : WAIT hint=1 out=4000
+  seg=3      cap=4194304  : WAIT hint=1 out=4000
+  seg=7      cap=16       : WAIT hint=1 out=4000
+  seg=7      cap=1024     : WAIT hint=1 out=4000
+  seg=7      cap=65536    : WAIT hint=1 out=4000
+  seg=7      cap=1048576  : WAIT hint=1 out=4000
+  seg=7      cap=4194304  : WAIT hint=1 out=4000
+  seg=16     cap=16       : WAIT hint=1 out=4000
+  seg=16     cap=1024     : WAIT hint=1 out=4000
+  seg=16     cap=65536    : WAIT hint=1 out=4000
+  seg=16     cap=1048576  : WAIT hint=1 out=4000
+  seg=16     cap=4194304  : WAIT hint=1 out=4000
+  seg=64     cap=16       : WAIT hint=1 out=4000
+  seg=64     cap=1024     : WAIT hint=1 out=4000
+  seg=64     cap=65536    : WAIT hint=1 out=4000
+  seg=64     cap=1048576  : WAIT hint=1 out=4000
+  seg=64     cap=4194304  : WAIT hint=1 out=4000
+  seg=4096   cap=16       : WAIT hint=1 out=4000
+  seg=4096   cap=1024     : WAIT hint=1 out=4000
+  seg=4096   cap=65536    : WAIT hint=1 out=4000
+  seg=4096   cap=1048576  : WAIT hint=1 out=4000
+  seg=4096   cap=4194304  : WAIT hint=1 out=4000
+  seg=65536  cap=16       : WAIT hint=1 out=4000
+  seg=65536  cap=1024     : WAIT hint=1 out=4000
+  seg=65536  cap=65536    : WAIT hint=1 out=4000
+  seg=65536  cap=1048576  : WAIT hint=1 out=4000
+  seg=65536  cap=4194304  : WAIT hint=1 out=4000
+== block > maxBlock (n=304)
+  seg=0      cap=16       : ERROR_maxBlockSize_invalid
+  seg=0      cap=1024     : ERROR_maxBlockSize_invalid
+  seg=0      cap=65536    : ERROR_maxBlockSize_invalid
+  seg=0      cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=0      cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=18446744073709551615 cap=16       : ERROR_maxBlockSize_invalid
+  seg=18446744073709551615 cap=1024     : ERROR_maxBlockSize_invalid
+  seg=18446744073709551615 cap=65536    : ERROR_maxBlockSize_invalid
+  seg=18446744073709551615 cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=18446744073709551615 cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=1      cap=16       : ERROR_maxBlockSize_invalid
+  seg=1      cap=1024     : ERROR_maxBlockSize_invalid
+  seg=1      cap=65536    : ERROR_maxBlockSize_invalid
+  seg=1      cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=1      cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=3      cap=16       : ERROR_maxBlockSize_invalid
+  seg=3      cap=1024     : ERROR_maxBlockSize_invalid
+  seg=3      cap=65536    : ERROR_maxBlockSize_invalid
+  seg=3      cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=3      cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=7      cap=16       : ERROR_maxBlockSize_invalid
+  seg=7      cap=1024     : ERROR_maxBlockSize_invalid
+  seg=7      cap=65536    : ERROR_maxBlockSize_invalid
+  seg=7      cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=7      cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=16     cap=16       : ERROR_maxBlockSize_invalid
+  seg=16     cap=1024     : ERROR_maxBlockSize_invalid
+  seg=16     cap=65536    : ERROR_maxBlockSize_invalid
+  seg=16     cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=16     cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=64     cap=16       : ERROR_maxBlockSize_invalid
+  seg=64     cap=1024     : ERROR_maxBlockSize_invalid
+  seg=64     cap=65536    : ERROR_maxBlockSize_invalid
+  seg=64     cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=64     cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=4096   cap=16       : ERROR_maxBlockSize_invalid
+  seg=4096   cap=1024     : ERROR_maxBlockSize_invalid
+  seg=4096   cap=65536    : ERROR_maxBlockSize_invalid
+  seg=4096   cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=4096   cap=4194304  : ERROR_maxBlockSize_invalid
+  seg=65536  cap=16       : ERROR_maxBlockSize_invalid
+  seg=65536  cap=1024     : ERROR_maxBlockSize_invalid
+  seg=65536  cap=65536    : ERROR_maxBlockSize_invalid
+  seg=65536  cap=1048576  : ERROR_maxBlockSize_invalid
+  seg=65536  cap=4194304  : ERROR_maxBlockSize_invalid
+== raw block 2000 > content 1000 (n=292)
+  seg=0      cap=16       : ERROR_frameSize_wrong
+  seg=0      cap=1024     : ERROR_frameSize_wrong
+  seg=0      cap=65536    : ERROR_frameSize_wrong
+  seg=0      cap=1048576  : ERROR_frameSize_wrong
+  seg=0      cap=4194304  : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=16       : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=1024     : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=65536    : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=1048576  : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=4194304  : ERROR_frameSize_wrong
+  seg=1      cap=16       : ERROR_frameSize_wrong
+  seg=1      cap=1024     : ERROR_frameSize_wrong
+  seg=1      cap=65536    : ERROR_frameSize_wrong
+  seg=1      cap=1048576  : ERROR_frameSize_wrong
+  seg=1      cap=4194304  : ERROR_frameSize_wrong
+  seg=3      cap=16       : ERROR_frameSize_wrong
+  seg=3      cap=1024     : ERROR_frameSize_wrong
+  seg=3      cap=65536    : ERROR_frameSize_wrong
+  seg=3      cap=1048576  : ERROR_frameSize_wrong
+  seg=3      cap=4194304  : ERROR_frameSize_wrong
+  seg=7      cap=16       : ERROR_frameSize_wrong
+  seg=7      cap=1024     : ERROR_frameSize_wrong
+  seg=7      cap=65536    : ERROR_frameSize_wrong
+  seg=7      cap=1048576  : ERROR_frameSize_wrong
+  seg=7      cap=4194304  : ERROR_frameSize_wrong
+  seg=16     cap=16       : ERROR_frameSize_wrong
+  seg=16     cap=1024     : ERROR_frameSize_wrong
+  seg=16     cap=65536    : ERROR_frameSize_wrong
+  seg=16     cap=1048576  : ERROR_frameSize_wrong
+  seg=16     cap=4194304  : ERROR_frameSize_wrong
+  seg=64     cap=16       : ERROR_frameSize_wrong
+  seg=64     cap=1024     : ERROR_frameSize_wrong
+  seg=64     cap=65536    : ERROR_frameSize_wrong
+  seg=64     cap=1048576  : ERROR_frameSize_wrong
+  seg=64     cap=4194304  : ERROR_frameSize_wrong
+  seg=4096   cap=16       : ERROR_frameSize_wrong
+  seg=4096   cap=1024     : ERROR_frameSize_wrong
+  seg=4096   cap=65536    : ERROR_frameSize_wrong
+  seg=4096   cap=1048576  : ERROR_frameSize_wrong
+  seg=4096   cap=4194304  : ERROR_frameSize_wrong
+  seg=65536  cap=16       : ERROR_frameSize_wrong
+  seg=65536  cap=1024     : ERROR_frameSize_wrong
+  seg=65536  cap=65536    : ERROR_frameSize_wrong
+  seg=65536  cap=1048576  : ERROR_frameSize_wrong
+  seg=65536  cap=4194304  : ERROR_frameSize_wrong
+== compressed hdr 400, content 300 (n=290)
+  seg=0      cap=16       : WAIT hint=133 out=0
+  seg=0      cap=1024     : WAIT hint=133 out=0
+  seg=0      cap=65536    : WAIT hint=133 out=0
+  seg=0      cap=1048576  : WAIT hint=133 out=0
+  seg=0      cap=4194304  : WAIT hint=133 out=0
+  seg=18446744073709551615 cap=16       : WAIT hint=133 out=0
+  seg=18446744073709551615 cap=1024     : WAIT hint=133 out=0
+  seg=18446744073709551615 cap=65536    : WAIT hint=133 out=0
+  seg=18446744073709551615 cap=1048576  : WAIT hint=133 out=0
+  seg=18446744073709551615 cap=4194304  : WAIT hint=133 out=0
+  seg=1      cap=16       : WAIT hint=133 out=0
+  seg=1      cap=1024     : WAIT hint=133 out=0
+  seg=1      cap=65536    : WAIT hint=133 out=0
+  seg=1      cap=1048576  : WAIT hint=133 out=0
+  seg=1      cap=4194304  : WAIT hint=133 out=0
+  seg=3      cap=16       : WAIT hint=133 out=0
+  seg=3      cap=1024     : WAIT hint=133 out=0
+  seg=3      cap=65536    : WAIT hint=133 out=0
+  seg=3      cap=1048576  : WAIT hint=133 out=0
+  seg=3      cap=4194304  : WAIT hint=133 out=0
+  seg=7      cap=16       : WAIT hint=133 out=0
+  seg=7      cap=1024     : WAIT hint=133 out=0
+  seg=7      cap=65536    : WAIT hint=133 out=0
+  seg=7      cap=1048576  : WAIT hint=133 out=0
+  seg=7      cap=4194304  : WAIT hint=133 out=0
+  seg=16     cap=16       : WAIT hint=133 out=0
+  seg=16     cap=1024     : WAIT hint=133 out=0
+  seg=16     cap=65536    : WAIT hint=133 out=0
+  seg=16     cap=1048576  : WAIT hint=133 out=0
+  seg=16     cap=4194304  : WAIT hint=133 out=0
+  seg=64     cap=16       : WAIT hint=133 out=0
+  seg=64     cap=1024     : WAIT hint=133 out=0
+  seg=64     cap=65536    : WAIT hint=133 out=0
+  seg=64     cap=1048576  : WAIT hint=133 out=0
+  seg=64     cap=4194304  : WAIT hint=133 out=0
+  seg=4096   cap=16       : WAIT hint=133 out=0
+  seg=4096   cap=1024     : WAIT hint=133 out=0
+  seg=4096   cap=65536    : WAIT hint=133 out=0
+  seg=4096   cap=1048576  : WAIT hint=133 out=0
+  seg=4096   cap=4194304  : WAIT hint=133 out=0
+  seg=65536  cap=16       : WAIT hint=133 out=0
+  seg=65536  cap=1024     : WAIT hint=133 out=0
+  seg=65536  cap=65536    : WAIT hint=133 out=0
+  seg=65536  cap=1048576  : WAIT hint=133 out=0
+  seg=65536  cap=4194304  : WAIT hint=133 out=0
+== compressed hdr 4MB, content 300 (n=290)
+  seg=0      cap=16       : WAIT hint=4194037 out=0
+  seg=0      cap=1024     : WAIT hint=4194037 out=0
+  seg=0      cap=65536    : WAIT hint=4194037 out=0
+  seg=0      cap=1048576  : WAIT hint=4194037 out=0
+  seg=0      cap=4194304  : WAIT hint=4194037 out=0
+  seg=18446744073709551615 cap=16       : WAIT hint=4194037 out=0
+  seg=18446744073709551615 cap=1024     : WAIT hint=4194037 out=0
+  seg=18446744073709551615 cap=65536    : WAIT hint=4194037 out=0
+  seg=18446744073709551615 cap=1048576  : WAIT hint=4194037 out=0
+  seg=18446744073709551615 cap=4194304  : WAIT hint=4194037 out=0
+  seg=1      cap=16       : WAIT hint=4194037 out=0
+  seg=1      cap=1024     : WAIT hint=4194037 out=0
+  seg=1      cap=65536    : WAIT hint=4194037 out=0
+  seg=1      cap=1048576  : WAIT hint=4194037 out=0
+  seg=1      cap=4194304  : WAIT hint=4194037 out=0
+  seg=3      cap=16       : WAIT hint=4194037 out=0
+  seg=3      cap=1024     : WAIT hint=4194037 out=0
+  seg=3      cap=65536    : WAIT hint=4194037 out=0
+  seg=3      cap=1048576  : WAIT hint=4194037 out=0
+  seg=3      cap=4194304  : WAIT hint=4194037 out=0
+  seg=7      cap=16       : WAIT hint=4194037 out=0
+  seg=7      cap=1024     : WAIT hint=4194037 out=0
+  seg=7      cap=65536    : WAIT hint=4194037 out=0
+  seg=7      cap=1048576  : WAIT hint=4194037 out=0
+  seg=7      cap=4194304  : WAIT hint=4194037 out=0
+  seg=16     cap=16       : WAIT hint=4194037 out=0
+  seg=16     cap=1024     : WAIT hint=4194037 out=0
+  seg=16     cap=65536    : WAIT hint=4194037 out=0
+  seg=16     cap=1048576  : WAIT hint=4194037 out=0
+  seg=16     cap=4194304  : WAIT hint=4194037 out=0
+  seg=64     cap=16       : WAIT hint=4194037 out=0
+  seg=64     cap=1024     : WAIT hint=4194037 out=0
+  seg=64     cap=65536    : WAIT hint=4194037 out=0
+  seg=64     cap=1048576  : WAIT hint=4194037 out=0
+  seg=64     cap=4194304  : WAIT hint=4194037 out=0
+  seg=4096   cap=16       : WAIT hint=4194037 out=0
+  seg=4096   cap=1024     : WAIT hint=4194037 out=0
+  seg=4096   cap=65536    : WAIT hint=4194037 out=0
+  seg=4096   cap=1048576  : WAIT hint=4194037 out=0
+  seg=4096   cap=4194304  : WAIT hint=4194037 out=0
+  seg=65536  cap=16       : WAIT hint=4194037 out=0
+  seg=65536  cap=1024     : WAIT hint=4194037 out=0
+  seg=65536  cap=65536    : WAIT hint=4194037 out=0
+  seg=65536  cap=1048576  : WAIT hint=4194037 out=0
+  seg=65536  cap=4194304  : WAIT hint=4194037 out=0
+== corrupt payload (n=304)
+  seg=0      cap=16       : ERROR_decompressionFailed
+  seg=0      cap=1024     : ERROR_decompressionFailed
+  seg=0      cap=65536    : ERROR_decompressionFailed
+  seg=0      cap=1048576  : ERROR_decompressionFailed
+  seg=0      cap=4194304  : ERROR_decompressionFailed
+  seg=18446744073709551615 cap=16       : ERROR_decompressionFailed
+  seg=18446744073709551615 cap=1024     : ERROR_decompressionFailed
+  seg=18446744073709551615 cap=65536    : ERROR_decompressionFailed
+  seg=18446744073709551615 cap=1048576  : ERROR_decompressionFailed
+  seg=18446744073709551615 cap=4194304  : ERROR_decompressionFailed
+  seg=1      cap=16       : ERROR_decompressionFailed
+  seg=1      cap=1024     : ERROR_decompressionFailed
+  seg=1      cap=65536    : ERROR_decompressionFailed
+  seg=1      cap=1048576  : ERROR_decompressionFailed
+  seg=1      cap=4194304  : ERROR_decompressionFailed
+  seg=3      cap=16       : ERROR_decompressionFailed
+  seg=3      cap=1024     : ERROR_decompressionFailed
+  seg=3      cap=65536    : ERROR_decompressionFailed
+  seg=3      cap=1048576  : ERROR_decompressionFailed
+  seg=3      cap=4194304  : ERROR_decompressionFailed
+  seg=7      cap=16       : ERROR_decompressionFailed
+  seg=7      cap=1024     : ERROR_decompressionFailed
+  seg=7      cap=65536    : ERROR_decompressionFailed
+  seg=7      cap=1048576  : ERROR_decompressionFailed
+  seg=7      cap=4194304  : ERROR_decompressionFailed
+  seg=16     cap=16       : ERROR_decompressionFailed
+  seg=16     cap=1024     : ERROR_decompressionFailed
+  seg=16     cap=65536    : ERROR_decompressionFailed
+  seg=16     cap=1048576  : ERROR_decompressionFailed
+  seg=16     cap=4194304  : ERROR_decompressionFailed
+  seg=64     cap=16       : ERROR_decompressionFailed
+  seg=64     cap=1024     : ERROR_decompressionFailed
+  seg=64     cap=65536    : ERROR_decompressionFailed
+  seg=64     cap=1048576  : ERROR_decompressionFailed
+  seg=64     cap=4194304  : ERROR_decompressionFailed
+  seg=4096   cap=16       : ERROR_decompressionFailed
+  seg=4096   cap=1024     : ERROR_decompressionFailed
+  seg=4096   cap=65536    : ERROR_decompressionFailed
+  seg=4096   cap=1048576  : ERROR_decompressionFailed
+  seg=4096   cap=4194304  : ERROR_decompressionFailed
+  seg=65536  cap=16       : ERROR_decompressionFailed
+  seg=65536  cap=1024     : ERROR_decompressionFailed
+  seg=65536  cap=65536    : ERROR_decompressionFailed
+  seg=65536  cap=1048576  : ERROR_decompressionFailed
+  seg=65536  cap=4194304  : ERROR_decompressionFailed
+== bad block checksum (n=308)
+  seg=0      cap=16       : ERROR_blockChecksum_invalid
+  seg=0      cap=1024     : ERROR_blockChecksum_invalid
+  seg=0      cap=65536    : ERROR_blockChecksum_invalid
+  seg=0      cap=1048576  : ERROR_blockChecksum_invalid
+  seg=0      cap=4194304  : ERROR_blockChecksum_invalid
+  seg=18446744073709551615 cap=16       : ERROR_blockChecksum_invalid
+  seg=18446744073709551615 cap=1024     : ERROR_blockChecksum_invalid
+  seg=18446744073709551615 cap=65536    : ERROR_blockChecksum_invalid
+  seg=18446744073709551615 cap=1048576  : ERROR_blockChecksum_invalid
+  seg=18446744073709551615 cap=4194304  : ERROR_blockChecksum_invalid
+  seg=1      cap=16       : ERROR_blockChecksum_invalid
+  seg=1      cap=1024     : ERROR_blockChecksum_invalid
+  seg=1      cap=65536    : ERROR_blockChecksum_invalid
+  seg=1      cap=1048576  : ERROR_blockChecksum_invalid
+  seg=1      cap=4194304  : ERROR_blockChecksum_invalid
+  seg=3      cap=16       : ERROR_blockChecksum_invalid
+  seg=3      cap=1024     : ERROR_blockChecksum_invalid
+  seg=3      cap=65536    : ERROR_blockChecksum_invalid
+  seg=3      cap=1048576  : ERROR_blockChecksum_invalid
+  seg=3      cap=4194304  : ERROR_blockChecksum_invalid
+  seg=7      cap=16       : ERROR_blockChecksum_invalid
+  seg=7      cap=1024     : ERROR_blockChecksum_invalid
+  seg=7      cap=65536    : ERROR_blockChecksum_invalid
+  seg=7      cap=1048576  : ERROR_blockChecksum_invalid
+  seg=7      cap=4194304  : ERROR_blockChecksum_invalid
+  seg=16     cap=16       : ERROR_blockChecksum_invalid
+  seg=16     cap=1024     : ERROR_blockChecksum_invalid
+  seg=16     cap=65536    : ERROR_blockChecksum_invalid
+  seg=16     cap=1048576  : ERROR_blockChecksum_invalid
+  seg=16     cap=4194304  : ERROR_blockChecksum_invalid
+  seg=64     cap=16       : ERROR_blockChecksum_invalid
+  seg=64     cap=1024     : ERROR_blockChecksum_invalid
+  seg=64     cap=65536    : ERROR_blockChecksum_invalid
+  seg=64     cap=1048576  : ERROR_blockChecksum_invalid
+  seg=64     cap=4194304  : ERROR_blockChecksum_invalid
+  seg=4096   cap=16       : ERROR_blockChecksum_invalid
+  seg=4096   cap=1024     : ERROR_blockChecksum_invalid
+  seg=4096   cap=65536    : ERROR_blockChecksum_invalid
+  seg=4096   cap=1048576  : ERROR_blockChecksum_invalid
+  seg=4096   cap=4194304  : ERROR_blockChecksum_invalid
+  seg=65536  cap=16       : ERROR_blockChecksum_invalid
+  seg=65536  cap=1024     : ERROR_blockChecksum_invalid
+  seg=65536  cap=65536    : ERROR_blockChecksum_invalid
+  seg=65536  cap=1048576  : ERROR_blockChecksum_invalid
+  seg=65536  cap=4194304  : ERROR_blockChecksum_invalid
+== bad content checksum (n=308)
+  seg=0      cap=16       : ERROR_contentChecksum_invalid
+  seg=0      cap=1024     : ERROR_contentChecksum_invalid
+  seg=0      cap=65536    : ERROR_contentChecksum_invalid
+  seg=0      cap=1048576  : ERROR_contentChecksum_invalid
+  seg=0      cap=4194304  : ERROR_contentChecksum_invalid
+  seg=18446744073709551615 cap=16       : ERROR_contentChecksum_invalid
+  seg=18446744073709551615 cap=1024     : ERROR_contentChecksum_invalid
+  seg=18446744073709551615 cap=65536    : ERROR_contentChecksum_invalid
+  seg=18446744073709551615 cap=1048576  : ERROR_contentChecksum_invalid
+  seg=18446744073709551615 cap=4194304  : ERROR_contentChecksum_invalid
+  seg=1      cap=16       : ERROR_contentChecksum_invalid
+  seg=1      cap=1024     : ERROR_contentChecksum_invalid
+  seg=1      cap=65536    : ERROR_contentChecksum_invalid
+  seg=1      cap=1048576  : ERROR_contentChecksum_invalid
+  seg=1      cap=4194304  : ERROR_contentChecksum_invalid
+  seg=3      cap=16       : ERROR_contentChecksum_invalid
+  seg=3      cap=1024     : ERROR_contentChecksum_invalid
+  seg=3      cap=65536    : ERROR_contentChecksum_invalid
+  seg=3      cap=1048576  : ERROR_contentChecksum_invalid
+  seg=3      cap=4194304  : ERROR_contentChecksum_invalid
+  seg=7      cap=16       : ERROR_contentChecksum_invalid
+  seg=7      cap=1024     : ERROR_contentChecksum_invalid
+  seg=7      cap=65536    : ERROR_contentChecksum_invalid
+  seg=7      cap=1048576  : ERROR_contentChecksum_invalid
+  seg=7      cap=4194304  : ERROR_contentChecksum_invalid
+  seg=16     cap=16       : ERROR_contentChecksum_invalid
+  seg=16     cap=1024     : ERROR_contentChecksum_invalid
+  seg=16     cap=65536    : ERROR_contentChecksum_invalid
+  seg=16     cap=1048576  : ERROR_contentChecksum_invalid
+  seg=16     cap=4194304  : ERROR_contentChecksum_invalid
+  seg=64     cap=16       : ERROR_contentChecksum_invalid
+  seg=64     cap=1024     : ERROR_contentChecksum_invalid
+  seg=64     cap=65536    : ERROR_contentChecksum_invalid
+  seg=64     cap=1048576  : ERROR_contentChecksum_invalid
+  seg=64     cap=4194304  : ERROR_contentChecksum_invalid
+  seg=4096   cap=16       : ERROR_contentChecksum_invalid
+  seg=4096   cap=1024     : ERROR_contentChecksum_invalid
+  seg=4096   cap=65536    : ERROR_contentChecksum_invalid
+  seg=4096   cap=1048576  : ERROR_contentChecksum_invalid
+  seg=4096   cap=4194304  : ERROR_contentChecksum_invalid
+  seg=65536  cap=16       : ERROR_contentChecksum_invalid
+  seg=65536  cap=1024     : ERROR_contentChecksum_invalid
+  seg=65536  cap=65536    : ERROR_contentChecksum_invalid
+  seg=65536  cap=1048576  : ERROR_contentChecksum_invalid
+  seg=65536  cap=4194304  : ERROR_contentChecksum_invalid
+== two blocks exceed content 600 (n=306)
+  seg=0      cap=16       : ERROR_frameSize_wrong
+  seg=0      cap=1024     : ERROR_frameSize_wrong
+  seg=0      cap=65536    : ERROR_frameSize_wrong
+  seg=0      cap=1048576  : ERROR_frameSize_wrong
+  seg=0      cap=4194304  : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=16       : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=1024     : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=65536    : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=1048576  : ERROR_frameSize_wrong
+  seg=18446744073709551615 cap=4194304  : ERROR_frameSize_wrong
+  seg=1      cap=16       : ERROR_frameSize_wrong
+  seg=1      cap=1024     : ERROR_frameSize_wrong
+  seg=1      cap=65536    : ERROR_frameSize_wrong
+  seg=1      cap=1048576  : ERROR_frameSize_wrong
+  seg=1      cap=4194304  : ERROR_frameSize_wrong
+  seg=3      cap=16       : ERROR_frameSize_wrong
+  seg=3      cap=1024     : ERROR_frameSize_wrong
+  seg=3      cap=65536    : ERROR_frameSize_wrong
+  seg=3      cap=1048576  : ERROR_frameSize_wrong
+  seg=3      cap=4194304  : ERROR_frameSize_wrong
+  seg=7      cap=16       : ERROR_frameSize_wrong
+  seg=7      cap=1024     : ERROR_frameSize_wrong
+  seg=7      cap=65536    : ERROR_frameSize_wrong
+  seg=7      cap=1048576  : ERROR_frameSize_wrong
+  seg=7      cap=4194304  : ERROR_frameSize_wrong
+  seg=16     cap=16       : ERROR_frameSize_wrong
+  seg=16     cap=1024     : ERROR_frameSize_wrong
+  seg=16     cap=65536    : ERROR_frameSize_wrong
+  seg=16     cap=1048576  : ERROR_frameSize_wrong
+  seg=16     cap=4194304  : ERROR_frameSize_wrong
+  seg=64     cap=16       : ERROR_frameSize_wrong
+  seg=64     cap=1024     : ERROR_frameSize_wrong
+  seg=64     cap=65536    : ERROR_frameSize_wrong
+  seg=64     cap=1048576  : ERROR_frameSize_wrong
+  seg=64     cap=4194304  : ERROR_frameSize_wrong
+  seg=4096   cap=16       : ERROR_frameSize_wrong
+  seg=4096   cap=1024     : ERROR_frameSize_wrong
+  seg=4096   cap=65536    : ERROR_frameSize_wrong
+  seg=4096   cap=1048576  : ERROR_frameSize_wrong
+  seg=4096   cap=4194304  : ERROR_frameSize_wrong
+  seg=65536  cap=16       : ERROR_frameSize_wrong
+  seg=65536  cap=1024     : ERROR_frameSize_wrong
+  seg=65536  cap=65536    : ERROR_frameSize_wrong
+  seg=65536  cap=1048576  : ERROR_frameSize_wrong
+  seg=65536  cap=4194304  : ERROR_frameSize_wrong
+== skippable+frame (n=239)
+  seg=0      cap=16       : DONE out=200
+  seg=0      cap=1024     : DONE out=200
+  seg=0      cap=65536    : DONE out=200
+  seg=0      cap=1048576  : DONE out=200
+  seg=0      cap=4194304  : DONE out=200
+  seg=18446744073709551615 cap=16       : DONE out=200
+  seg=18446744073709551615 cap=1024     : DONE out=200
+  seg=18446744073709551615 cap=65536    : DONE out=200
+  seg=18446744073709551615 cap=1048576  : DONE out=200
+  seg=18446744073709551615 cap=4194304  : DONE out=200
+  seg=1      cap=16       : DONE out=200
+  seg=1      cap=1024     : DONE out=200
+  seg=1      cap=65536    : DONE out=200
+  seg=1      cap=1048576  : DONE out=200
+  seg=1      cap=4194304  : DONE out=200
+  seg=3      cap=16       : DONE out=200
+  seg=3      cap=1024     : DONE out=200
+  seg=3      cap=65536    : DONE out=200
+  seg=3      cap=1048576  : DONE out=200
+  seg=3      cap=4194304  : DONE out=200
+  seg=7      cap=16       : DONE out=200
+  seg=7      cap=1024     : DONE out=200
+  seg=7      cap=65536    : DONE out=200
+  seg=7      cap=1048576  : DONE out=200
+  seg=7      cap=4194304  : DONE out=200
+  seg=16     cap=16       : DONE out=200
+  seg=16     cap=1024     : DONE out=200
+  seg=16     cap=65536    : DONE out=200
+  seg=16     cap=1048576  : DONE out=200
+  seg=16     cap=4194304  : DONE out=200
+  seg=64     cap=16       : DONE out=200
+  seg=64     cap=1024     : DONE out=200
+  seg=64     cap=65536    : DONE out=200
+  seg=64     cap=1048576  : DONE out=200
+  seg=64     cap=4194304  : DONE out=200
+  seg=4096   cap=16       : DONE out=200
+  seg=4096   cap=1024     : DONE out=200
+  seg=4096   cap=65536    : DONE out=200
+  seg=4096   cap=1048576  : DONE out=200
+  seg=4096   cap=4194304  : DONE out=200
+  seg=65536  cap=16       : DONE out=200
+  seg=65536  cap=1024     : DONE out=200
+  seg=65536  cap=65536    : DONE out=200
+  seg=65536  cap=1048576  : DONE out=200
+  seg=65536  cap=4194304  : DONE out=200
+== skippable truncated (n=18)
+  seg=0      cap=16       : WAIT hint=6 out=0
+  seg=0      cap=1024     : WAIT hint=6 out=0
+  seg=0      cap=65536    : WAIT hint=6 out=0
+  seg=0      cap=1048576  : WAIT hint=6 out=0
+  seg=0      cap=4194304  : WAIT hint=6 out=0
+  seg=18446744073709551615 cap=16       : WAIT hint=6 out=0
+  seg=18446744073709551615 cap=1024     : WAIT hint=6 out=0
+  seg=18446744073709551615 cap=65536    : WAIT hint=6 out=0
+  seg=18446744073709551615 cap=1048576  : WAIT hint=6 out=0
+  seg=18446744073709551615 cap=4194304  : WAIT hint=6 out=0
+  seg=1      cap=16       : WAIT hint=6 out=0
+  seg=1      cap=1024     : WAIT hint=6 out=0
+  seg=1      cap=65536    : WAIT hint=6 out=0
+  seg=1      cap=1048576  : WAIT hint=6 out=0
+  seg=1      cap=4194304  : WAIT hint=6 out=0
+  seg=3      cap=16       : WAIT hint=6 out=0
+  seg=3      cap=1024     : WAIT hint=6 out=0
+  seg=3      cap=65536    : WAIT hint=6 out=0
+  seg=3      cap=1048576  : WAIT hint=6 out=0
+  seg=3      cap=4194304  : WAIT hint=6 out=0
+  seg=7      cap=16       : WAIT hint=6 out=0
+  seg=7      cap=1024     : WAIT hint=6 out=0
+  seg=7      cap=65536    : WAIT hint=6 out=0
+  seg=7      cap=1048576  : WAIT hint=6 out=0
+  seg=7      cap=4194304  : WAIT hint=6 out=0
+  seg=16     cap=16       : WAIT hint=6 out=0
+  seg=16     cap=1024     : WAIT hint=6 out=0
+  seg=16     cap=65536    : WAIT hint=6 out=0
+  seg=16     cap=1048576  : WAIT hint=6 out=0
+  seg=16     cap=4194304  : WAIT hint=6 out=0
+  seg=64     cap=16       : WAIT hint=6 out=0
+  seg=64     cap=1024     : WAIT hint=6 out=0
+  seg=64     cap=65536    : WAIT hint=6 out=0
+  seg=64     cap=1048576  : WAIT hint=6 out=0
+  seg=64     cap=4194304  : WAIT hint=6 out=0
+  seg=4096   cap=16       : WAIT hint=6 out=0
+  seg=4096   cap=1024     : WAIT hint=6 out=0
+  seg=4096   cap=65536    : WAIT hint=6 out=0
+  seg=4096   cap=1048576  : WAIT hint=6 out=0
+  seg=4096   cap=4194304  : WAIT hint=6 out=0
+  seg=65536  cap=16       : WAIT hint=6 out=0
+  seg=65536  cap=1024     : WAIT hint=6 out=0
+  seg=65536  cap=65536    : WAIT hint=6 out=0
+  seg=65536  cap=1048576  : WAIT hint=6 out=0
+  seg=65536  cap=4194304  : WAIT hint=6 out=0
+== two frames concat (n=581)
+  seg=0      cap=16       : DONE out=1200
+  seg=0      cap=1024     : DONE out=1200
+  seg=0      cap=65536    : DONE out=1200
+  seg=0      cap=1048576  : DONE out=1200
+  seg=0      cap=4194304  : DONE out=1200
+  seg=18446744073709551615 cap=16       : DONE out=1200
+  seg=18446744073709551615 cap=1024     : DONE out=1200
+  seg=18446744073709551615 cap=65536    : DONE out=1200
+  seg=18446744073709551615 cap=1048576  : DONE out=1200
+  seg=18446744073709551615 cap=4194304  : DONE out=1200
+  seg=1      cap=16       : DONE out=1200
+  seg=1      cap=1024     : DONE out=1200
+  seg=1      cap=65536    : DONE out=1200
+  seg=1      cap=1048576  : DONE out=1200
+  seg=1      cap=4194304  : DONE out=1200
+  seg=3      cap=16       : DONE out=1200
+  seg=3      cap=1024     : DONE out=1200
+  seg=3      cap=65536    : DONE out=1200
+  seg=3      cap=1048576  : DONE out=1200
+  seg=3      cap=4194304  : DONE out=1200
+  seg=7      cap=16       : DONE out=1200
+  seg=7      cap=1024     : DONE out=1200
+  seg=7      cap=65536    : DONE out=1200
+  seg=7      cap=1048576  : DONE out=1200
+  seg=7      cap=4194304  : DONE out=1200
+  seg=16     cap=16       : DONE out=1200
+  seg=16     cap=1024     : DONE out=1200
+  seg=16     cap=65536    : DONE out=1200
+  seg=16     cap=1048576  : DONE out=1200
+  seg=16     cap=4194304  : DONE out=1200
+  seg=64     cap=16       : DONE out=1200
+  seg=64     cap=1024     : DONE out=1200
+  seg=64     cap=65536    : DONE out=1200
+  seg=64     cap=1048576  : DONE out=1200
+  seg=64     cap=4194304  : DONE out=1200
+  seg=4096   cap=16       : DONE out=1200
+  seg=4096   cap=1024     : DONE out=1200
+  seg=4096   cap=65536    : DONE out=1200
+  seg=4096   cap=1048576  : DONE out=1200
+  seg=4096   cap=4194304  : DONE out=1200
+  seg=65536  cap=16       : DONE out=1200
+  seg=65536  cap=1024     : DONE out=1200
+  seg=65536  cap=65536    : DONE out=1200
+  seg=65536  cap=1048576  : DONE out=1200
+  seg=65536  cap=4194304  : DONE out=1200
