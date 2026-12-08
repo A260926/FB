@@ -1,0 +1,1965 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='conf.example.com' id='s-8c1f' version='1.0' xml:lang='en'>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u0'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0000'>
+  <body>is x[i] ok &lt;pre&gt; a &amp; b --> again rollback a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u1'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0001'>
+  <body>stuck a &amp; b the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0002'>
+  <body>stuck stuck ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0003'>
+  <body>&lt;pre&gt; x[i] ok => the 50% stuck stuck the
+=> deploy the queue 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u4'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0004'>
+  <body>naïve &quot;quoted&quot; --> is 😀 x[i] &quot;quoted&quot; 50% &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0005'>
+  <body>tab	here --> ok 😀 => again &lt;pre&gt; again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0006'>
+  <body>naïve 😀 日本語のテキスト &lt;pre&gt;
+50% queue naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0007'>
+  <body>&lt;pre&gt; =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u8'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0008'>
+  <body>😀 x[i] again 日本語のテキスト --> ok x[i] --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u9'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0009'>
+  <body>stuck stuck stuck queue tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0010'>
+  <body>x[i] ok the --> &#x4E2D;&#25991; stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0011'>
+  <body>😀 naïve queue tab	here 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0012'>
+  <body>again => &quot;quoted&quot; is rollback x[i] queue again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0013'>
+  <body>ok &lt;pre&gt; x[i] &lt;pre&gt; &lt;pre&gt;
+😀 naïve rollback queue 日本語のテキスト x[i] &quot;quoted&quot; => &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u14'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0014'>
+  <body>😀 the tab	here again => queue naïve
+😀 again queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u15'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0015'>
+  <body>the is naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0016'>
+  <body>--> the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0017'>
+  <body>again naïve => naïve stuck tab	here
+tab	here a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0018'>
+  <body>50% naïve 😀 stuck naïve &quot;quoted&quot;
+&lt;pre&gt; ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u19'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0019'>
+  <body>tab	here the a &amp; b a &amp; b
+&#x4E2D;&#25991; deploy rollback 日本語のテキスト rollback the x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u20'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0020'>
+  <body>naïve the 😀
+x[i] ok queue 50% &quot;quoted&quot; 日本語のテキスト the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u21'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0021'>
+  <body>it&apos;s ok =>
+日本語のテキスト tab	here naïve deploy ok ok 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0022'>
+  <body>is &lt;pre&gt;
+=> &lt;pre&gt; tab	here queue queue queue =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0023'>
+  <body>it&apos;s it&apos;s
+is stuck again => the &#x4E2D;&#25991; naïve queue the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0024'>
+  <body>deploy &#x4E2D;&#25991; x[i] 50% queue
+tab	here tab	here stuck stuck deploy x[i] the 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0025'>
+  <body>ok deploy 日本語のテキスト queue ok stuck &lt;pre&gt; queue
+日本語のテキスト tab	here ok queue rollback queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u26'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0026'>
+  <body>queue it&apos;s => --> queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u27'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0027'>
+  <body>50% queue the rollback 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u28'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0028'>
+  <body>😀 --> &#x4E2D;&#25991; it&apos;s
+is 😀 50% stuck =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u29'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0029'>
+  <body>😀 tab	here is --> &quot;quoted&quot; &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0030'>
+  <body>the tab	here stuck deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0031'>
+  <body>--> 50% stuck it&apos;s
+&quot;quoted&quot; => tab	here the a &amp; b 😀 &quot;quoted&quot; queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0032'>
+  <body>the tab	here tab	here -->
+the --> ok tab	here ok naïve rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0033'>
+  <body>😀 queue ok &quot;quoted&quot; x[i] rollback
+=> deploy 😀 tab	here queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0034'>
+  <body>50% naïve stuck => the the &quot;quoted&quot;
+--> deploy x[i] 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u35'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0035'>
+  <body>stuck 😀 is x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0036'>
+  <body>it&apos;s the 日本語のテキスト stuck is stuck --> tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u37'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0037'>
+  <body>queue tab	here
+queue the the &#x4E2D;&#25991; it&apos;s --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0038'>
+  <body>日本語のテキスト is &lt;pre&gt; naïve deploy =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0039'>
+  <body>日本語のテキスト again &quot;quoted&quot; &quot;quoted&quot; 日本語のテキスト 50% again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u40'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0040'>
+  <body>stuck is naïve deploy naïve
+deploy tab	here stuck 日本語のテキスト &#x4E2D;&#25991; queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0041'>
+  <body>日本語のテキスト tab	here 😀 &lt;pre&gt; &quot;quoted&quot; the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0042'>
+  <body>it&apos;s &lt;pre&gt; &#x4E2D;&#25991; rollback
+&#x4E2D;&#25991; 😀 x[i] --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0043'>
+  <body>&#x4E2D;&#25991; 50% --> &lt;pre&gt; is &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0044'>
+  <body>ok x[i] a &amp; b the &#x4E2D;&#25991; --> queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u45'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0045'>
+  <body>=> a &amp; b tab	here &#x4E2D;&#25991; => &quot;quoted&quot; it&apos;s
+deploy 50% naïve again x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u46'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0046'>
+  <body>--> deploy the again rollback 50% naïve 😀 it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0047'>
+  <body>queue a &amp; b again queue a &amp; b naïve stuck &#x4E2D;&#25991; 50%
+rollback a &amp; b 50% stuck &lt;pre&gt; --> it&apos;s &#x4E2D;&#25991; naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u48'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0048'>
+  <body>a &amp; b naïve a &amp; b stuck &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u49'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0049'>
+  <body>is deploy &quot;quoted&quot; is => a &amp; b &#x4E2D;&#25991; ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u50'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0050'>
+  <body>deploy 😀 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0051'>
+  <body>50% 日本語のテキスト 😀 it&apos;s 日本語のテキスト
+x[i] the 50% 日本語のテキスト a &amp; b =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0052'>
+  <body>queue &#x4E2D;&#25991; is &#x4E2D;&#25991; 日本語のテキスト again
+😀 &quot;quoted&quot; => rollback &lt;pre&gt; rollback it&apos;s &lt;pre&gt; is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0053'>
+  <body>--> rollback again tab	here &#x4E2D;&#25991; => stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0054'>
+  <body>x[i] the deploy the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u55'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0055'>
+  <body>ok 50% is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u56'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0056'>
+  <body>&quot;quoted&quot; is &#x4E2D;&#25991; stuck deploy it&apos;s again x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u57'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0057'>
+  <body>ok stuck &lt;pre&gt; &lt;pre&gt; ok stuck ok
+tab	here the 😀 queue => 😀 &lt;pre&gt; 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0058'>
+  <body>the naïve queue => a &amp; b naïve &#x4E2D;&#25991;
+x[i] deploy the is 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u59'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0059'>
+  <body>queue => --> &#x4E2D;&#25991; is 50% a &amp; b
+it&apos;s --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0060'>
+  <body>the 日本語のテキスト is 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u61'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0061'>
+  <body>日本語のテキスト rollback queue 50% again queue &lt;pre&gt; it&apos;s
+tab	here it&apos;s &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u62'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0062'>
+  <body>again rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0063'>
+  <body>deploy &lt;pre&gt; &#x4E2D;&#25991; 日本語のテキスト ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user13@example.com/laptop' to='ops@conf.example.com/u64'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0064'>
+  <body>50% ok it&apos;s deploy &quot;quoted&quot; rollback --> queue ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u65'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0065'>
+  <body>it&apos;s x[i] => queue it&apos;s the rollback again
+naïve stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0066'>
+  <body>a &amp; b rollback
+deploy 日本語のテキスト => 50% x[i] => is is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u67'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0067'>
+  <body>naïve x[i] =>
+stuck again =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u68'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0068'>
+  <body>is 50% 日本語のテキスト => => 日本語のテキスト ok
+again naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u69'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0069'>
+  <body>&quot;quoted&quot; 😀 queue naïve is tab	here it&apos;s tab	here tab	here
+&quot;quoted&quot; the 日本語のテキスト rollback 日本語のテキスト the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u70'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0070'>
+  <body>again 50% 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0071'>
+  <body>a &amp; b queue it&apos;s 😀 queue => stuck it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u72'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0072'>
+  <body>is ok ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u73'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0073'>
+  <body>a &amp; b is deploy ok
+--> &quot;quoted&quot; deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u74'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0074'>
+  <body>stuck ok =>
+is &quot;quoted&quot; it&apos;s queue x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0075'>
+  <body>is again it&apos;s &lt;pre&gt; is stuck the naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0076'>
+  <body>ok 日本語のテキスト naïve rollback 😀
+ok 日本語のテキスト => 😀 rollback stuck a &amp; b 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u77'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0077'>
+  <body>&quot;quoted&quot; rollback &lt;pre&gt; is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0078'>
+  <body>日本語のテキスト ok again naïve is is the
+a &amp; b --> naïve the &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u79'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0079'>
+  <body>is => again it&apos;s --> naïve queue 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0080'>
+  <body>rollback tab	here tab	here
+stuck stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0081'>
+  <body>=> is ok it&apos;s ok queue stuck 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u82'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0082'>
+  <body>tab	here deploy deploy 日本語のテキスト x[i] a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0083'>
+  <body>--> ok --> tab	here naïve
+tab	here --> => is ok deploy deploy &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0084'>
+  <body>stuck ok it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0085'>
+  <body>&quot;quoted&quot; --> &#x4E2D;&#25991; 😀 &quot;quoted&quot; --> 日本語のテキスト => &quot;quoted&quot;
+the stuck is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0086'>
+  <body>x[i] tab	here &lt;pre&gt; rollback deploy deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0087'>
+  <body>ok naïve => stuck naïve =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u88'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0088'>
+  <body>deploy deploy &quot;quoted&quot; stuck &#x4E2D;&#25991; the 😀
+&#x4E2D;&#25991; --> 50% 日本語のテキスト =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0089'>
+  <body>50% 50% x[i] &lt;pre&gt; 日本語のテキスト
+tab	here deploy &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0090'>
+  <body>is --> 😀 a &amp; b queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0091'>
+  <body>ok it&apos;s
+日本語のテキスト 50% x[i] naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user7@example.com/laptop' to='ops@conf.example.com/u92'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0092'>
+  <body>&lt;pre&gt; 50% 日本語のテキスト again again tab	here is ok =>
+--> stuck it&apos;s &lt;pre&gt; 😀 a &amp; b ok 50% 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u93'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0093'>
+  <body>naïve &lt;pre&gt; a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0094'>
+  <body>again x[i] 😀 ok a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u95'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0095'>
+  <body>😀 stuck 😀 50% naïve &quot;quoted&quot; deploy
+again => deploy naïve is =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u96'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0096'>
+  <body>tab	here tab	here a &amp; b &quot;quoted&quot; 😀 deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u97'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0097'>
+  <body>x[i] =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0098'>
+  <body>x[i] the
+x[i] &lt;pre&gt; it&apos;s a &amp; b => &quot;quoted&quot; x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u99'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0099'>
+  <body>x[i] --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u100'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0100'>
+  <body>deploy => rollback &quot;quoted&quot; a &amp; b again tab	here deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u101'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0101'>
+  <body>deploy rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0102'>
+  <body>again naïve naïve stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u103'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0103'>
+  <body>ok => &lt;pre&gt; 😀 a &amp; b the --> is =>
+--> the 😀 tab	here a &amp; b again 日本語のテキスト --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0104'>
+  <body>&#x4E2D;&#25991; => the naïve naïve => 日本語のテキスト &quot;quoted&quot; the
+&quot;quoted&quot; rollback naïve 日本語のテキスト 😀 stuck is --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u105'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0105'>
+  <body>rollback again naïve ok it&apos;s rollback again
+queue deploy 😀 50% deploy &quot;quoted&quot; x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u106'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0106'>
+  <body>😀 😀 a &amp; b &#x4E2D;&#25991; &#x4E2D;&#25991; ok the 50%
+&lt;pre&gt; naïve is --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u107'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0107'>
+  <body>stuck ok
+日本語のテキスト a &amp; b the again 50% again stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0108'>
+  <body>=> a &amp; b 50% &quot;quoted&quot; &#x4E2D;&#25991; naïve 50% naïve 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0109'>
+  <body>&#x4E2D;&#25991; a &amp; b &#x4E2D;&#25991; --> &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u110'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0110'>
+  <body>deploy the the &#x4E2D;&#25991; => it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u111'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0111'>
+  <body>日本語のテキスト is 50% -->
+&#x4E2D;&#25991; &quot;quoted&quot; it&apos;s naïve rollback &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u112'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0112'>
+  <body>tab	here is 50% --> stuck &quot;quoted&quot; --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0113'>
+  <body>tab	here => ok
+a &amp; b &#x4E2D;&#25991; the x[i] &#x4E2D;&#25991; stuck is ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u114'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0114'>
+  <body>--> &lt;pre&gt; 50% 😀 日本語のテキスト
+&#x4E2D;&#25991; stuck => it&apos;s => &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0115'>
+  <body>日本語のテキスト again tab	here ok it&apos;s --> ok => naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u116'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0116'>
+  <body>50% the a &amp; b x[i] is is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u117'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0117'>
+  <body>--> it&apos;s &#x4E2D;&#25991; is again
+deploy &quot;quoted&quot; naïve 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u118'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0118'>
+  <body>--> &#x4E2D;&#25991; 50%
+is a &amp; b 50% 日本語のテキスト rollback naïve again again it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u119'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0119'>
+  <body>&lt;pre&gt; rollback 日本語のテキスト &quot;quoted&quot; &quot;quoted&quot; again ok &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0120'>
+  <body>again it&apos;s --> ok x[i] &#x4E2D;&#25991; the again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0121'>
+  <body>=> is rollback rollback rollback &#x4E2D;&#25991; &#x4E2D;&#25991; &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0122'>
+  <body>a &amp; b a &amp; b it&apos;s &quot;quoted&quot; a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0123'>
+  <body>&lt;pre&gt; => tab	here 日本語のテキスト naïve deploy
+=> stuck is &quot;quoted&quot; => again it&apos;s tab	here 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u124'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0124'>
+  <body>=> stuck ok 日本語のテキスト &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u125'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0125'>
+  <body>&quot;quoted&quot; x[i] &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user7@example.com/laptop' to='ops@conf.example.com/u126'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0126'>
+  <body>deploy --> &quot;quoted&quot; 😀 &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0127'>
+  <body>rollback again it&apos;s stuck queue ok &quot;quoted&quot; ok
+stuck tab	here &quot;quoted&quot; &#x4E2D;&#25991; the 日本語のテキスト --> ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u128'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0128'>
+  <body>&#x4E2D;&#25991; --> rollback 😀 --> again deploy &quot;quoted&quot; naïve
+--> --> &#x4E2D;&#25991; queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u129'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0129'>
+  <body>tab	here ok 日本語のテキスト &quot;quoted&quot; 50% again it&apos;s stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u130'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0130'>
+  <body>stuck queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u131'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0131'>
+  <body>naïve again tab	here &#x4E2D;&#25991; naïve naïve naïve naïve naïve
+&lt;pre&gt; queue is 日本語のテキスト rollback is --> 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0132'>
+  <body>rollback the it&apos;s ok the 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u133'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0133'>
+  <body>ok &#x4E2D;&#25991; a &amp; b rollback it&apos;s the the &#x4E2D;&#25991; ok
+again stuck is naïve the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0134'>
+  <body>again &quot;quoted&quot; x[i] 50% rollback --> 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u135'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0135'>
+  <body>ok again
+stuck x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u136'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0136'>
+  <body>x[i] stuck
+again ok stuck it&apos;s --> tab	here it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u137'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0137'>
+  <body>=> ok is again &lt;pre&gt; 50% stuck 日本語のテキスト
+&lt;pre&gt; &#x4E2D;&#25991; &#x4E2D;&#25991; deploy tab	here 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u138'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0138'>
+  <body>--> 50% is is rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u139'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0139'>
+  <body>50% again rollback naïve &#x4E2D;&#25991; queue naïve => rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0140'>
+  <body>queue rollback queue tab	here rollback 😀 queue x[i] -->
+it&apos;s queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0141'>
+  <body>=> 日本語のテキスト stuck &lt;pre&gt; stuck a &amp; b &lt;pre&gt;
+a &amp; b again 50% is ok queue naïve rollback &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0142'>
+  <body>--> deploy rollback deploy
+ok &#x4E2D;&#25991; a &amp; b rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user7@example.com/laptop' to='ops@conf.example.com/u143'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0143'>
+  <body>&quot;quoted&quot; stuck again
+again rollback --> queue x[i] deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u144'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0144'>
+  <body>&#x4E2D;&#25991; queue => => rollback 😀 50% stuck x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0145'>
+  <body>queue &quot;quoted&quot; &quot;quoted&quot; deploy =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0146'>
+  <body>&#x4E2D;&#25991; 😀 😀 is tab	here the
+&#x4E2D;&#25991; x[i] &lt;pre&gt; 日本語のテキスト &quot;quoted&quot; stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u147'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0147'>
+  <body>&#x4E2D;&#25991; it&apos;s queue queue again &quot;quoted&quot; x[i] &quot;quoted&quot;
+stuck a &amp; b &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u148'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0148'>
+  <body>it&apos;s a &amp; b a &amp; b rollback &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0149'>
+  <body>deploy &lt;pre&gt; &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u150'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0150'>
+  <body>a &amp; b 日本語のテキスト x[i] &lt;pre&gt; again --> x[i] &lt;pre&gt;
+&#x4E2D;&#25991; &lt;pre&gt; &lt;pre&gt; it&apos;s is is again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u151'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0151'>
+  <body>tab	here => it&apos;s rollback &lt;pre&gt;
+deploy is again 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u152'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0152'>
+  <body>&lt;pre&gt; &quot;quoted&quot; &#x4E2D;&#25991;
+a &amp; b tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0153'>
+  <body>deploy a &amp; b &quot;quoted&quot; again rollback 日本語のテキスト naïve naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u154'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0154'>
+  <body>the queue deploy a &amp; b tab	here &quot;quoted&quot; ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u155'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0155'>
+  <body>queue again stuck ok
+ok it&apos;s => 日本語のテキスト &lt;pre&gt; --> --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0156'>
+  <body>the a &amp; b 日本語のテキスト deploy 😀 it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0157'>
+  <body>a &amp; b 😀 日本語のテキスト naïve it&apos;s x[i]
+--> ok 日本語のテキスト a &amp; b &#x4E2D;&#25991; deploy it&apos;s tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0158'>
+  <body>a &amp; b ok again stuck 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0159'>
+  <body>stuck stuck a &amp; b deploy
+naïve stuck 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0160'>
+  <body>😀 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u161'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0161'>
+  <body>ok 50% naïve
+a &amp; b &quot;quoted&quot; &lt;pre&gt; it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u162'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0162'>
+  <body>&quot;quoted&quot; naïve it&apos;s =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u163'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0163'>
+  <body>stuck is ok 50% naïve queue
+50% &#x4E2D;&#25991; deploy 日本語のテキスト &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0164'>
+  <body>tab	here --> queue stuck 日本語のテキスト x[i] a &amp; b queue
+=> tab	here rollback &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0165'>
+  <body>queue tab	here --> the
+日本語のテキスト rollback it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0166'>
+  <body>rollback &lt;pre&gt; deploy is ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u167'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0167'>
+  <body>it&apos;s queue tab	here deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0168'>
+  <body>日本語のテキスト 日本語のテキスト
+=> &quot;quoted&quot; naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u169'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0169'>
+  <body>stuck stuck 50% &lt;pre&gt; &quot;quoted&quot; &lt;pre&gt; &quot;quoted&quot; a &amp; b
+tab	here tab	here => x[i] naïve deploy 50% --> 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u170'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0170'>
+  <body>&lt;pre&gt; again it&apos;s a &amp; b 😀 rollback &quot;quoted&quot; tab	here deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u171'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0171'>
+  <body>--> stuck stuck deploy again ok => &quot;quoted&quot; &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0172'>
+  <body>x[i] tab	here
+queue again &quot;quoted&quot; ok ok a &amp; b tab	here deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0173'>
+  <body>is rollback 50% it&apos;s => x[i] &#x4E2D;&#25991; deploy
+&#x4E2D;&#25991; 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u174'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0174'>
+  <body>queue again x[i] tab	here queue queue stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0175'>
+  <body>日本語のテキスト deploy tab	here the a &amp; b => naïve &lt;pre&gt;
+deploy x[i] --> &lt;pre&gt; queue is => 😀 again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0176'>
+  <body>&lt;pre&gt; stuck the &quot;quoted&quot; x[i]
+=> is a &amp; b ok queue &quot;quoted&quot; --> ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0177'>
+  <body>naïve &#x4E2D;&#25991;
+the tab	here it&apos;s is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0178'>
+  <body>queue => 50%
+again again stuck x[i] ok rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0179'>
+  <body>tab	here &quot;quoted&quot; a &amp; b deploy
+the tab	here x[i] --> naïve x[i] &#x4E2D;&#25991; => 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0180'>
+  <body>tab	here 😀 50% deploy &#x4E2D;&#25991; naïve queue
+&quot;quoted&quot; tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u181'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0181'>
+  <body>tab	here it&apos;s is => stuck tab	here 50% 😀 x[i]
+&quot;quoted&quot; ok tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0182'>
+  <body>naïve ok tab	here &quot;quoted&quot; deploy &lt;pre&gt; stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0183'>
+  <body>tab	here &quot;quoted&quot; &quot;quoted&quot; => the the deploy the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u184'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0184'>
+  <body>the queue is queue &#x4E2D;&#25991; a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u185'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0185'>
+  <body>=> stuck x[i] &quot;quoted&quot;
+again 日本語のテキスト is &lt;pre&gt; &#x4E2D;&#25991; x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0186'>
+  <body>naïve 日本語のテキスト queue the queue rollback stuck
+again 日本語のテキスト 50% => 日本語のテキスト --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0187'>
+  <body>日本語のテキスト is rollback 😀 a &amp; b a &amp; b the again the
+rollback it&apos;s ok ok it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0188'>
+  <body>ok the 日本語のテキスト &lt;pre&gt; is 日本語のテキスト &quot;quoted&quot; it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0189'>
+  <body>queue x[i] queue again the naïve 😀 😀
+&#x4E2D;&#25991; x[i] queue the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0190'>
+  <body>&lt;pre&gt; &quot;quoted&quot; => 😀 queue 😀 naïve &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u191'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0191'>
+  <body>&quot;quoted&quot; it&apos;s it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u192'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0192'>
+  <body>😀 naïve naïve 😀 it&apos;s is => 日本語のテキスト
+deploy x[i] the stuck it&apos;s queue rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0193'>
+  <body>x[i] is it&apos;s &lt;pre&gt; is it&apos;s &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0194'>
+  <body>queue deploy the it&apos;s the the is
+naïve queue rollback rollback stuck naïve &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0195'>
+  <body>&lt;pre&gt; naïve 50% it&apos;s &quot;quoted&quot; stuck 50% deploy naïve
+a &amp; b --> deploy => queue naïve &lt;pre&gt; 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u196'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0196'>
+  <body>deploy a &amp; b 日本語のテキスト queue --> the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0197'>
+  <body>tab	here 😀 naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0198'>
+  <body>ok is naïve rollback
+50% --> deploy a &amp; b deploy stuck queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u199'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0199'>
+  <body>&quot;quoted&quot; a &amp; b tab	here ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user13@example.com/laptop' to='ops@conf.example.com/u200'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0200'>
+  <body>&#x4E2D;&#25991; tab	here it&apos;s it&apos;s deploy ok
+=> 😀 日本語のテキスト deploy is x[i] &quot;quoted&quot; ok &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0201'>
+  <body>tab	here the 日本語のテキスト stuck
+tab	here deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0202'>
+  <body>queue queue tab	here again 日本語のテキスト stuck is queue
+queue &#x4E2D;&#25991; the queue is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0203'>
+  <body>the is deploy it&apos;s queue => deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u204'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0204'>
+  <body>--> it&apos;s a &amp; b stuck is naïve it&apos;s queue queue
+it&apos;s it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0205'>
+  <body>it&apos;s &lt;pre&gt; it&apos;s 日本語のテキスト x[i] tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0206'>
+  <body>😀 queue queue the the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u207'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0207'>
+  <body>stuck 50% stuck deploy 日本語のテキスト &quot;quoted&quot; it&apos;s naïve
+=> again queue tab	here &#x4E2D;&#25991; stuck &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u208'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0208'>
+  <body>--> 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u209'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0209'>
+  <body>a &amp; b deploy x[i] again naïve --> 日本語のテキスト 😀 😀
+ok the again naïve &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0210'>
+  <body>&lt;pre&gt; naïve
+日本語のテキスト --> naïve it&apos;s rollback &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user7@example.com/laptop' to='ops@conf.example.com/u211'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0211'>
+  <body>日本語のテキスト x[i] ok queue is &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u212'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0212'>
+  <body>&#x4E2D;&#25991; stuck is queue --> is is naïve the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0213'>
+  <body>stuck naïve --> &quot;quoted&quot; &quot;quoted&quot; is 😀 &quot;quoted&quot;
+50% 日本語のテキスト 日本語のテキスト naïve deploy 😀 queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u214'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0214'>
+  <body>it&apos;s rollback deploy a &amp; b tab	here --> again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0215'>
+  <body>queue --> 50% &lt;pre&gt; is the --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0216'>
+  <body>stuck naïve x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0217'>
+  <body>a &amp; b rollback => 😀 queue &lt;pre&gt; it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u218'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0218'>
+  <body>a &amp; b 日本語のテキスト again 日本語のテキスト rollback deploy &quot;quoted&quot;
+&#x4E2D;&#25991; 50% it&apos;s naïve &quot;quoted&quot; is naïve it&apos;s &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u219'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0219'>
+  <body>50% rollback ok stuck it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0220'>
+  <body>rollback 日本語のテキスト is 😀
+ok rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u221'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0221'>
+  <body>ok ok the --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u222'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0222'>
+  <body>again 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u223'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0223'>
+  <body>the is x[i] => again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0224'>
+  <body>&#x4E2D;&#25991; x[i] naïve again deploy &lt;pre&gt; --> stuck
+=> &lt;pre&gt; &#x4E2D;&#25991; deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0225'>
+  <body>50% the the x[i] 😀
+&lt;pre&gt; it&apos;s tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u226'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0226'>
+  <body>=> tab	here queue &quot;quoted&quot; rollback
+50% it&apos;s =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u227'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0227'>
+  <body>=> deploy 日本語のテキスト
+--> &quot;quoted&quot; => 😀 &quot;quoted&quot; queue the stuck &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user7@example.com/laptop' to='ops@conf.example.com/u228'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0228'>
+  <body>--> deploy
+&#x4E2D;&#25991; &quot;quoted&quot; again naïve 日本語のテキスト --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u229'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0229'>
+  <body>&quot;quoted&quot; => is &quot;quoted&quot; --> ok stuck stuck
+queue tab	here ok x[i] it&apos;s tab	here 😀 queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0230'>
+  <body>naïve a &amp; b => it&apos;s stuck deploy tab	here again rollback
+it&apos;s a &amp; b tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user10@example.com/laptop' to='ops@conf.example.com/u231'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0231'>
+  <body>&#x4E2D;&#25991; x[i] &#x4E2D;&#25991; --> 日本語のテキスト &quot;quoted&quot; 😀
+rollback tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0232'>
+  <body>rollback &quot;quoted&quot;
+ok &quot;quoted&quot; 50% a &amp; b queue rollback 50% is deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u233'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0233'>
+  <body>=> a &amp; b => --> the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0234'>
+  <body>the a &amp; b ok rollback naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u235'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0235'>
+  <body>50% again the --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u236'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0236'>
+  <body>50% naïve tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u237'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0237'>
+  <body>queue tab	here =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0238'>
+  <body>&quot;quoted&quot; rollback &#x4E2D;&#25991; 50% the rollback tab	here
+--> ok => 😀 rollback &#x4E2D;&#25991; 日本語のテキスト stuck a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u239'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0239'>
+  <body>--> stuck is --> again tab	here is 😀 rollback
+50% it&apos;s naïve 50% rollback &quot;quoted&quot; the 50% --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u240'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0240'>
+  <body>x[i] => --> &#x4E2D;&#25991; a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0241'>
+  <body>x[i] rollback stuck &quot;quoted&quot; &quot;quoted&quot;
+日本語のテキスト again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u242'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0242'>
+  <body>--> 😀 😀 &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u243'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0243'>
+  <body>deploy ok =>
+queue 日本語のテキスト => deploy again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0244'>
+  <body>a &amp; b a &amp; b 50% it&apos;s
+=> it&apos;s &quot;quoted&quot; &lt;pre&gt; it&apos;s &#x4E2D;&#25991; =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0245'>
+  <body>it&apos;s 日本語のテキスト tab	here rollback the it&apos;s &lt;pre&gt; a &amp; b 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u246'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0246'>
+  <body>tab	here 😀 x[i] again 😀 deploy &quot;quoted&quot; queue the
+50% &quot;quoted&quot; deploy &lt;pre&gt; &lt;pre&gt; 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u247'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0247'>
+  <body>=> it&apos;s &quot;quoted&quot; --> &#x4E2D;&#25991; => queue rollback ok
+again &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0248'>
+  <body>is 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u249'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0249'>
+  <body>is &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u250'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0250'>
+  <body>rollback it&apos;s rollback &quot;quoted&quot; &quot;quoted&quot; rollback -->
+=> x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user13@example.com/laptop' to='ops@conf.example.com/u251'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0251'>
+  <body>naïve rollback ok x[i] 50% it&apos;s
+deploy the stuck --> &quot;quoted&quot; 50% &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u252'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0252'>
+  <body>&#x4E2D;&#25991; ok ok --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0253'>
+  <body>x[i] it&apos;s again 😀 rollback deploy 日本語のテキスト tab	here</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user16@example.com/laptop' to='ops@conf.example.com/u254'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0254'>
+  <body>rollback stuck stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0255'>
+  <body>ok tab	here naïve again stuck naïve stuck &#x4E2D;&#25991; -->
+😀 => &quot;quoted&quot;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user1@example.com/laptop' to='ops@conf.example.com/u256'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0256'>
+  <body>tab	here 50% x[i] rollback again &#x4E2D;&#25991; naïve
+queue the --> naïve it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u257'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0257'>
+  <body>naïve 日本語のテキスト
+again 😀 &quot;quoted&quot; it&apos;s &#x4E2D;&#25991; &quot;quoted&quot; it&apos;s => queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u258'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0258'>
+  <body>tab	here &quot;quoted&quot; --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u259'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0259'>
+  <body>&#x4E2D;&#25991; => x[i] 50% naïve is naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u260'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0260'>
+  <body>&quot;quoted&quot; rollback again the it&apos;s x[i] 50% &#x4E2D;&#25991;
+queue the naïve naïve deploy is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u261'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0261'>
+  <body>deploy naïve stuck
+rollback x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user7@example.com/laptop' to='ops@conf.example.com/u262'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0262'>
+  <body>again &quot;quoted&quot; it&apos;s tab	here ok tab	here a &amp; b &quot;quoted&quot; 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user8@example.com/laptop' to='ops@conf.example.com/u263'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0263'>
+  <body>&quot;quoted&quot; is naïve 😀 queue is => x[i] 😀
+the 😀 50% is &quot;quoted&quot; &#x4E2D;&#25991; => it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0264'>
+  <body>the stuck again</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0265'>
+  <body>50% a &amp; b it&apos;s => &#x4E2D;&#25991; queue
+&quot;quoted&quot; &#x4E2D;&#25991; &#x4E2D;&#25991; --> ok 日本語のテキスト 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0266'>
+  <body>日本語のテキスト naïve naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0267'>
+  <body>tab	here queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user13@example.com/laptop' to='ops@conf.example.com/u268'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0268'>
+  <body>it&apos;s &#x4E2D;&#25991;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0269'>
+  <body>--> -->
+&#x4E2D;&#25991; again it&apos;s again a &amp; b</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0270'>
+  <body>a &amp; b again is --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0271'>
+  <body>deploy queue ok
+日本語のテキスト &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0272'>
+  <body>50% &#x4E2D;&#25991; stuck deploy rollback
+rollback 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0273'>
+  <body>naïve naïve again &#x4E2D;&#25991; 日本語のテキスト stuck 😀 &lt;pre&gt;
+&lt;pre&gt; deploy 50% the x[i] &#x4E2D;&#25991; a &amp; b =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user2@example.com/laptop' to='ops@conf.example.com/u274'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0274'>
+  <body>=> 50% &lt;pre&gt;
+stuck deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0275'>
+  <body>ok deploy is 50% 😀 a &amp; b ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u276'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0276'>
+  <body>😀 😀 rollback 50% ok 日本語のテキスト
+deploy stuck a &amp; b ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user5@example.com/laptop' to='ops@conf.example.com/u277'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u1' to='bot@example.com/r' type='groupchat' id='m0277'>
+  <body>&quot;quoted&quot; x[i] a &amp; b
+50% stuck queue it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u278'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u2' to='bot@example.com/r' type='groupchat' id='m0278'>
+  <body>the --> => is --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u3' to='bot@example.com/r' type='groupchat' id='m0279'>
+  <body>&quot;quoted&quot; again queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u4' to='bot@example.com/r' type='groupchat' id='m0280'>
+  <body>is 日本語のテキスト ok a &amp; b 50%</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user9@example.com/laptop' to='ops@conf.example.com/u281'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u5' to='bot@example.com/r' type='groupchat' id='m0281'>
+  <body>rollback 50% 😀 the --> the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u6' to='bot@example.com/r' type='groupchat' id='m0282'>
+  <body>stuck a &amp; b &#x4E2D;&#25991; naïve rollback
+&lt;pre&gt; queue queue &lt;pre&gt; ok queue =></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user11@example.com/laptop' to='ops@conf.example.com/u283'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u7' to='bot@example.com/r' type='groupchat' id='m0283'>
+  <body>it&apos;s tab	here x[i] x[i] 50% a &amp; b 日本語のテキスト &lt;pre&gt; =>
+is naïve a &amp; b it&apos;s &#x4E2D;&#25991; 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user12@example.com/laptop' to='ops@conf.example.com/u284'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u8' to='bot@example.com/r' type='groupchat' id='m0284'>
+  <body>a &amp; b --> stuck</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u9' to='bot@example.com/r' type='groupchat' id='m0285'>
+  <body>x[i] the again x[i] it&apos;s rollback a &amp; b
+x[i] the it&apos;s stuck it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user14@example.com/laptop' to='ops@conf.example.com/u286'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u10' to='bot@example.com/r' type='groupchat' id='m0286'>
+  <body>naïve --> ok stuck &quot;quoted&quot; &#x4E2D;&#25991; is x[i] rollback
+&#x4E2D;&#25991; &quot;quoted&quot; it&apos;s 50% 日本語のテキスト deploy rollback</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user15@example.com/laptop' to='ops@conf.example.com/u287'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u11' to='bot@example.com/r' type='groupchat' id='m0287'>
+  <body>--> naïve the deploy again tab	here naïve 😀</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u12' to='bot@example.com/r' type='groupchat' id='m0288'>
+  <body>=> it&apos;s it&apos;s a &amp; b it&apos;s queue</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user0@example.com/laptop' to='ops@conf.example.com/u289'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u13' to='bot@example.com/r' type='groupchat' id='m0289'>
+  <body>deploy ok queue &quot;quoted&quot; x[i] it&apos;s 😀 stuck it&apos;s</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u14' to='bot@example.com/r' type='groupchat' id='m0290'>
+  <body>naïve => ok ok queue 日本語のテキスト
+queue stuck deploy 50% --> deploy ok --> ok</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u15' to='bot@example.com/r' type='groupchat' id='m0291'>
+  <body>it&apos;s 日本語のテキスト => stuck it&apos;s => deploy x[i]
+tab	here &#x4E2D;&#25991; => stuck => the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user3@example.com/laptop' to='ops@conf.example.com/u292'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u16' to='bot@example.com/r' type='groupchat' id='m0292'>
+  <body>naïve is &lt;pre&gt; deploy it&apos;s
+&quot;quoted&quot; a &amp; b ok it&apos;s --> rollback is</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user4@example.com/laptop' to='ops@conf.example.com/u293'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u17' to='bot@example.com/r' type='groupchat' id='m0293'>
+  <body>x[i] &quot;quoted&quot; naïve it&apos;s &lt;pre&gt; queue => x[i]</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u18' to='bot@example.com/r' type='groupchat' id='m0294'>
+  <body>the stuck x[i] rollback
+&#x4E2D;&#25991; deploy 日本語のテキスト queue --></body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<presence from='user6@example.com/laptop' to='ops@conf.example.com/u295'>
+  <x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='member' role='participant'/></x>
+  <c xmlns='http://jabber.org/protocol/caps' hash='sha-1' node='https://gajim.org' ver='q07IKJEyjvHSyhy//CH0CxmKi8w='/>
+</presence>
+<message from='ops@conf.example.com/u19' to='bot@example.com/r' type='groupchat' id='m0295'>
+  <body>tab	here a &amp; b tab	here 😀 &#x4E2D;&#25991; &quot;quoted&quot; &lt;pre&gt;</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u20' to='bot@example.com/r' type='groupchat' id='m0296'>
+  <body>50% &lt;pre&gt; a &amp; b 😀 --> deploy</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u21' to='bot@example.com/r' type='groupchat' id='m0297'>
+  <body>the stuck 😀 it&apos;s deploy &quot;quoted&quot; it&apos;s the</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u22' to='bot@example.com/r' type='groupchat' id='m0298'>
+  <body>it&apos;s queue again naïve</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+<message from='ops@conf.example.com/u0' to='bot@example.com/r' type='groupchat' id='m0299'>
+  <body>queue tab	here --> rollback x[i] queue 日本語のテキスト</body>
+  <active xmlns='http://jabber.org/protocol/chatstates'/>
+</message>
+</stream:stream>
