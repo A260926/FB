@@ -956,4 +956,56 @@ mod normal_db {
         run_test(set_count.clone(), test_count.clone(), test_and_set);
         run_test(set_count, test_count, test_and_set_itr);
     }
+
+    // Regression test for the read-watermark leak: a read-only transaction
+    // (update == false) registers a `read_mark.begin(read_ts)` in
+    // `Oracle::read_ts` but never tracks conflict reads, so `discard` must
+    // still release the mark. Otherwise `done_until` (and hence the compaction
+    // discard timestamp) stays pinned forever and old versions/tombstones are
+    // never reclaimed.
+    #[test]
+    fn test_read_only_txn_releases_read_watermark() {
+        run_agate_test(None, |agate| {
+            agate
+                .update(|txn| {
+                    txn.set(Bytes::from("wm-key"), Bytes::from("wm-value"))?;
+                    Ok(())
+                })
+                .unwrap();
+
+            let snap = agate.new_transaction(false);
+            let snap_ts = snap.read_ts;
+            assert!(snap_ts >= 1);
+
+            // While the snapshot is alive its mark holds the watermark below
+            // its read timestamp.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert!(agate.core.orc.discard_at_or_below() < snap_ts);
+
+            // Dropping the snapshot must pair the earlier `begin` with a
+            // `done` so the watermark can advance.
+            drop(snap);
+
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while agate.core.orc.discard_at_or_below() < snap_ts
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(
+                agate.core.orc.discard_at_or_below() >= snap_ts,
+                "read watermark did not advance after read-only txn was dropped: {}",
+                agate.core.orc.discard_at_or_below()
+            );
+
+            // The released watermark must not affect normal reads.
+            agate
+                .view(|txn| {
+                    let item = txn.get(&Bytes::from("wm-key")).unwrap();
+                    assert_eq!(item.value(), Bytes::from("wm-value"));
+                    Ok(())
+                })
+                .unwrap();
+        });
+    }
 }

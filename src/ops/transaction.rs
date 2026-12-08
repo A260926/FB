@@ -270,8 +270,18 @@ impl Transaction {
         }
 
         self.discarded = true;
-        if !self.core.orc.is_managed && !self.reads.lock().unwrap().is_empty() {
-            self.core.orc.clone().done_read(self);
+        // Every non-managed transaction registered a read timestamp with the
+        // Oracle's read watermark when it was created (`Oracle::read_ts` calls
+        // `read_mark.begin`). Read-only transactions never track conflict reads
+        // (`update == false` keeps `reads` empty), so gating the release on a
+        // non-empty read set would leak a begin mark for every snapshot and
+        // short read. A leaked mark keeps `done_until` (and therefore the
+        // compaction discard timestamp) pinned at an old index forever, which
+        // disables version/tombstone reclamation. `done_read` is idempotent and
+        // also covers committing read-write transactions (their mark was already
+        // released in `Oracle::new_commit_ts`).
+        if !self.core.orc.is_managed {
+            self.core.orc.done_read(self);
         }
     }
 
