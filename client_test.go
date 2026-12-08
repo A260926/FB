@@ -20,6 +20,20 @@ import (
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
+// newServer starts an httptest server, skipping the test if the environment
+// doesn't allow listening on a local port (as in some sandboxes).
+func newServer(tb testing.TB, handler http.Handler) (ts *httptest.Server) {
+	tb.Helper()
+
+	defer func() {
+		if r := recover(); r != nil {
+			tb.Skipf("cannot listen on a local port: %v", r)
+		}
+	}()
+
+	return httptest.NewServer(handler)
+}
+
 func (r roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return r(req)
 }
@@ -166,7 +180,7 @@ func TestConnection_Connect_retry(t *testing.T) {
 }
 
 func TestConnection_Connect_noRetryCtxErr(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := newServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ticker := time.NewTicker(time.Millisecond)
 		defer ticker.Stop()
 
@@ -235,7 +249,7 @@ func TestConnection_Connect_resetBody(t *testing.T) {
 		},
 	}
 
-	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+	ts := newServer(t, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		time.Sleep(time.Millisecond * 5)
 	}))
 	defer ts.Close()
@@ -304,7 +318,7 @@ func TestConnection_Connect_validator(t *testing.T) {
 		},
 	}
 
-	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
+	ts := newServer(t, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
 	defer ts.Close()
 
 	c := &sse.Client{
@@ -366,7 +380,7 @@ func TestConnection_Connect_defaultValidator(t *testing.T) {
 
 	for _, test := range tt {
 		t.Run(test.name, func(t *testing.T) {
-			ts := httptest.NewServer(test.handler)
+			ts := newServer(t, test.handler)
 			defer ts.Close()
 
 			c := &sse.Client{HTTPClient: ts.Client(), Backoff: sse.Backoff{MaxRetries: -1}}
@@ -445,7 +459,7 @@ func events(tb testing.TB, c *sse.Connection, topics ...string) (events <-chan [
 }
 
 func TestConnection_Subscriptions(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	ts := newServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		data := "retry: 1000\n\nevent: test\ndata: something\nid: 1\n\nevent: test2\ndata: something else\n\ndata: unnamed\nid: 2\n\ndata: this shouldn't be received"
 
 		for _, s := range strings.SplitAfter(data, "\n\n") {
@@ -496,7 +510,7 @@ func TestConnection_Subscriptions(t *testing.T) {
 }
 
 func TestConnection_discardsIncompleteFinalEvent(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	ts := newServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "data: hello\ndata: world\n")
 	}))
 	defer ts.Close()
@@ -522,7 +536,7 @@ func TestConnection_discardsIncompleteFinalEvent(t *testing.T) {
 func TestConnection_Unsubscriptions(t *testing.T) {
 	evs := make(chan string)
 
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	ts := newServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			panic(http.ErrAbortHandler)
@@ -598,7 +612,7 @@ func TestConnection_serverError(t *testing.T) {
 	}
 	evs := make(chan action)
 
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	ts := newServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			panic(http.ErrAbortHandler)
@@ -650,7 +664,7 @@ func TestConnection_serverError(t *testing.T) {
 func TestConnection_reconnect(t *testing.T) {
 	try := 0
 	lastEventIDs := []string(nil)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := newServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lastEventIDs = append(lastEventIDs, r.Header.Get("Last-Event-Id"))
 		try++
 		fmt.Fprintf(w, "id: %d\n\n", try)

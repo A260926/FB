@@ -71,19 +71,44 @@ func read(pf func() *parser.Parser, lastEventID string, onRetry func(int64), ign
 	return func(yield func(Event, error) bool) {
 		p := pf()
 
-		typ, sb, dirty := "", strings.Builder{}, false
-		doYield := func(data string) bool {
-			if data != "" {
-				data = data[:len(data)-1]
+		typ, dirty := "", false
+		// data holds the joined values of the data fields of the event being
+		// parsed. It is reused between events to avoid allocations, and is
+		// allocated lazily: most events are delivered without touching it.
+		// When an event has a single data field, that field's value is used
+		// directly instead, avoiding the copy altogether.
+		var data []byte
+		dataCount := 0
+		singleData := ""
+
+		doYield := func() bool {
+			payload := ""
+			switch dataCount {
+			case 0:
+			case 1:
+				payload = singleData
+			default:
+				payload = string(data[:len(data)-1]) // trim the trailing newline
 			}
-			return yield(Event{LastEventID: lastEventID, Data: data, Type: typ}, nil)
+
+			return yield(Event{LastEventID: lastEventID, Data: payload, Type: typ}, nil)
+		}
+
+		resetData := func() {
+			data = data[:0]
+			dataCount = 0
+			singleData = ""
 		}
 
 		for f := (parser.Field{}); p.Next(&f); {
 			switch f.Name { //nolint:exhaustive // Comment fields are not parsed.
 			case parser.FieldNameData:
-				sb.WriteString(f.Value)
-				sb.WriteByte('\n')
+				if dataCount == 0 {
+					singleData = f.Value
+				}
+				data = append(data, f.Value...)
+				data = append(data, '\n')
+				dataCount++
 				dirty = true
 			case parser.FieldNameEvent:
 				typ = f.Value
@@ -108,10 +133,10 @@ func read(pf func() *parser.Parser, lastEventID string, onRetry func(int64), ign
 				}
 			default:
 				if dirty {
-					if !doYield(sb.String()) {
+					if !doYield() {
 						return
 					}
-					sb.Reset()
+					resetData()
 					typ = ""
 					dirty = false
 				}
@@ -119,7 +144,7 @@ func read(pf func() *parser.Parser, lastEventID string, onRetry func(int64), ign
 		}
 
 		err := p.Err()
-		isEOF := err == io.EOF //nolint:errorlint // Our scanner returns io.EOF unwrapped
+		isEOF := err == io.EOF //nolint:errorlint // Our parser returns io.EOF unwrapped
 
 		// End-of-input never dispatches a pending event. Read treats an
 		// incomplete final line like EOF; Connection retains the error for

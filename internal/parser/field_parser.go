@@ -23,7 +23,12 @@ func trimFirstSpace(c string) string {
 	return c
 }
 
-func (f *FieldParser) scanSegment(chunk string, out *Field) bool {
+// parseLineSegment parses a single line of an event stream into a Field.
+// The line must not contain its terminator. It returns false if the line isn't
+// a valid field (or a comment, when keepComments is set), in which case it must
+// be ignored. An empty line is a valid field without a name and signals the end
+// of an event.
+func parseLineSegment(chunk string, keepComments bool, out *Field) bool {
 	colonPos, l := strings.IndexByte(chunk, ':'), len(chunk)
 	if colonPos > maxFieldNameLength {
 		return false
@@ -38,19 +43,22 @@ func (f *FieldParser) scanSegment(chunk string, out *Field) bool {
 		out.Value = trimFirstSpace(chunk[min(colonPos+1, l):])
 		return true
 	} else if chunk == "" {
-		// scanSegment is called only with chunks which end with a newline in the input.
 		// If chunk is empty, it means that this is a blank line which ends the event,
 		// so an empty Field needs to be returned.
 		out.Name = ""
 		out.Value = ""
 		return true
-	} else if colonPos == 0 && f.keepComments {
+	} else if colonPos == 0 && keepComments {
 		out.Name = FieldNameComment
 		out.Value = trimFirstSpace(chunk[min(1, l):])
 		return true
 	}
 
 	return false
+}
+
+func (f *FieldParser) scanSegment(chunk string, out *Field) bool {
+	return parseLineSegment(chunk, f.keepComments, out)
 }
 
 // ErrUnexpectedEOF is returned when the input is completely parsed but no complete field was found at the end.
