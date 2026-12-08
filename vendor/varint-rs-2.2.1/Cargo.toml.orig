@@ -1,0 +1,34 @@
+# Zero-Clause BSD License
+#
+# Please be sure to add or edit your copyright below when modifying this file.
+#
+# Copyright (C) 2026 Leon Davis <hey@leon.ski>
+#
+# Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+# fee is hereby granted.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+# SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+# AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+# NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+# OF THIS SOFTWARE.
+
+[package]
+name = "varint-rs"
+version = "2.2.1"
+edition = "2018"
+license = "0BSD"
+authors = ["Leon Davis <hey@leon.ski>"]
+
+description = "A small, zero dependency varint implementation in Rust."
+repository = "https://git.sr.ht/~leonskij/varint"
+readme = "README.md"
+
+keywords = ["varint", "google", "zigzag"]
+categories = ["algorithms", "compression", "encoding", "no-std"]
+
+[features]
+default = ["std", "signed"]
+std = []
+signed = []
