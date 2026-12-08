@@ -11,11 +11,23 @@ async function* generate<T>(
 	let reader = stream.getReader();
 	let is_eager = !options || !options.multiple;
 
-	let len_boundary = boundary.length;
-	let buffer = '';
+	// the first delimiter is found without a leading CRLF,
+	// every delimiter after it carries one
+	let delim = boundary;
+	let delim_main = `\r\n${boundary}`;
+	let len_delim = delim.length;
+
+	// text seen but not yet consumed, kept as a list of chunks so
+	// that arriving data is never re-copied or re-scanned; `tail`
+	// holds the last `len_delim - 1` characters of it — the only
+	// place a delimiter could start astride two chunks
+	let chunks: string[] = [];
+	let len_chunks = 0;
+	let tail = '';
+
+	let buffer: string;
 	let payloads = [];
-	let idx_boundary;
-	let in_main;
+	let in_main = false;
 	let tmp;
 
 	try {
@@ -23,24 +35,36 @@ async function* generate<T>(
 		outer: while (!(result = await reader.read()).done) {
 			let chunk = decoder.decode(result.value, { stream: true });
 
-			idx_boundary = buffer.length;
-			buffer += chunk;
-
-			let idx_chunk = chunk.indexOf(boundary);
-			// if the chunk has a boundary, simply use it
-			!!~idx_chunk
-				? (idx_boundary += idx_chunk)
-				: // if not lets search for it in our current buffer
-				  (idx_boundary = buffer.indexOf(boundary));
-
 			payloads = [];
-			while (!!~idx_boundary) {
+
+			// search the new chunk, together with the tail of the
+			// text that came before it
+			let scan = tail ? tail + chunk : chunk;
+			let idx_boundary = scan.indexOf(delim);
+
+			if (!~idx_boundary) {
+				chunks.push(chunk);
+				len_chunks += chunk.length;
+				tail = scan.slice(Math.max(0, scan.length - (len_delim - 1)));
+				continue;
+			}
+
+			// offset of the delimiter within everything buffered so far
+			idx_boundary += len_chunks - tail.length;
+			chunks.push(chunk);
+			buffer = chunks.join('');
+			chunks = [];
+			len_chunks = 0;
+			tail = '';
+
+			while (~idx_boundary) {
 				let current = buffer.slice(0, idx_boundary);
-				let next = buffer.slice(idx_boundary + len_boundary);
+				let next = buffer.slice(idx_boundary + len_delim);
 
 				if (!in_main) {
-					boundary = '\r\n' + boundary;
-					in_main = len_boundary += 2;
+					delim = delim_main;
+					in_main = true;
+					len_delim = delim.length;
 				} else {
 					let idx_headers = current.indexOf('\r\n\r\n') + 4; // 4 -> '\r\n\r\n'.length
 					let last_idx = current.lastIndexOf('\r\n', idx_headers);
@@ -80,7 +104,15 @@ async function* generate<T>(
 				}
 
 				buffer = next;
-				idx_boundary = buffer.indexOf(boundary);
+				idx_boundary = buffer.indexOf(delim);
+			}
+
+			if (buffer.length) {
+				chunks.push(buffer);
+				len_chunks = buffer.length;
+				tail = buffer.slice(
+					Math.max(0, buffer.length - (len_delim - 1)),
+				);
 			}
 
 			if (payloads.length) yield payloads;
