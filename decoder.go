@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 )
 
 type publication struct {
@@ -180,7 +179,11 @@ ReadLoop:
 		}
 	}
 	if len(dec.dataBuf) > 0 {
-		pub.data = unsafe.String(unsafe.SliceData(dec.dataBuf), len(dec.dataBuf))
+		// Copy the accumulated bytes into the event. dec.dataBuf is reused (and
+		// overwritten) by the next Decode call, so a string aliasing its backing
+		// array would change the data of every previously returned event whose
+		// payload still references that buffer.
+		pub.data = string(dec.dataBuf)
 	}
 	pub.lastEventID = dec.lastEventID
 	pub.headers = dec.headers

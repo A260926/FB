@@ -9,6 +9,12 @@ const lineReaderMinRead = 512
 // lineReader splits an event stream into lines. As required by the SSE
 // specification, any of "\r\n", "\r" or "\n" terminates a line. Lines are
 // returned without their terminator.
+//
+// The buffer is a sliding window over the part of the stream not yet handed
+// out: bytes before start belong to lines already returned and are compacted
+// away before more data is read. Its footprint therefore stays proportional
+// to the longest line currently being assembled plus one read, instead of
+// growing with the total length of the stream.
 type lineReader struct {
 	r      io.Reader
 	buf    []byte
@@ -54,17 +60,24 @@ func (lr *lineReader) ReadLine() (string, error) {
 	}
 }
 
+// fill compacts away the bytes of lines already returned and appends one read
+// from the underlying reader. The unconsumed tail is moved to the front of the
+// buffer so that the search cursor and the line start stay aligned with the
+// compacted layout; resetting only start (as a bare buf[:0] would) would leave
+// scan pointing past the new beginning and silently skip the freshly read
+// prefix.
 func (lr *lineReader) fill() {
+	if lr.start > 0 {
+		tail := lr.buf[lr.start:len(lr.buf)]
+		copy(lr.buf, tail)
+		lr.buf = lr.buf[:len(tail)]
+		lr.start = 0
+		lr.scan = len(lr.buf)
+	}
 	if cap(lr.buf)-len(lr.buf) < lineReaderMinRead {
-		if lr.start == len(lr.buf) {
-			// Everything buffered has been handed out; reuse the buffer from the beginning.
-			lr.buf = lr.buf[:0]
-			lr.start = 0
-		} else {
-			grown := make([]byte, len(lr.buf), 2*cap(lr.buf)+lineReaderMinRead)
-			copy(grown, lr.buf)
-			lr.buf = grown
-		}
+		grown := make([]byte, len(lr.buf), 2*cap(lr.buf)+lineReaderMinRead)
+		copy(grown, lr.buf)
+		lr.buf = grown
 	}
 	n, err := lr.r.Read(lr.buf[len(lr.buf):cap(lr.buf)])
 	lr.buf = lr.buf[:len(lr.buf)+n]
