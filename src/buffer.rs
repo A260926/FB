@@ -5,12 +5,19 @@ use std::task::{Context, Poll};
 use bytes::{Buf, Bytes, BytesMut};
 use futures_util::stream::Stream;
 
-use crate::{constants, helpers};
+use crate::{constants, Error};
 
 pub(crate) struct StreamBuffer<'r> {
     pub(crate) eof: bool,
+    /// Whether the last poll of the underlying stream reported `Pending`.
+    ///
+    /// A caller may only return `Poll::Pending` to its own task when this is
+    /// `true`: that poll registered the task's waker with the underlying
+    /// stream. Otherwise the stream still has data ready and the caller has
+    /// to keep polling instead of suspending.
+    pub(crate) stream_pending: bool,
     pub(crate) buf: BytesMut,
-    pub(crate) stream: Pin<Box<dyn Stream<Item = Result<Bytes, crate::Error>> + Send + 'r>>,
+    pub(crate) stream: Pin<Box<dyn Stream<Item = Result<Bytes, Error>> + Send + 'r>>,
     pub(crate) whole_stream_size_limit: u64,
     pub(crate) stream_size_counter: u64,
 }
@@ -18,10 +25,11 @@ pub(crate) struct StreamBuffer<'r> {
 impl<'r> StreamBuffer<'r> {
     pub fn new<S>(stream: S, whole_stream_size_limit: u64) -> Self
     where
-        S: Stream<Item = Result<Bytes, crate::Error>> + Send + 'r,
+        S: Stream<Item = Result<Bytes, Error>> + Send + 'r,
     {
         StreamBuffer {
             eof: false,
+            stream_pending: false,
             buf: BytesMut::new(),
             stream: Box::pin(stream),
             whole_stream_size_limit,
@@ -29,7 +37,17 @@ impl<'r> StreamBuffer<'r> {
         }
     }
 
-    pub fn poll_stream(&mut self, cx: &mut Context<'_>) -> Result<(), crate::Error> {
+    /// Pull at most one non-empty item from the underlying stream into the
+    /// buffer.
+    ///
+    /// Only one item is taken per call so that an always-ready stream (e.g. a
+    /// local file read in 64 KiB chunks) cannot force the whole body into
+    /// memory before the caller has consumed the previous data. Empty items
+    /// are skipped transparently; they carry no information and must not make
+    /// the caller suspend without having registered a waker.
+    pub fn poll_stream(&mut self, cx: &mut Context<'_>) -> Result<(), Error> {
+        self.stream_pending = false;
+
         if self.eof {
             return Ok(());
         }
@@ -40,19 +58,27 @@ impl<'r> StreamBuffer<'r> {
                     self.stream_size_counter += data.len() as u64;
 
                     if self.stream_size_counter > self.whole_stream_size_limit {
-                        return Err(crate::Error::StreamSizeExceeded {
+                        return Err(Error::StreamSizeExceeded {
                             limit: self.whole_stream_size_limit,
                         });
                     }
 
-                    self.buf.extend_from_slice(&data)
+                    if data.is_empty() {
+                        continue;
+                    }
+
+                    self.buf.extend_from_slice(&data);
+                    return Ok(());
                 }
                 Poll::Ready(Some(Err(err))) => return Err(err),
                 Poll::Ready(None) => {
                     self.eof = true;
                     return Ok(());
                 }
-                Poll::Pending => return Ok(()),
+                Poll::Pending => {
+                    self.stream_pending = true;
+                    return Ok(());
+                }
             }
         }
     }
@@ -90,68 +116,81 @@ impl<'r> StreamBuffer<'r> {
         }
     }
 
+    /// Read the next chunk of the current field's data.
+    ///
+    /// `Ok(Some((true, bytes)))` means the field is complete and `bytes` is its
+    /// final data; `Ok(Some((false, bytes)))` carries more field data, and
+    /// `Ok(None)` means no data can be produced until the underlying stream
+    /// yields more. `Err` marks a truncated stream.
+    ///
+    /// The buffer never retains more than the length of the longest proper
+    /// prefix of the boundary delimiter, independently of how the incoming
+    /// stream is segmented: any byte not part of such a possible split
+    /// delimiter is handed to the caller immediately.
     pub fn read_field_data(
         &mut self,
         boundary: &str,
         field_name: Option<&str>,
     ) -> crate::Result<Option<(bool, Bytes)>> {
         trace!("finding next field: {:?}", field_name);
-        if self.buf.is_empty() && self.eof {
-            trace!("empty buffer && EOF");
-            return Err(crate::Error::IncompleteFieldData {
-                field_name: field_name.map(|s| s.to_owned()),
-            });
-        } else if self.buf.is_empty() {
+
+        if self.buf.is_empty() {
+            if self.eof {
+                trace!("empty buffer && EOF");
+                return Err(Error::IncompleteFieldData {
+                    field_name: field_name.map(str::to_owned),
+                });
+            }
+
             return Ok(None);
         }
 
         let boundary_deriv = format!("{}{}{}", constants::CRLF, constants::BOUNDARY_EXT, boundary);
-        let b_len = boundary_deriv.len();
 
         match memchr::memmem::find(&self.buf, boundary_deriv.as_bytes()) {
             Some(idx) => {
                 trace!("new field found at {}", idx);
                 let bytes = self.buf.split_to(idx).freeze();
 
-                // discard \r\n.
+                // discard the leading CRLF of the delimiter, the following
+                // `--boundary` is consumed by the boundary-reading stage.
                 self.buf.advance(constants::CRLF.len());
 
                 Ok(Some((true, bytes)))
             }
             None if self.eof => {
                 trace!("no new field found: EOF. terminating");
-                Err(crate::Error::IncompleteFieldData {
-                    field_name: field_name.map(|s| s.to_owned()),
+                Err(Error::IncompleteFieldData {
+                    field_name: field_name.map(str::to_owned),
                 })
             }
             None => {
-                let buf_len = self.buf.len();
-                let rem_boundary_part_max_len = b_len - 1;
-                let rem_boundary_part_idx = if buf_len >= rem_boundary_part_max_len {
-                    buf_len - rem_boundary_part_max_len
-                } else {
-                    0
-                };
-
-                trace!("no new field found, not EOF, checking close");
-                match helpers::partial_delimiter_start(&self.buf[rem_boundary_part_idx..], boundary_deriv.as_bytes()) {
-                    Some(rel_idx) => {
-                        let idx = rel_idx + rem_boundary_part_idx;
-                        let bytes = self.buf.split_to(idx).freeze();
-
-                        match bytes.is_empty() {
-                            true => Ok(None),
-                            false => Ok(Some((false, bytes))),
-                        }
+                // The delimiter may start in the bytes already buffered and
+                // finish in a stream item that has not arrived yet, so keep
+                // back only the longest suffix of the buffer which equals a
+                // proper prefix of the delimiter. Everything else is genuine
+                // field data and must be emitted now. Candidates have to
+                // start with the delimiter's first byte.
+                let delim = boundary_deriv.as_bytes();
+                let max_keep = (delim.len() - 1).min(self.buf.len());
+                let window_start = self.buf.len() - max_keep;
+                let mut keep = 0;
+                for idx in memchr::memchr_iter(delim[0], &self.buf[window_start..]) {
+                    let candidate = max_keep - idx;
+                    if self.buf[window_start + idx..] == delim[..candidate] {
+                        keep = candidate;
+                        break;
                     }
-                    None => Ok(Some((false, self.read_full_buf()))),
+                }
+
+                let split_at = self.buf.len() - keep;
+                if split_at == 0 {
+                    Ok(None)
+                } else {
+                    Ok(Some((false, self.buf.split_to(split_at).freeze())))
                 }
             }
         }
-    }
-
-    pub fn read_full_buf(&mut self) -> Bytes {
-        self.buf.split_to(self.buf.len()).freeze()
     }
 }
 

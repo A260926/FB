@@ -330,33 +330,42 @@ impl Stream for Field<'_> {
         };
 
         let state = &mut *lock;
-        if let Err(err) = state.buffer.poll_stream(cx) {
-            return Poll::Ready(Some(Err(err)));
-        }
-
-        match state
-            .buffer
-            .read_field_data(&state.boundary, state.curr_field_name.as_deref())
-        {
-            Ok(Some((done, bytes))) => {
-                state.curr_field_size_counter += bytes.len() as u64;
-
-                if state.curr_field_size_counter > state.curr_field_size_limit {
-                    return Poll::Ready(Some(Err(Error::FieldSizeExceeded {
-                        limit: state.curr_field_size_limit,
-                        field_name: state.curr_field_name.clone(),
-                    })));
-                }
-
-                if done {
-                    state.stage = StreamingStage::ReadingBoundary;
-                    self.done = true;
-                }
-
-                Poll::Ready(Some(Ok(bytes)))
+        loop {
+            if let Err(err) = state.buffer.poll_stream(cx) {
+                return Poll::Ready(Some(Err(err)));
             }
-            Ok(None) => Poll::Pending,
-            Err(err) => Poll::Ready(Some(Err(err))),
+
+            match state
+                .buffer
+                .read_field_data(&state.boundary, state.curr_field_name.as_deref())
+            {
+                Ok(Some((done, bytes))) => {
+                    state.curr_field_size_counter += bytes.len() as u64;
+
+                    if state.curr_field_size_counter > state.curr_field_size_limit {
+                        return Poll::Ready(Some(Err(Error::FieldSizeExceeded {
+                            limit: state.curr_field_size_limit,
+                            field_name: state.curr_field_name.clone(),
+                        })));
+                    }
+
+                    if done {
+                        state.stage = StreamingStage::ReadingBoundary;
+                        self.done = true;
+                    }
+
+                    return Poll::Ready(Some(Ok(bytes)));
+                }
+                Ok(None) => {
+                    // No data can be emitted yet. Suspend only when the
+                    // underlying stream itself is not ready; otherwise keep
+                    // pulling so an always-ready stream can never stall.
+                    if state.buffer.stream_pending {
+                        return Poll::Pending;
+                    }
+                }
+                Err(err) => return Poll::Ready(Some(Err(err))),
+            }
         }
     }
 }
