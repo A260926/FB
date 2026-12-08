@@ -96,20 +96,41 @@ int packet__alloc(struct mosquitto__packet **packet, uint8_t command, uint32_t r
 }
 
 
+/* Reset the per-packet fields after a packet has been handled, without
+ * touching the buffered byte stream or the parse cursor. The cursor keeps
+ * advancing through packets already in the buffer, so draining a large read
+ * full of small packets costs no memmove calls at all. */
+static void packet__reset_current(struct mosquitto__packet_in *packet)
+{
+	/* payload normally points inside packet_buffer and must not be freed; a
+	 * separately allocated payload (e.g. SOCKS, libwebsockets) is owned here. */
+	if(packet->payload && !packet->payload_in_buffer){
+		mosquitto_FREE(packet->payload);
+	}else{
+		packet->payload = NULL;
+	}
+	packet->payload_in_buffer = false;
+	packet->command = 0;
+	packet->remaining_count = 0;
+	packet->remaining_mult = 1;
+	packet->remaining_length = 0;
+	packet->to_process = 0;
+	packet->pos = 0;
+}
+
+
 void packet__cleanup(struct mosquitto__packet_in *packet)
 {
 	if(!packet){
 		return;
 	}
 
-	/* Free data and reset values */
-	packet->command = 0;
-	packet->remaining_count = 0;
-	packet->remaining_mult = 1;
-	packet->remaining_length = 0;
-	mosquitto_FREE(packet->payload);
-	packet->to_process = 0;
-	packet->pos = 0;
+	packet__reset_current(packet);
+	/* Full reset: discard any buffered bytes as well. Used when a connection
+	 * is torn down or re-established, where partially received data belongs
+	 * to the old socket and cannot be continued. */
+	packet->parse_offset = 0;
+	packet->packet_buffer_to_process = 0;
 }
 
 
@@ -368,6 +389,20 @@ static int read_header(struct mosquitto *mosq, ssize_t (*func_read)(struct mosqu
 
 	while(1){
 		if(mosq->in_packet.packet_buffer_to_process == mosq->in_packet.packet_buffer_size){
+			/* Reclaim the space of packets already handled before growing. */
+			if(mosq->in_packet.parse_offset > 0){
+				uint32_t remaining = mosq->in_packet.packet_buffer_to_process
+						- mosq->in_packet.parse_offset;
+				if(remaining > 0){
+					memmove(mosq->in_packet.packet_buffer,
+							&mosq->in_packet.packet_buffer[mosq->in_packet.parse_offset],
+							remaining);
+				}
+				mosq->in_packet.packet_buffer_to_process = remaining;
+				mosq->in_packet.parse_offset = 0;
+			}
+		}
+		if(mosq->in_packet.packet_buffer_to_process == mosq->in_packet.packet_buffer_size){
 			buf = mosquitto_realloc(mosq->in_packet.packet_buffer, (size_t)mosq->in_packet.packet_buffer_size*2);
 			if(!buf){
 				return MOSQ_ERR_NOMEM;
@@ -383,9 +418,9 @@ static int read_header(struct mosquitto *mosq, ssize_t (*func_read)(struct mosqu
 #ifdef WITH_BROKER
 			metrics__int_inc(mosq_counter_bytes_received, read_length);
 #endif
-			if(mosq->in_packet.packet_buffer_to_process < mosq->in_packet.packet_buffer_size){
-				return MOSQ_ERR_SUCCESS;
-			}
+			/* Any number of newly arrived bytes is enough: the parser below
+			 * works incrementally and keeps whatever it cannot consume. */
+			return MOSQ_ERR_SUCCESS;
 		}else{
 			if(read_length == 0){
 				if(got){
@@ -411,6 +446,18 @@ static int read_header(struct mosquitto *mosq, ssize_t (*func_read)(struct mosqu
 }
 
 
+/* Internal return codes: the packet is valid so far, but more socket data is
+ * needed before it can be completed. Not protocol errors and never returned
+ * outside this file. */
+#define PACKET__HEADER_INCOMPLETE 1000
+#define PACKET__NEED_MORE_DATA 1001
+
+/* Decode a fixed header entirely contained in buf[0..avail-1]. Returns
+ * MOSQ_ERR_SUCCESS only when the remaining length field is complete, i.e. a
+ * terminating byte (high bit clear) was found within `avail`. A truncated
+ * field that still has every continuation bit set is reported with
+ * PACKET__HEADER_INCOMPLETE so callers wait for more data instead of
+ * misparsing a partial length. */
 static int packet__decode_fixed_header(const uint8_t *buf, uint32_t avail, uint32_t *remaining_length, uint8_t *header_length)
 {
 	uint32_t value = 0;
@@ -425,11 +472,15 @@ static int packet__decode_fixed_header(const uint8_t *buf, uint32_t avail, uint3
 		if(i > 4){
 			return MOSQ_ERR_MALFORMED_PACKET;
 		}
+		if(i >= avail){
+			/* Header split across reads and not yet complete: wait for more. */
+			return PACKET__HEADER_INCOMPLETE;
+		}
 		byte = buf[i];
 		value += (byte & 127) * mult;
 		mult *= 128;
 		i++;
-	}while((byte & 128) != 0 && i < avail);
+	}while((byte & 128) != 0);
 
 	*remaining_length = value;
 	*header_length = i;
@@ -513,17 +564,27 @@ static int packet__check_in_packet_oversize(struct mosquitto *mosq)
 #endif
 
 
-static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_state state, bool *complete)
+/* Parse complete packets out of the buffered input stream.
+ *
+ * The buffer holds bytes from one socket; parse_offset marks the start of the
+ * packet currently being assembled, packet_buffer_to_process the end of valid
+ * data. A packet whose fixed header or body is incomplete stays in the buffer
+ * and is resumed on the next read without any state being lost, so any
+ * segmentation of the byte stream yields the same sequence of packets.
+ * Handled packets only advance the cursor; their space is reclaimed by a
+ * single memmove in read_header() when a future read needs room, leaving
+ * small-packet streams free of per-packet copies. */
+static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_state state)
 {
-	uint8_t *buf = mosq->in_packet.packet_buffer;
-	uint32_t avail = mosq->in_packet.packet_buffer_to_process;
+	uint8_t *buf = mosq->in_packet.packet_buffer + mosq->in_packet.parse_offset;
+	uint32_t avail = mosq->in_packet.packet_buffer_to_process - mosq->in_packet.parse_offset;
 	uint32_t packet_length;
 	uint8_t header_length;
 	int rc = 0;
 
-	*complete = false;
 	if(avail < 2){
-		return MOSQ_ERR_SUCCESS;
+		/* Need at least a command byte and the start of a remaining length. */
+		return PACKET__NEED_MORE_DATA;
 	}
 
 	mosq->in_packet.command = buf[0];
@@ -546,7 +607,11 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 #endif
 
 	rc = packet__decode_fixed_header(buf, avail, &mosq->in_packet.remaining_length, &header_length);
-	if(rc){
+	if(rc == PACKET__HEADER_INCOMPLETE){
+		/* Remaining length field spans reads; keep everything and retry once
+		 * more data has arrived. */
+		return PACKET__NEED_MORE_DATA;
+	}else if(rc){
 		return rc;
 	}
 	/* remaining_count is the number of bytes that the remaining_length
@@ -564,8 +629,9 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 
 	packet_length = header_length + mosq->in_packet.remaining_length;
 	if(avail < packet_length){
-		/* The rest of this packet hasn't arrived yet. Leave what we have in
-		 * the buffer and start again from the command byte next time. */
+		/* The rest of this packet hasn't arrived yet. It stays at the front of
+		 * the buffer and parsing resumes at the same command byte when more
+		 * data has been read. */
 		if(packet_length - avail > 1000){
 			/* Update last_msg_in time if more than 1000 bytes left to
 			 * receive. Helps when receiving large messages.
@@ -583,24 +649,23 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 		mosq->in_packet.command = 0;
 		mosq->in_packet.remaining_count = 0;
 		mosq->in_packet.remaining_length = 0;
-		return MOSQ_ERR_SUCCESS;
+		return PACKET__NEED_MORE_DATA;
 	}
 
+	/* Hand the body straight out of the input buffer. It remains valid for the
+	 * whole of handle__packet(); it is not moved or freed in between. */
 	if(mosq->in_packet.remaining_length > 0){
-		mosq->in_packet.payload = mosquitto_malloc(mosq->in_packet.remaining_length*sizeof(uint8_t));
-		if(!mosq->in_packet.payload){
-			return MOSQ_ERR_NOMEM;
-		}
-		memcpy(mosq->in_packet.payload, &buf[header_length], mosq->in_packet.remaining_length);
+		mosq->in_packet.payload = &buf[header_length];
+		mosq->in_packet.payload_in_buffer = true;
+	}else{
+		mosq->in_packet.payload = NULL;
 	}
 	mosq->in_packet.to_process = 0;
 
-	/* Remove this packet from the front of the input buffer. */
-	mosq->in_packet.packet_buffer_to_process = avail - packet_length;
-	if(mosq->in_packet.packet_buffer_to_process > 0){
-		memmove(buf, &buf[packet_length], mosq->in_packet.packet_buffer_to_process);
-	}
-	*complete = true;
+	/* Advance the parse cursor past this packet without moving any bytes.
+	 * Reclaimed space is only compacted in read_header() when a future read
+	 * needs room, so draining a large batch costs no per-packet memmove. */
+	mosq->in_packet.parse_offset += packet_length;
 
 	/* All data for this packet is read. */
 	mosq->in_packet.pos = 0;
@@ -609,8 +674,9 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 #endif
 	rc = handle__packet(mosq);
 
-	/* Free data and reset values */
-	packet__cleanup(&mosq->in_packet);
+	/* Reset per-packet fields but keep the buffered byte stream and parse
+	 * cursor intact so subsequent packets already in the buffer are next. */
+	packet__reset_current(&mosq->in_packet);
 
 #ifdef WITH_BROKER
 	keepalive__update(mosq);
@@ -626,7 +692,6 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 int packet__read(struct mosquitto *mosq)
 {
 	int rc = 0;
-	bool complete;
 	enum mosquitto_client_state state;
 	ssize_t (*local__read)(struct mosquitto *, void *, size_t);
 
@@ -646,20 +711,6 @@ int packet__read(struct mosquitto *mosq)
 		local__read = net__read;
 	}
 
-	/* This gets called if pselect() indicates that there is network data
-	 * available - ie. at least one byte.  What we do depends on what data we
-	 * already have.
-	 * If we've not got a command, attempt to read one and save it. This should
-	 * always work because it's only a single byte.
-	 * Then try to read the remaining length. This may fail because it is may
-	 * be more than one byte - will need to save data pending next read if it
-	 * does fail.
-	 * Then try to read the remaining payload, where 'payload' here means the
-	 * combined variable packet_buffer and actual payload. This is the most likely to
-	 * fail due to longer length, so save current data and current position.
-	 * After all data is read, send to mosquitto__handle_packet() to deal with.
-	 * Finally, free the memory and reset everything to starting conditions.
-	 */
 	state = mosquitto__get_state(mosq);
 	if(state == mosq_cs_connect_pending){
 		return MOSQ_ERR_SUCCESS;
@@ -668,16 +719,25 @@ int packet__read(struct mosquitto *mosq)
 	if(rc){
 		return rc;
 	}
-	do{
-		rc = packet__read_single(mosq, state, &complete);
-		if(rc){
+	/* Drain every complete packet currently in the buffer. A packet that is
+	 * only partially received leaves its bytes in place and ends the loop; the
+	 * next socket read appends the missing bytes after them. */
+	while(1){
+		rc = packet__read_single(mosq, state);
+		if(rc == PACKET__NEED_MORE_DATA){
+			/* Waiting on the socket; the partial packet is retained. */
+			return MOSQ_ERR_SUCCESS;
+		}else if(rc){
 			return rc;
 		}
 		state = mosquitto__get_state(mosq);
 		if(state == mosq_cs_connect_pending){
 			return MOSQ_ERR_SUCCESS;
 		}
-	}while(complete);
+		if(mosq->in_packet.parse_offset == mosq->in_packet.packet_buffer_to_process){
+			break;
+		}
+	}
 
 	return MOSQ_ERR_SUCCESS;
 }

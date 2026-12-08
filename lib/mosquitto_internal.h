@@ -202,9 +202,13 @@ struct mosquitto__packet_in {
 	uint32_t pos;
 	uint32_t packet_buffer_to_process;
 	uint32_t packet_buffer_size;
+	uint32_t parse_offset;
 	uint8_t command;
 	uint8_t *packet_buffer;
 	int8_t remaining_count;
+	/* Set when payload points inside packet_buffer instead of being a
+	 * separately allocated copy; such a payload must never be freed. */
+	bool payload_in_buffer;
 };
 
 struct mosquitto_message_all {
