@@ -44,8 +44,7 @@
 // Local functions...
 //
 
-static unsigned char *collect_literal(_pdfio_token_t *tb, size_t *rawlen);
-static char	*decode_literal(pdfio_file_t *pdf, const unsigned char *raw, size_t rawlen, char *buffer, size_t bufsize);
+static char	*read_literal(_pdfio_token_t *tb, char *buffer, size_t bufsize);
 static int	get_char(_pdfio_token_t *tb);
 
 
@@ -294,24 +293,8 @@ _pdfioTokenRead(_pdfio_token_t *tb,	// I - Token buffer/stack
   {
     case '(' : // Literal string
 	{
-	  unsigned char	*raw;		// Raw string bytes
-	  size_t	rawlen;		// Number of raw bytes
-
-	  if ((raw = collect_literal(tb, &rawlen)) == NULL)
-	  {
-	    _pdfioFileError(tb->pdf, "Unterminated string literal.");
-	    *bufptr = '\0';
+	  if ((bufptr = read_literal(tb, buffer, bufsize)) == NULL)
 	    return (false);
-	  }
-
-	  bufptr = decode_literal(tb->pdf, raw, rawlen, buffer, bufsize);
-	  free(raw);
-
-	  if (!bufptr)
-	  {
-	    *buffer = '\0';
-	    return (false);
-	  }
 	}
 	break;
 
@@ -511,192 +494,118 @@ _pdfioTokenRead(_pdfio_token_t *tb,	// I - Token buffer/stack
 
 
 //
-// 'collect_literal()' - Collect the raw bytes of a literal string.
+// 'read_literal()' - Read and decode a literal string.
 //
-// The bytes between the opening parenthesis (already read) and the matching
-// closing parenthesis are copied in runs straight from the peek buffer, which
-// avoids a callback per character for long text strings.  Escapes are left
-// as-is and resolved by `decode_literal()`.
-//
-
-static unsigned char *			// O - Raw bytes (caller frees) or `NULL` if unterminated
-collect_literal(_pdfio_token_t *tb,	// I - Token buffer
-                size_t         *rawlen)	// O - Number of raw bytes
-{
-  unsigned char	*raw,			// Raw string bytes
-		*start,			// Start of current run
-		*ptr;			// Pointer into peek buffer
-  size_t	rawsize = 1024,		// Allocated size
-		len = 0,		// Number of raw bytes so far
-		run;			// Bytes in current run
-  bool		done = false;		// Saw the closing parenthesis?
-
-
-  if ((raw = malloc(rawsize)) == NULL)
-    return (NULL);
-
-  while (!done)
-  {
-    int	parens = 0;			// Parenthesis level
-
-    // Refill the peek buffer as needed...
-    if (tb->bufptr >= tb->bufend)
-    {
-      if (get_char(tb) == EOF)
-        break;
-
-      tb->bufptr --;
-    }
-
-    // Scan for the closing parenthesis, skipping over escaped characters...
-    for (start = ptr = tb->bufptr; ptr < tb->bufend; ptr ++)
-    {
-      if (*ptr == '\\')
-      {
-        if ((ptr + 1) < tb->bufend)
-          ptr ++;
-      }
-      else if (*ptr == '(')
-      {
-        parens ++;
-      }
-      else if (*ptr == ')')
-      {
-        if (parens == 0)
-        {
-          done = true;
-          break;
-        }
-
-        parens --;
-      }
-    }
-
-    // Append the run to the raw string...
-    run = (size_t)(ptr - start);
-
-    if ((len + run) > rawsize)
-    {
-      unsigned char *temp;		// New raw buffer
-
-      while (rawsize < (len + run))
-        rawsize *= 2;
-
-      if ((temp = realloc(raw, rawsize)) == NULL)
-      {
-        free(raw);
-        return (NULL);
-      }
-
-      raw = temp;
-    }
-
-    memcpy(raw + len, start, run);
-    len += run;
-
-    tb->bufptr = done ? ptr + 1 : ptr;
-  }
-
-  if (!done)
-  {
-    free(raw);
-    return (NULL);
-  }
-
-  *rawlen = len;
-
-  return (raw);
-}
-
-
-//
-// 'decode_literal()' - Resolve escapes and line endings in a literal string.
-//
-// "buffer" already contains the leading "(".  Strings containing nul bytes
-// are converted to hex (binary) strings.
+// The opening parenthesis has already been read and "buffer" already
+// contains it.  Bytes are read one at a time so that nesting and escapes
+// spanning buffer refills are handled correctly, and nothing beyond the
+// caller's token buffer is allocated.  Strings containing nul bytes are
+// converted to hex (binary) strings.
 //
 
 static char *				// O - End of token or `NULL` on error
-decode_literal(
-    pdfio_file_t        *pdf,		// I - PDF file
-    const unsigned char *raw,		// I - Raw string bytes
-    size_t              rawlen,		// I - Number of raw bytes
-    char                *buffer,	// I - Token buffer
-    size_t              bufsize)	// I - Size of token buffer
+read_literal(_pdfio_token_t *tb,	// I - Token buffer
+             char           *buffer,	// I - Token buffer
+             size_t         bufsize)	// I - Size of token buffer
 {
-  const unsigned char	*rawptr = raw,	// Pointer into raw bytes
-			*rawend = raw + rawlen;
-					// End of raw bytes
-  char			*bufptr = buffer + 1,
-					// Pointer into token buffer
-			*bufend = buffer + bufsize - 1;
-					// End of token buffer
-  int			ch,		// Current character
-			i;		// Looping var
-  bool			saw_nul = false;// Did we see a nul character?
+  char	*bufptr = buffer + 1,		// Pointer into token buffer
+	*bufend = buffer + bufsize - 1;	// End of token buffer
+  int	ch,				// Current character
+	depth = 0;			// Parenthesis nesting level
+  bool	saw_nul = false,		// Did we see a nul character?
+	overflow = false;		// Did the value exceed the caller's buffer?
 
 
-  while (rawptr < rawend)
+  while ((ch = get_char(tb)) != EOF)
   {
-    ch = *rawptr++;
-
-    if (ch == '\\' && rawptr < rawend)
+    if (ch == '\\')
     {
       // Quoted character...
-      switch (ch = *rawptr++)
+      if ((ch = get_char(tb)) == EOF)
+        break;				// Unterminated string
+
+      if (ch >= '0' && ch <= '7')
       {
-	case '0' : // Octal character escape
-	case '1' :
-	case '2' :
-	case '3' :
-	case '4' :
-	case '5' :
-	case '6' :
-	case '7' :
-	    for (ch -= '0', i = 0; i < 2 && rawptr < rawend && *rawptr >= '0' && *rawptr <= '7'; i ++)
-	      ch = (ch << 3) | (*rawptr++ - '0');
+        // Octal character escape, up to 3 digits...
+        int	i;			// Looping var
 
-	    ch &= 255;
-	    break;
+        ch -= '0';
 
-	case '\r' : // Line continuation (CR or CR LF)
-	    if (rawptr < rawend && *rawptr == '\n')
-	      rawptr ++;
-	    continue;
+        for (i = 0; i < 2; i ++)
+        {
+          int tch = get_char(tb);	// Next character
 
-	case '\n' : // Line continuation (LF)
-	    continue;
+          if (tch >= '0' && tch <= '7')
+            ch = (ch << 3) | (tch - '0');
+          else
+          {
+            if (tch != EOF)
+              tb->bufptr --;
+            break;
+          }
+        }
 
-	case 'n' :
-	    ch = '\n';
-	    break;
-
-	case 'r' :
-	    ch = '\r';
-	    break;
-
-	case 't' :
-	    ch = '\t';
-	    break;
-
-	case 'b' :
-	    ch = '\b';
-	    break;
-
-	case 'f' :
-	    ch = '\f';
-	    break;
-
-	default :
-	    // Ignore backslash per PDF spec...
-	    break;
+        ch &= 255;
       }
+      else if (ch == '\r')
+      {
+        // Line continuation (CR or CR LF)...
+        if ((ch = get_char(tb)) != EOF && ch != '\n')
+          tb->bufptr --;
+
+        continue;
+      }
+      else if (ch == '\n')
+      {
+        // Line continuation (LF)...
+        continue;
+      }
+      else
+      {
+        switch (ch)
+        {
+          case 'n' :
+              ch = '\n';
+              break;
+
+          case 'r' :
+              ch = '\r';
+              break;
+
+          case 't' :
+              ch = '\t';
+              break;
+
+          case 'b' :
+              ch = '\b';
+              break;
+
+          case 'f' :
+              ch = '\f';
+              break;
+
+          default :
+              // Ignore backslash per PDF spec...
+              break;
+        }
+      }
+    }
+    else if (ch == '(')
+    {
+      depth ++;
+    }
+    else if (ch == ')')
+    {
+      if (depth == 0)
+        break;
+
+      depth --;
     }
     else if (ch == '\r')
     {
       // CR and CR LF become a single LF...
-      if (rawptr < rawend && *rawptr == '\n')
-        rawptr ++;
+      if ((ch = get_char(tb)) != EOF && ch != '\n')
+        tb->bufptr --;
 
       ch = '\n';
     }
@@ -705,14 +614,23 @@ decode_literal(
       saw_nul = true;
 
     if (bufptr < bufend)
-    {
       *bufptr++ = (char)ch;
-    }
     else
-    {
-      _pdfioFileError(pdf, "String token too large.");
-      return (NULL);
-    }
+      overflow = true;
+  }
+
+  if (ch == EOF)
+  {
+    _pdfioFileError(tb->pdf, "Unterminated string literal.");
+    *buffer = '\0';
+    return (NULL);
+  }
+
+  if (overflow)
+  {
+    _pdfioFileError(tb->pdf, "String token too large.");
+    *buffer = '\0';
+    return (NULL);
   }
 
   if (saw_nul)
@@ -727,7 +645,8 @@ decode_literal(
 
     if ((2 * (bytes + 1)) > bufsize)
     {
-      _pdfioFileError(pdf, "Binary string token too large.");
+      _pdfioFileError(tb->pdf, "Binary string token too large.");
+      *buffer = '\0';
       return (NULL);
     }
 
