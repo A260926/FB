@@ -7,9 +7,9 @@ import type {EventSourceParser, ParserConfig} from './types.ts'
 
 // ASCII codes used in the hot parsing paths.
 const LF = 10
+const CR = 13
 const SPACE = 32
 const MAX_FIELD_PREFIX_LENGTH = 6
-const LINE_TERMINATOR_RE = /\r\n?/g
 
 /**
  * Creates a new EventSource parser.
@@ -30,16 +30,25 @@ export function createParser(config: ParserConfig): EventSourceParser {
   const {maxBufferSize, onComment, onError, onEvent, onId, onRetry} = config
 
   // Trailing bytes from prior `feed()` calls that did not yet form a complete line.
-  // Stored as an array of fragments and only joined when a line terminator arrives.
-  // Concatenating per-feed (`prefix + chunk`) is O(N²) when a single SSE line spans
-  // many chunks (e.g. a large `data:` payload streamed in tiny slices, or an MCP-style
-  // server that emits one giant content block). Buffering as fragments + joining once
-  // makes the same workload linear.
+  // Stored as an array of the original chunks and only joined when a line terminator
+  // arrives. Concatenating per-feed (`prefix + chunk`) is O(N²) when a single SSE line
+  // spans many chunks (e.g. a large `data:` payload streamed in tiny slices). Buffering
+  // as fragments + joining once makes the same workload linear.
+  //
+  // The fragments are never line-ending-normalized: `\n`, bare `\r` and `\r\n` are all
+  // recognized in place, including a CRLF pair whose CR and LF arrive in separate feeds.
+  // That is what makes the callback stream independent of how a proxy re-chunks input.
   const pendingFragments: string[] = []
 
   // Running total of `pendingFragments` lengths, kept in sync with the array so the
   // `maxBufferSize` check doesn't have to walk the fragment list on every feed.
   let pendingFragmentsLength = 0
+
+  // Set when the previously processed line ended with a bare `\r` that was the last
+  // character available. The CR already terminated its line; if the next feed starts with
+  // `\n` it is the second half of the split CRLF pair and must be swallowed. Any other
+  // character confirms the CR was a standalone terminator.
+  let awaitingLineFeed = false
 
   // Empty or partial leading BOM; undefined once the BOM check is complete.
   let bomPrefix: string | undefined = ''
@@ -86,10 +95,23 @@ export function createParser(config: ParserConfig): EventSourceParser {
       chunk = chunk.replace(/^(?:\uFEFF|\xEF\xBB\xBF)/, '')
     }
 
-    // The spec allows `\r\n`, `\r` and `\n` as line terminators. Fold the first two
-    // into `\n` so the line scanner below only ever has to look for a single code unit.
-    if (chunk.indexOf('\r') !== -1) {
-      chunk = chunk.replace(LINE_TERMINATOR_RE, '\n')
+    // An empty feed carries no bytes and must not disturb any pending state - in
+    // particular, a split CRLF pair stays open until real input arrives.
+    if (chunk === '') {
+      return
+    }
+
+    // Complete a CRLF pair split across feeds: the CR half already terminated the previous
+    // line, so a leading LF here carries no line of its own. A different first character
+    // means the CR was a standalone terminator and this chunk begins a fresh line.
+    if (awaitingLineFeed) {
+      awaitingLineFeed = false
+      if (chunk.charCodeAt(0) === LF) {
+        chunk = chunk.slice(1)
+        if (chunk === '') {
+          return
+        }
+      }
     }
 
     // Rare resume state from a prior chunk boundary: a line being discarded. The actual
@@ -101,22 +123,27 @@ export function createParser(config: ParserConfig): EventSourceParser {
       }
     }
 
-    // Hot path: no buffered prefix from a prior partial line. Hand the chunk
-    // straight to `processLines`, exactly like the original implementation.
-    // Zero new work in the common case (every chunk ends with `\n\n`).
+    // Hot path: no buffered prefix from a prior partial line.
     if (!pendingFragments.length) {
-      const trailing = processLines(chunk)
-      if (trailing !== '') {
-        storeTrailing(trailing)
+      // Pure LF text (including a chunk with no terminator at all) needs only one indexOf
+      // cursor - the tight loop the original single-buffer parser used.
+      if (chunk.indexOf('\r') === -1) {
+        storeTrailing(processLinesLf(chunk))
+        checkForBufferOverflow(true)
+        return
       }
-      checkForBufferOverflow()
+
+      // Chunk with CR/CRLF terminators (possibly mixed with LF). Scan it in place without
+      // normalizing the line endings first.
+      storeTrailing(processLinesWithCr(chunk))
+      checkForBufferOverflow(true)
       return
     }
 
-    // We have a buffered prefix. If this chunk also has no terminator, append
-    // to the buffer without concatenating — that's the O(N²) trap we're
-    // avoiding (large single `data:` payload split across many tiny chunks).
-    if (chunk.indexOf('\n') === -1) {
+    // We have a buffered prefix. If this chunk also has no terminator, append to the
+    // buffer without concatenating — that's the O(N²) trap we're avoiding (large single
+    // `data:` payload split across many tiny chunks).
+    if (chunk.indexOf('\n') === -1 && chunk.indexOf('\r') === -1) {
       if (pendingFragmentsLength < MAX_FIELD_PREFIX_LENGTH) {
         const head =
           pendingFragments.join('') +
@@ -130,31 +157,46 @@ export function createParser(config: ParserConfig): EventSourceParser {
       }
       pendingFragments.push(chunk)
       pendingFragmentsLength += chunk.length
-      checkForBufferOverflow()
+      checkForBufferOverflow(true)
       return
     }
 
-    // Terminator arrived. Join the accumulated fragments + this chunk once,
-    // process, and buffer any new trailing partial line.
+    // Terminator arrived. Join the accumulated fragments + this chunk once, process, and
+    // buffer any new trailing partial line.
     pendingFragments.push(chunk)
     const input = pendingFragments.join('')
     pendingFragments.length = 0
     pendingFragmentsLength = 0
-    storeTrailing(processLines(input))
-    checkForBufferOverflow()
+    storeTrailing(input.indexOf('\r') === -1 ? processLinesLf(input) : processLinesWithCr(input))
+    checkForBufferOverflow(true)
   }
 
   // Out-of-line handler for the rare post-boundary state: we are discarding an invalid
   // line until its terminator arrives. Returns the remaining chunk to parse ('' if this
-  // chunk was fully consumed).
+  // chunk was fully consumed). Handles LF, CRLF and bare CR (including one split across
+  // feeds via the `awaitingLineFeed` state).
   function resumeAfterSkip(chunk: string): string {
-    const lineEnd = chunk.indexOf('\n')
-    if (lineEnd === -1) {
+    const lf = chunk.indexOf('\n')
+    const cr = chunk.indexOf('\r')
+    if (lf === -1 && cr === -1) {
       return ''
     }
 
     skippingLine = false
-    return chunk.slice(lineEnd + 1)
+    if (cr !== -1 && (lf === -1 || cr < lf)) {
+      // A CRLF pair consumes two characters; a bare CR consumes one. A bare CR that is the
+      // last character may still get its LF half in the next feed.
+      if (chunk.charCodeAt(cr + 1) === LF) {
+        return chunk.slice(cr + 2)
+      }
+      if (cr === chunk.length - 1) {
+        awaitingLineFeed = true
+        return ''
+      }
+      return chunk.slice(cr + 1)
+    }
+
+    return chunk.slice(lf! + 1)
   }
 
   function storeTrailing(trailing: string) {
@@ -182,10 +224,17 @@ export function createParser(config: ParserConfig): EventSourceParser {
 
   // Returns true when parsing must stop for the current chunk (the parser was already
   // terminated or has just overflowed), and false when processing can continue.
-  function checkForBufferOverflow() {
+  //
+  // At a feed boundary (`atFeedBoundary`) both the surviving partial line and the
+  // accumulated event data count against the limit - those bytes are genuinely held
+  // across `feed()` calls. Mid-chunk, only the event data counts: the rest of the chunk
+  // is still being processed, not buffered, so a one-shot chunk larger than the limit is
+  // accepted exactly as it was before the streaming rewrite.
+  function checkForBufferOverflow(atFeedBoundary: boolean) {
     if (terminated) return true
     if (maxBufferSize === undefined) return false
-    if (pendingFragmentsLength + data.length <= maxBufferSize) return false
+    const buffered = atFeedBoundary ? pendingFragmentsLength : 0
+    if (buffered + data.length <= maxBufferSize) return false
 
     terminated = true
     pendingFragments.length = 0
@@ -195,6 +244,7 @@ export function createParser(config: ParserConfig): EventSourceParser {
     dataLines = 0
     eventType = undefined
     skippingLine = false
+    awaitingLineFeed = false
     onError?.(
       new ParseError(`Buffered data exceeded max buffer size of ${maxBufferSize} characters`, {
         type: 'max-buffer-size-exceeded',
@@ -204,13 +254,15 @@ export function createParser(config: ParserConfig): EventSourceParser {
   }
 
   /**
-   * Splits `chunk` into SSE lines and dispatches each to the appropriate handler.
-   * Returns any trailing bytes that did not terminate with a line break, so the
-   * caller can prepend them to the next chunk.
+   * Splits an LF-only `chunk` into SSE lines and dispatches each to the appropriate
+   * handler. Returns any trailing bytes that did not terminate with a line break, so the
+   * caller can buffer them for the next chunk.
    *
-   * Expects `\r` and `\r\n` terminators to have been folded into `\n` already (see `feed`).
+   * This is the hot loop for the common LF-only transport and is kept structurally
+   * identical to a single-cursor `indexOf('\n')` scan with the data/event fast paths
+   * inlined.
    */
-  function processLines(chunk: string): string {
+  function processLinesLf(chunk: string): string {
     let searchIndex = 0
 
     let lfIndex = chunk.indexOf('\n', searchIndex)
@@ -243,8 +295,8 @@ export function createParser(config: ParserConfig): EventSourceParser {
         // Fast path within a fast path: if this is the first data line AND the
         // next char is another LF (i.e. `data:foo\n\n`), dispatch immediately
         // without ever writing to the `data` buffer. This is the shape of a
-        // typical single-line SSE event (ChatGPT-style streams, etc.) and is
-        // hot enough to be worth the duplication.
+        // typical single-line SSE event (ChatGPT-style streams, etc.) and is hot
+        // enough to be worth the duplication.
         if (dataLines === 0 && chunk.charCodeAt(lfIndex + 1) === LF) {
           if (id !== undefined) {
             onId?.(id)
@@ -275,10 +327,121 @@ export function createParser(config: ParserConfig): EventSourceParser {
         // per-line parser, which handles the SSE field grammar in detail.
         parseLine(chunk, searchIndex, lfIndex)
       }
-      if (checkForBufferOverflow()) return ''
+      if (checkForBufferOverflow(false)) return ''
       searchIndex = lfIndex + 1
       lfIndex = chunk.indexOf('\n', searchIndex)
     }
+    return chunk.slice(searchIndex)
+  }
+
+  /**
+   * Splits a chunk that contains CR terminators into SSE lines, recognizing `\n`, bare
+   * `\r` and `\r\n` in place - no upfront line-ending normalization, which would allocate
+   * a full copy of every CR-containing chunk.
+   *
+   * Each cursor is an `indexOf`, so every input position is scanned at most twice and the
+   * whole pass stays linear. A bare CR that is the final character terminates its line and
+   * arms `awaitingLineFeed` so a leading LF in the next feed is recognized as its partner.
+   */
+  function processLinesWithCr(chunk: string): string {
+    let searchIndex = 0
+
+    // Cached cursor positions. A -1 result ("absent in the rest of the chunk") is kept, so a
+    // CR-only chunk never re-runs the LF scan (and vice versa) - re-scanning per line would
+    // be quadratic on chunks where one of the two terminators is missing or far away.
+    let lfPos = chunk.indexOf('\n')
+    let crPos = chunk.indexOf('\r')
+
+    for (;;) {
+      if (lfPos !== -1 && lfPos < searchIndex) {
+        lfPos = chunk.indexOf('\n', searchIndex)
+      }
+      if (crPos !== -1 && crPos < searchIndex) {
+        crPos = chunk.indexOf('\r', searchIndex)
+      }
+      if (lfPos === -1 && crPos === -1) {
+        break
+      }
+
+      let lineEnd: number
+      let terminatorLength: number
+      if (crPos === -1 || (lfPos !== -1 && lfPos < crPos)) {
+        lineEnd = lfPos
+        terminatorLength = 1
+      } else {
+        lineEnd = crPos
+        terminatorLength = chunk.charCodeAt(crPos + 1) === LF ? 2 : 1
+      }
+      // Only a bare CR (not an LF, not a complete CRLF) can be the first half of a pair
+      // split across feeds. A trailing LF terminator needs no partner in the next feed.
+      const bareCRAtEnd = terminatorLength === 1 && crPos === lineEnd
+
+      // Blank line: end-of-event marker. Hoisted out of `parseLine` as the single most
+      // common line shape after `data:` lines.
+      if (searchIndex === lineEnd) {
+        dispatchEvent()
+        searchIndex = lineEnd + terminatorLength
+        if (bareCRAtEnd && lineEnd === chunk.length - 1) {
+          awaitingLineFeed = true
+          return ''
+        }
+        continue
+      }
+
+      const firstCharCode = chunk.charCodeAt(searchIndex)
+      if (isDataPrefix(chunk, searchIndex, firstCharCode)) {
+        // 'data:'.length === 5, 'data: '.length === 6
+        const valueStart =
+          chunk.charCodeAt(searchIndex + 5) === SPACE ? searchIndex + 6 : searchIndex + 5
+        const value = chunk.slice(valueStart, lineEnd)
+        const afterTerminator = lineEnd + terminatorLength
+
+        // Single-line event immediately followed by a blank line: dispatch without
+        // touching the `data` buffer, mirroring the LF fast path.
+        const blankCode = chunk.charCodeAt(afterTerminator)
+        if (dataLines === 0 && (blankCode === LF || blankCode === CR)) {
+          const blankLength =
+            blankCode === CR && chunk.charCodeAt(afterTerminator + 1) === LF ? 2 : 1
+          if (id !== undefined) {
+            onId?.(id)
+          }
+          onEvent?.({id, event: eventType, data: value})
+          id = undefined
+          data = ''
+          eventType = undefined
+          searchIndex = afterTerminator + blankLength
+          if (blankCode === CR && blankLength === 1 && afterTerminator === chunk.length - 1) {
+            awaitingLineFeed = true
+            return ''
+          }
+          continue
+        }
+
+        data = dataLines === 0 ? value : `${data}\n${value}`
+        dataLines++
+      } else if (isEventPrefix(chunk, searchIndex, firstCharCode)) {
+        // 'event:'.length === 6, 'event: '.length === 7
+        eventType =
+          chunk.slice(
+            chunk.charCodeAt(searchIndex + 6) === SPACE ? searchIndex + 7 : searchIndex + 6,
+            lineEnd,
+          ) || undefined
+      } else {
+        parseLine(chunk, searchIndex, lineEnd)
+      }
+
+      if (checkForBufferOverflow(false)) return ''
+
+      searchIndex = lineEnd + terminatorLength
+
+      // A bare CR in the final position terminated the line; the next feed may begin with
+      // its LF partner. Nothing remains buffered after it.
+      if (bareCRAtEnd && lineEnd === chunk.length - 1) {
+        awaitingLineFeed = true
+        return ''
+      }
+    }
+
     return chunk.slice(searchIndex)
   }
 
@@ -408,7 +571,7 @@ export function createParser(config: ParserConfig): EventSourceParser {
   }
 
   function reset(options: {consume?: boolean} = {}) {
-    if (options.consume && pendingFragments.length > 0) {
+    if (options.consume && !skippingLine && pendingFragments.length > 0) {
       const incompleteLine = pendingFragments.join('')
       parseLine(incompleteLine, 0, incompleteLine.length)
     }
@@ -422,6 +585,7 @@ export function createParser(config: ParserConfig): EventSourceParser {
     pendingFragmentsLength = 0
     terminated = false
     skippingLine = false
+    awaitingLineFeed = false
   }
 
   return {feed, reset}

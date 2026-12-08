@@ -781,6 +781,110 @@ test('a blank cr line ending a chunk dispatches the pending event exactly once',
   expect(onEvent).toHaveBeenLastCalledWith({id: undefined, event: undefined, data: 'one'})
 })
 
+// A re-chunking security proxy can split the byte stream at any point - including between
+// the CR and LF of a CRLF pair. The ordered callback trace must be identical to feeding the
+// whole stream at once, for every possible cut and every legal line ending.
+function traceParser(chunks: string[]) {
+  const trace: string[] = []
+  const parser = createParser({
+    onEvent: (event) => trace.push(`event:${event.id ?? ''}|${event.event ?? ''}|${event.data}`),
+    onId: (eventId) => trace.push(`id:${eventId}`),
+    onComment: (comment) => trace.push(`comment:${comment}`),
+    onRetry: (retry) => trace.push(`retry:${retry}`),
+    onError: (error) => trace.push(`error:${error.type}`),
+  })
+  for (const chunk of chunks) {
+    parser.feed(chunk)
+  }
+  return trace
+}
+
+const GATEWAY_STREAM_BUILDERS = [
+  (e: string) =>
+    `id: 1${e}event: delta${e}data: first line${e}data: second line${e}${e}` +
+    `id: 2${e}event: usage${e}data: {"tokens":12}${e}${e}`,
+  (e: string) => `: heartbeat${e}retry: 5000${e}id: 9${e}${e}data: solo${e}${e}`,
+  (e: string) => `id: bad\0id${e}id: 7${e}data: keep-id${e}${e}event:${e}data: reset-type${e}${e}`,
+]
+
+test.each(['\n', '\r\n', '\r'] as const)(
+  're-chunking at every cut point produces identical callbacks (%j endings)',
+  (ending) => {
+    for (const build of GATEWAY_STREAM_BUILDERS) {
+      const stream = build(ending)
+      const expected = traceParser([stream])
+
+      for (let cut = 1; cut < stream.length; cut++) {
+        expect(traceParser([stream.slice(0, cut), stream.slice(cut)])).toEqual(expected)
+        expect(traceParser([stream.slice(0, cut), '', stream.slice(cut)])).toEqual(expected)
+      }
+
+      // One code unit per feed, with empty-string feeds interleaved.
+      expect(traceParser(stream.split(''))).toEqual(expected)
+      expect(traceParser(stream.split('').flatMap((char, i) => (i % 2 ? [char] : ['', char]))))
+        .toEqual(expected)
+    }
+  },
+)
+
+test('mixed LF, CRLF and bare CR endings stay consistent when re-chunked', () => {
+  const stream =
+    'id: 1\nevent: a\r\ndata: mixed\r\r: note\nretry: 42\r\ndata: end\n\nid: 2\rdata: cr-only\r\r'
+  const expected = traceParser([stream])
+
+  for (let cut = 1; cut < stream.length; cut++) {
+    expect(traceParser([stream.slice(0, cut), stream.slice(cut)])).toEqual(expected)
+  }
+  expect(traceParser(stream.split(''))).toEqual(expected)
+})
+
+test('a CRLF split across feeds keeps one event with its type and id', () => {
+  const whole = traceParser(['id: 1\r\nevent: delta\r\ndata: a\r\ndata: b\r\n\r\n'])
+  const split = traceParser(['id: 1\r\nevent: delta\r\ndata: a\r', '\ndata: b\r\n\r\n'])
+  const charByChar = traceParser(
+    'id: 1\r\nevent: delta\r\ndata: a\r\ndata: b\r\n\r\n'.split(''),
+  )
+
+  expect(split).toEqual(whole)
+  expect(charByChar).toEqual(whole)
+  // Exactly one id callback followed by one event carrying both data lines and the type.
+  expect(whole).toEqual(['id:1', 'event:1|delta|a\nb'])
+})
+
+test('a bare CR immediately followed by an LF in the next feed is one terminator', () => {
+  const onEvent = vi.fn()
+  const parser = createParser({onEvent})
+
+  parser.feed('data: one\r')
+  parser.feed('\ndata: two\n\n')
+
+  expect(onEvent).toHaveBeenCalledTimes(1)
+  expect(onEvent).toHaveBeenLastCalledWith({
+    id: undefined,
+    event: undefined,
+    data: 'one\ntwo',
+  })
+})
+
+test('an LF after a split CRLF is not treated as a blank line on the following feed', () => {
+  const onEvent = vi.fn()
+  const onId = vi.fn()
+  const parser = createParser({onEvent, onId})
+
+  // First chunk ends right after the CR of the first data line's CRLF.
+  parser.feed('id: 42\r\ndata: first\r')
+  parser.feed('\ndata: second\r\n\r\n')
+
+  expect(onId).toHaveBeenCalledTimes(1)
+  expect(onId).toHaveBeenLastCalledWith('42')
+  expect(onEvent).toHaveBeenCalledTimes(1)
+  expect(onEvent).toHaveBeenLastCalledWith({
+    id: '42',
+    event: undefined,
+    data: 'first\nsecond',
+  })
+})
+
 test('maxBufferSize: preserves unterminated comments when onComment callback exists', () => {
   const onEvent = vi.fn()
   const onError = vi.fn()
