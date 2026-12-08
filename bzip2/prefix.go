@@ -64,7 +64,6 @@ func (pr *prefixReader) ReadBitsBE64(nb uint) uint64 {
 func (pr *prefixReader) ReadPrefixCodes(codes []prefix.PrefixCodes, trees []prefix.Decoder) {
 	for i, pc := range codes {
 		clen := int(pr.ReadBitsBE64(5))
-		sum := 1 << maxPrefixBits
 		for sym := range pc {
 			for {
 				if clen < 1 || clen > maxPrefixBits {
@@ -86,21 +85,69 @@ func (pr *prefixReader) ReadPrefixCodes(codes []prefix.PrefixCodes, trees []pref
 				clen -= int(b*2) - 1 // +1 or -1
 			}
 			pc[sym] = prefix.PrefixCode{Sym: uint32(sym), Len: uint32(clen)}
-			sum -= (1 << maxPrefixBits) >> uint(clen)
 		}
 
-		if sum == 0 {
-			// Fast path, but only handles complete trees.
-			if err := prefix.GeneratePrefixes(pc); err != nil {
-				errors.Panic(err) // Using complete trees; should never fail
-			}
-		} else {
-			// Slow path, but handles anything.
-			pc = handleDegenerateCodes(pc) // Never fails, but may fail later
-			codes[i] = pc
+		// Assign canonical code values. This handles both complete trees and
+		// under-subscribed trees (code-length tables that do not fill the
+		// whole Kraft space, as produced by some third-party encoders) in
+		// linear time without expanding invalid tree nodes.
+		if err := assignCanonicalPrefixes(pc); err != nil {
+			errors.Panic(err)
 		}
 		trees[i].Init(pc)
 	}
+}
+
+// assignCanonicalPrefixes populates the Val field of every code using the
+// canonical Huffman code assignment. The codes must be indexed by symbol in
+// increasing Sym order with Len already set to a value in [1, maxPrefixBits].
+//
+// Unlike prefix.GeneratePrefixes, a complete prefix tree is not required: an
+// under-subscribed length set is assigned exactly the canonical codes that a
+// canonical encoder would have written for those lengths. An over-subscribed
+// length set cannot describe a prefix-free tree and is rejected.
+func assignCanonicalPrefixes(codes prefix.PrefixCodes) error {
+	if len(codes) == 0 {
+		return errorf(errors.Corrupted, "empty prefix tree")
+	}
+
+	var hist [maxPrefixBits + 1]int
+	minLen, maxLen := uint32(maxPrefixBits), uint32(0)
+	kraft := int64(1 << maxPrefixBits)
+	for _, c := range codes {
+		if c.Len < 1 || c.Len > maxPrefixBits {
+			return errorf(errors.Corrupted, "invalid prefix bit-length: %d", c.Len)
+		}
+		hist[c.Len]++
+		if c.Len < minLen {
+			minLen = c.Len
+		}
+		if c.Len > maxLen {
+			maxLen = c.Len
+		}
+		kraft -= int64(1 << (maxPrefixBits - c.Len))
+	}
+	if kraft < 0 {
+		return errorf(errors.Corrupted, "over-subscribed prefix tree")
+	}
+
+	// Compute the starting canonical code for each bit-length.
+	var nextCodes [maxPrefixBits + 1]uint32
+	var code uint32
+	for l := minLen; l <= maxLen; l++ {
+		code <<= 1
+		nextCodes[l] = code
+		code += uint32(hist[l])
+	}
+
+	// Assign values in symbol order (codes of equal length are then visited
+	// in increasing symbol order, as required by canonical assignment).
+	for i := range codes {
+		l := codes[i].Len
+		codes[i].Val = internal.ReverseUint32N(nextCodes[l], uint(l))
+		nextCodes[l]++
+	}
+	return nil
 }
 
 type prefixWriter struct{ prefix.Writer }

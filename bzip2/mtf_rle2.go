@@ -96,11 +96,14 @@ func (mtf *moveToFront) Decode(syms []uint16) (vals []byte) {
 		if sym < 2 {
 			lastRun |= uint32(sym) << lastCnt
 			lastCnt++
+			if lastCnt > 24 {
+				panicf(errors.Corrupted, "run-length decoding exceeded block size")
+			}
 			continue
 		}
 		if lastCnt > 0 {
-			cnt := int((1<<lastCnt)|lastRun) - 1
-			if len(vals)+cnt > mtf.blkSize || lastCnt > 24 {
+			cnt := int((uint32(1)<<lastCnt)|lastRun) - 1
+			if len(vals)+cnt > mtf.blkSize {
 				panicf(errors.Corrupted, "run-length decoding exceeded block size")
 			}
 			for i := cnt; i > 0; i-- {
@@ -109,7 +112,12 @@ func (mtf *moveToFront) Decode(syms []uint16) (vals []byte) {
 			lastCnt, lastRun = 0, 0
 		}
 
-		// Normal move-to-front transform.
+		// Normal move-to-front transform. The prefix decoder guarantees that
+		// a data symbol is in [2, dictLen] (0/1 are RUNA/RUNB and the EOF
+		// marker is consumed before reaching this stage).
+		if int(sym) > mtf.dictLen {
+			panicf(errors.Corrupted, "invalid move-to-front symbol: %d", sym)
+		}
 		val := dict[sym-1] // Forward lookup val in dict
 		copy(dict[1:], dict[:sym-1])
 		dict[0] = val
@@ -120,8 +128,8 @@ func (mtf *moveToFront) Decode(syms []uint16) (vals []byte) {
 		vals = append(vals, val)
 	}
 	if lastCnt > 0 {
-		cnt := int((1<<lastCnt)|lastRun) - 1
-		if len(vals)+cnt > mtf.blkSize || lastCnt > 24 {
+		cnt := int((uint32(1)<<lastCnt)|lastRun) - 1
+		if len(vals)+cnt > mtf.blkSize {
 			panicf(errors.Corrupted, "run-length decoding exceeded block size")
 		}
 		for i := cnt; i > 0; i-- {

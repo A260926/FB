@@ -186,7 +186,7 @@ func (pr *Reader) TryReadSymbol(pd *Decoder) (uint, bool) {
 	}
 	chunk := pd.chunks[uint32(pr.bufBits)&pd.chunkMask]
 	nb := uint(chunk & countMask)
-	if nb > pr.numBits || nb > uint(pd.chunkBits) {
+	if nb == 0 || nb > pr.numBits || nb > uint(pd.chunkBits) {
 		return 0, false
 	}
 	pr.bufBits >>= nb
@@ -211,6 +211,9 @@ func (pr *Reader) ReadSymbol(pd *Decoder) uint {
 			linkIdx := chunk >> countBits
 			chunk = pd.links[linkIdx][uint32(pr.bufBits>>pd.chunkBits)&pd.linkMask]
 			nb = uint(chunk & countMask)
+		}
+		if nb == 0 {
+			panicf(errors.Invalid, "invalid prefix code")
 		}
 		if nb <= pr.numBits {
 			pr.bufBits >>= nb

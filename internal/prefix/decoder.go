@@ -90,6 +90,9 @@ func (pd *Decoder) Init(codes PrefixCodes) {
 	numChunks := 1 << pd.chunkBits
 	pd.chunks = allocUint32s(pd.chunks, numChunks)
 	pd.chunkMask = uint32(numChunks - 1)
+	for i := range pd.chunks {
+		pd.chunks[i] = 0 // Zeroed so unassigned patterns are detectable gaps
+	}
 
 	// Allocate links tables as needed.
 	pd.links = pd.links[:0]
@@ -99,9 +102,6 @@ func (pd *Decoder) Init(codes PrefixCodes) {
 		pd.linkMask = uint32(numLinks - 1)
 
 		var linkIdx uint32
-		for i := range pd.chunks {
-			pd.chunks[i] = 0 // Logic below relies on zero value as uninitialized
-		}
 		for _, c := range codes {
 			if c.Len > pd.chunkBits && pd.chunks[c.Val&pd.chunkMask] == 0 {
 				pd.chunks[c.Val&pd.chunkMask] = (linkIdx << countBits) | (pd.chunkBits + 1)
@@ -111,6 +111,9 @@ func (pd *Decoder) Init(codes PrefixCodes) {
 
 		pd.links = extendSliceUint32s(pd.links, int(linkIdx))
 		linksFlat := allocUint32s(pd.links[0], numLinks*int(linkIdx))
+		for i := range linksFlat {
+			linksFlat[i] = 0 // Zeroed so unassigned link patterns are gaps
+		}
 		for i, j := 0, 0; i < len(pd.links); i, j = i+1, j+numLinks {
 			pd.links[i] = linksFlat[j : j+numLinks]
 		}

@@ -6,7 +6,6 @@ package bzip2
 
 import (
 	"github.com/dsnet/compress/bzip2/internal/sais"
-	"github.com/dsnet/compress/internal/errors"
 )
 
 // The Burrows-Wheeler Transform implementation used here is based on the
@@ -71,9 +70,20 @@ func (bwt *burrowsWheelerTransform) Encode(buf []byte) (ptr int) {
 	return ptr
 }
 
-func (bwt *burrowsWheelerTransform) Decode(buf []byte, ptr int) {
-	if len(buf) == 0 {
-		return
+// Decode inverts the Burrows-Wheeler transform of buf using the origin
+// pointer ptr. It returns the reconstructed buffer (the internal reusable
+// bwt.buf); the input buf is not modified.
+//
+// The permutation built below is a bijection on [0, n), so every walk index
+// is in bounds regardless of the input. The walk is followed for exactly n
+// steps; for periodic inputs the walk may cycle through the period and the
+// repeated characters reconstruct the periodic original. Corruption that
+// changes the reconstructed bytes is caught later by the block CRC checksum,
+// just as in the reference bzip2 implementation.
+func (bwt *burrowsWheelerTransform) Decode(buf []byte, ptr int) []byte {
+	n := len(buf)
+	if n == 0 {
+		return buf
 	}
 
 	// Step 1: Compute cumm, where cumm[ch] reports the total number of
@@ -88,37 +98,27 @@ func (bwt *burrowsWheelerTransform) Decode(buf []byte, ptr int) {
 		sum += v
 	}
 
-	// Step 2: Compute perm, where perm[ptr] contains a pointer to the next
-	// byte in buf and the next pointer in perm itself.
-	if cap(bwt.perm) < len(buf) {
-		bwt.perm = make([]uint32, len(buf))
+	// Step 2: Compute perm, where perm maps each sorted column position to the
+	// corresponding position in buf.
+	if cap(bwt.perm) < n {
+		bwt.perm = make([]uint32, n)
 	}
-	perm := bwt.perm[:len(buf)]
+	perm := bwt.perm[:n]
 	for i, b := range buf {
 		perm[cumm[b]] = uint32(i)
 		cumm[b]++
 	}
 
-	// Step 3: Make sure that following perm from the origin pointer visits
-	// every position exactly once before trusting it.
-	seen := make([]bool, len(buf))
-	for i, n := perm[ptr], 0; n < len(buf); i, n = perm[i], n+1 {
-		if seen[i] {
-			panicf(errors.Corrupted, "origin pointer does not cover the block")
-		}
-		seen[i] = true
+	// Step 3: Follow the pointers from the origin pointer and reconstruct the
+	// block directly into the reusable output buffer.
+	if cap(bwt.buf) < n {
+		bwt.buf = make([]byte, n)
 	}
-
-	// Step 4: Follow each pointer in perm to the next byte, starting with the
-	// origin pointer.
-	if cap(bwt.buf) < len(buf) {
-		bwt.buf = make([]byte, len(buf))
-	}
-	buf2 := bwt.buf[:len(buf)]
+	out := bwt.buf[:n]
 	i := perm[ptr]
-	for j := range buf2 {
-		buf2[j] = buf[i]
+	for j := range out {
+		out[j] = buf[i]
 		i = perm[i]
 	}
-	copy(buf, buf2)
+	return out
 }
