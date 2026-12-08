@@ -110,13 +110,14 @@ func (s *Scanner) Next() []byte {
 func (s *Scanner) validateToken(expected string) int {
 	for {
 		w := s.br.window()
-		n := len(expected)
-		if len(w) >= n {
-			if string(w[:n]) != expected {
-				// doesn't match
-				return 0
+		if len(w) >= len(expected) {
+			for i := 0; i < len(expected); i++ {
+				if w[i] != expected[i] {
+					// doesn't match
+					return 0
+				}
 			}
-			return n
+			return len(expected)
 		}
 		// not enough data is left, we need to extend
 		if s.br.extend() == 0 {
@@ -129,19 +130,23 @@ func (s *Scanner) validateToken(expected string) int {
 // parseString returns the length of the string token
 // located at the start of the window or 0 if there is no closing
 // " before the end of the byteReader.
+//
+// The scan position and escape state carry across extend calls, so a
+// string split over any number of reads (including empty ones) parses
+// exactly as it would from a single contiguous buffer.
 func (s *Scanner) parseString() int {
 	escaped := false
-	w := s.br.window()[1:]
-	offset := 0
+	off := 1 // bytes of the window already inspected, excluding the opening quote
 	for {
-		for _, c := range w {
-			offset++
+		w := s.br.window()
+		for ; off < len(w); off++ {
+			c := w[off]
 			switch {
 			case escaped:
 				escaped = false
 			case c == '"':
 				// finished
-				s.offset = offset + 1
+				s.offset = off + 1
 				return s.offset
 			case c == '\\':
 				escaped = true
@@ -152,9 +157,6 @@ func (s *Scanner) parseString() int {
 			// EOF.
 			return 0
 		}
-		w = s.br.window()[1:]
-		offset = 0
-		escaped = false
 	}
 }
 
@@ -170,18 +172,19 @@ func (s *Scanner) parseNumber(c byte) int {
 		anydigit3
 	)
 
-	offset := 0
+	off := 0
 	w := s.br.window()
 	// int vs uint8 costs 10% on canada.json
 	var state uint8 = begin
 
 	// handle the case that the first character is a hyphen
 	if c == '-' {
-		offset++
+		off++
 	}
 
 	for {
-		for _, elem := range w[offset:] {
+		for ; off < len(w); off++ {
+			elem := w[off]
 			switch state {
 			case begin:
 				if elem >= '1' && elem <= '9' {
@@ -207,7 +210,7 @@ func (s *Scanner) parseNumber(c byte) int {
 					state = exponent
 					break
 				}
-				return offset // finished.
+				return off // finished.
 			case decimal:
 				if elem >= '0' && elem <= '9' {
 					state = anydigit2
@@ -223,7 +226,7 @@ func (s *Scanner) parseNumber(c byte) int {
 					state = exponent
 					break
 				}
-				return offset // finished.
+				return off // finished.
 			case exponent:
 				if elem == '+' || elem == '-' {
 					state = expsign
@@ -239,10 +242,9 @@ func (s *Scanner) parseNumber(c byte) int {
 				return 0
 			case anydigit3:
 				if elem < '0' || elem > '9' {
-					return offset
+					return off
 				}
 			}
-			offset++
 		}
 
 		// need more data from the pipe
@@ -251,17 +253,13 @@ func (s *Scanner) parseNumber(c byte) int {
 			// sure we are in a state that allows ending the number.
 			switch state {
 			case leadingzero, anydigit1, anydigit2, anydigit3:
-				return offset
+				return off
 			default:
 				// error otherwise, the number isn't complete.
 				return 0
 			}
 		}
 		w = s.br.window()
-		offset, state = 0, begin
-		if c == '-' {
-			offset++
-		}
 	}
 }
 

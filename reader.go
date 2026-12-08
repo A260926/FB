@@ -21,41 +21,55 @@ func (b *byteReader) window() []byte {
 	return b.data[b.offset:]
 }
 
-// tuning constants for byteReader.extend.
-const (
-	newBufferSize = 4096
-	minReadSize   = newBufferSize >> 2
-)
+// newBufferSize is the minimum capacity allocated when the window needs
+// to grow.
+const newBufferSize = 4096
 
 // extend extends the window with data from the underlying reader.
+//
+// A Read that returns (0, nil) is retried immediately: per the io.Reader
+// contract it means no data was available, not end of stream. Data already
+// in the window is moved in place rather than copied into a freshly
+// allocated buffer; a new buffer is only allocated when the active data
+// no longer fits.
 func (b *byteReader) extend() int {
 	if b.err != nil {
 		return 0
 	}
 
-	remaining := len(b.data) - b.offset
-	if remaining == 0 {
-		b.data = b.data[:0]
-		b.offset = 0
+	// Reclaim the consumed front of the buffer once at least half the
+	// capacity is wasted. This keeps the amortized move cost linear.
+	if b.offset > 0 && b.offset*2 >= cap(b.data) {
+		b.compact()
 	}
-	if remaining == 0 && cap(b.data) >= minReadSize {
-		// nothing to do, the whole buffer is free.
-	} else {
-		// otherwise, move the active data to the front of a new buffer
+	// The window is full of active data; grow before reading.
+	if len(b.data) == cap(b.data) {
 		b.grow()
 	}
-	remaining += b.offset
-	n, err := b.r.Read(b.data[remaining:cap(b.data)])
-	// reduce length to the existing plus the data we read.
-	b.data = b.data[:remaining+n]
-	b.err = err
-	return n
+
+	for {
+		n, err := b.r.Read(b.data[len(b.data):cap(b.data)])
+		b.data = b.data[:len(b.data)+n]
+		b.err = err
+		if n > 0 || err != nil {
+			return n
+		}
+		// Empty read with no error: nothing happened, try again.
+	}
+}
+
+// compact moves the active data to the front of the existing buffer.
+func (b *byteReader) compact() {
+	active := copy(b.data, b.data[b.offset:])
+	b.data = b.data[:active]
+	b.offset = 0
 }
 
 // grow grows the buffer, moving the active data to the front.
 func (b *byteReader) grow() {
-	buf := make([]byte, max((len(b.data)-b.offset)*2, newBufferSize))
+	active := len(b.data) - b.offset
+	buf := make([]byte, max(cap(b.data)*2, active*2, newBufferSize))
 	copy(buf, b.data[b.offset:])
-	b.data = buf
+	b.data = buf[:active]
 	b.offset = 0
 }
