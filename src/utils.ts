@@ -15,10 +15,13 @@ export function readVarint (list: Uint8ArrayList): number {
   let value = 0
   let read = 0
 
+  // position is the offset across the whole list, so the weight of a byte
+  // depends on its position in the varint itself, not in the buffer it
+  // happens to arrive in
   for (const buf of list) {
     for (let i = 0; i < buf.byteLength && read < MAX_LENGTH_LENGTH; i++) {
       const byte = buf[i]
-      value += (byte & 0x7f) * Math.pow(2, 7 * i)
+      value += (byte & 0x7f) * 2 ** (7 * read)
       read++
 
       if (byte < 0x80) {
