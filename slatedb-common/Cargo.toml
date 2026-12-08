@@ -1,0 +1,33 @@
+[package]
+name = "slatedb-common"
+description = "Common utilities and types shared across SlateDB."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+license.workspace = true
+homepage.workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+log = { workspace = true }
+lru = { workspace = true }
+object_store = { workspace = true }
+parking_lot = { workspace = true }
+rand = { workspace = true }
+rand_xoshiro = { workspace = true }
+serde = { workspace = true, features = ["derive"], optional = true }
+thread_local = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
+
+[features]
+serde = ["dep:serde"]
+test-util = ["tokio/test-util"]
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

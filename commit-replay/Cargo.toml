@@ -1,0 +1,14 @@
+[package]
+name = "commit-replay"
+description = "Replays synchronous-commit traffic against a latency-injecting object store, with optional power cuts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+async-trait = { workspace = true }
+futures = { workspace = true }
+object_store = { workspace = true }
+slatedb = { path = "../slatedb", default-features = false }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }
