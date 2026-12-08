@@ -16,6 +16,49 @@ function noop(_arg: unknown) {
 }
 
 /**
+ * The result of locating the first line break inside a chunk that follows a
+ * carried (not yet terminated) line prefix.
+ *
+ * - `null`: no CR/LF in the chunk at all — the whole chunk extends the line.
+ * - `{defer: true}`: the only break is a trailing CR at the very end of the
+ *   chunk, which may be the first half of a CRLF pair split across feeds.
+ * - `{end, len}`: a complete line terminator starts at `end` and spans `len`
+ *   code units (1 for LF or bare CR, 2 for CRLF).
+ */
+type FirstBreak = {end: number; len: number} | {defer: true} | null
+
+/**
+ * Finds the first line terminator in `text` using the same ordering and
+ * trailing-CR ambiguity rules as the spec-level scanner. Assumes the carried
+ * prefix before `text` contains no line terminators (the caller resolves a
+ * carried trailing CR separately).
+ */
+function findFirstBreak(text: string): FirstBreak {
+  const lfIndex = text.indexOf('\n', 0)
+  const crIndex = text.indexOf('\r', 0)
+
+  if (lfIndex === -1 && crIndex === -1) {
+    return null
+  }
+
+  if (crIndex !== -1 && (lfIndex === -1 || crIndex < lfIndex)) {
+    // The earliest break is a CR. A CR sitting at the final code unit of the
+    // available text is ambiguous: it may be a bare CR terminator or the
+    // first half of a CRLF whose LF arrives with the next chunk.
+    if (lfIndex === -1 && crIndex === text.length - 1) {
+      return {defer: true}
+    }
+    if (text.charCodeAt(crIndex + 1) === LF) {
+      return {end: crIndex, len: 2}
+    }
+    return {end: crIndex, len: 1}
+  }
+
+  // Earliest break is an LF.
+  return {end: lfIndex!, len: 1}
+}
+
+/**
  * Creates a new EventSource parser.
  *
  * @param callbacks - Callbacks to invoke on different parsing events:
@@ -36,168 +79,234 @@ export function createParser(callbacks: ParserCallbacks): EventSourceParser {
 
   const {onEvent = noop, onError = noop, onRetry = noop, onComment} = callbacks
 
-  let incompleteLine = ''
-
   let isFirstChunk = true
+
   let id: string | undefined
   let data = ''
   let dataLines = 0
   let eventType: string | undefined
 
   /**
-   * Feeds a chunk of the SSE stream to the parser. Any trailing bytes that do
-   * not yet form a complete line are held back and prepended to the next chunk,
+   * Pieces of the line currently being accumulated (everything after the last
+   * consumed line terminator). The concatenation `pending.join('')` is the
+   * pending line text. Pieces are pushed per `feed()` and joined at most once
+   * — when the line's terminator arrives — so a multi-megabyte `data:` line
+   * delivered in hundreds-of-bytes chunks is processed in linear time instead
+   * of repeatedly copying a growing string.
+   */
+  let pending: string[] = []
+
+  function resetEventBuffers() {
+    id = undefined
+    data = ''
+    dataLines = 0
+    eventType = undefined
+  }
+
+  /**
+   * Feeds a chunk of the SSE stream to the parser. Any trailing text that does
+   * not yet form a complete line is held back and prepended to the next chunk,
    * so callers can pass arbitrary slices of the stream without worrying about
-   * line boundaries.
+   * line boundaries. Empty chunks are accepted and do not change state.
    *
-   * The first chunk is dispatched to {@link feedFirst} so the leading UTF-8
-   * BOM can be stripped before parsing begins.
+   * The first chunk is handled by the BOM-aware entry point so a leading UTF-8
+   * BOM (represented as the three code units U+00EF U+00BB U+00BF) can be
+   * stripped before parsing begins.
    */
   function feed(chunk: string) {
     if (isFirstChunk) {
       isFirstChunk = false
-      feedFirst(chunk)
+      if (
+        chunk.charCodeAt(0) === 0xef &&
+        chunk.charCodeAt(1) === 0xbb &&
+        chunk.charCodeAt(2) === 0xbf
+      ) {
+        chunk = chunk.slice(3)
+      }
+    }
+
+    if (chunk.length === 0) {
       return
     }
-    const input = incompleteLine === '' ? chunk : incompleteLine + chunk
-    incompleteLine = processLines(input)
+
+    ingest(chunk)
   }
 
   /**
-   * Handles the very first chunk of the stream. Per the SSE spec, a UTF-8 BOM
-   * (0xEF 0xBB 0xBF) at the start of the stream must be stripped before
-   * parsing. After BOM handling, behaves identically to {@link feed}.
-   *
-   * @see https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream
+   * Incorporates one non-empty chunk into the streaming line buffer and runs
+   * the line scanner over every complete line the chunk contains.
    */
-  function feedFirst(chunk: string) {
-    if (
-      chunk.charCodeAt(0) === 0xef &&
-      chunk.charCodeAt(1) === 0xbb &&
-      chunk.charCodeAt(2) === 0xbf
-    ) {
-      chunk = chunk.slice(3)
+  function ingest(chunk: string) {
+    // A carried line may end in a CR that was deferred as a possible CRLF
+    // first half. Resolve that boundary against the new chunk's first code
+    // unit before scanning the chunk itself.
+    if (pending.length > 0) {
+      const lastPiece = pending[pending.length - 1]!
+      if (lastPiece.charCodeAt(lastPiece.length - 1) === CR) {
+        const carried = pending.length === 1 ? lastPiece : pending.join('')
+        // The trailing CR is the terminator; the line content excludes it.
+        parseLine(carried, 0, carried.length - 1)
+        pending = []
+
+        if (chunk.charCodeAt(0) === LF) {
+          // The deferred CR plus this leading LF form one CRLF terminator.
+          storeTail(processRange(chunk, 1))
+        } else {
+          // The deferred CR resolves as a bare-CR terminator.
+          storeTail(processRange(chunk, 0))
+        }
+        return
+      }
     }
-    const input = incompleteLine === '' ? chunk : incompleteLine + chunk
-    incompleteLine = processLines(input)
+
+    // A carried prefix exists and holds no terminator: the first line of this
+    // chunk completes the carried line (or the chunk extends it further).
+    if (pending.length > 0) {
+      const breakAt = findFirstBreak(chunk)
+
+      if (breakAt === null) {
+        pending.push(chunk)
+        return
+      }
+
+      if ('defer' in breakAt) {
+        // The chunk ends with an ambiguous trailing CR; keep it carried.
+        pending.push(chunk)
+        return
+      }
+
+      const carried = pending.length === 1 ? pending[0]! : pending.join('')
+      const line = carried + chunk.slice(0, breakAt.end)
+      parseLine(line, 0, line.length)
+      pending = []
+
+      storeTail(processRange(chunk, breakAt.end + breakAt.len))
+      return
+    }
+
+    // No carried line: the chunk is scanned directly.
+    storeTail(processRange(chunk, 0))
+  }
+
+  function storeTail(tail: string) {
+    pending = tail === '' ? [] : [tail]
   }
 
   /**
-   * Splits `chunk` into SSE lines and dispatches each to the appropriate handler.
-   * Returns any trailing bytes that did not terminate with a line break, so the
-   * caller can prepend them to the next chunk.
+   * Scans the region `text[from..]` for complete SSE lines and dispatches
+   * them. Returns the unterminated suffix (the new pending line), which the
+   * caller stores as a single piece.
    *
-   * The SSE spec permits three line terminators: `\n`, `\r`, and `\r\n`. Real-world
-   * streams almost always use plain `\n`, so we take a fast path when no `\r` is
-   * present in the chunk. The slow path is spec-correct but does more work per line.
+   * The SSE spec permits three line terminators: `\n`, `\r`, and `\r\n`.
+   * Pure-LF regions take the fast `indexOf('\n')` loop with inlined hot-path
+   * branches; regions containing CR use a single forward scan so the total
+   * work stays linear even for CR-only recordings fed as one large chunk.
    */
-  function processLines(chunk: string): string {
-    let searchIndex = 0
+  function processRange(text: string, from: number): string {
+    if (text.indexOf('\r', from) === -1) {
+      return scanLf(text, from)
+    }
+    return scanCr(text, from)
+  }
 
-    // Fast path: LF-only chunk (the common case for typical SSE servers).
-    // We can scan forward with a single `indexOf('\n')` per line and inline
-    // the hot-path branches for `data:` and `event:` without the CR bookkeeping
-    // the slow path needs.
-    if (chunk.indexOf('\r') === -1) {
-      let lfIndex = chunk.indexOf('\n', searchIndex)
-      while (lfIndex !== -1) {
-        // Blank line: end-of-event marker. Dispatch the accumulated event (if any)
-        // and reset the buffered fields. This is hoisted out of `parseLine` because
-        // it's the single most common line shape after `data:` lines.
-        if (searchIndex === lfIndex) {
-          if (dataLines > 0) {
-            onEvent({id, event: eventType, data})
-          }
-          id = undefined
-          data = ''
-          dataLines = 0
-          eventType = undefined
-          searchIndex = lfIndex + 1
-          lfIndex = chunk.indexOf('\n', searchIndex)
+  /**
+   * LF-only fast path. Each iteration jumps to the next LF with a native
+   * `indexOf`, so every code unit is scanned a constant number of times.
+   */
+  function scanLf(text: string, from: number): string {
+    let searchIndex = from
+
+    let lfIndex = text.indexOf('\n', searchIndex)
+    while (lfIndex !== -1) {
+      // Blank line: end-of-event marker. Dispatch the accumulated event (if any)
+      // and reset the buffered fields.
+      if (searchIndex === lfIndex) {
+        if (dataLines > 0) {
+          onEvent({id, event: eventType, data})
+        }
+        resetEventBuffers()
+        searchIndex = lfIndex + 1
+        lfIndex = text.indexOf('\n', searchIndex)
+        continue
+      }
+
+      const firstCharCode = text.charCodeAt(searchIndex)
+      if (isDataPrefix(text, searchIndex, firstCharCode)) {
+        // `data:` line — append the value to the event's data buffer.
+        // 'data:'.length === 5, 'data: '.length === 6
+        const valueStart =
+          text.charCodeAt(searchIndex + 5) === SPACE ? searchIndex + 6 : searchIndex + 5
+        const value = text.slice(valueStart, lfIndex)
+        // Fast path within a fast path: if this is the first data line AND the
+        // next char is another LF (i.e. `data:foo\n\n`), dispatch immediately
+        // without ever writing to the `data` buffer. This is the shape of a
+        // typical single-line SSE event (ChatGPT-style streams, etc.) and is
+        // hot enough to be worth the duplication.
+        if (dataLines === 0 && text.charCodeAt(lfIndex + 1) === LF) {
+          onEvent({id, event: eventType, data: value})
+          resetEventBuffers()
+          searchIndex = lfIndex + 2
+          lfIndex = text.indexOf('\n', searchIndex)
           continue
         }
-        const firstCharCode = chunk.charCodeAt(searchIndex)
-        if (isDataPrefix(chunk, searchIndex, firstCharCode)) {
-          // `data:` line — append the value to the event's data buffer.
-          // 'data:'.length === 5, 'data: '.length === 6
-          const valueStart =
-            chunk.charCodeAt(searchIndex + 5) === SPACE ? searchIndex + 6 : searchIndex + 5
-          const value = chunk.slice(valueStart, lfIndex)
-          // Fast path within a fast path: if this is the first data line AND the
-          // next char is another LF (i.e. `data:foo\n\n`), dispatch immediately
-          // without ever writing to the `data` buffer. This is the shape of a
-          // typical single-line SSE event (ChatGPT-style streams, etc.) and is
-          // hot enough to be worth the duplication.
-          if (dataLines === 0 && chunk.charCodeAt(lfIndex + 1) === LF) {
-            onEvent({id, event: eventType, data: value})
-            id = undefined
-            data = ''
-            eventType = undefined
-            searchIndex = lfIndex + 2
-            lfIndex = chunk.indexOf('\n', searchIndex)
-            continue
-          }
-          // Multi-line data: concatenate with newline separator per spec.
-          data = dataLines === 0 ? value : `${data}\n${value}`
-          dataLines++
-        } else if (isEventPrefix(chunk, searchIndex, firstCharCode)) {
-          // `event:` line — set the event type for the next dispatch. Per spec,
-          // an empty value resets `event type` to its default (undefined here).
-          // 'event:'.length === 6, 'event: '.length === 7
-          eventType =
-            chunk.slice(
-              chunk.charCodeAt(searchIndex + 6) === SPACE ? searchIndex + 7 : searchIndex + 6,
-              lfIndex,
-            ) || undefined
-        } else {
-          // Everything else: `id:`, `retry:`, comment lines (`:` prefix), unknown
-          // fields, or malformed lines. These are rarer and go through the full
-          // per-line parser, which handles the SSE field grammar in detail.
-          parseLine(chunk, searchIndex, lfIndex)
-        }
-        searchIndex = lfIndex + 1
-        lfIndex = chunk.indexOf('\n', searchIndex)
+        // Multi-line data: concatenate with newline separator per spec.
+        data = dataLines === 0 ? value : `${data}\n${value}`
+        dataLines++
+      } else if (isEventPrefix(text, searchIndex, firstCharCode)) {
+        // `event:` line — set the event type for the next dispatch. Per spec,
+        // an empty value resets `event type` to its default (undefined here).
+        // 'event:'.length === 6, 'event: '.length === 7
+        eventType =
+          text.slice(
+            text.charCodeAt(searchIndex + 6) === SPACE ? searchIndex + 7 : searchIndex + 6,
+            lfIndex,
+          ) || undefined
+      } else {
+        // Everything else: `id:`, `retry:`, comment lines (`:` prefix), unknown
+        // fields, or malformed lines. These go through the full per-line
+        // parser, which handles the SSE field grammar in detail.
+        parseLine(text, searchIndex, lfIndex)
       }
-      return chunk.slice(searchIndex)
+
+      searchIndex = lfIndex + 1
+      lfIndex = text.indexOf('\n', searchIndex)
     }
 
-    // Slow path: the chunk contains at least one `\r`, so lines may be terminated
-    // by `\r`, `\n`, or `\r\n`. We locate the next terminator by looking at both
-    // the nearest `\r` and `\n` and picking whichever comes first.
-    while (searchIndex < chunk.length) {
-      const crIndex = chunk.indexOf('\r', searchIndex)
-      const lfIndex = chunk.indexOf('\n', searchIndex)
+    return text.slice(searchIndex)
+  }
 
-      let lineEnd = -1
-      if (crIndex !== -1 && lfIndex !== -1) {
-        lineEnd = crIndex < lfIndex ? crIndex : lfIndex
-      } else if (crIndex !== -1) {
-        // A trailing `\r` at the very end of the chunk is ambiguous: it could be
-        // a bare-CR terminator, or the first half of a `\r\n` whose `\n` arrives
-        // in the next chunk. Defer until we see more input.
-        if (crIndex === chunk.length - 1) {
-          lineEnd = -1
-        } else {
-          lineEnd = crIndex
-        }
-      } else if (lfIndex !== -1) {
-        lineEnd = lfIndex
-      }
+  /**
+   * CR-aware scanner for regions containing at least one `\r`. Terminators
+   * may be `\r`, `\n`, or `\r\n`; the regex matches a CRLF pair as a single
+   * token (`\r` optionally followed by `\n`). The global regex walks the text
+   * once in native code, so CR-heavy and mixed-ending streams stay linear
+   * instead of repeating end-of-buffer searches per line. A fresh regex is
+   * created per call so re-entrant `feed()` calls from callbacks cannot share
+   * mutable `lastIndex` state.
+   */
+  function scanCr(text: string, from: number): string {
+    const terminatorPattern = /\r\n?|\n/g
+    terminatorPattern.lastIndex = from
 
-      if (lineEnd === -1) {
+    let lineStart = from
+    let match: RegExpExecArray | null
+    while ((match = terminatorPattern.exec(text)) !== null) {
+      const terminatorIndex = match.index
+      const token = match[0]
+
+      // A trailing `\r` at the very end of the available text is ambiguous: it
+      // could be a bare-CR terminator, or the first half of a `\r\n` whose
+      // `\n` arrives in the next chunk. Defer until we see more input by
+      // leaving `lineStart` (and therefore the returned tail) on this line.
+      if (token === '\r' && terminatorIndex === text.length - 1) {
         break
       }
 
-      parseLine(chunk, searchIndex, lineEnd)
-      searchIndex = lineEnd + 1
-      // If we just consumed a `\r` and the next char is `\n`, skip it so the
-      // pair is treated as a single terminator rather than an empty line.
-      if (chunk.charCodeAt(searchIndex - 1) === CR && chunk.charCodeAt(searchIndex) === LF) {
-        searchIndex++
-      }
+      parseLine(text, lineStart, terminatorIndex)
+      lineStart = terminatorIndex + token.length
     }
 
-    return chunk.slice(searchIndex)
+    return text.slice(lineStart)
   }
 
   function parseLine(chunk: string, start: number, end: number) {
@@ -313,23 +422,24 @@ export function createParser(callbacks: ParserCallbacks): EventSourceParser {
       })
     }
 
-    id = undefined
-    data = ''
-    dataLines = 0
-    eventType = undefined
+    resetEventBuffers()
   }
 
   function reset(options: {consume?: boolean} = {}) {
-    if (incompleteLine && options.consume) {
-      parseLine(incompleteLine, 0, incompleteLine.length)
+    if (pending.length > 0 && options.consume) {
+      // Flush the carried (not newline-terminated) line exactly as a final
+      // `parseLine` over the accumulated buffer would. Note this deliberately
+      // includes a deferred trailing CR in the line text, matching the
+      // historical behavior.
+      const line = pending.length === 1 ? pending[0]! : pending.join('')
+      if (line.length > 0) {
+        parseLine(line, 0, line.length)
+      }
     }
 
     isFirstChunk = true
-    id = undefined
-    data = ''
-    dataLines = 0
-    eventType = undefined
-    incompleteLine = ''
+    resetEventBuffers()
+    pending = []
   }
 
   return {feed, reset}
