@@ -1,0 +1,18 @@
+{
+  "name": "it-length-prefixed",
+  "version": "11.0.1",
+  "description": "Streaming length prefixed buffers with async iterables",
+  "author": "Alan Shaw",
+  "license": "Apache-2.0 OR MIT",
+  "type": "module",
+  "scripts": {
+    "replay": "node scripts/replay.mts"
+  },
+  "dependencies": {
+    "it-reader": "^7.0.0",
+    "it-stream-types": "^2.0.1",
+    "uint8-varint": "^3.0.0",
+    "uint8arraylist": "^3.0.1",
+    "uint8arrays": "^6.1.0"
+  }
+}

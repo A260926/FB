@@ -1,0 +1,160 @@
+/* eslint max-depth: ["error", 6] */
+
+import { Uint8ArrayList } from 'uint8arraylist'
+import { MAX_DATA_LENGTH, MAX_LENGTH_LENGTH } from './constants.ts'
+import { InvalidDataLengthError, InvalidDataLengthLengthError, InvalidMessageLengthError, UnexpectedEOFError } from './errors.ts'
+import { isAsyncIterable, readVarint } from './utils.ts'
+import type { DecoderOptions, LengthDecoderFunction } from './index.ts'
+import type { Reader } from 'it-reader'
+import type { Source } from 'it-stream-types'
+
+const ReadMode = {
+  LENGTH: 0,
+  DATA: 1
+} as const
+
+// thrown by the default length decoder when the varint is not complete yet,
+// shared so that short reads do not capture a stack trace every time
+const SHORT_READ = new RangeError('Could not decode varint')
+
+const defaultDecoder: LengthDecoderFunction = (buf) => {
+  const length = readVarint(buf)
+
+  if (length === -1) {
+    throw SHORT_READ
+  }
+
+  defaultDecoder.bytes = readVarint.bytes
+
+  return length
+}
+defaultDecoder.bytes = 0
+
+export function decode <T extends ArrayBufferLike = ArrayBufferLike> (source: Iterable<Uint8ArrayList<T> | Uint8Array<T>>, options?: DecoderOptions): Generator<Uint8ArrayList<T>, void, unknown>
+export function decode <T extends ArrayBufferLike = ArrayBufferLike> (source: Source<Uint8ArrayList<T> | Uint8Array<T>>, options?: DecoderOptions): AsyncGenerator<Uint8ArrayList<T>, void, unknown>
+export function decode <T extends ArrayBufferLike = ArrayBufferLike> (source: Source<Uint8ArrayList<T> | Uint8Array<T>>, options?: DecoderOptions): Generator<Uint8ArrayList<T>, void, unknown> | AsyncGenerator<Uint8ArrayList<T>, void, unknown> {
+  const buffer = new Uint8ArrayList<T>()
+  let mode: number = ReadMode.LENGTH
+  let dataLength = -1
+
+  const lengthDecoder = options?.lengthDecoder ?? defaultDecoder
+  const maxLengthLength = options?.maxLengthLength ?? MAX_LENGTH_LENGTH
+  const maxDataLength = options?.maxDataLength ?? MAX_DATA_LENGTH
+
+  function * maybeYield (): Generator<Uint8ArrayList<T>> {
+    while (buffer.byteLength > 0) {
+      if (mode === ReadMode.LENGTH) {
+        // read length, ignore errors for short reads
+        try {
+          dataLength = lengthDecoder(buffer)
+
+          if (dataLength < 0) {
+            throw new InvalidMessageLengthError('Invalid message length')
+          }
+
+          if (dataLength > maxDataLength) {
+            throw new InvalidDataLengthError('Message length too long')
+          }
+
+          const dataLengthLength = lengthDecoder.bytes
+          buffer.consume(dataLengthLength)
+
+          if (options?.onLength != null) {
+            options.onLength(dataLength)
+          }
+
+          mode = ReadMode.DATA
+        } catch (err: any) {
+          if (err instanceof RangeError) {
+            if (buffer.byteLength > maxLengthLength) {
+              throw new InvalidDataLengthLengthError('Message length length too long')
+            }
+
+            break
+          }
+
+          throw err
+        }
+      } else if (mode === ReadMode.DATA) {
+        if (buffer.byteLength < dataLength) {
+          // not enough data, wait for more
+          break
+        }
+
+        const data = buffer.sublist(0, dataLength)
+        buffer.consume(dataLength)
+
+        if (options?.onData != null) {
+          options.onData(data)
+        }
+
+        yield data
+
+        mode = ReadMode.LENGTH
+      }
+    }
+  }
+
+  if (isAsyncIterable(source)) {
+    return (async function * () {
+      for await (const buf of source) {
+        buffer.append(buf)
+
+        yield * maybeYield()
+      }
+
+      if (buffer.byteLength > 0) {
+        throw new UnexpectedEOFError('Unexpected end of input')
+      }
+    })()
+  }
+
+  return (function * () {
+    for (const buf of source) {
+      buffer.append(buf)
+
+      yield * maybeYield()
+    }
+
+    if (buffer.byteLength > 0) {
+      throw new UnexpectedEOFError('Unexpected end of input')
+    }
+  })()
+}
+
+decode.fromReader = (reader: Reader, options?: DecoderOptions) => {
+  let byteLength = 1 // Read single byte chunks until the length is known
+
+  const varByteSource = (async function * () {
+    while (true) {
+      try {
+        const { done, value } = await reader.next(byteLength)
+
+        if (done === true) {
+          return
+        }
+
+        if (value != null) {
+          yield value
+        }
+      } catch (err: any) {
+        if (err.code === 'ERR_UNDER_READ') {
+          return { done: true, value: null }
+        }
+        throw err
+      } finally {
+        // Reset the byteLength so we continue to check for varints
+        byteLength = 1
+      }
+    }
+  }())
+
+  /**
+   * Once the length has been parsed, read chunk for that length
+   */
+  const onLength = (l: number): void => { byteLength = l }
+  return decode(varByteSource, {
+    ...(options ?? {}),
+    onLength
+  })
+}
