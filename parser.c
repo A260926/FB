@@ -4905,6 +4905,16 @@ get_more:
                 ctxt->input->line++; ctxt->input->col = 1;
                 continue; /* while */
             }
+            /*
+             * A CR at the very end of a partial push buffer can be the
+             * first half of a CRLF sequence split across chunks.  Leave
+             * it unconsumed: the next chunk supplies the LF (or the
+             * terminating flush handles it as a standalone CR), so the
+             * line ending is normalized exactly like the contiguous
+             * whole-document feed.
+             */
+            if (partial && (in == ctxt->input->end))
+                return;
             in--;
         }
         if (*in == '<') {
@@ -4942,6 +4952,7 @@ xmlParseCharDataComplex(xmlParserCtxtPtr ctxt, int partial) {
     xmlChar buf[XML_PARSER_BIG_BUFFER_SIZE + 5];
     int nbchar = 0;
     int cur, l;
+    int crDeferred = 0;
 
     cur = xmlCurrentCharRecover(ctxt, &l);
     while ((cur != '<') && /* checked */
@@ -4949,6 +4960,19 @@ xmlParseCharDataComplex(xmlParserCtxtPtr ctxt, int partial) {
            ((!partial) || (cur != ']') ||
             (ctxt->input->end - ctxt->input->cur >= 2)) &&
 	   (IS_CHAR(cur))) {
+	/*
+	 * Defer a CR which is the last byte of a partial push buffer:
+	 * it may be the CR half of a CRLF sequence split across chunks.
+	 * Break before copying/advancing so the CR stays in the input
+	 * and is handled with the following byte on the next feed, exactly
+	 * as in the one-shot whole-document parse.
+	 */
+	if (partial && (ctxt->input->cur < ctxt->input->end) &&
+	    (*ctxt->input->cur == '\r') &&
+	    (ctxt->input->cur + 1 == ctxt->input->end)) {
+	    crDeferred = 1;
+	    break;
+	}
 	if ((cur == ']') && (NXT(1) == ']') && (NXT(2) == '>')) {
 	    xmlFatalErr(ctxt, XML_ERR_MISPLACED_CDATA_END, NULL);
 	}
@@ -4969,6 +4993,8 @@ xmlParseCharDataComplex(xmlParserCtxtPtr ctxt, int partial) {
 
         xmlCharacters(ctxt, buf, nbchar, 0);
     }
+    if (crDeferred)
+        return;
     /*
      * cur == 0 can mean
      *

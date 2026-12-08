@@ -1,0 +1,9 @@
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/LibXml2.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/package.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/package_source.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS7C4BB02B289CU70626/attempts/20261208T173045142219Z/repo/build/CMakeFiles/install/strip.dir

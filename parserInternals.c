@@ -691,38 +691,78 @@ xmlParserInputGrow(xmlParserInputPtr in, int len) {
  * @ctxt:  an XML parser context
  *
  * Shrink the input buffer.
+ *
+ * Already consumed bytes at the front of the parser input buffer are
+ * discarded so that push (streaming) parsing of very large documents
+ * does not retain the whole input.  The current parse position is kept
+ * valid and the consumed byte counter used by xmlByteConsumed() is
+ * advanced by the number of removed bytes.
+ *
+ * The column counter (input->col) is maintained incrementally by the
+ * parser while it advances over characters.  It must not be recomputed
+ * here from raw byte offsets: pointer arithmetic counts every byte of
+ * a multi-byte UTF-8 sequence as a column, which made the reported
+ * columns depend on where network chunks happened to be split.
  */
 void
 xmlParserShrink(xmlParserCtxtPtr ctxt) {
     xmlParserInputPtr in = ctxt->input;
     xmlParserInputBufferPtr buf = in->buf;
     const xmlChar *lineStart;
-    size_t used, res;
+    size_t used, removeBytes, res;
 
     if (buf == NULL)
         return;
 
     used = in->cur - in->base;
 
+    /*
+     * Find the start of the current line by scanning back to the
+     * nearest line ending.  An LF covers both a plain LF and the LF
+     * half of a CRLF pair; a standalone CR is an XML line ending too
+     * (legacy CR-only streams must be compactable as well).
+     */
     lineStart = in->cur;
-    while ((lineStart > in->base) && (lineStart[-1] != '\n'))
+    while ((lineStart > in->base) &&
+           (lineStart[-1] != '\n') && (lineStart[-1] != '\r'))
         lineStart--;
 
-    if ((size_t) (lineStart - in->base) > LINE_LEN) {
-        res = xmlBufShrink(buf->buffer, (lineStart - in->base) - LINE_LEN);
+    removeBytes = 0;
+    if (lineStart > in->base) {
+        size_t beforeLine = lineStart - in->base;
 
-        if (res > 0) {
-            used -= res;
-            if ((res > ULONG_MAX) ||
-                (in->consumed > ULONG_MAX - (unsigned long)res))
-                in->consumed = ULONG_MAX;
-            else
-                in->consumed += res;
-        }
-
-        xmlBufUpdateInput(buf->buffer, in, used);
-        in->col = (in->cur - (in->base + LINE_LEN)) + 1;
+        /*
+         * Drop the consumed prefix but keep LINE_LEN bytes in front
+         * of the current line start as lookahead/context.
+         */
+        if (beforeLine > LINE_LEN)
+            removeBytes = beforeLine - LINE_LEN;
     }
+
+    /*
+     * A document made of one very long line without any line ending
+     * (or a line longer than the context window) would never reach
+     * the line oriented rule above.  Compact such a stream too, keeping
+     * a small window immediately before the current parse position.
+     */
+    if ((removeBytes == 0) && (used > (size_t) LINE_LEN + INPUT_CHUNK))
+        removeBytes = used - LINE_LEN;
+
+    if (removeBytes == 0)
+        return;
+
+    res = xmlBufShrink(buf->buffer, removeBytes);
+    if (res == 0)
+        return;
+
+    used -= res;
+    if ((res > ULONG_MAX) ||
+        (in->consumed > ULONG_MAX - (unsigned long) res))
+        in->consumed = ULONG_MAX;
+    else
+        in->consumed += (unsigned long) res;
+
+    xmlBufUpdateInput(buf->buffer, in, used);
 }
 
 /**
