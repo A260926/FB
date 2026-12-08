@@ -173,7 +173,12 @@ impl FrameHeader {
                 assert!(length_length <= SIZE, "length exceeded size of u64");
                 let start = SIZE - length_length;
                 let mut buffer = [0; SIZE];
-                if cursor.read(&mut buffer[start..])? == 0 {
+                // The header can be split across several reads, so a single
+                // `read` may return fewer than `length_length` bytes. Treat a
+                // short read as "header not complete yet" and let the caller
+                // buffer more data; decoding a truncated length would shift
+                // every subsequent frame and cause spurious UTF-8/opcode errors.
+                if cursor.read(&mut buffer[start..])? != length_length {
                     return Ok(None);
                 }
                 u64::from_be_bytes(buffer)
