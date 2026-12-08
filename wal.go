@@ -144,9 +144,13 @@ func Open(options Options) (*WAL, error) {
 	return wal, nil
 }
 
-// truncateInvalidTail drops the bytes after the last chunk that can be read
-// back from each segment file, so that new writes are appended right after
-// the valid data.
+// truncateInvalidTail drops the bytes after the last complete, checksum-valid
+// record in each segment file, so that a torn append left by a crash never
+// gets read back or concatenated with later writes. New writes are then
+// appended right after the valid data.
+//
+// The scan is purely sequential (large buffered reads, one pass per segment)
+// and never allocates per record, which keeps reopening large logs cheap.
 func (wal *WAL) truncateInvalidTail() error {
 	segments := make([]*segment, 0, len(wal.olderSegments)+1)
 	for _, seg := range wal.olderSegments {
@@ -158,23 +162,14 @@ func (wal *WAL) truncateInvalidTail() error {
 	})
 
 	for _, seg := range segments {
-		reader := seg.NewReader()
-		for {
-			_, _, err := reader.Next()
-			if err == nil {
-				continue
-			}
-			if err == io.EOF {
-				break
-			}
-			if !errors.Is(err, ErrInvalidCRC) {
-				return err
-			}
-			validSize := int64(reader.blockNumber)*blockSize + reader.chunkOffset
+		validSize, err := seg.validSize()
+		if err != nil {
+			return err
+		}
+		if validSize < seg.Size() {
 			if err := seg.truncate(validSize); err != nil {
 				return err
 			}
-			break
 		}
 	}
 	return nil

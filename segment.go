@@ -163,6 +163,132 @@ func (seg *segment) Remove() error {
 	return os.Remove(seg.fd.Name())
 }
 
+// tailScan walks a segment file block by block, keeping only the position of
+// the last complete, checksum-valid record. It is used at open time to find
+// how much of a possibly torn tail has to be dropped.
+type tailScan struct {
+	assembling  bool
+	recordStart int64
+	validSize   int64
+}
+
+// block inspects every chunk inside one block (blockBase is the block's
+// absolute offset in the file). It returns true as soon as an incomplete or
+// corrupted chunk is reached; false means the block ended cleanly on padding
+// and the scan should continue with the next block.
+func (s *tailScan) block(block []byte, blockBase int64) bool {
+	var off int64
+	for {
+		// The remaining bytes of a full block can only hold padding.
+		if off+chunkHeaderSize >= blockSize {
+			return false
+		}
+
+		_, chunkType, end, err := parseChunkInBlock(block, off)
+		if err != nil {
+			// Torn or checksum-invalid chunk. If a split record was being
+			// assembled, the whole record is incomplete and is dropped.
+			if s.assembling {
+				s.validSize = s.recordStart
+				s.assembling = false
+			}
+			return true
+		}
+
+		switch chunkType {
+		case ChunkTypeFull:
+			if s.assembling {
+				return true
+			}
+			s.validSize = blockBase + end
+		case ChunkTypeFirst:
+			if s.assembling {
+				return true
+			}
+			s.assembling = true
+			s.recordStart = blockBase + off
+		case ChunkTypeMiddle:
+			if !s.assembling {
+				return true
+			}
+		case ChunkTypeLast:
+			if !s.assembling {
+				return true
+			}
+			s.assembling = false
+			s.validSize = blockBase + end
+		}
+		off = end
+	}
+}
+
+// validSize scans the segment sequentially with large buffered reads and
+// returns the offset immediately after the last complete, valid record. All
+// bytes from that offset on belong to an incomplete or corrupted tail.
+func (seg *segment) validSize() (int64, error) {
+	file, err := os.Open(seg.fd.Name())
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+
+	st, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return scanValidData(file, st.Size())
+}
+
+// scanValidData consumes exactly fileSize bytes from r and returns the offset
+// immediately after the last complete, checksum-valid record. It is purely
+// sequential and keeps no per-record state beyond the current chunk position,
+// which makes reopening large logs cheap.
+func scanValidData(r io.Reader, fileSize int64) (int64, error) {
+	if fileSize == 0 {
+		return 0, nil
+	}
+
+	// Read many blocks per syscall; a chunk never spans more than one block
+	// boundary in a way that requires keeping the previous buffer, so blocks
+	// can be processed independently.
+	const blocksPerRead = 64
+	readBuf := make([]byte, blocksPerRead*blockSize)
+	state := &tailScan{}
+	var readOffset int64
+
+	for readOffset < fileSize {
+		n, readErr := io.ReadFull(r, readBuf)
+		data := readBuf[:n]
+
+		processed := 0
+		for processed < n {
+			blockLen := blockSize
+			if n-processed < blockSize {
+				blockLen = n - processed
+			}
+			if state.block(data[processed:processed+blockLen], readOffset+int64(processed)) {
+				return state.validSize, nil
+			}
+			processed += blockLen
+		}
+
+		readOffset += int64(n)
+		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
+			break
+		}
+		if readErr != nil {
+			return 0, readErr
+		}
+	}
+
+	// The file ended while a split record (FIRST/MIDDLE without LAST) was open:
+	// the whole record is incomplete and must be dropped.
+	if state.assembling {
+		return state.recordStart, nil
+	}
+	return state.validSize, nil
+}
+
 // truncate cuts the segment file to the given size and syncs it.
 func (seg *segment) truncate(size int64) error {
 	if err := seg.fd.Truncate(size); err != nil {
@@ -391,6 +517,46 @@ func (seg *segment) writeChunkBuffer(buf *bytebufferpool.ByteBuffer) error {
 	return nil
 }
 
+// parseChunkInBlock validates a single chunk that starts at chunkOffset inside
+// the given block buffer. block must hold the bytes that are actually present
+// for that block on disk, so its length may be smaller than blockSize for the
+// final, partially written block.
+//
+// It never indexes past the buffer: an incomplete header or payload (the
+// signature of a torn append) yields io.EOF, while a checksum mismatch or an
+// unknown chunk type yields ErrInvalidCRC. On success it returns the payload
+// as a sub-slice of block, the chunk type and the offset just past the chunk
+// within the block.
+func parseChunkInBlock(block []byte, chunkOffset int64) (payload []byte, chunkType ChunkType, end int64, err error) {
+	if chunkOffset < 0 || chunkOffset+chunkHeaderSize > int64(len(block)) {
+		// The whole header did not make it to disk.
+		return nil, 0, 0, io.EOF
+	}
+
+	header := block[chunkOffset : chunkOffset+chunkHeaderSize]
+	length := int64(binary.LittleEndian.Uint16(header[4:6]))
+	chunkType = header[6]
+	end = chunkOffset + chunkHeaderSize + length
+
+	if end > int64(len(block)) {
+		// The declared payload runs past the bytes that exist on disk:
+		// a torn write or a corrupted length field. Never slice beyond block.
+		return nil, 0, 0, io.EOF
+	}
+
+	if chunkType > ChunkTypeLast {
+		return nil, 0, 0, ErrInvalidCRC
+	}
+
+	savedSum := binary.LittleEndian.Uint32(header[:4])
+	checksum := crc32.ChecksumIEEE(block[chunkOffset+4 : end])
+	if savedSum != checksum {
+		return nil, 0, 0, ErrInvalidCRC
+	}
+
+	return block[chunkOffset+chunkHeaderSize : end], chunkType, end, nil
+}
+
 // Read reads the data from the segment file by the block number and chunk offset.
 func (seg *segment) Read(blockNumber uint32, chunkOffset int64) ([]byte, error) {
 	value, _, err := seg.readInternal(blockNumber, chunkOffset)
@@ -419,14 +585,24 @@ func (seg *segment) readInternal(blockNumber uint32, chunkOffset int64) ([]byte,
 		defer putBuffer(block)
 	}
 
+	// assembling is true while the chunks of a record split across blocks
+	// (FIRST -> MIDDLE* -> LAST) are being collected.
+	assembling := false
 	for {
-		size := int64(blockSize)
 		offset := int64(blockNumber) * blockSize
+		if offset >= segSize {
+			// No more bytes on disk. A record that was never closed by a
+			// LAST/FULL chunk is incomplete and must not be returned.
+			return nil, nil, io.EOF
+		}
+
+		size := int64(blockSize)
 		if size+offset > segSize {
 			size = segSize - offset
 		}
 
 		if chunkOffset >= size {
+			// Clean end of the data inside this block.
 			return nil, nil, io.EOF
 		}
 
@@ -450,42 +626,64 @@ func (seg *segment) readInternal(blockNumber uint32, chunkOffset int64) ([]byte,
 			}
 		}
 
-		// header
-		header := block[chunkOffset : chunkOffset+chunkHeaderSize]
-
-		// length
-		length := binary.LittleEndian.Uint16(header[4:6])
-
-		// copy data
-		start := chunkOffset + chunkHeaderSize
-		result = append(result, block[start:start+int64(length)]...)
-
-		// check sum
-		checksumEnd := chunkOffset + chunkHeaderSize + int64(length)
-		checksum := crc32.ChecksumIEEE(block[chunkOffset+4 : checksumEnd])
-		savedSum := binary.LittleEndian.Uint32(header[:4])
-		if savedSum != checksum {
-			return nil, nil, ErrInvalidCRC
+		payload, chunkType, end, err := parseChunkInBlock(block[:size], chunkOffset)
+		if err != nil {
+			if assembling {
+				// A torn tail in the middle of a split record: the whole
+				// record is incomplete, report a clean end-of-data so the
+				// caller truncates back to where the record started.
+				return nil, nil, io.EOF
+			}
+			return nil, nil, err
 		}
 
-		// type
-		chunkType := header[6]
-
-		if chunkType == ChunkTypeFull || chunkType == ChunkTypeLast {
+		switch chunkType {
+		case ChunkTypeFull:
+			if assembling {
+				return nil, nil, ErrInvalidCRC
+			}
+			result = append(result, payload...)
 			nextChunk.BlockNumber = blockNumber
-			nextChunk.ChunkOffset = checksumEnd
+			nextChunk.ChunkOffset = end
 			// If this is the last chunk in the block, and the left block
 			// space are paddings, the next chunk should be in the next block.
-			if checksumEnd+chunkHeaderSize >= blockSize {
+			if end+chunkHeaderSize >= blockSize {
 				nextChunk.BlockNumber += 1
 				nextChunk.ChunkOffset = 0
 			}
-			break
+			return result, nextChunk, nil
+		case ChunkTypeLast:
+			if !assembling {
+				// Dangling LAST without a FIRST: corrupted tail.
+				return nil, nil, ErrInvalidCRC
+			}
+			result = append(result, payload...)
+			nextChunk.BlockNumber = blockNumber
+			nextChunk.ChunkOffset = end
+			if end+chunkHeaderSize >= blockSize {
+				nextChunk.BlockNumber += 1
+				nextChunk.ChunkOffset = 0
+			}
+			return result, nextChunk, nil
+		case ChunkTypeFirst:
+			if assembling {
+				return nil, nil, ErrInvalidCRC
+			}
+			assembling = true
+			result = append(result, payload...)
+		case ChunkTypeMiddle:
+			if !assembling {
+				// Dangling MIDDLE without a FIRST: corrupted tail.
+				return nil, nil, ErrInvalidCRC
+			}
+			result = append(result, payload...)
 		}
+
+		// FIRST and MIDDLE chunks always run to the end of their block; the
+		// rest of the record lives in the next block.
 		blockNumber += 1
 		chunkOffset = 0
 	}
-	return result, nextChunk, nil
 }
 
 // Next returns the Next chunk data.
