@@ -16,3 +16,7 @@ name = "xml"
 
 [features]
 bench = []
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

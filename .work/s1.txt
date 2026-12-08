@@ -1,0 +1,1334 @@
+pi "xml version='1.0' encoding='UTF-8'"
+text "\n"
+start Some("stream") "stream" Some("http://etherx.jabber.org/streams") Some("http://www.w3.org/2000/xmlns/")/"stream"="http://etherx.jabber.org/streams" None/"to"="����.org" None/"version"="1.0" Some("http://www.w3.org/2000/xmlns/")/"x"="urn:xmpp:delay" None/"xmlns"="jabber:client"
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ ok presence 😀" Some("urn:xmpp:delay")/"a1"="������������ ping \" ��� ping " Some("urn:xmpp:delay")/"a2"="roster ������� " Some("urn:xmpp:delay")/"a3"="hello Ωμέγα " None/"id"="m0" None/"to"="user464@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "hello stanza Ωμέγα ����roster &\"😀😀 ���� Ωμέγα \n ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="  ���" None/"id"="m1" None/"to"="user658@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "中 & ������ Ωμέγα \"���� ���� ok presence ��� ��� ok \n😀 "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ & roster " None/"id"="m2" None/"to"="user209@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping &naïvehello <roster stanza����naïve rosterhello������ hello 中 ��������� ���� hello & okok ' ping �� Ωμέγα \n ����������\n stanza���😀 \n ok ������ & ��� ������ 😀 ��� &< naïve����hellostanza naïve ping Ωμέγα������ Ωμέγα hello ping�� presencepresence roster��� hello 😀 ��� \tstanza ���� pingok ������ ���� ���� ������ ���� ���� & & ������ > ���Ωμέγα ���� ok & ����stanza ��� ������ ������ ������ ping "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������naïve���   " Some("urn:xmpp:delay")/"a1"="< é" Some("urn:xmpp:delay")/"a2"="���� hello naïvepresence��� " Some("urn:xmpp:delay")/"a3"="roster \t ������   >presence " Some("urn:xmpp:delay")/"a4"="�� & " None/"id"="m3" None/"to"="user222@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "\n stanza\n Ωμέγαpresence <Ωμέγα \n ��� \nΩμέγα ���� ���� rosterpresence ������ ��� ������ 😀presencehello \" stanzahello ��� ping ��中 Ωμέγα😀���� 😀 ������ ok ��� hello stanza Ωμέγα Ωμέγα ��� ��������� \t������ 中 é presence & ������ ping'presence ping ��� ������ ������ ����& hello 😀 "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="  roster������" Some("urn:xmpp:delay")/"a1"="��� > " Some("urn:xmpp:delay")/"a2"="�������� presence ���� ok" Some("urn:xmpp:delay")/"a3"="hello   ' ��� " None/"id"="m4" None/"to"="user383@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� \n ��� ��� ping naïve ������ \n ���� ���� ���stanza hello roster ���� \n hello \n������ ���������� roster���naïverosterhello presence ���� 中 \" ���'����&😀< ������ ������ ��� ��� ���� Ωμέγα����é >pingstanza hello��"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\n���� ���� ����' " Some("urn:xmpp:delay")/"a1"="😀 \n ���   �� " Some("urn:xmpp:delay")/"a2"="ok ��� ���� roster presence " None/"id"="m5" None/"to"="user330@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presence &��� hello����中 ������� ���� '��� presence 中 \" ������& &���\"Ωμέγα ������ ��������� ���� presence \n presence \t ������ ���� \n���� 中 \" ��� naïve ��中 ����\n������ hello ���������� roster ���� Ωμέγα hello stanza ������ ���� ��� ���� presence ��������������<ping hello \n Ωμέγα ��������� pingok ������ ������naïve���� ������ 😀😀 ��� ��� ��naïve ��� ��� \t���� stanza naïve中���� stanza ������\n��� ��� ��� ���ping���������� roster 😀 hello "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T14:00:00Z"
+text "������ ���� ���� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="😀 \t okping" Some("urn:xmpp:delay")/"a1"="ping������中 ���������� ������ " Some("urn:xmpp:delay")/"a2"="中😀  " Some("urn:xmpp:delay")/"a3"="��� " Some("urn:xmpp:delay")/"a4"="hello ������ ������ & ������������ " None/"id"="m6" None/"to"="user637@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ������& stanza ������😀 hello ���� ok & ������ ����roster������� stanza������é Ωμέγα & \n \" ��� ����\n \n ������ \n ���� ��������presence Ωμέγα Ωμέγα ping ������ > \" ���� ���� Ωμέγα \n Ωμέγα naïve naïve é ������ ��� é presence��������� ok "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ ���" Some("urn:xmpp:delay")/"a1"="���� Ωμέγα Ωμέγα ������ " Some("urn:xmpp:delay")/"a2"="��� &���ok naïve ����" Some("urn:xmpp:delay")/"a3"="😀 ��� �� stanza��� hello " None/"id"="m7" None/"to"="user413@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ 😀😀 ���� ��� & Ωμέγα ���� ok��� ���� naïve 😀roster��� ok ���' Ωμέγα naïve���\n & \n���� ��� \n ���� ��� ���� presence\n presence ����"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T11:00:00Z"
+text "��� ���Ωμέγα "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������� 中 Ωμέγα ok " None/"id"="m8" None/"to"="user453@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "< roster ����\n��� ���� ������ \n �� stanza > ��� ��� ���� ping ok presence��� hello & ����� ��� ����\n���� > \n stanza ����hello������ ��� ok ����&����hello Ωμέγα中 ��� presence �� Ωμέγα ���� stanza ��� ��� ���ok����presence ����ping ������� ���� ���� ������ ok😀����>& ������> 中 roster ���� ���� Ωμέγα ��������� \n中 < "
+end None "body" Some("jabber:client")
+pi "proc ���� 8"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���  naïve�� < ������ " Some("urn:xmpp:delay")/"a1"="���" Some("urn:xmpp:delay")/"a2"="�� " Some("urn:xmpp:delay")/"a3"="��� roster ������ ��� " Some("urn:xmpp:delay")/"a4"="������ " Some("urn:xmpp:delay")/"a5"="é ��� ������ " None/"id"="m9" None/"to"="user71@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster&naïvehello < ��� stanzaΩμέγα ����roster���� ok & hello ������ok😀 naïvehello ���� \t ������ ���� ��� ������ ���� < presence������� presence >\n😀 ok stanza ���� & ����ping中 ��� \t ��� '😀 ������ stanza ������ hello presence ������ naïve\n> naïve ' ��� roster roster ��� ����stanza"
+end None "body" Some("jabber:client")
+comment " ���� ���� "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ ok roster 中�� �� " Some("urn:xmpp:delay")/"a1"="presence����Ωμέγα ���� presence presence " Some("urn:xmpp:delay")/"a2"="stanza���� ok " Some("urn:xmpp:delay")/"a3"="ok ����hello & " Some("urn:xmpp:delay")/"a4"="�� naïve\nok ��� " None/"id"="m10" None/"to"="user655@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα \n>�� >' \n 😀 \t ������\n ������ \" naïve ��� ��� ���� ��� ��� �������é < ����������stanza ���� naïve \n naïve😀 roster 中\n ���� roster ����ping ���� ������ \nok hello ���� ��� ��������hello ������ ���� stanza ���& \n roster \t ������ naïve ������ pingnaïve ��� ' ��� ������ ��� ' ���\n roster ������ 😀naïve é \t ���� ������é& > \n��� ����stanza 中 �� ��� ����presence \n ����ping 中 'ping ������ ������ ok \nhello ���� > hello ok & '������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� ������ ���� ������ " Some("urn:xmpp:delay")/"a1"="��� 中 presence ping ok " Some("urn:xmpp:delay")/"a2"="������ 😀 >�� " Some("urn:xmpp:delay")/"a3"="������ stanza ping " None/"id"="m11" None/"to"="user148@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok ping ���� ������������é stanza😀 ������ roster'��� ���"
+end None "body" Some("jabber:client")
+pi "proc ���� 11"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ok " Some("urn:xmpp:delay")/"a1"="naïve ok������ping " Some("urn:xmpp:delay")/"a2"="���� presence hello ������ " Some("urn:xmpp:delay")/"a3"="���  <ok" None/"id"="m12" None/"to"="user889@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "\n ��� naïve ���� ������roster ���ping���� < stanza \n������stanza�������stanza 😀 ���������� ������ 中 😀 Ωμέγα����okpresence é������� ��� ��� ���� ��� \n �� pingΩμέγα\" ������ ��� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T19:00:00Z"
+text "���� ������& "
+end Some("x") "delay" Some("urn:xmpp:delay")
+comment " ���� Ωμέγα "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="stanza \"������������ ��� " Some("urn:xmpp:delay")/"a1"="\t " None/"id"="m13" None/"to"="user408@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ����ok ��� & �� naïve & naïve��� ping Ωμέγα ������ <hellook ���\n���ok\tping������ ����������� naïve ������ 😀\n����& ok roster������ ���� ��hello ������hello "
+end None "body" Some("jabber:client")
+pi "proc ���� 13"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� ������ping naïve ping ������ " Some("urn:xmpp:delay")/"a1"="stanza 😀  " Some("urn:xmpp:delay")/"a2"="naïveΩμέγα ���������� ��� " Some("urn:xmpp:delay")/"a3"="stanzaroster é presence ��� " None/"id"="m14" None/"to"="user867@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster ok ���������� ���� ��� ���� ���� ������&���� ok ������ stanza��� ��� ������ ���� > presenceΩμέγαhello Ωμέγα presence naïve ������ ���� ������ oké& ������ &é ������ 中 & stanza ���� \" roster Ωμέγα ping ' �������Ωμέγα ���� naïve中 ��� presence ���� ���<naïve ������������& \t中 \n��� hello ������ ���� hello ��� ping \n������� ������ �� ���� stanza ����"
+end None "body" Some("jabber:client")
+pi "proc ���� 14"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� naïve中 hello " Some("urn:xmpp:delay")/"a1"="& " None/"id"="m15" None/"to"="user101@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïve������ 😀��� hello ok ping naïve ��� ���oknaïve \n 中������ ���� naïve hello > \n"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���&Ωμέγα" None/"id"="m16" None/"to"="user53@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀 ������������� &stanza���� ��� ��������������� < ��� naïve \"���� ping ��������� naïvepresence naïve ����stanza presence' ����roster ok naïve ������中 ok < ���� ������ ping ���� ������ roster ping ���� ����� ��� 😀������ �� &��� > ������ ��� roster\n ������\n ��� �� \" ok Ωμέγα �� ok\n \"& & ������ �� ������� naïve��� naïve naïve stanza Ωμέγα \n "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ok��� " Some("urn:xmpp:delay")/"a1"="ok rosterping& " None/"id"="m17" None/"to"="user966@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "�� ��� ping ���roster roster ������ roster��� ������ �� ok中 ��� ok hello ping Ωμέγαok ��� ���� ����pingstanza���� stanza &中 ok ��� Ωμέγα�����\n 😀 中presence😀 & ping helloping ��naïve hello stanza <��� ���ok ping������ ���� ���� presence��������� stanza \n中���� naïve Ωμέγα"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="&" Some("urn:xmpp:delay")/"a1"="&���� " Some("urn:xmpp:delay")/"a2"="������ " Some("urn:xmpp:delay")/"a3"="naïve naïve 中 " Some("urn:xmpp:delay")/"a4"="������ " Some("urn:xmpp:delay")/"a5"="�� " None/"id"="m18" None/"to"="user697@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïve é ok ������Ωμέγαnaïve ��� presence presence naïve���� ��� ��� ������ roster ������ Ωμέγα \n ����中 �� ping😀 中 > ���������������� < ������helloéok�� 😀 presence & ������ ������ naïve presence������ stanzaΩμέγα������ é ��� ��� \n naïve stanza & ���� 😀���� ���� stanza roster& ������ stanza \n ������ ��� ���� ���� ���� ������ \n ping �������� ���� > ������hello 中 ������ ���� ���� ok\n ���� \n ����������� ������ 中 roster������ presence ���� ���� & < ���� ������ ���� \n ���� stanza ping \n \thello ���� ping ��� \n����"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="& roster �������� ���� ������ " Some("urn:xmpp:delay")/"a1"="Ωμέγα Ωμέγα������ presence ���� " Some("urn:xmpp:delay")/"a2"="stanza ���� ������ ��� �� " None/"id"="m19" None/"to"="user663@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���中 ���� ���������� ping ��������� ��� ok���� 😀 ������ presence ������ ok ���� ��� stanza ok������ > ���� ��� hello \n\t & presence ���� ��� ������ ping中 ok �� ��� ���� ���������� ΩμέγαΩμέγα 😀 ����< é����😀 & ok ������ ������ ok��� \n ��� 中 \n ������ ������ ���� <stanza & ������ 中������ ���presence\" ��� �� & ��� ping������😀 ��Ωμέγα ping ��� presence ��� roster中����😀hello���� roster 😀"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T18:00:00Z"
+text "中 ���� ��� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����   ���� roster " Some("urn:xmpp:delay")/"a1"="���� ���" Some("urn:xmpp:delay")/"a2"="hello��� " Some("urn:xmpp:delay")/"a3"="hello" None/"id"="m20" None/"to"="user578@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping ��� ping ��� ���� rosterhello ' ping����Ωμέγα ��� �� 中 ������ roster ���� roster ok �� ping ���� ������ ������ ���� 😀 ���� ��� ������ Ωμέγα ���� ������ ���� ������� presenceΩμέγα������ 中 hello��� stanza 中 ���� �� ��� ����rosterokroster Ωμέγα \n & ���� ok 😀 ping naïve stanza presence �������"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello \t ��������� naïve \t" Some("urn:xmpp:delay")/"a1"="stanza presence ��� ��   " Some("urn:xmpp:delay")/"a2"="stanza������ ������ ping" Some("urn:xmpp:delay")/"a3"="�� ��������� " None/"id"="m21" None/"to"="user176@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok > ok 中���� é ���� ���� stanza ���< ���rosterpresence stanzaroster������ & ������ Ωμέγα\n>stanza������roster 'roster ������ping & ��� ��� naïve�� ���������� ��naïveroster \t ����'😀\n stanza ������ roster roster ���� ok ��� naïve\n ping ������ >Ωμέγα���� stanza ��� ' ����� hellopresence <����ping presence ok > Ωμέγα stanza < ������ ���� ���� hello roster stanza���� \n > ������ ��� ok���� stanza ������ �� ok ���� \" \n �������� ����ok 中 ����😀 & \nok ok ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\n stanza naïve ok" Some("urn:xmpp:delay")/"a1"="���� ping   naïve \" " Some("urn:xmpp:delay")/"a2"="ok Ωμέγα中 ���� " Some("urn:xmpp:delay")/"a3"="��� okroster&������ " None/"id"="m22" None/"to"="user360@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster > ��� ����presence������ ��� ��� & presence' roster ������okping ���� stanza���� \n roster> ���� <���� ����������中 rosterhello hello presence stanza presenceroster '�� ������������� ok������ ������ ��� & stanza ����& \n ����hello ���� & 中 ���� ��� ������ &������ stanza 'ping ������ ��� 中 ���� \n������ ���hellook ��������� ���� ��ping ����������中"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster' '" Some("urn:xmpp:delay")/"a1"="������ roster Ωμέγα roster  ok " Some("urn:xmpp:delay")/"a2"="����Ωμέγα& ���� roster " None/"id"="m23" None/"to"="user397@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� & ok ���\" ��� ping😀 ������ presence & stanza ���������中 ��� ��� &���roster naïve hello ���� �� naïve ������hello ping ������😀 ������ 😀 ������ ����\t < \n \n \"���� \" 中 ping��������������� 😀 ��� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence " Some("urn:xmpp:delay")/"a1"="���� stanza'" Some("urn:xmpp:delay")/"a2"="���ping pingé ������ " Some("urn:xmpp:delay")/"a3"=">���� ok" None/"id"="m24" None/"to"="user891@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� 中 presence stanza'��� roster ��� \" & Ωμέγα \" naïve roster �� ��� stanza \n Ωμέγα �� Ωμέγα ping����\n ����中�� ���������� ok ok roster 中 ok��� 😀 ���� ������ 中\n ��� ping😀 ���� �� ���� ������ hello���������� ��� ���� naïve����ok ��� ���� ��� presence "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="naïve ���� roster " Some("urn:xmpp:delay")/"a1"="roster ���� ��� ���� ���� " None/"id"="m25" None/"to"="user306@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping presence & ������ �� \n ���� ������� ��� roster ������helloΩμέγα ' Ωμέγα 😀 presence presence \n'���� ���> \nokpresence' ok ping stanza ���� ping�������� ��� pingpresence ��� ���presence��� hellook Ωμέγα & \" roster ���� ���� ���������� ���& ���� roster ���� ��� ok ��ping \troster hello ��� ��� ���� stanza naïve 😀��� 中 ��� ����stanza stanza ���� naïve 😀 roster ������ 中��� ���� ������ roster hello\npresence\t ���� ��� ����ok hello"
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 12"
+comment " ���� ���� "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ Ωμέγα���� pingok " Some("urn:xmpp:delay")/"a1"="中 ��� ������� 😀 " None/"id"="m26" None/"to"="user667@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "中 Ωμέγα ping ��� stanza ���中 presence & naïveping��� ping��� �� ping Ωμέγα ������ok ����ping ��� 😀 �� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello����" Some("urn:xmpp:delay")/"a1"=">😀" Some("urn:xmpp:delay")/"a2"="������ 中 ������ 😀���� Ωμέγα" Some("urn:xmpp:delay")/"a3"="naïve ������ ���������� " Some("urn:xmpp:delay")/"a4"="presence  stanzahellostanza   " Some("urn:xmpp:delay")/"a5"="ping ������ " None/"id"="m27" None/"to"="user589@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� 中pingping���� 中������ ���� ����\n ������ ��� & ��� 中 �� stanza ������ ���� hello 😀> stanza Ωμέγα ������ \n \n> '\n roster\n 😀Ωμέγα ping�������� ���� roster \n ���� ���������� ping ���� ok presence naïve ok ' ���� '��� Ωμέγα ����Ωμέγα ����Ωμέγαhello "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T13:00:00Z"
+text "> ������ ����"
+end Some("x") "delay" Some("urn:xmpp:delay")
+comment " ���� ��� "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� ���� hello ����" None/"id"="m28" None/"to"="user24@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� presence roster ���� �� ������&����� �� & >中���� ��� ���� 😀 roster roster������� ������ ������ stanza & ���� \n ����stanza ��� presence ��� �� naïve ��������� \n é > ok������ \n hello hello中 ��� ���� �������� hellonaïvepresence 中 \n ���� roster "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ping " Some("urn:xmpp:delay")/"a1"="������ " None/"id"="m29" None/"to"="user714@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "hello������ &\" naïve \n ������ stanza ������ ��� ������naïve stanza"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� Ωμέγα roster ������ " None/"id"="m30" None/"to"="user189@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïve \nhello&ok ���� �������� stanza ��� \n�� hello ��� �� ���' ���� >���������� ��������� ������� ' Ωμέγα & �� ping stanzapresence\n���� 😀 ������ ��� Ωμέγα ������ ������ hello Ωμέγα������ ping ���� ��� naïve ������ \n ��� éstanza 中 naïve ������� naïve ok ������ ���� ������� ������ \n \tpresence presence��� ������� 😀 ���� ���� �� ok ���� ��� \" ���� ���� ���\n ��� ��� pingstanza ��😀 \nstanza \n ��� �������� ��� roster��� ok& ���� naïvepinghello ���� 😀 ����ok ping > presence\n ������& ����é "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T17:00:00Z"
+text "Ωμέγα ��� 中 "
+end Some("x") "delay" Some("urn:xmpp:delay")
+pi "proc ���� 30"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="中 ���� 😀������ ok " Some("urn:xmpp:delay")/"a1"="ping\" stanza ������" Some("urn:xmpp:delay")/"a2"="��� " Some("urn:xmpp:delay")/"a3"=" 😀 中 " Some("urn:xmpp:delay")/"a4"="���� ' " Some("urn:xmpp:delay")/"a5"="��� ���� ' ���� " None/"id"="m31" None/"to"="user978@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� \nping& ��� ��éstanza ���� hello\"naïve 中 ������ ������&naïve���� & roster>naïve & roster ���� \" ��������� ok���� ��� roster ping ��������� \npresence ������� 中 hello ���😀 ��������� ��presence presence😀���� é ������ \n ping �� okhelloΩμέγα roster naïve Ωμέγα ok ���� ��� roster ok hello stanza ping\n😀stanza �� stanza & ���� ������ roster���� \té presence rosterroster ����������中 < presence ��� ����� ��� naïve "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="&  " Some("urn:xmpp:delay")/"a1"="��� ������ 😀 ping ������" Some("urn:xmpp:delay")/"a2"="���� ��� �������������" Some("urn:xmpp:delay")/"a3"="\n ������ " Some("urn:xmpp:delay")/"a4"="stanza ������� hello roster" None/"id"="m32" None/"to"="user626@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� hello hello ������� & ok hello 😀������ ������ �� ���Ωμέγα���� ������ naïve ���presence��� ��� 中 ok\n presence��� roster \" ok presence ��� ������ \n���� 😀ok 😀 ���� ������ ��� presence ������ Ωμέγα��� ok ' é ��� \n ����\n & ��� ���� ok ������ok presence stanza ping naïve ������ ������� ������stanza 中 stanza 中 ���� �������� stanza ������� ��� roster \n ���naïve����ok > �� ��� ���� �������😀������ ����hello ���� �������� é roster ������''��� ���� &ping����\n ���� stanza naïve ����roster��� ����� ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="   naïve" Some("urn:xmpp:delay")/"a1"="���� ������" None/"id"="m33" None/"to"="user269@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� stanza ���� é presence ���� ������ ������ 😀 naïve ' ping \thello 😀 \n��� < roster ���� ��� ok roster ��� �������� Ωμέγα������������"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T20:00:00Z"
+text "����😀 Ωμέγα "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ��� " Some("urn:xmpp:delay")/"a1"="ok ��������\t��� " None/"id"="m34" None/"to"="user571@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok���� \n ��� stanza ' presence é �� \n roster ���� naïve�����ping&presence ��� ������\n ������ ��� ���� \né \n é naïve ��� \n "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T23:00:00Z"
+text "���� ok ���� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="�� ������roster ���� ������ " None/"id"="m35" None/"to"="user939@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presence���� hello ���� ���� hello 中 ��naïve ���� 😀 ����\t 中����������😀 ��� ������� ���presenceroster ���� ���� < > ��� \n��������� ���� ���� ������ pingstanza ��� ���� ' ��� ������中hello ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ������ oknaïve 中 中 " Some("urn:xmpp:delay")/"a1"="������������> " Some("urn:xmpp:delay")/"a2"="������ stanzaping " Some("urn:xmpp:delay")/"a3"="���� roster presence 中 ������ ������ " Some("urn:xmpp:delay")/"a4"="���� &" None/"id"="m36" None/"to"="user162@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster ��naïve ������ ���� &>��� ���presence �� naïve ������ \" \n ���\n \n��� > & < presence ���� ���� ping ������ ������ ���� \"rosterΩμέγαnaïve�� hello ������ ���� presence ������中 ���� ��� 😀������ hellopresence roster ���� naïve Ωμέγα 😀 \n ������ Ωμέγαpresence������ roster ������ ���hello ��� Ωμέγαstanza presence\"������"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ '" Some("urn:xmpp:delay")/"a1"="���presence ���� &" Some("urn:xmpp:delay")/"a2"="���� ��� ����" None/"id"="m37" None/"to"="user594@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα ��� ok������ ping naïve ���� pingstanza������Ωμέγα naïve presence'ping������ > 😀 ��� ok \n é�� �� ������ ������ ������ naïve ����\n\t ping \n ����ping ���� ping\n ��������� Ωμέγα 中 ���� ���Ωμέγα������\n �� ����& \n ��� �������� Ωμέγα '���� ������ presence ��� < ������ 中 ��roster ���presence\né presence �������� ��������� naïve������ok ��� é presence������ \" ok ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ " Some("urn:xmpp:delay")/"a1"="������ ������   " Some("urn:xmpp:delay")/"a2"="��� \n  ���� " Some("urn:xmpp:delay")/"a3"="��� stanza ������  " Some("urn:xmpp:delay")/"a4"="��� presence  ����� ������ " Some("urn:xmpp:delay")/"a5"="stanza ������� & Ωμέγα ���� " None/"id"="m38" None/"to"="user889@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïve presence stanza ����presence & ������ ������ ���� ��� ���� ������hello ping\n ������stanza ����'hello ���� ��� naïve ����������hello ���� ������ ������presence stanza ������Ωμέγα��� pinghello hello ������ ��� presence\" hello �� \t 😀\n hello �����naïve����������\n hello ok & ��� & hello ������ ��� 😀naïve�� roster ��� \t \n ��������presence ���� ���� \nroster é ������< "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T15:00:00Z"
+text "\n\n ���� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ok " Some("urn:xmpp:delay")/"a1"="��� ���� ok��� " Some("urn:xmpp:delay")/"a2"="���" Some("urn:xmpp:delay")/"a3"="naïve stanza ������  ��presence " Some("urn:xmpp:delay")/"a4"="roster������ naïve presencestanza ���" Some("urn:xmpp:delay")/"a5"="����roster\t ping Ωμέγα" None/"id"="m39" None/"to"="user201@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "oké presence ����ping ������ \n �� ' ��� ���� 'presence hello ������ roster \nnaïve �� ok presence \n & ������roster ������ ��� Ωμέγα& ��� 😀 \nping naïve é ������ ����naïve 😀中���� ���� ping 😀 ok ������ ���ping \n ���� presence ������ roster���� ������ stanza"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T17:00:00Z"
+text "presence > ����"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���\n" Some("urn:xmpp:delay")/"a1"="presence Ωμέγα " Some("urn:xmpp:delay")/"a2"="��� 中 & Ωμέγα������ " Some("urn:xmpp:delay")/"a3"="  hello ������ �� hello " None/"id"="m40" None/"to"="user27@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok ok ����������< naïve��� ����ping naïve ������hello ��� ���� stanza ��� ��� hello����naïve ������ �������� ��Ωμέγα ��� ������ping \" ���� ��� \t ��� �������� \n '<��� �� ok ping ping ok hello > ��� ping��� ���� \n ping 😀é 😀 presencestanzaping \n��������� ok������ �� rosterroster ������ ������Ωμέγα & \n hello ���������� ��� ������� ���>hello hello ���\n > roster roster hello naïve ���� \n é ������\" 😀 ping&����hello �� & ��� ok stanza ������ \n ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello stanza " Some("urn:xmpp:delay")/"a1"="hello �� ���� 😀   Ωμέγα " Some("urn:xmpp:delay")/"a2"="�������� \" 中 " Some("urn:xmpp:delay")/"a3"="���� " Some("urn:xmpp:delay")/"a4"="😀 ������ ping naïve������ ping " None/"id"="m41" None/"to"="user17@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïve hello \"��� ���roster hello ������ &���� ������ & ���� ping ��� \n 😀 roster ������ \n & & ���� ' \n ���� ��� roster ��� stanza Ωμέγα ��� Ωμέγα ������ ok presence & ok ping ���naïve ������\"😀 ��� ��\n stanza��� naïve �� ����& �����hello���� ����Ωμέγα roster������ pingroster "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T16:00:00Z"
+text "��� hello ���� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ " Some("urn:xmpp:delay")/"a1"="roster >\" & ��� 中" Some("urn:xmpp:delay")/"a2"="������ ��� naïve 中 hello " Some("urn:xmpp:delay")/"a3"="��������� " Some("urn:xmpp:delay")/"a4"="�� & " None/"id"="m42" None/"to"="user906@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "中 中���� �� 中&���� ����&&������ roster ���� �� \n 😀 é中 ���� ��� roster ���� ������ ��� ���� \n���� �������� �� okping�� ��� ��� ������'' ���� ������� ok��� 中 ���� ���� é hello �� ���� presencestanza ���� ��� ��� ������presence& hello \n hello ��� \tok ���� ����������roster������ ���� 😀 &����& hello ������ ���& 😀 �� presence '&ping ok��� hello stanza ���� roster presence \nstanza < >���naïve < presence \n épresence\n ����ping \n >\n "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="Ωμέγα Ωμέγα< �� " None/"id"="m43" None/"to"="user584@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ������ roster������ �� naïve ������presence&stanza ���� 'hello & Ωμέγα��������� ���� ��� 中������ \n ���������� ���� ��� ���������� \nhellook ��&naïve \t ���� roster😀 > &���� '��� ������������Ωμέγα presenceroster \n ������ \n ping ������ \" ok ��� \t \n��������� ����roster���� ��� ���������� naïve presence & ok���� presence ����� presence ������ naïve ���� ��� ������ stanza & naïvestanza ping������ ���� presencehello presence ������\n ���������� �� \tok ��������� stanza Ωμέγα ������ping<\n ���� stanzapresence ���� ������ "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T22:00:00Z"
+text "��� roster������ "
+end Some("x") "delay" Some("urn:xmpp:delay")
+cdata "���� <b>&amp; ��� 46"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� stanza " Some("urn:xmpp:delay")/"a1"="������� " None/"id"="m44" None/"to"="user661@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "stanza& ��� ������� ���� ���okhello < hello ��� ok ping中 Ωμέγα > �� ��� ��� �������� ��� presence ��������� ������ stanza 中 > ��� \" ������ ��� ������ 中 & naïveping ���� 中\n���� presence���� hello ������������ \t ���������� ���� 中�� ������ Ωμέγα stanza中������ ���\n naïve ������ naïve ��� \n��� \n Ωμέγα presence��� hello naïve presence ok ping ��� ' roster ���� & ������ Ωμέγα ��� \n���� ���� 中 hello ok \n \nhellopresence roster \t ping&& \t presence stanza ��� ������ ������ 😀 ping roster &���� �� ��� 中���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����rosterhello " Some("urn:xmpp:delay")/"a1"="> presence ����stanza������ " Some("urn:xmpp:delay")/"a2"="hello" None/"id"="m45" None/"to"="user968@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα���������& & \" stanza ��� ��� ���� ���������� ���� ping😀 hello < ��� 中 ok ���� > stanzaping ��� roster ��������� roster ��� �� ���� \"ping Ωμέγα' 中stanza hello ok ��� ���\n������� presencehello 😀\n ping \n naïve ������ 😀 naïve ��� �� ���� > ��������� ���� Ωμέγα stanza stanza ��� ������ ok é ������������& ��� ���� ���� �� ���� naïve ���� ���� ���� roster"
+end None "body" Some("jabber:client")
+comment " ���� hello "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="中 &" Some("urn:xmpp:delay")/"a1"="\n > ����  >" Some("urn:xmpp:delay")/"a2"="中 naïve ������ ok😀 ���" Some("urn:xmpp:delay")/"a3"="������ ��� ���stanza ok " None/"id"="m46" None/"to"="user669@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀 ��� ������ ������ presence���� ������é������ stanza���� presence ping ������� ��� ���Ωμέγα������ \nΩμέγα 中 stanza ������������ Ωμέγα ���� hello���� ���� ���� Ωμέγα \thello ����& ��������\n \n������ ������ ��� ��� hello stanza ������ hello ��� ��� ��� ��� \t���� &��� ��� hello ������ ������ stanza😀�� ��������'roster < ������presence 'presence stanza��� \" roster ������ �������� stanza😀😀 ��� ���� hello ������������ ������ \n��� ���ok ������������ \n \t���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� Ωμέγα ������ ����" Some("urn:xmpp:delay")/"a1"="Ωμέγα ��� ��� roster " Some("urn:xmpp:delay")/"a2"="������ &" Some("urn:xmpp:delay")/"a3"="&" Some("urn:xmpp:delay")/"a4"="ok ������ " None/"id"="m47" None/"to"="user115@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïveé hello ����roster\t������ < ������ �� ���� hello 😀& ��� \t ���é ��� \n ���������� ������ ������ ping ���� & presence ok ��� \n presencestanza���������� 😀Ωμέγαroster \n ��� ping & rosteré ������ ���� ����naïve stanza naïve ���� presence roster �������� presence ��� Ωμέγα naïve naïve ���� Ωμέγα ��� Ωμέγαok &���é 😀\n������ ping ���� ��� \n ��� naïve������� Ωμέγα \n\n��� hello ��� ���� Ωμέγα�������� hello naïve������������� ���stanza \t ������ ping Ωμέγα ping stanza 中���� ������ Ωμέγα "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ping��" Some("urn:xmpp:delay")/"a1"="ping ��� \t " Some("urn:xmpp:delay")/"a2"="��� " Some("urn:xmpp:delay")/"a3"="������ ��� naïve stanza����" Some("urn:xmpp:delay")/"a4"="��� ��� ���� ok" Some("urn:xmpp:delay")/"a5"="������� ' Ωμέγα " None/"id"="m48" None/"to"="user38@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���������� \t ���� pingnaïve hello"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T11:00:00Z"
+text "Ωμέγα presence &"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���\n �� " Some("urn:xmpp:delay")/"a1"="\" ok ���� ������ " Some("urn:xmpp:delay")/"a2"="&" Some("urn:xmpp:delay")/"a3"="����\"���" Some("urn:xmpp:delay")/"a4"="���� ������ \t ��naïve ���� " None/"id"="m49" None/"to"="user609@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� hello ping &��� Ωμέγα ok中 中 ���� 😀 �������� ������ ������'\nhello ���� 中������ ��� \npingstanza �� stanza ������\n ���naïve �������� ���������� ���stanzaroster���stanza ��� ���� Ωμέγα ���� ������ ��� stanza stanzaping���ping ��� 中naïve ��� �� �������������� 中 Ωμέγα'中\n����ping😀��� hello 😀 hello presence roster &���� ���� �� & hello naïve &stanza���� ��������� ��������naïve roster >��� ���� & ���� �� stanza \n����� 中 naïve ��� ������ ��� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T19:00:00Z"
+text "stanza �� naïve"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence hello���� \n" Some("urn:xmpp:delay")/"a1"="ok " Some("urn:xmpp:delay")/"a2"="������ stanza " None/"id"="m50" None/"to"="user957@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ stanza������ ������ ������ naïve Ωμέγα ��� �� stanza �� ������ \n��� ������ presence������ ������ \n>������ ''��� 中 ������okstanza \nhello stanza���� naïve presence é ������ Ωμέγα��� ������\t stanza���� ��������� ������ 😀 presence "
+end None "body" Some("jabber:client")
+comment " ���� ��� "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� ��� ������ ���� " Some("urn:xmpp:delay")/"a1"="��� presence ������ naïve" Some("urn:xmpp:delay")/"a2"="\nroster é" Some("urn:xmpp:delay")/"a3"="roster hello   ��� Ωμέγα naïve" None/"id"="m51" None/"to"="user348@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presenceok presence ping & ���������� ���� hello ������������� ���� ���� &\n ������ ������� naïve��� ����stanza���� ���� ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="  ������ " Some("urn:xmpp:delay")/"a1"="��� presence��������� roster" None/"id"="m52" None/"to"="user707@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok������ �������� �� Ωμέγα '������ naïve ��������rosternaïve stanza >naïve &���� ������ ���� 😀hello \n ��� stanzaok ��� presence����中 ������ \n ��� stanza naïve ���é ok roster��� naïve ���� & ������ > 中 ������ 😀< ������� roster stanza & ��� ping ����hello hello ping������ ������ presence \" \n hello & \n ���hello ���� ��� ok hello Ωμέγα ������ & ����presence ���� Ωμέγα ������ <���� > "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\t ���� ���� " None/"id"="m53" None/"to"="user718@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ��� ��� \n hello <naïve �� roster ���\n & ���� ���� ������� \t��� �� hello 😀 Ωμέγα 中é \n ���� ok���� 😀 \n �� ����naïve \" ping "
+end None "body" Some("jabber:client")
+pi "proc ���� 53"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ok " Some("urn:xmpp:delay")/"a1"="presence " Some("urn:xmpp:delay")/"a2"="naïvestanza���\n���� ���� " None/"id"="m54" None/"to"="user572@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïve������ ������😀���� ������ ������ \t \t���� �������stanza naïve ��� ������ >��� \n stanza���� ok presence ������ stanza 😀 ���� ok naïve Ωμέγα ��� ���������� ���������������� ����presence ��' 中 Ωμέγα ping�� ���� &presence���������Ωμέγα ping presence stanza roster中 ���� ������ naïve \"中 ������ hello����\n���� > \nnaïve������ ������ ��������� 中 😀 hello��� \n presence\n��� �������� \n\n &���� roster ��� ������ & ok ����stanza 'ping ������ ������ ���������� ��� stanza pingok Ωμέγα \n 中���������� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T23:00:00Z"
+text "hello\" ping"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence stanza&" Some("urn:xmpp:delay")/"a1"="ok  roster ��� ������ok " Some("urn:xmpp:delay")/"a2"="��� ��� " Some("urn:xmpp:delay")/"a3"="& ���� ok ��� ���" None/"id"="m55" None/"to"="user578@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping ������ \n\n ��� ���� 😀 ok ������ &ping������ ����� ������ & naïve roster \n ��� ���� ��� hello ��� ����中��� ��� ����< ������ ���� ���� ������ ������ ���Ωμέγα 中 ���中 \t roster ������ stanza ������ ping Ωμέγα > ����naïve Ωμέγα presence ok roster��� ping ��� hello é 中 ���� 😀 presence ��� �������中 presence < stanza ���� presence ping \n ���� presence \n ΩμέγαΩμέγα �������� ���������� ���� ������ ����Ωμέγα ������ \n \n ������� ��� ����& ����oké stanza ����ok roster���roster stanza 😀 ping "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� " Some("urn:xmpp:delay")/"a1"="����� ��� 中 ������ ���" None/"id"="m56" None/"to"="user343@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "& ��� 😀���\n ������ '�� stanza 中��� 中 ������ ��hello ���� ������ ���� ' < ���� ���� �������������� '������ ������ ���hello 'ping���� naïve \n \n �� ������ 中���� ������ ' \n ���� hello ���� stanza中\n stanza��� ���� naïve\n 😀 hello naïve hello ������"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="😀���� \n���� " Some("urn:xmpp:delay")/"a1"="���� " Some("urn:xmpp:delay")/"a2"="ping��� ��� ��� ��� roster " Some("urn:xmpp:delay")/"a3"=" stanza ��� " Some("urn:xmpp:delay")/"a4"="&" Some("urn:xmpp:delay")/"a5"="😀 ���� ������" None/"id"="m57" None/"to"="user835@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "\"������ naïvehello \n okping��� >������😀 Ωμέγα \n é Ωμέγα\n ���� ΩμέγαnaïveΩμέγα 中 ���� &��� ���� \nstanza 中\" ok ��� ping stanza naïve& stanza stanza ��& ������ ok ��� stanza������������� ��� & ���� ��� ���� ping\t"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������" Some("urn:xmpp:delay")/"a1"="presence ����������" Some("urn:xmpp:delay")/"a2"="naïve����" None/"id"="m58" None/"to"="user210@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presence������ ����roster ���� ���ping roster presence ������� ���� hello ������ presence hello��� roster presence���� > ������������ ��� okping ping roster������ & ��� ������ ������������ ��� ��������� roster �������� �������é \n Ωμέγα naïve ���& ������ ��� ping presence ���� ok& roster naïve "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ roster roster rosterok " Some("urn:xmpp:delay")/"a1"="hellopresence roster    " Some("urn:xmpp:delay")/"a2"="��� ok���� stanza������ " Some("urn:xmpp:delay")/"a3"="stanza 😀 < Ωμέγα ������ " Some("urn:xmpp:delay")/"a4"="stanza " None/"id"="m59" None/"to"="user410@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ Ωμέγα �������� ������\n ' 中 ������ ���������� stanza "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="Ωμέγα " Some("urn:xmpp:delay")/"a1"="helloroster " Some("urn:xmpp:delay")/"a2"="���   naïve������ ������ ��� " Some("urn:xmpp:delay")/"a3"="Ωμέγα ok���� ���� " None/"id"="m60" None/"to"="user580@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "stanza Ωμέγαping������ roster ����hello ���� ��� presence���😀 ��� roster ������ 😀presence ���� helloroster������ ok hello���� ping ping & ������ ��� \n presence���� ���� hello \" presence������ ������� naïve����� ������ Ωμέγα �� ����< & ok���� ����& \n ������ ���� ��� \tΩμέγα \n > ok <stanza ������ Ωμέγα naïveΩμέγα ���� ������ &stanza \n����naïve ��� Ωμέγα ���� ���� é ��� ���� roster Ωμέγα é>"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="Ωμέγα \n ���" Some("urn:xmpp:delay")/"a1"="��� hellostanza ����" None/"id"="m61" None/"to"="user741@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ping😀\n & ������ Ωμέγα��� é���ok������Ωμέγα stanza 中\n hello ��� "
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 34"
+comment " ���� ���� "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\"hello stanza中 \n " Some("urn:xmpp:delay")/"a1"="\n " Some("urn:xmpp:delay")/"a2"="oknaïve " None/"id"="m62" None/"to"="user189@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��������\"�� \n ���� �������stanza< ��� ������ ������' hello Ωμέγαé��� ���stanza"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presencenaïve" Some("urn:xmpp:delay")/"a1"="���� ���� Ωμέγα \t ���� > " Some("urn:xmpp:delay")/"a2"="& ok ���> ��� < " Some("urn:xmpp:delay")/"a3"="���" None/"id"="m63" None/"to"="user331@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ ���� < ���� & ok��� ���� naïve 😀 hello \n \n������ �� 中 ���������� \nroster ���� ���� ��� ���� ���� \n > naïve& ���� ���� stanza ������ ���� \n�� ok ���� ���� roster"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\n Ωμέγαok��� " Some("urn:xmpp:delay")/"a1"="& " Some("urn:xmpp:delay")/"a2"="😀 ������< " Some("urn:xmpp:delay")/"a3"="😀 " Some("urn:xmpp:delay")/"a4"="����" Some("urn:xmpp:delay")/"a5"="ok ������ Ωμέγα " None/"id"="m64" None/"to"="user445@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ��������� roster ����Ωμέγα Ωμέγα\n Ωμέγα roster naïvepresence naïve ok��� ok ����\n \n 😀 presence ���hello &roster ������ & ���� ��� ��� ������� naïve 😀 ������� ���� naïve ������ ���� ���� hello中 naïve ����' ����stanza ������ ���� okstanza ������ roster& ���� ��� & �� rosterΩμέγα presence�� ' presence ���\n ��� Ωμέγα&stanza���� '��������������roster<> ���������� ��� ��� presence ok ���� naïve ���� presence ���hello hello "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���   �������������� ������ " Some("urn:xmpp:delay")/"a1"="������ " None/"id"="m65" None/"to"="user558@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "stanza > roster 中 �������� \"���� helloroster Ωμέγα ��hello ���� �� ��� ���� Ωμέγα������� roster presence ���� > roster ��������� hello���� ok ��� \n ������ ������ Ωμέγα ��� ������� ping中😀\"Ωμέγα ��� �� hello é ������ ���� ��� �������� presence &����presence 😀 ������ �� ��� naïve������ ���� \n hello "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T21:00:00Z"
+text "��� 😀 ������ "
+end Some("x") "delay" Some("urn:xmpp:delay")
+pi "proc ���� 65"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="naïve " Some("urn:xmpp:delay")/"a1"="\t hellonaïvestanzaΩμέγα   " Some("urn:xmpp:delay")/"a2"="' ���� ping roster" Some("urn:xmpp:delay")/"a3"="�� stanza �������� " Some("urn:xmpp:delay")/"a4"="������ 中Ωμέγα��� " Some("urn:xmpp:delay")/"a5"="��� �������� " None/"id"="m66" None/"to"="user990@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presence ΩμέγαΩμέγα ok��������naïve ������stanza������ ���ok roster���😀 ��� & Ωμέγα���� ��� hello ���� ��� ���� roster ok ���� ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster " Some("urn:xmpp:delay")/"a1"="' ���������� ������" Some("urn:xmpp:delay")/"a2"="����naïve \t ���� " Some("urn:xmpp:delay")/"a3"="ping ��presence ��� " Some("urn:xmpp:delay")/"a4"="中  " Some("urn:xmpp:delay")/"a5"="��� " None/"id"="m67" None/"to"="user811@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���stanza hello ���� ��� ping ���� roster ������ok��� ��� ok ��� ������\t ���& ' ������ ��� ��������� ���� > "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ \t ���� " Some("urn:xmpp:delay")/"a1"="naïve ���� presence����� ��� " Some("urn:xmpp:delay")/"a2"="�� ���� ������ " Some("urn:xmpp:delay")/"a3"="😀 ��� " None/"id"="m68" None/"to"="user777@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ��� hello ������ 中 é ok 😀 ����\nroster ��� Ωμέγα\t����😀 \n��� \nok hello roster 😀 中 ���� ���������� Ωμέγα & stanza ���� ������������ \n > ����\"������ \n \nhello presence presence ' �� naïve \t Ωμέγα ping & Ωμέγα ��� ���� Ωμέγα 😀\npresence& \n ���� Ωμέγα ����presence hello \n stanzapresence> �������"
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 82"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="�� > Ωμέγα " Some("urn:xmpp:delay")/"a1"="< ��� ���" Some("urn:xmpp:delay")/"a2"="���� stanza😀 " Some("urn:xmpp:delay")/"a3"="ok ���� ������ ���� ���� " None/"id"="m69" None/"to"="user261@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀stanza ������ ���� ��� Ωμέγα ��� ��� \n hello���& 😀 ���� ��� �������� ���� 中 ������ Ωμέγα���� \"������ ok ok ��� ��������� ��< \"& roster ��� ping ���� hello������ presence roster stanza ���� ������Ωμέγα stanzapresence ���� naïve��������� presenceroster ���& ���� naïve ����� ��������� hello ���� presence ������ ���� roster presence & naïve ���hello presence�� ��� ���� ������ ������ ��� ok ������ pingroster presence< ��� & Ωμέγα ������ \n hello é ���> ��� hello ������ "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T18:00:00Z"
+text "ping naïve ����"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello ����presence\n������� " Some("urn:xmpp:delay")/"a1"="roster ��� ���� ���� \"" Some("urn:xmpp:delay")/"a2"="���� ���� " Some("urn:xmpp:delay")/"a3"="��� ok & 😀 中 ok " Some("urn:xmpp:delay")/"a4"="stanza " None/"id"="m70" None/"to"="user320@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� naïve hello ��presence \n ok <\t \n ����stanza ping ��� naïve ���� ping ping naïvestanza ����naïve����\" naïve \n���� <������� ���� ������stanza ���� ���������� ������ping >��� \n ��� ���� ���� ��� stanza ��� oknaïve ���� roster ����naïveping ok ���Ωμέγαok���� ������ épresence ����ok \nroster������ \n hello ��� rosterroster \n ���������� ���� ��� ������ Ωμέγα�������� ���' ���� ��������ok ���� ����ok ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ������ " Some("urn:xmpp:delay")/"a1"="' \" ��� & " None/"id"="m71" None/"to"="user366@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα ������ ������ok< 中😀 ������ &��������� ������������ ���� ��� hello ��� ������ & ���� roster������ > ���� ��� Ωμέγα presence���� ������ ok �� �������� pingstanza naïve ��� ����hello��� ����😀 presence \n ������ naïve ������������naïve 😀 presence \n "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence roster ������ ' " Some("urn:xmpp:delay")/"a1"="ok roster �������roster ���� " Some("urn:xmpp:delay")/"a2"="��� ���� presence " Some("urn:xmpp:delay")/"a3"="naïve hello ���� " None/"id"="m72" None/"to"="user809@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ ����hello ��中 中roster���� ���� ���� ���� ok ������ stanza \n "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster��������� �� �� " Some("urn:xmpp:delay")/"a1"="\n " Some("urn:xmpp:delay")/"a2"="��� ok �� " Some("urn:xmpp:delay")/"a3"="������������ 中 ����" Some("urn:xmpp:delay")/"a4"="��� ping ������ \t " None/"id"="m73" None/"to"="user844@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ���� ��������������� ������ Ωμέγα������"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="Ωμέγαnaïve " Some("urn:xmpp:delay")/"a1"="���� hello ping ��� ping" Some("urn:xmpp:delay")/"a2"="  ���� " Some("urn:xmpp:delay")/"a3"="��� ���� ���" Some("urn:xmpp:delay")/"a4"="������ ���� stanza roster ��� \n " None/"id"="m74" None/"to"="user760@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀 ��roster\n naïve ���� ����roster ��� ���� �� ���� ��中 presencepresence & "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ok roster ����" Some("urn:xmpp:delay")/"a1"="���& stanza ������ ���" Some("urn:xmpp:delay")/"a2"="������   ���" Some("urn:xmpp:delay")/"a3"="中" Some("urn:xmpp:delay")/"a4"="presenceé 中 " Some("urn:xmpp:delay")/"a5"="������ �� ' ��� ��� " None/"id"="m75" None/"to"="user885@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ���� ��������������� ������ ���� ��� ping �������� ��������� ������ 中���� roster ��� stanza������ ���� ��������� 😀 ��������� > ������ hello ping ���😀 ��������� ������ 😀���é ������ ������stanza ���� ��� 😀������ naïve ������������stanza ������ ��� ok ��� hello hello ping 😀 ������>& \n & Ωμέγα ������ ���� ok\n��� roster ���� ����������\n�� \n �� ���ok ���� ������ hello������� roster����������������� presence���� ping中 ������ ok rosterstanza ping ��� ping ������stanza ������������� ������okpresence ��� presence��� ������roster 😀 &"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T16:00:00Z"
+text "��� ������ ping "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="& ����Ωμέγα ����" Some("urn:xmpp:delay")/"a1"="hello stanza 😀 presence ������� " Some("urn:xmpp:delay")/"a2"="hello ���� " Some("urn:xmpp:delay")/"a3"="stanza�� ���� é " Some("urn:xmpp:delay")/"a4"="presence okΩμέγα ���� " None/"id"="m76" None/"to"="user855@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "�� ���� \n \n������ Ωμέγα ����������< ���� naïve ��� ��presence ��� ������ ��� ping hello ������ ������ ping Ωμέγα ping ��� roster������ ������� ������������ ������ ������ ��� ������"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence �� ���������� presence " Some("urn:xmpp:delay")/"a1"="presence ���� ������ &" Some("urn:xmpp:delay")/"a2"="������ ������Ωμέγα " Some("urn:xmpp:delay")/"a3"="stanza ���� " Some("urn:xmpp:delay")/"a4"="������ ��� ���� ���� " None/"id"="m77" None/"to"="user690@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� \n ������ Ωμέγα hello ���� naïve Ωμέγα ok > > \n ������\n stanza hello Ωμέγα ������ pingstanza rosterping �������� ������ ���� ���� ���Ωμέγα ������� &\" stanza ������ ���� & �� \n\n\n hello ���� Ωμέγα naïve ���� ��� ��� presence"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\" 😀 ������ ������ '" Some("urn:xmpp:delay")/"a1"="presence " None/"id"="m78" None/"to"="user560@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ����������stanza presence naïveroster ��� ��� presence hello���okΩμέγα &\n Ωμέγα😀���� ping ��� ok������presence ���� ���� ������������ ���������� \"presence hello\n &������ ���naïve ok naïveΩμέγαnaïve presence �� stanza hello ok & ok ok ��� ��presence������\t\" 中 "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster ����stanza " Some("urn:xmpp:delay")/"a1"="���������� " Some("urn:xmpp:delay")/"a2"="������ roster ����stanza Ωμέγα������ " Some("urn:xmpp:delay")/"a3"="naïve presence   " Some("urn:xmpp:delay")/"a4"="'��� " Some("urn:xmpp:delay")/"a5"="' naïve hello presence " None/"id"="m79" None/"to"="user69@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� 😀 ������ ���� ���� ping ����� ��� ping ��� ����stanza ���� ������ ������ ���� 😀 ok hello��� ������ presence ��& ������ �� ���roster\n ������ \n ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����<������ ����stanza stanza" Some("urn:xmpp:delay")/"a1"="é \" " Some("urn:xmpp:delay")/"a2"="ok ping��������� ���" Some("urn:xmpp:delay")/"a3"="hello ������ ���� ������ ��� stanza " None/"id"="m80" None/"to"="user555@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα ����' ����ping ��> ��roster é ���� ok������ ������ ���� hello 中��� hello &����hello&����� < ��������� naïveok ���� ���hello ��������� �� presence ��� ��� ������ naïve <������hellook ���� ��� naïve ��� ok��� naïve ��� ���� roster ������ ��� ������ naïve presence��� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T15:00:00Z"
+text "������ 😀 中 "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence " Some("urn:xmpp:delay")/"a1"="& ����naïve \nok��� " Some("urn:xmpp:delay")/"a2"="naïve�� ���naïve stanza   " Some("urn:xmpp:delay")/"a3"="ping " Some("urn:xmpp:delay")/"a4"="Ωμέγα 中 presence ��< ������ " None/"id"="m81" None/"to"="user615@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "�������� > ok naïve > ��� ���\n&���� > 中���� < ��� ok���� ping��������� >\n < naïve ������������\n ������ ��� ��� ������ 😀 ���� ping ��� ������� 😀 \" ���stanza ' ��� ������� presence ��� 中\n \nnaïve roster ��� ping�� ��� okok\"& "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ���� \n rosterΩμέγα " Some("urn:xmpp:delay")/"a1"="& ���� " Some("urn:xmpp:delay")/"a2"="hello" Some("urn:xmpp:delay")/"a3"="okroster >��� " None/"id"="m82" None/"to"="user638@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ ���& ���� ��� ������������ 中 ping Ωμέγα\n presence hello ��� stanza stanza ��� ok���� �������������� ��������� ���������� okroster ������ &��� &中 ������Ωμέγα ��� presence ������ ������hello 中presence ��� \n �� > �� ��������� roster���� �� \n Ωμέγα �� �� ������ < ���� ���� ok okping Ωμέγα "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello ���������� ���� " Some("urn:xmpp:delay")/"a1"="Ωμέγα naïve ��� ��� ����" Some("urn:xmpp:delay")/"a2"="presence ������ " Some("urn:xmpp:delay")/"a3"="& ������ " Some("urn:xmpp:delay")/"a4"="���� &���� ������" None/"id"="m83" None/"to"="user334@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀���stanza ������ ���� &���� ���������� ��< ������ ���Ωμέγα ������ ���� rosteréhello ������ ���� \n naïve ������Ωμέγα presence������������ ok😀 roster &naïveping ��� ��� �������� 中 roster ��� ok &' ���� & ping> ����\n"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T23:00:00Z"
+text "presence������ ���� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������hello������" Some("urn:xmpp:delay")/"a1"="&���� ��� ����" None/"id"="m84" None/"to"="user355@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "< ������&��� ��� ������ ping ping ��� ���� naïve naïvestanza ' ��� naïve �������������� 😀������������������� ���� �����Ωμέγα😀 ����ping ����� ������ ������ ������� ������ping "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello " Some("urn:xmpp:delay")/"a1"="������ ok" Some("urn:xmpp:delay")/"a2"="stanza ���� " Some("urn:xmpp:delay")/"a3"="������ ��� ��� naïve naïve" None/"id"="m85" None/"to"="user346@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster 😀 😀 presence stanza \n ��ok ��� �� é ��� stanza ��� ������ ping ������ ��� ping hellostanza naïve ������� ' "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="Ωμέγα ������ping �� ������ & " Some("urn:xmpp:delay")/"a1"="roster " None/"id"="m86" None/"to"="user879@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "'presence Ωμέγα ��� ��� ��� ��� ������ hello \n 中 ������ ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� " Some("urn:xmpp:delay")/"a1"="���  ��� ping ��������� " None/"id"="m87" None/"to"="user990@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "é& naïve ��� ����\nhello���� ������roster \nΩμέγα ������ ������� presence \n Ωμέγα���� ���� \n��� ��� hello ������� ���ok ��� stanza ping 中���� roster������� ���� roster�� naïve���������😀< ���� \n ��� ���� \n�� ��� ok ������������ & ok ping ���� ������ naïveroster��� 中 roster \n & ��������� ���� \n\n ok ��� ��������\n \"��� ��� stanza ������ ������ ���� ���������� ��\n ���� 😀 ping 中\n����ok < ���>\t ���� ok��� ���� ��� ' "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="Ωμέγα < hello roster " Some("urn:xmpp:delay")/"a1"="����naïve ���� ������ ������ " Some("urn:xmpp:delay")/"a2"="���� ����" Some("urn:xmpp:delay")/"a3"="������ é hello " None/"id"="m88" None/"to"="user919@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïve &pingépresence presence roster> ping �� ��� hellohello ������ ���� ok> ��������������� ������ roster énaïve ������ ���� \nΩμέγα hello' ���� \n���stanza���������� 😀 > ���� ���������naïvehello 😀 ok \" naïve \n ping 中���ping \n���� ������� ok ok ������ 😀Ωμέγα \n roster �� \t roster hello���😀 & ��� naïve\n \t "
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 48"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������� " Some("urn:xmpp:delay")/"a1"="������� �� " Some("urn:xmpp:delay")/"a2"="hello presence 😀 ����& " Some("urn:xmpp:delay")/"a3"=" stanza ���� & ���� " None/"id"="m89" None/"to"="user609@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� hello ���� ������\n���� ������ ��� roster ���� ��� stanza ������ ������ \n \"���� naïve ����ping \" ��� \t 😀 Ωμέγα ok��� 😀中 ok\n Ωμέγα ��� naïve&��� ���� ���� �� ping\n ���� & stanza helloping �� < ������� 中 ok ping ���� ���ok Ωμέγα ping Ωμέγα��� ping ��� ���� ���中 ������ rosterpresence> roster��� \"roster ping ok ���� 😀 ��� naïve ������naïve \t stanza 😀 😀hello &���� & ����ok stanzaroster hello��� ������😀 ping ��� ��� ping �������ok 😀��� Ωμέγα "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"=">��� Ωμέγαroster naïve��� " Some("urn:xmpp:delay")/"a1"="& " Some("urn:xmpp:delay")/"a2"="������ " Some("urn:xmpp:delay")/"a3"="����é��� ��� ������& " Some("urn:xmpp:delay")/"a4"="��� ping 中 中 " None/"id"="m90" None/"to"="user741@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "����\" ��� presenceroster é 中 ������😀��� hello hellostanzahello ���� ���� �� ������naïve 😀 😀���� ������������� ��� \n ������ping ����é���������� 中Ωμέγα�� �������� ' ping ping �� 中 �� ping��� \n 'Ωμέγα ������ hellonaïve roster ��� �� ���� stanzaok ���� ������ stanza ���😀 ���� naïve ping hello��� ������> & ���� ������ ������ hellohello中 presence > ���� \n ������ hello ���� \t ping presence������ ��� \t ���� \" ����ping Ωμέγα ����naïve hello"
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 89"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="< " None/"id"="m91" None/"to"="user655@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "\" ping ��� ���� ��� �� Ωμέγα ��������� presence��� ������ ���� stanza ok���naïve stanza ������������Ωμέγαstanza ok ������ roster \n ok ������ ��� ���� ������ ���� > ��� ping stanza hello naïve stanza���😀 é\n������������� & ���ok Ωμέγα ��� & 😀> ������ ��Ωμέγαping&������ ping ������ ���� ��� ���� �����中 ������roster presence ��� ������ ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\t ���� ok ���� naïve���" None/"id"="m92" None/"to"="user689@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presence \n naïve ���� ping ������ hello��� roster���&������ > \nok ���� naïve��� ��� ping presence���� naïvestanza ��� 😀roster ���� ��� hello\n naïve &presence>���� ���� rosternaïve ������ presence ����stanza ������\" presenceroster roster Ωμέγα ������ping ping ���roster \" ���� ping presence< ������ Ωμέγα Ωμέγα > ��� Ωμέγα �� ������\n���� ping presence ���� stanza\n ���� stanza��� Ωμέγα ping"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="中 😀 ������   " Some("urn:xmpp:delay")/"a1"="> ����presence " None/"id"="m93" None/"to"="user950@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ \n \n >��������� �� ok roster&������ ��� 中 ok������ ��� ������������ok\" ping ���������� & �� >stanza ���� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T11:00:00Z"
+text "hello stanza\n "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ ���" Some("urn:xmpp:delay")/"a1"="������presence ok  " Some("urn:xmpp:delay")/"a2"="presence ����" Some("urn:xmpp:delay")/"a3"="���� ��� \" �� ���� ping" None/"id"="m94" None/"to"="user150@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "�� \n �� roster \t roster 中 stanzahello\" ��� & ��� ������ ok ���� �� ���������hello presenceΩμέγαping 😀 ���������� �������� ��naïve ���� \" ok Ωμέγα ��� ������Ωμέγα ����& �� 😀 ��� 中���� \"ok������ Ωμέγα roster Ωμέγα ���hello��� ������\n 😀 ������ \n <������ ok> ��� �� roster中 ���� ���� ok &������ ��� �������� ������ roster ������ ������\t ������ ���\t ' ��� presence ��� ��������������� 中presence Ωμέγα ����hello &Ωμέγα \n���� ���� \tping 😀 \n Ωμέγα"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T23:00:00Z"
+text "ping ������ roster "
+end Some("x") "delay" Some("urn:xmpp:delay")
+cdata "���� <b>&amp; ��� 86"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\t naïve &������ ����Ωμέγα" Some("urn:xmpp:delay")/"a1"="Ωμέγα   &���> ������ " None/"id"="m95" None/"to"="user286@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα������� naïve naïve ���� ��� \n ���� �������� ��� \né \" ok ping ������ ���� \n ������hello ������\" ping roster hello �� naïve roster \n������������� ���������� ����'\n ��� ��������� okokok ������ \n ������ping \n ����中& presence ����������������� & ok \n😀�� Ωμέγα pingnaïve ping ������ roster hello \t����������presence ����&�������roster \n���� ������ é hello ��� Ωμέγα ���� \n �� rosterhello & stanza naïve é ping ok 😀 �������😀��� 中 ��� Ωμέγα ��� ��� \t��� ���� ���� "
+end None "body" Some("jabber:client")
+comment " ���� ������ "
+pi "proc ���� 95"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ping ��������' " Some("urn:xmpp:delay")/"a1"="���������" Some("urn:xmpp:delay")/"a2"="Ωμέγαok ������ Ωμέγα  " Some("urn:xmpp:delay")/"a3"="Ωμέγαping�����stanza�� " Some("urn:xmpp:delay")/"a4"="���� 中 ���� 中 &" None/"id"="m96" None/"to"="user264@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster��� ���ping �������presence ok ��������� ��� ���� ok stanzahello stanza ������ ������\n ������Ωμέγα \" pingΩμέγα ������ ��� & ���� stanza 中 ������ ������ ��� roster ping& stanzahello ���中éé 😀 ������ ��� ������ ����\n Ωμέγα naïve &hello < ����< ���� '��� roster ��� \n ���� ��� & ��� roster' ok hello������stanza ok ���roster��� ������ ok😀 ���� ������ ���� ping���� &\t ������� ����hello 中 ���� ��� ��� & 中 stanza��� naïve ��� ������ presence & ������ �� presence ������ ���� <����"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� presencenaïve presence������ ��� " Some("urn:xmpp:delay")/"a1"="'presence  " Some("urn:xmpp:delay")/"a2"="helloΩμέγαhello���� " Some("urn:xmpp:delay")/"a3"="����� Ωμέγα " Some("urn:xmpp:delay")/"a4"="😀" Some("urn:xmpp:delay")/"a5"="ok���hello hello�� 中 " None/"id"="m97" None/"to"="user875@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "naïveé �� ���� �� stanza ������������ presencepresence中 ������ ping ��� ��� presence ��� ��� & \n&stanza ���� \npresence ' é��� ���� ���� naïve ���� ���ok\n�� ���� Ωμέγα& ���> Ωμέγα ���� ��� Ωμέγαok���������� rosteré stanza ��� Ωμέγα ������ < roster ������ stanza ������ ���������� ping ���� ���\n naïve & roster ������������� 中 �� ����& ������ Ωμέγα \n ��� �� ping ���� stanza������ hello ������ ��� �� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����������� " Some("urn:xmpp:delay")/"a1"="Ωμέγα  ��� naïve " Some("urn:xmpp:delay")/"a2"="���� naïve��� ���" Some("urn:xmpp:delay")/"a3"="������ ' ��� ok ������ ����" Some("urn:xmpp:delay")/"a4"="Ωμέγα ���� é 中' " Some("urn:xmpp:delay")/"a5"="���naïve " None/"id"="m98" None/"to"="user675@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα presenceping hello ��� roster ������ okpingé 中\n���� ��� roster������ ping ���� ���� \n ���� Ωμέγα ��� 😀' ����hellopresence hello ��� Ωμέγα ��� & presencenaïve������ok ����\" ��� ������ naïve������ ������ 中& hello ��� \" ��� ������ ��� ��� ��� é \n naïve ok \n ok pingstanza ������ ��� �������� presence中 ������ \n< <��� hello presence中 hello ��� ������ ���� ok ��� ���� naïve \n ��� ���� roster presence ���� ������ presence & &hello ���� \" ��� ���� ���� ���� ���&��� \n ��� ���� ��������������� ��� ���� ������ stanza é ��� \t "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T20:00:00Z"
+text "roster \n presence "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="  " Some("urn:xmpp:delay")/"a1"="ping ������ " Some("urn:xmpp:delay")/"a2"="������ ��� presence���stanza " None/"id"="m99" None/"to"="user109@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster������ �������� ��� ������ ��� hello �� ��������������presence ��� ���stanza ���roster��� 😀������ 中 ������ 😀 stanzahello ���������� ���� Ωμέγα "
+end None "body" Some("jabber:client")
+comment " ���� ������ "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"=" " Some("urn:xmpp:delay")/"a1"="���" Some("urn:xmpp:delay")/"a2"="okpresence ������ 😀���'" Some("urn:xmpp:delay")/"a3"="��� roster " Some("urn:xmpp:delay")/"a4"="naïve ���� ����������" Some("urn:xmpp:delay")/"a5"="��� ping ���� pingΩμέγα " None/"id"="m100" None/"to"="user842@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster ��� ��� roster��� �� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello\"ping " Some("urn:xmpp:delay")/"a1"="中 ����" Some("urn:xmpp:delay")/"a2"="�� ok é ����Ωμέγα��� " Some("urn:xmpp:delay")/"a3"="hello naïve���ping " None/"id"="m101" None/"to"="user419@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀 \t ' & ��� & ping ����stanza������stanza \n��� presence naïve stanzapresence 中 Ωμέγα Ωμέγα��� ���� ������ ping��� ���� énaïve中���� �������������� ���� ������ & hellostanza "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T19:00:00Z"
+text "����hello\n"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"=">���� ����& ������中 " None/"id"="m102" None/"to"="user529@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "roster������ stanza ����presence������� 'ok \" ������������� ����stanza & �������������� ���� Ωμέγα������ ��ping ok ��� \n ��� ��😀 ������ hello������ ����hello ���� ��� ����\n��������� ' \n ���naïve & ���� \nnaïve > 中 & hello��� ping 中 ��� ����ping ��� ping ������ naïve ������ ���é����\" presence \" ok������' ��� Ωμέγα����😀ping ����presence ������ ���� \t'��� stanza stanza \n😀 ���� ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����presence 中��� �������� " None/"id"="m103" None/"to"="user89@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping ������������ ping ������ & & presence Ωμέγα 😀roster \n ok&���� 'Ωμέγα ping 😀 �� \n < �� 中presence ����roster ������ ������presence���� ping���� \t &\n stanza😀\n��� é��� ������ ���� \n ��� ��� & ��� presence ���� presencehello hello �� ���� �����hello ��� hello ������ presence \n ok����Ωμέγα ����hello😀 ping ����& \" < roster��� hello 😀 ���� ��� & ������roster roster �� 中 �� ping ���� ��� 中\n ������ ������ ��������������\n hello ������������ < ' presence naïve ��������� hello "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello ���� ������ ������ \" ���" None/"id"="m104" None/"to"="user117@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok��� ������ ���� Ωμέγα presence ����hello hello ���� naïve������ hello ��������������naïve Ωμέγα ���� 😀中 \n �� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������é " Some("urn:xmpp:delay")/"a1"="����ping " None/"id"="m105" None/"to"="user456@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "中 rosterroster ������ roster ���é ���� ���� hellostanza Ωμέγα &é �� Ωμέγα������Ωμέγα ping < ����stanza ok ������ ��� Ωμέγα roster Ωμέγα ������ ���� é ���& ���� ������ naïve ��� naïve roster <����\n���� 'stanza\n naïve \n '������ ' ���� �������� ping��� presence ok \" \n & ���������� ���\t ������hello roster ������� ���������� ��� ping����presence��� naïve�������naïve < ping roster��� ping naïve\" ��� ������ ���� ������ stanza Ωμέγα���� 😀 \t "
+end None "body" Some("jabber:client")
+pi "proc ���� 105"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\t ���  hello ��� ping" Some("urn:xmpp:delay")/"a1"="naïve ������ roster ��� hello stanza " Some("urn:xmpp:delay")/"a2"="������ ��� ������ naïve " None/"id"="m106" None/"to"="user753@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "\n Ωμέγα�� ���� ���� >���� naïvestanza ping ������ ���� rosterhello�� Ωμέγα \" & ����hello ��� ������ ��� ��� Ωμέγα presence ����������� �� ��� & épresence �� ��� Ωμέγα �� ���� �� ���� ���� \n �� roster �� < ok ' & ���� presence roster �� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello ���� roster   hello " Some("urn:xmpp:delay")/"a1"="���� " None/"id"="m107" None/"to"="user693@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "& > hello hello ������ ��� >Ωμέγα ����ping presence okpresence ���� ��� ok 😀 ok ������ �����������>ping ��� ��� \n naïve ���� naïve ok ������naïve ������ stanza������ ������ ������ roster ���😀������ ping hello �� presence���� ������ ������� ������ ������ �� ���� \n< ��� 中������ ��ok \n& ��� ������ presence \n Ωμέγα\n���� ������� stanza stanza ���� stanzaping ������ ������ stanza & 中 ping ������ ������ "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T13:00:00Z"
+text "& ���� \n "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="  " Some("urn:xmpp:delay")/"a1"="ok ������  " None/"id"="m108" None/"to"="user961@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "&��� >������ <���� hello ���hellohello ping "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="&��� okhello ���� " Some("urn:xmpp:delay")/"a1"="���ping " Some("urn:xmpp:delay")/"a2"="���� ���� " Some("urn:xmpp:delay")/"a3"="�������'����" Some("urn:xmpp:delay")/"a4"="😀 & " Some("urn:xmpp:delay")/"a5"="����" None/"id"="m109" None/"to"="user300@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ ��中 hello 😀 roster ������ 中pingroster hello roster ������ "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T15:00:00Z"
+text "ok stanza ������ "
+end Some("x") "delay" Some("urn:xmpp:delay")
+pi "proc ���� 109"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="😀     ���� roster " Some("urn:xmpp:delay")/"a1"="ok & �� ��� " None/"id"="m110" None/"to"="user351@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "\n presence ������\n\n ������ ���&roster��� ok���� roster ��� '������ < ������ hello ���������� �� ���� roster ����ping & ������������� < ������ok �� ��� hello���� < &< ���ok naïve ���naïve��� ���� é���roster presence ' ���� ping ��������Ωμέγα ���naïve���� ������ hello ������ ������� ���� ���� Ωμέγα������ \n & pingnaïve Ωμέγα ok presence presence��� é���� ������ > ok���� ���roster \" stanza ���� \n hello😀������ ���� Ωμέγα��� ������ \n roster ������ ���� ��� presence & <���� \n roster������ "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T10:00:00Z"
+text "���� presence \n "
+end Some("x") "delay" Some("urn:xmpp:delay")
+pi "proc ���� 110"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="  " Some("urn:xmpp:delay")/"a1"="��� ping stanza " Some("urn:xmpp:delay")/"a2"="ping" Some("urn:xmpp:delay")/"a3"="������" None/"id"="m111" None/"to"="user848@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "����& ok & ���� ping stanza ������ 中��� roster ������ ������������� roster ��� ping ��� ��� ok\n & ������ ���� ���� \n ������� ping Ωμέγαroster������ < ������ �� ������ ���� \n ������ ���naïve ���\n ping naïve ���� 中roster"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T19:00:00Z"
+text "��� hello hello"
+end Some("x") "delay" Some("urn:xmpp:delay")
+cdata "���� <b>&amp; ��� 7"
+pi "proc ���� 111"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����& ������ ������" Some("urn:xmpp:delay")/"a1"="���� ������& " Some("urn:xmpp:delay")/"a2"="& naïve " Some("urn:xmpp:delay")/"a3"="stanza presence 😀�� ������" Some("urn:xmpp:delay")/"a4"="������ " None/"id"="m112" None/"to"="user803@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� okstanza hello ������� ������ ok������ ���������� stanza ������ &>stanza ���😀 ��� ������������������� roster "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\t����������" Some("urn:xmpp:delay")/"a1"="��� stanza ���� " Some("urn:xmpp:delay")/"a2"="stanza  ��� " None/"id"="m113" None/"to"="user514@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok 中 ping roster stanza������ �� naïve ��� 中 ���� ������������ &���� ��� presence���naïve\t ������& ������ ���� 😀 Ωμέγαok������ 中��� ������ é �������� ok \n & 😀 ���� & < ok naïve ��� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� �� hello ping ������ ok" Some("urn:xmpp:delay")/"a1"="中 😀 ���� ���� ��� " None/"id"="m114" None/"to"="user314@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα ����ok😀 ���presence �� roster������ ���������� ������\té😀������é ��� 中���� ������ ' ������Ωμέγα < ��������� hello ������� �������������� ����ping\nstanza > naïve hello �������� ��� & ����中stanza \n ���� ������ 中 ��� \n ��Ωμέγα😀 ����naïve \n ������ ������ ����\" ������ Ωμέγα������ naïve������😀 中 ���� hello中 naïve ���������� ���� ��� & ping naïve stanza ������� ������ \t��� ��� ��� ���< ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="stanza ��� ��� Ωμέγα Ωμέγα " Some("urn:xmpp:delay")/"a1"="��� ��&��� ��� ������ " Some("urn:xmpp:delay")/"a2"="presence roster " None/"id"="m115" None/"to"="user133@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���& �� hello ��� ok ���naïveping 中 ������ \n���� ����� ��� ��� ���� 中 \n & presence ���� ok ��� ��������� ���� ok ������ ������ hello roster 中���� \n ��� ���� ������ 😀 < ping\n < hello ok \n ����� naïve hello ���� & é \n é ������\t��� <naïve���& �������� ��� ���� ���� > &ping��� ping �� �� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="中 > ��� ���� " Some("urn:xmpp:delay")/"a1"="roster rosterroster" Some("urn:xmpp:delay")/"a2"="��� �������������� ������ " Some("urn:xmpp:delay")/"a3"="presence �� ����  " None/"id"="m116" None/"to"="user264@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα������ >stanzaépresence�������� ��� éhello ������ ��� 😀 ������� hello ���� ������ ����ping ���naïve ping����& ������ Ωμέγα 中okroster presence ������ \n \"�� ��� presence ������ presence ok \n���� ���� ������ ��� é naïve é presence roster roster presence & \n ������ naïve������� ���������� roster ���� �� ������ ������ ���� ��� ������ Ωμέγα ������ ok ��������� ������ hello \t�� ������ stanza é ok ����� ����& okΩμέγα ping������ ��� ������ ��� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence ���� ����ok������ " Some("urn:xmpp:delay")/"a1"="�� ping \" ' naïve" None/"id"="m117" None/"to"="user124@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ \n & ��� �� ok ok> ���� �� ping ���� Ωμέγα naïvestanzanaïve naïve hello ������Ωμέγα ������\n < é hello & ��� hello hello ������ \n \n\n & ��� ����\n"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ok���" Some("urn:xmpp:delay")/"a1"="hello hello " Some("urn:xmpp:delay")/"a2"="������ stanza ���� " Some("urn:xmpp:delay")/"a3"="Ωμέγα������ ��� ping ' 中 " Some("urn:xmpp:delay")/"a4"="hello������ Ωμέγαé presence" Some("urn:xmpp:delay")/"a5"="Ωμέγαping�� " None/"id"="m118" None/"to"="user10@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "&ok ������ presence ping���pinghello ��� ����\n �� ���� 中 ping Ωμέγα ������ ��� ��stanza Ωμέγα ok ���� ������ ok< �� roster��� ping��� \" ���� \" ping��� \n���� presence & ��� \n中中 ������ ������ naïve ������naïve presence 😀 stanza ping 😀 �������� \n&presence������ ������ 😀 naïve �� > ��� &������ ��� �������� ok ��������& �������roster 中 Ωμέγα ����� ��� \" ���� Ωμέγα Ωμέγα hello ��� ok roster ��� ��������� \t & ������ok ping"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� hello������ " Some("urn:xmpp:delay")/"a1"="��� \t presence roster " Some("urn:xmpp:delay")/"a2"="����hello ������ naïve \n '" Some("urn:xmpp:delay")/"a3"="& ������   😀 " Some("urn:xmpp:delay")/"a4"="������ ������ é " Some("urn:xmpp:delay")/"a5"="����>< ���ping " None/"id"="m119" None/"to"="user804@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "�� �� ������ ��� ����� ��� presence���������� naïve naïve \n��� ��� ������ �� ���� ��� ' ��� hello �� "
+end None "body" Some("jabber:client")
+comment " ���� ������ "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� presence & stanza " Some("urn:xmpp:delay")/"a1"="< ���� " None/"id"="m120" None/"to"="user963@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok ��������� ������ ����� 中 ���� ����naïve \n < ���stanza < > ���� stanza \t ��� \n������ ���� ���� hello中 ������ ����� ��� ��� 中������������� ������ okpresence��� ������ ��� presenceroster��� �� ���� ping ���� ��� ���� "
+end None "body" Some("jabber:client")
+pi "proc ���� 120"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� ���� Ωμέγα���é" Some("urn:xmpp:delay")/"a1"="��� ���� & " Some("urn:xmpp:delay")/"a2"="������ ������������ presenceping ���� " Some("urn:xmpp:delay")/"a3"="< Ωμέγα ����< " Some("urn:xmpp:delay")/"a4"="stanza" Some("urn:xmpp:delay")/"a5"="��� " None/"id"="m121" None/"to"="user607@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������� \n ���������������� �� é stanza���hello���stanza ������\n hello��������� stanza���� &ping hello �������� \t ok ��� >中 ��� naïvestanza ����& Ωμέγα & ������ & ����ok ' ping ' \n ��� ���presence & ���� ��� ������ naïve > ping ��� \n Ωμέγα \"���� roster Ωμέγα中 �� < Ωμέγα �� hello presence ���� Ωμέγα \n stanza roster ������ ok ���� ������ ���� hello ping hello �������� ����������\n naïve \n é ' 😀 ��� ���� ����hello ������ naïve������ ������<������ �������� ��� ���ok"
+end None "body" Some("jabber:client")
+comment " ���� Ωμέγα "
+pi "proc ���� 121"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����roster ���������� Ωμέγα " Some("urn:xmpp:delay")/"a1"="��� ������ > " Some("urn:xmpp:delay")/"a2"="stanza������ " Some("urn:xmpp:delay")/"a3"="é���� ping���� & ������" Some("urn:xmpp:delay")/"a4"="����ping" None/"id"="m122" None/"to"="user534@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok😀\n ���������� ������ 😀 ��� �� Ωμέγα roster ���� & stanza ������ stanzaok> ok ������� ��� \n Ωμέγα ������ ����� ping ������ ���������roster ��� Ωμέγα & �������� ping������ �� ���� Ωμέγα ok��� roster\t���� ������ �� ����roster ���� é �������� ok ��� Ωμέγα ���� hellopresence ���hello roster ��stanza �� ��presence stanza ping ���� > ���� ������ ������ stanza ������ & ��� ���okok "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����roster ������ " Some("urn:xmpp:delay")/"a1"="ping ������" None/"id"="m123" None/"to"="user836@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� \n \n ������ \n ������ ��� Ωμέγα �� ping> �� ��� �� ������ naïve \"Ωμέγα ��� 中 ����� ��� ���� ping 中 \n ���� ���😀Ωμέγα Ωμέγαnaïve < naïve épresence "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ping �������� \" ��� ok" Some("urn:xmpp:delay")/"a1"="���Ωμέγα " Some("urn:xmpp:delay")/"a2"="stanza 😀 ping pingΩμέγα \n" Some("urn:xmpp:delay")/"a3"="����& pingé ������" Some("urn:xmpp:delay")/"a4"="  Ωμέγα" Some("urn:xmpp:delay")/"a5"="& ��� > 中 ��� " None/"id"="m124" None/"to"="user220@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ��� ������ ���� roster 😀 \n 😀presence ���������������中 ���' 😀 \n Ωμέγα naïve\n ������ stanza &������ ping presence��� roster < ����ok ������ ok �� ���\n stanzahello hello ��� ��� < helloping ping ��� ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����hello ����������� " Some("urn:xmpp:delay")/"a1"="presence \n���� stanza中" Some("urn:xmpp:delay")/"a2"="presence ��� presence" Some("urn:xmpp:delay")/"a3"="���� " Some("urn:xmpp:delay")/"a4"="ping " None/"id"="m125" None/"to"="user603@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ping < hello ���������� hello����������� ping ping 😀 stanza ����stanza \" ping stanza���� ���� ��� ok ����������naïve hello hello stanza ���� ������ ���naïveΩμέγα �� roster ��� Ωμέγα ������ ����é roster ���� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T11:00:00Z"
+text "���� ������ ���� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� roster 😀 ������ <������" Some("urn:xmpp:delay")/"a1"="������ ������ Ωμέγα ������ " Some("urn:xmpp:delay")/"a2"="stanza& ������   " None/"id"="m126" None/"to"="user524@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "& ��� & pinghello��hello ���� ��� ������� ���� ok ���� ������ 😀 �� stanza&hello ��������������� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="�������� 中 ��� ������ " Some("urn:xmpp:delay")/"a1"="roster ��� ����" Some("urn:xmpp:delay")/"a2"="roster ��� hello ��� 中 " None/"id"="m127" None/"to"="user234@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ < �� < hello ��� presence presence stanza ��� stanza���������� 中 & ��������� ��� stanza ������ stanza roster stanza ' 😀 é roster ping hello ���� ok���� Ωμέγα ��� hello ������ Ωμέγα ping Ωμέγα ��� ���� 中 ping���� ������ < ok���� ������ \nΩμέγα \t ������ é�� 中 ������ presence ���rosterok ��� ������ hello ��� naïve ��� hello ������ ����hello ��� ����中 ����� Ωμέγα ��� rosterhello ������ �������� ������ ��� ������� ���� \n �� stanza Ωμέγαroster ��� ��� presencepresence ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������naïve������ ��� " Some("urn:xmpp:delay")/"a1"="������hello ������ " Some("urn:xmpp:delay")/"a2"="< ��������������presence" None/"id"="m128" None/"to"="user193@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� Ωμέγα & < \" ���Ωμέγα��������� ping��� ���\n ������ ������ ��������������� Ωμέγα���� stanza ���� ���� ������ \n \n \n \n����������中 ������ ������ �� Ωμέγα ping���� ���� ��� ��� é ���� ��� ������ ������ ������\" ������������ ���� 中 ping naïve presence naïve< \n ������� Ωμέγα 中�������\n \n Ωμέγα \" ������ ���stanzapresence "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T16:00:00Z"
+text "��� 😀 ����"
+end Some("x") "delay" Some("urn:xmpp:delay")
+comment " ���� ��� "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ok ������roster   " None/"id"="m129" None/"to"="user965@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���& ���� stanza����' Ωμέγα < 😀���� ok 😀 presence roster ���� \n ��� hello 😀 ��� ok 😀Ωμέγα 中\n ���� \" stanza ����hello é stanza 中 roster 😀 & hello hello 中 & 😀& ������ ping & �� > hello���� ���� naïve Ωμέγα ���� ������ stanza 中 ������ & ���� ������ ������ presence ��� < hello ���� naïve ���� > ���������� ������������� ���� ��������� ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\n ������>��� roster " Some("urn:xmpp:delay")/"a1"="���������pingnaïve presence   " Some("urn:xmpp:delay")/"a2"="hello   " Some("urn:xmpp:delay")/"a3"="中 ���� <\" " None/"id"="m130" None/"to"="user929@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ������ Ωμέγα ������ stanza ��� roster& ok ���😀 &������Ωμέγα stanza��� ��\né Ωμέγα ������ stanza ping & >������ �� ��� naïve> naïve ��� 中 hello '���� hello stanza���� presence ���������� ���� \n ��� ����' ��� \n stanza ����presence���� ���������� >��� 中 ��� �� pingok😀 �� & \n ���� ��� \n ������Ωμέγα \" \n ���� 😀ping 😀 ������naïve roster 中�� ��& stanza�������Ωμέγα roster&roster ������ ����� \"���� \nroster ��� &�� Ωμέγα roster \n ������ ������ 中 "
+end None "body" Some("jabber:client")
+comment " ���� Ωμέγα "
+pi "proc ���� 130"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\n ���" Some("urn:xmpp:delay")/"a1"=" " Some("urn:xmpp:delay")/"a2"="������ > " Some("urn:xmpp:delay")/"a3"="��� <������" None/"id"="m131" None/"to"="user764@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��😀 \n �� stanza ������ hello ok��� ���� ���� presence naïve ������� ����presence������ ��� ������ ���� rosterrosternaïve ping��� ' stanza ���������� roster roster ���� \n ���� hello �� ��� ������������ roster ��� \tok presence roster ��� 中 ������ ������stanza ok presence roster ���&presence 😀 hellohello������� stanza \"���� naïvepresence ���� stanza ������ ok😀 presence > ������ ping Ωμέγα \t 😀\n&�� ���� ���中 naïve ���������� ��� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����ok \" " None/"id"="m132" None/"to"="user614@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ ����& ������ ok & ������� stanza ��� ��� naïve ���������� ��� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T20:00:00Z"
+text "ok\t presence "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��������������" None/"id"="m133" None/"to"="user258@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "hello ��� ��� ������ ping 😀 ��� ���\n presencestanza ������ �����������rosterping ������ hello ������okstanza ��� roster ' naïve presenceΩμέγα ping \t ���� ����������������中���� ������ping���Ωμέγα ������ ������ "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T10:00:00Z"
+text "roster���� ������ "
+end Some("x") "delay" Some("urn:xmpp:delay")
+pi "proc ���� 133"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="&   " Some("urn:xmpp:delay")/"a1"="������� " Some("urn:xmpp:delay")/"a2"="��� ok������naïve �� " Some("urn:xmpp:delay")/"a3"="������ &中������ " Some("urn:xmpp:delay")/"a4"="ok ������ ��� Ωμέγα���� " None/"id"="m134" None/"to"="user889@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping ��& Ωμέγα��� hello ���� ������ ��� roster ������ �������� 中 😀 ������ Ωμέγα ���< ��stanza ������ ���naïve😀 stanza������ ���������� ������ presence< pingstanzapresence stanzanaïve \n ���� ������� Ωμέγα ok ������ & stanza\n中 ���� roster 中 中 presence ������ roster ������ ��� hello��� ���� ���� Ωμέγα naïve ��� 😀 ping presence oknaïve��� ������ \n & stanza ok ��� ��� ��� >ping �� �� ' naïve ��� \n �������roster \n��� \n ���' ������ ����' "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="> " None/"id"="m135" None/"to"="user725@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presence\nnaïve\n���� ��� ping hello ������naïve ��������� ��stanza ��� ������ ������ \" ���ok������ roster ok stanza ��� ������ ��� stanza Ωμέγα �� ������ &roster���& 中 ����naïve ��� ���� ������ okΩμέγα中 �� ��������� naïve ������stanza Ωμέγαping naïve���roster 中 Ωμέγα "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="中������stanza ������� " Some("urn:xmpp:delay")/"a1"="������ ����é ok " Some("urn:xmpp:delay")/"a2"="��������� stanza������ " Some("urn:xmpp:delay")/"a3"="�����  " Some("urn:xmpp:delay")/"a4"="ping\t���������� ��" Some("urn:xmpp:delay")/"a5"="stanza stanza ' naïve " None/"id"="m136" None/"to"="user430@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ ��� \n ��������naïve> ping ��� \n�� roster���� hello ' > ��� Ωμέγα���� ���������� roster ��� naïve ��� ��� ���� ���hello Ωμέγα ok ������ Ωμέγα ��� ��� stanza�������� ok ��� �� & hello ���é ������� >ok ���Ωμέγα����������� �� ���� 😀 ��� stanza roster ��� ������ hello ������ok������roster naïve���� ���� & 😀 ���� ������ Ωμέγα����� ����\t stanza ���� roster ���� ��������� ������ 😀 roster \n ��������������hello \n hello ok ������ stanza😀��� 😀\n ���� \nping "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T10:00:00Z"
+text "Ωμέγαhello ���"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ ���� ����" Some("urn:xmpp:delay")/"a1"="&& ���� ping😀 " Some("urn:xmpp:delay")/"a2"="roster ������" Some("urn:xmpp:delay")/"a3"="���� ��� ������ ���� >中 " Some("urn:xmpp:delay")/"a4"="��� ���� ������   ��� ���� " Some("urn:xmpp:delay")/"a5"="roster ���� ��� roster ������ " None/"id"="m137" None/"to"="user969@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "& ������ stanza \n��� ��� ��� ��& �� ��� Ωμέγα& ���� stanza���� ���� ������������ ok �� \n& \n ping roster ���� ���ok������ ����& Ωμέγαping ���� ���� ���� 😀 ������ ���� naïve ��� ����presence Ωμέγα ������ &ping ���������������� ����roster Ωμέγα����naïve ����中\" Ωμέγαstanza ping���� ������\" Ωμέγα\n ������������ roster��� ���� 😀presence >��� ���� pinghello presence ��� ' ��� ���hello ������&���� stanza naïve presence"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T14:00:00Z"
+text "������ ������> "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ���� ping ���� " Some("urn:xmpp:delay")/"a1"="' ���� ���� presence> \t " Some("urn:xmpp:delay")/"a2"="���� " Some("urn:xmpp:delay")/"a3"="�����" None/"id"="m138" None/"to"="user33@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������presence hello ���� helloroster���� ���� & & stanza naïve 中 hello���� presence ���� ���� roster ���� \n ������ \t������ Ωμέγα \t presence >stanza ���� ������ ������ ping\n > hello hello 中���� stanza��� ��������� ������ & \n \n ���� ��� ���� presence �� ������ok ��������� ok 中 hello presencenaïve& é ��������� \n ��� ok😀 stanza ok 😀 "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T19:00:00Z"
+text "😀 ��� ���"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster �� ������ hello " None/"id"="m139" None/"to"="user556@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ��� ��� hello & ��� �������� naïve >\n 😀 hello ���� ��� stanza��� ������ ������😀😀 ��� stanza ���� 😀�� 中 ��� \n😀 Ωμέγα Ωμέγαroster naïve ��ping�� ����presence ���� stanza roster���naïve ���� stanza ������roster ���� 中 ok ������ &中������ stanza"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="naïve ����  ����� ������ " Some("urn:xmpp:delay")/"a1"="���� hello naïve " Some("urn:xmpp:delay")/"a2"="��� " None/"id"="m140" None/"to"="user104@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "中��� \n ��� 中ping ok�� ok������ ���� ping😀'ping 😀 �� ���� ��� ��� \" naïve stanza ��� ������������\n&中presence ����roster���Ωμέγαroster stanza & ���� ���� naïvehello ��� ��������roster ���� ���� �������� ������ping hello������ ��� ��� ' ������ ���� \"stanza �������� ���� ok ���� ���� Ωμέγα �� Ωμέγα ��� ������ ping stanza naïve������\n &hello����roster ping �� 中 中����� stanza stanza \nok ��������� roster presence ������ 中naïve & hello Ωμέγα😀presence naïve \n ���� hello "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T13:00:00Z"
+text "���éstanza "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="中��� " Some("urn:xmpp:delay")/"a1"="�� ping" None/"id"="m141" None/"to"="user645@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "\n roster����ping\n Ωμέγα中������ ������ hello ������ �����\n hello roster ��� �� ������& ���� ���� 中 naïve ���� roster \"��� énaïve naïve naïve hello <��������� ��� Ωμέγα roster������� presence ��� �� ���naïve���� naïve \n ������ presence ���� ���������� ping hello������ ����\" ok\"naïve ��� & ���� Ωμέγα\nstanza Ωμέγα hello ������� roster ���presence ���ok ok ok ������������ 中���� roster ping\n ��� naïve stanza presence ���� é ������ roster 中\n é ������ ��� ���� ������ roster& ��� ������ ������<stanza������������ ���� ok Ωμέγα < 😀 "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="stanza stanza ���� \n ������" Some("urn:xmpp:delay")/"a1"="  ���� ���� ����" Some("urn:xmpp:delay")/"a2"="Ωμέγα ���� \t ��� ��� ���� " Some("urn:xmpp:delay")/"a3"="���� roster " Some("urn:xmpp:delay")/"a4"="stanza ���Ωμέγα  stanza " Some("urn:xmpp:delay")/"a5"=" ������ ����� ok " None/"id"="m142" None/"to"="user722@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presencestanza hello& ���� ���� ok���������� ���� stanza roster Ωμέγαping ��� 😀roster roster���ok😀 ������� �� ���� presence& ���� 中ok ��� \n naïve 中ping ���hello�������roster naïve���� ���� ok �����😀 ping ��� ��� stanza �� ping & ������� ��� \n������Ωμέγα �� �� ������ 😀 ����& ��� < ping Ωμέγα ok éstanza ���� < hello ����okhello���� ��� naïve presence é ���� ping �� 😀 ������ 中 ���� Ωμέγα ��� presence ��� é ok ��� & ������ ���� helloping hello ������ naïve ���� ���� ������ ��� naïve stanza������ ���� hello😀���Ωμέγα "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello stanza naïve\t���ok " Some("urn:xmpp:delay")/"a1"="���naïve  " Some("urn:xmpp:delay")/"a2"="���� ���� roster" Some("urn:xmpp:delay")/"a3"="> ���� Ωμέγα hello " Some("urn:xmpp:delay")/"a4"="��� ���� ��� ���� hello 😀 " None/"id"="m143" None/"to"="user695@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ������ �� hello naïve ��� ������ hello ok 中 ���������������� ���� \nstanza ������ ���� ������ < ��������� hello����������roster \n ��� ping ������� presence roster ���é😀 presencehello ����naïve ����😀 ���� ��😀 Ωμέγα ping��� ���中 hello hello �� ����hello stanza ������ ��� ����hello & ������ ���\troster ������ '������������������ presenceping naïvehello ������ presence ��😀��'naïve \" ���� 😀 "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="hello ���� ���� stanza��� " Some("urn:xmpp:delay")/"a1"="���   ������" Some("urn:xmpp:delay")/"a2"="��� pingok " Some("urn:xmpp:delay")/"a3"="😀 ping ������ " None/"id"="m144" None/"to"="user361@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� \n ping ��� \"����😀 ���� stanza & ���� > ���� ��� ��� & naïveroster������ ����\n Ωμέγα ���� rosterpresence ������� ����roster ���� ' ���� ���� ������ Ωμέγα > ����� naïve naïve����������� presence' ������ \t&��� ������presence hello ��� roster presence naïve ���� ping��� presence "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T15:00:00Z"
+text "���� \"hello "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ping naïve " Some("urn:xmpp:delay")/"a1"="hello ����stanza " Some("urn:xmpp:delay")/"a2"="presencestanza������ ����>naïve" Some("urn:xmpp:delay")/"a3"="stanza �� presence" Some("urn:xmpp:delay")/"a4"="ping ���ok ���� hello ���� " None/"id"="m145" None/"to"="user825@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok ����presence ������ \tstanza < ����ping ��� stanza naïve Ωμέγα ���� presenceping ������ \n é presence ��� 中 naïve ������ 😀 ����中 ��� ���😀��� >Ωμέγα ��� ������ & stanza中 ����Ωμέγα "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ������   ������ ������" None/"id"="m146" None/"to"="user144@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "中 �� & ������ Ωμέγαstanzahello roster😀 ��� ����roster ���� roster \t���� naïve ��� ���ping 😀 ��� Ωμέγα é naïve ������ ������ �������� <ping ������ ��� 😀 ����Ωμέγα😀��� Ωμέγα 😀 ������&presence���� ����\" 中��� ������ presence roster ����roster��� ��� roster ���������� ok ����� ������stanza > & stanza hello& ���� presence���😀������ 😀 ��� ������ ��� ������������ ������ ���� �� naïve&������ 中 ���������� ping ��� 😀 ��� ���� naïve����😀 \" roster \n 😀 ��� Ωμέγα 😀 �� roster\n & ���������� ��� roster \n������ \"\n "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="naïve ������ naïve ���� " Some("urn:xmpp:delay")/"a1"="��� \t Ωμέγα ������ 中 roster " Some("urn:xmpp:delay")/"a2"="��� naïve " None/"id"="m147" None/"to"="user300@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���ok naïve 中 ������\n ok ������ping ���� ������ ������������ �� ��� ������ ��� ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� & ok " Some("urn:xmpp:delay")/"a1"="naïve  ��� " None/"id"="m148" None/"to"="user399@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ok������ ���� ��> naïve ���� ping ping������ ���hello ������ ���� 中 presence \" ������ �� \t������ ��� ok roster ������� ���������� �� ��� �� &roster ������naïve ���& é& ���� \t�������� ��� \n �� ���& 😀������ping ���� Ωμέγαroster \n& \t 😀 \n ������roster & & "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����" Some("urn:xmpp:delay")/"a1"="������  " None/"id"="m149" None/"to"="user862@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "oknaïve ��� ok ping\t ����& 😀 ���roster ���� ������� ��� \" ���Ωμέγα ���� ��� ������� ' ping������ ok ���� & Ωμέγαé ping 😀 �� Ωμέγα presence ����stanza ok< ���� & ���� roster ���� ��������� ����presence ������ ��� & < hello���� ���������� ������ \n ��� \n 中 ��������������� ��� Ωμέγα& ������ ping ��� ������stanza&é ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ping ��� " Some("urn:xmpp:delay")/"a1"="  " Some("urn:xmpp:delay")/"a2"="���� " Some("urn:xmpp:delay")/"a3"="hello ������stanza ��� ���� " Some("urn:xmpp:delay")/"a4"="������ & 😀������� " Some("urn:xmpp:delay")/"a5"="���� ok " None/"id"="m150" None/"to"="user105@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ é ping ���� hello���� é ���� ���� ������ping ���� naïve ������stanza ping ����������"
+end None "body" Some("jabber:client")
+pi "proc ���� 150"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ��� 中 ������中 " None/"id"="m151" None/"to"="user164@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "épresence ����ping ��� ���� ���Ωμέγα��� \t 'okpresence ������ hello ������ ������ �� >\"���� �� ���� Ωμέγα \" ���� ��� '\t <���� roster中���� ����roster ping< stanza ������� ��� \n�� > ��� naïve �� é ok ���� ok stanza ���\nstanza ��� ��� ������ ��� é 中 中presence & ���� ��� naïve😀 presence ���� 中 ��� ���� Ωμέγα ���� naïve ������ 😀 ���������� naïve ������hello �������� �� naïve hello �������� ��� ������ hello ������ ��� stanza ��� �������� ���"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T11:00:00Z"
+text "Ωμέγα roster& "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="> ���� stanza Ωμέγα ������ " Some("urn:xmpp:delay")/"a1"="���� ������ \" ping" Some("urn:xmpp:delay")/"a2"="��� ������ hello" Some("urn:xmpp:delay")/"a3"=" 中��� ������" None/"id"="m152" None/"to"="user584@����.org/����4" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���Ωμέγα ���� ���������� ������ hello ��� �� naïve ���� \t ��� ����stanza ��� naïve ����������\npresence naïve ��� ��������� &roster \n é ������中\n ��� hello\" naïve hello���� ������ ��� Ωμέγα stanzaroster������ ���中 ����😀 ������ 😀 hellookping����roster ������ > ������ \" \t 😀 ��\n \nhello������ ping ping �������� ����hello &\n���� & & �� \n roster������ 中 ���� hellopresence���� ok"
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 43"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="stanza ���" Some("urn:xmpp:delay")/"a1"="stanza ��� ����� ok  " Some("urn:xmpp:delay")/"a2"="roster ������" None/"id"="m153" None/"to"="user840@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ��� > ping ���� 中 Ωμέγα presence���������� ���stanza roster 中���� \"\nhello �������������\n ������ Ωμέγα hello�������� hello naïve\n\n �� Ωμέγα hello\t������ presence���� presence >�������� ������ 😀 \n ������ ��� ������ 😀 ��� ���� ��� roster ������ ���� ������ ���� ���ping stanzaΩμέγα ������� \n < ok&😀presence��� ping ���� Ωμέγα ���� \n ' stanza ���� presenceping \n presence ������ ���� ���� ��� ���� ��� presence stanza ��� presence & presence 😀 presence presence 😀 presence ���\n ��� >naïve roster naïve ������������ ��� > "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T22:00:00Z"
+text "& ���� \n"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="ping" Some("urn:xmpp:delay")/"a1"="������ ���� " Some("urn:xmpp:delay")/"a2"="��������� roster" Some("urn:xmpp:delay")/"a3"="���� " Some("urn:xmpp:delay")/"a4"="����>��� Ωμέγα���� naïve " None/"id"="m154" None/"to"="user854@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ����>stanza\nok ping ping ok������ ������� stanza ���roster \n \n stanza ok����ok> ���� \n ������ \t presence\" ��� hello ������ ��� naïve �� stanza< ��� presence �� \t &Ωμέγα ���� ���������� é '���� ���� okpresence ���� roster ���������� 😀��� \n\" ���� é ���� naïve ���� ������stanza😀roster ping roster ������ \tpresence������ &�� �������� �� ��� \n�� stanza hello ������ ���presence ��� hello ��& ok ���� \nroster ����stanza ���� �� ������������� \" é > ��� stanza ok Ωμέγαpresence "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="naïve���� ���中 > ���� " Some("urn:xmpp:delay")/"a1"="presence é ��� ���������� " Some("urn:xmpp:delay")/"a2"="���� ���� " Some("urn:xmpp:delay")/"a3"="&��� presence 中 😀 中 " Some("urn:xmpp:delay")/"a4"="&   ����stanza ���� " None/"id"="m155" None/"to"="user316@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping naïve ������ naïve ��� �� \"������� & ���� ��������� ��� ������ ' & ������ ���� ���� ��� hello ���� ��� roster ���� hello stanza é ��������� ok����rosterok ��� ' ��� hello "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��������������" None/"id"="m156" None/"to"="user833@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������������ ����Ωμέγα ������ & ������ ���� �� ok ping hello ���������������� > naïve �� ������presence ������ ok \tpresence ������ ������ roster������\t naïve Ωμέγα ���� ping Ωμέγα 中 & \t & ������ presence ���� roster���naïve😀 ������Ωμέγα�������naïve\nroster pingroster���� stanza��� &Ωμέγα & presence presence Ωμέγα Ωμέγα ��� ���� Ωμέγα ok ���� &��� ���� ���� ��� ������ ������\t ok������������ naïvehello roster & 中\t ping"
+end None "body" Some("jabber:client")
+pi "proc ���� 156"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������中ping ���� ������ roster " Some("urn:xmpp:delay")/"a1"="< ���� " Some("urn:xmpp:delay")/"a2"="������中 ������ �� stanza 😀" Some("urn:xmpp:delay")/"a3"="roster���� ���� ��� " Some("urn:xmpp:delay")/"a4"="���& ������ presence " None/"id"="m157" None/"to"="user660@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ��� ������ ������ ���������� Ωμέγα�� naïveping ����naïve������ & ok\n����presence ������ ����� ' ���naïve hello ������ ��� ��� ���stanza ���� ��� 😀 stanza Ωμέγα\t &������ ping \n ���� é���� ����😀�� ��� & ����> & presence ������Ωμέγα & ping���� ������ stanza ���������� roster ��������������roster & ��� presence \t 😀���roster���� ������ Ωμέγα ���� \" �� ���� ������ ping presence presence ���� ������ �� pingnaïve ���ok ���� ����naïve ���������� presence rosterΩμέγα ��� ���� �� \n ������ �� Ωμέγαokhello ��� ������ ������ roster ���������� stanza ���� ��� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ ��� " Some("urn:xmpp:delay")/"a1"="���� ok ������ Ωμέγα������� " Some("urn:xmpp:delay")/"a2"="ok   >" None/"id"="m158" None/"to"="user889@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ping ���������� stanza 中 ������ �������中 ���������😀 中 ��� ��� ok & presence ��� & ���� Ωμέγα�� ��� ��������� ������& ok ������presence ���� ���� ������ presencenaïve "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���\n ��� ���� " Some("urn:xmpp:delay")/"a1"="ping 😀 中 roster ����stanza" Some("urn:xmpp:delay")/"a2"="presence" Some("urn:xmpp:delay")/"a3"="& hello " None/"id"="m159" None/"to"="user285@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ ' ��� ������naïve \nroster naïve ����&😀 \t presence��� naïve ������ �� \n Ωμέγα \npresence hellonaïve ��� ������ 😀������ hello presence�� ���< ping ������ ����presence ����stanza \n\n ���������� \n ������������stanza roster������ naïveΩμέγα ������� \" ������ ok ������ ��� ���\n & 中\n< ��� presence ���� hello naïve���� stanza �� ������ ������� ���中\nΩμέγα ok \n��������� �������� ������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="'😀 > " Some("urn:xmpp:delay")/"a1"="������ ��� hello ����😀" Some("urn:xmpp:delay")/"a2"="��������� ������ ��� " Some("urn:xmpp:delay")/"a3"="���� naïve\t��� " Some("urn:xmpp:delay")/"a4"="������ stanza hello ���� éstanza" None/"id"="m160" None/"to"="user797@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀ping \" Ωμέγα é \n roster���naïve��� ��� ��' ������ ���� ���� presence ��� Ωμέγα ��� presence roster ��� ��� ������ ��� ������& ������ ��� & ������ ping rosterok Ωμέγα\"presence\n������roster < roster ��� Ωμέγα��� 中 < > ������� stanza \n ���� \"��😀 stanza���ping\n\n������Ωμέγα ���� ���� Ωμέγα ��� ���� stanza stanza presence hello ' presence😀��� ping \"���< presence hello ��� ������ ping ���� \n���� & stanza����&��� 😀 "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T10:00:00Z"
+text "�� ��� 😀 "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster hello Ωμέγα ������� ��� " Some("urn:xmpp:delay")/"a1"="ping& ok中" Some("urn:xmpp:delay")/"a2"="��   < " Some("urn:xmpp:delay")/"a3"="ok ���� \n presence������& " Some("urn:xmpp:delay")/"a4"="���� ������😀" Some("urn:xmpp:delay")/"a5"="  ���� " None/"id"="m161" None/"to"="user406@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ presenceping ������stanza ping����pingok���"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="& stanzanaïve���� ����� " Some("urn:xmpp:delay")/"a1"="��& pingroster" None/"id"="m162" None/"to"="user508@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "Ωμέγα ��� ��� naïve naïve Ωμέγα ping ����������& presence ping ΩμέγαΩμέγα \n naïve ��é ������ ������ Ωμέγα ������ \" naïve��� 中 ��� ��� hello �� ����Ωμέγα \n ������ hellohello <okpresence ���roster ���� roster ����� 😀 ok���������� hello ��� & ������ ��ok������ 😀 &�� & ����� 😀 ���������� ������hello ���� ���� ��� ���ok\" ����presence������ &Ωμέγα���\n hello�� \n ���ping ������roster ok é ������ ������ naïve & > \" ������ Ωμέγα roster & presence ��� ��� roster ��� \n��� & ���' & ���� ����> \n ��� "
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 45"
+pi "proc ���� 162"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="&���� " Some("urn:xmpp:delay")/"a1"="���� ������ ��� " Some("urn:xmpp:delay")/"a2"="presence ���� Ωμέγα \" " Some("urn:xmpp:delay")/"a3"="������ \" ok ���  ��� " None/"id"="m163" None/"to"="user933@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀 stanza presence ���� ��� ���������"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T17:00:00Z"
+text "������ ��� \n"
+end Some("x") "delay" Some("urn:xmpp:delay")
+cdata "���� <b>&amp; ��� 62"
+comment " ���� ��� "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster ������ ����" Some("urn:xmpp:delay")/"a1"="naïve ��� hellopresence &" None/"id"="m164" None/"to"="user485@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "énaïve naïve ping ����& ok é ����& roster 😀hello �� presence ������ & ���� ������roster stanza ������ ok naïve roster \n \n ���� ��� stanza naïve���😀 \n ������ ok��� naïve ������😀 ���� ��� ���ok中���� \" 中 stanza ���� Ωμέγα ��naïve naïve ��� ��� stanza ���������� & roster ������ ���� ������ ���� ��� ���� ������ ���� ���&��� ��� ��� ���� é roster \n ��� ping���� stanza ���� <ping ping stanza \n������ ������"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T20:00:00Z"
+text "& ���� ' "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ ���� presence ping'��� " Some("urn:xmpp:delay")/"a1"="presence������ping ok ���� ��� " Some("urn:xmpp:delay")/"a2"="ping ��� 中������ hello ���� " Some("urn:xmpp:delay")/"a3"="������ ping Ωμέγα " Some("urn:xmpp:delay")/"a4"="������ é " Some("urn:xmpp:delay")/"a5"="okpresence Ωμέγα ���� ���� hello " None/"id"="m165" None/"to"="user825@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� Ωμέγα' �� \n ������ ���� ping ���� ��������� ping ������ \n 😀���� ���� > ping \n ������� ���� ��� hello naïve 中������� ��� ������ ��� ������ presence ��� stanza���� ���� \n ���� roster ����Ωμέγα Ωμέγα naïve ������ ��������naïveping ���� Ωμέγα \" 中中naïve😀 ok😀naïveping stanzapresence ���& �� ���� ���� < ���������� 中 ����presence ��������� ������ 😀 ������ ' ���� ' ��� ��� ����� hello���é ������ ������&ping ok ������> ���� ��� ���ping \t \" ok hello ���� ���stanza ping ������� ������ ��� ���naïve roster roster�� naïve "
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 34"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence ping ������ ���� \" naïve " None/"id"="m166" None/"to"="user246@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ �������������� �� ���😀 \n �� Ωμέγα 😀 ���� \n ping ���������� ��� é \n ��rosterok ����> ��� 😀 \t ���� ��� ������������ �������� & hello���� 😀Ωμέγαé��� ok�������ping ok ��� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="😀�� roster ��ok " Some("urn:xmpp:delay")/"a1"="stanza ���� " Some("urn:xmpp:delay")/"a2"="���� " Some("urn:xmpp:delay")/"a3"="stanza Ωμέγα " Some("urn:xmpp:delay")/"a4"="énaïvenaïve hello������ é" Some("urn:xmpp:delay")/"a5"="������� ��� " None/"id"="m167" None/"to"="user967@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "okrosterpresence�� ��� presence���� \" naïve \n��� 中������ ������ �������roster 😀ok roster ���� ��� presence������������ Ωμέγα������ ���� �� ��� presence roster ���� \" ' ��� ������中ping ��� 中 ���� okΩμέγα ���������< & presence 😀 ping 😀 ���� �� ��� Ωμέγα roster roster roster ���� ��� 中ok \n stanza��������� ������ ping ������ ok < naïve 😀 stanza "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������ " Some("urn:xmpp:delay")/"a1"="&���� ������ presence " Some("urn:xmpp:delay")/"a2"="���ping���hellohello ok " Some("urn:xmpp:delay")/"a3"="��� ������ " Some("urn:xmpp:delay")/"a4"="��� " None/"id"="m168" None/"to"="user725@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������presence �� ������ Ωμέγα ping ���� hello hello ��������� stanza presence ��� ���� presence ping stanza naïvehello ��� ������ stanza��� ��� & ������ 😀 ��� ������ ���� \" ������ �� > stanza ping ��� ����naïve �� ������\" presence&���� stanzaping😀 ������ �������������������� ok & roster \n �� ������>������ stanza \n ������ ok ����ok ������ \n stanza Ωμέγαok "
+end None "body" Some("jabber:client")
+cdata "���� <b>&amp; ��� 61"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� " Some("urn:xmpp:delay")/"a1"="    ��� " None/"id"="m169" None/"to"="user871@����.org/����2" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���hello ������\nhello ���� �� \nnaïve中 é presence ping �������� ok presence ping Ωμέγα ��� ���� ��� pingnaïve ������ & \t Ωμέγα ������😀������ stanza���Ωμέγαhello ������ \"' < ��� ���� ���� Ωμέγα���� 😀 presence����é\n presence roster ����Ωμέγα ��� presence stanza"
+end None "body" Some("jabber:client")
+comment " ���� Ωμέγα "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="  ���� ok ������ 中" Some("urn:xmpp:delay")/"a1"="中 ������ ping 中 �� " None/"id"="m170" None/"to"="user683@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀���� pingpresence \n 😀����ping "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="naïvenaïve roster " Some("urn:xmpp:delay")/"a1"="Ωμέγαhello roster" Some("urn:xmpp:delay")/"a2"="���� ����������roster" Some("urn:xmpp:delay")/"a3"="������ ���" Some("urn:xmpp:delay")/"a4"="hello ��� \n�� 中" None/"id"="m171" None/"to"="user871@����.org/����9" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������&<���� \" & presence ��� ������ okpresence������� hello �� ��� ���� ok 😀& �������\n �� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���" Some("urn:xmpp:delay")/"a1"="中" None/"id"="m172" None/"to"="user432@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ \n &hellohello ������中 Ωμέγαstanza ������� ������ �� ���� �� ������stanza presence ok Ωμέγα ������ ok������ ping ���Ωμέγα ��������� Ωμέγα ������ ���������� ��� stanza Ωμέγα \n"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T16:00:00Z"
+text "Ωμέγα ' \n "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="������naïve ok & " None/"id"="m173" None/"to"="user806@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������ �� \t 😀 roster ��� ���� ���� stanza roster>中���������> 中 \né ��� �� ������ roster Ωμέγα & hello����stanza😀 ping������ ������������������ ��� ping ���� é& ��� ������ ok stanza ����hello �������\n���� \t \n ���� ping����presence hello naïve ���������� ���� ������ presence ping Ωμέγα hello"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T21:00:00Z"
+text "���� ok��� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\n ���� naïve " Some("urn:xmpp:delay")/"a1"="��� ok " None/"id"="m174" None/"to"="user802@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� \n ok éok ������� '��� ���������� ��� ��� ���� hello��� ok ��� é���� ��� \n \n okping ���� ���"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="����hello ' ������ ok presence " Some("urn:xmpp:delay")/"a1"="hello ping���� " Some("urn:xmpp:delay")/"a2"="������ ' \" hello������" Some("urn:xmpp:delay")/"a3"="presence 😀 " Some("urn:xmpp:delay")/"a4"="hello presence ������ ping stanza " None/"id"="m175" None/"to"="user933@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� ���� ����Ωμέγα stanza \" 中���roster 😀 ���� ������naïve���� ������ ������ ���� hello < ������� ���naïve ������������ ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� Ωμέγα ���  ��� " Some("urn:xmpp:delay")/"a1"="' ��� " Some("urn:xmpp:delay")/"a2"="< �� ������\n > " Some("urn:xmpp:delay")/"a3"="���� ������ Ωμέγα������������中 " Some("urn:xmpp:delay")/"a4"="roster����&  ���" Some("urn:xmpp:delay")/"a5"="presence ���� " None/"id"="m176" None/"to"="user610@����.org/����1" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "& ���pingé��� 中 naïve ��������中 ���� é \n ����中 é ������ 中中 ���é ������ hello < ���� ok���� presence ������ ������ ��� naïve presence ��� ping��� ��� ��� hello \n Ωμέγα �� 😀 ������ \" presence&���� Ωμέγα ��������� hellohello naïve presence ������ ping stanza ��� ������ ����stanza���� �� \n presencenaïve presence ���� ���roster presence \t ���roster< rosterhello \n中 roster ������ hello���������������� ok ������� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T20:00:00Z"
+text "��� �����"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="roster ping Ωμέγα stanza " Some("urn:xmpp:delay")/"a1"="��� roster ok 😀" Some("urn:xmpp:delay")/"a2"="���� ���� ��� \"\" �� " Some("urn:xmpp:delay")/"a3"="���� hello ok " None/"id"="m177" None/"to"="user699@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "stanza\n\" ������ roster ok ���� & ������ Ωμέγα ok ������� ������ok ������� \t ���� hello ���� \t ������ >����中stanza Ωμέγα &���� naïve ������ 😀 ���� ���� ��� �� ������ presence\n ���� ��� \" naïve ��� \n stanza hello stanza ���� ���� rosterhello ��� ������ & naïve ����\t ������ stanza stanza ��� Ωμέγα \t"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="\n presence" None/"id"="m178" None/"to"="user496@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "& ���� ping ����stanza��� ������ �� presence stanza 😀 ��������� hello stanza ping ������������ �� ���� hello&ping ���� ping stanzanaïveroster ����😀 hellook \" ������ stanza & ��� &😀 hello ������ping & \n��� ���� stanza ���� ��� 😀 roster Ωμέγα ���\"������ Ωμέγαping ����naïve��� ����\t���������é & \n ' ok & ���� ��� okΩμέγα ������ ��� roster& "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���   \n " None/"id"="m179" None/"to"="user602@����.org/����7" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "& roster \nΩμέγα\n��� ��� ping ���� ��� ��� ������ hello ��� < ���� �������� stanza > \npresence\tnaïve stanza"
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���& ��� \n " None/"id"="m180" None/"to"="user304@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "😀presence \"presence������ Ωμέγα ������ <stanza\n naïve����😀 rosterok presence ��� naïve < ping é roster \t ���� ��� ��� ���� ������ ��� presence "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T21:00:00Z"
+text "���\n naïve "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ���� é " Some("urn:xmpp:delay")/"a1"="��� " Some("urn:xmpp:delay")/"a2"="naïve ��� ���� presence " Some("urn:xmpp:delay")/"a3"="���� ���� stanza " Some("urn:xmpp:delay")/"a4"="���roster ������" Some("urn:xmpp:delay")/"a5"="&😀 ��� " None/"id"="m181" None/"to"="user671@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "presence��� 😀 ��� ������ �� presence ��� ������' ��� roster naïve ������ roster > ������ ���� ��� ���' ping \nok ping���� \" ���������� ��������� ping naïve��� ��� roster & < & �� ���������� 中 ���������� ���presencehello hello ������ �� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T22:00:00Z"
+text "���� ���� ���"
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="Ωμέγα\t ����stanza �� hello" None/"id"="m182" None/"to"="user377@����.org/����6" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "&< presence������ roster& ����& ��������� �������� ������ �� ������ &���� ���� ���� ��� ������ping ���� ���&ok �� ���� ��� presence��� ���� �� 😀 & ������ naïveΩμέγα & ��� hello & �� \n中 �������� Ωμέγα & presencehello ����stanza ���� presence��� ��� é�������� presence naïve presence Ωμέγαhello ���� stanza\n������ Ωμέγα ����& ���������� �� Ωμέγα stanza ���� ��� Ωμέγα ������� stanza <"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T19:00:00Z"
+text "\n ping��� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+comment " ���� ������ "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="naïve " None/"id"="m183" None/"to"="user294@����.org/����3" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� \n \t \n ����😀 ��� & Ωμέγα ������ 中���< 中 ���� ��� naïve ���� 😀 ��� \n ok ���� ��中 \n & ����😀 ping ���� ���� \n ��������� Ωμέγα 😀��'> ���� ���� \" stanza������������naïve > stanza rosterok ��� >���� presencepresence naïve����中 ������ ping ���� ������ ������������ Ωμέγα���stanza \n�� ������\n ��� ���� presence ��� "
+end None "body" Some("jabber:client")
+comment " ���� ��� "
+pi "proc ���� 183"
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� ��� roster ��� roster naïve" Some("urn:xmpp:delay")/"a1"="ok " Some("urn:xmpp:delay")/"a2"="ok ������������ ������ roster" None/"id"="m184" None/"to"="user836@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "������roster ��� ��� ������������ ��� ��� naïve ��� presence ping \n roster ��� & ������roster> ����hello ���� &stanza ����� ������\n ������ 中Ωμέγα stanza��� hello ok é 😀 ��������� ���� Ωμέγα ��� ���� roster ��� hello < ���� naïve ���������� presence\n ��� ��� naïveé ���� ��� ��� ��� 中😀 pinghello �� ������� ���� "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="presence ���� > " Some("urn:xmpp:delay")/"a1"="���� ��� " Some("urn:xmpp:delay")/"a2"="roster ������Ωμέγα ��� " Some("urn:xmpp:delay")/"a3"="stanza中   " None/"id"="m185" None/"to"="user609@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "���� ���� ������ ������� ���� \nroster��� presence\n������ ��� 中 ���� ���� hello ������ ping ���� ��� ��� ����������� ����� Ωμέγα ����������hello��� presence stanza ���� ��� Ωμέγα < ping' naïve & roster���\n \n ��� \n������ ��� Ωμέγαpresence hello < & naïve naïve ������ ��������stanza ��� helloΩμέγα ���������� ���� Ωμέγαroster ��� naïve ������😀������ & ���� Ωμέγα ������ presence������ "
+end None "body" Some("jabber:client")
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="���� ������ ������ ������ " Some("urn:xmpp:delay")/"a1"="\"\t" Some("urn:xmpp:delay")/"a2"="��� ����stanza 中" Some("urn:xmpp:delay")/"a3"="��� \t 中 �� " None/"id"="m186" None/"to"="user335@����.org/����5" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "ok\n ������énaïve& \t ���ping��� stanza ���� ping ���� "
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T15:00:00Z"
+text "������� ������ "
+end Some("x") "delay" Some("urn:xmpp:delay")
+comment " ���� naïve "
+end None "message" Some("jabber:client")
+text "\n"
+start None "message" Some("jabber:client") Some("urn:xmpp:delay")/"a0"="��� Ωμέγα &������ ping " Some("urn:xmpp:delay")/"a1"="中" Some("urn:xmpp:delay")/"a2"="��� ������ �������� ��� \"" Some("urn:xmpp:delay")/"a3"="naïve ok " None/"id"="m187" None/"to"="user312@����.org/����8" None/"type"="chat"
+start None "body" Some("jabber:client")
+text "��� presence������ ������ ��� ping ������ ���� ������ naïve 中 roster ���\" ��� presence ping> Ωμέγα������ Ωμέγα ��� ��� \n��������� ���naïve< ���� naïve������ < roster ������ �� ������stanzahello��� ���������� ��� ������ ping ������stanza ������ naïve& ���� ��������� ���� ok ������ ���� ���� ���� roster ������ ��� ok������stanza ��� presence �� \n\n presence ���� ������"
+end None "body" Some("jabber:client")
+start Some("x") "delay" Some("urn:xmpp:delay") None/"stamp"="2026-12-08T10:00:00Z"
+text "ok stanza �� "
+end Some("x") "delay" Some("urn:xmpp:delay")
+end None "message" Some("jabber:client")
+text "\n"
+end Some("stream") "stream" Some("http://etherx.jabber.org/streams")

@@ -1,0 +1,61 @@
+pi "xml version=\"1.0\" encoding=\"UTF-8\""
+text "\n"
+start None "feed" Some("http://www.w3.org/2005/Atom") Some("http://www.w3.org/XML/1998/namespace")/"lang"="en-US" Some("http://www.w3.org/2000/xmlns/")/"media"="http://search.yahoo.com/mrss/" None/"xmlns"="http://www.w3.org/2005/Atom"
+text "\n"
+start None "id" Some("http://www.w3.org/2005/Atom")
+text "tag:github.com,2008:/Florob/RustyXML/commits/master"
+end None "id" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "link" Some("http://www.w3.org/2005/Atom") None/"href"="https://github.com/Florob/RustyXML/commits/master" None/"rel"="alternate" None/"type"="text/html"
+end None "link" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "link" Some("http://www.w3.org/2005/Atom") None/"href"="https://github.com/Florob/RustyXML/commits/master.atom" None/"rel"="self" None/"type"="application/atom+xml"
+end None "link" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "title" Some("http://www.w3.org/2005/Atom")
+text "Recent Commits to RustyXML:master"
+end None "title" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "updated" Some("http://www.w3.org/2005/Atom")
+text "2013-11-27T17:40:47-08:00"
+end None "updated" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "entry" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "id" Some("http://www.w3.org/2005/Atom")
+text "tag:github.com,2008:Grit::Commit/8bbbb971aa68edea420dd884813b41b614b846b7"
+end None "id" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "link" Some("http://www.w3.org/2005/Atom") None/"href"="https://github.com/Florob/RustyXML/commit/8bbbb971aa68edea420dd884813b41b614b846b7" None/"rel"="alternate" None/"type"="text/html"
+end None "link" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "title" Some("http://www.w3.org/2005/Atom")
+text "\nAdapt to Rust changes\n"
+end None "title" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "updated" Some("http://www.w3.org/2005/Atom")
+text "2013-11-27T17:40:47-08:00"
+end None "updated" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start Some("media") "thumbnail" Some("http://search.yahoo.com/mrss/") None/"height"="30" None/"url"="https://1.gravatar.com/avatar/a7cfde681ee37a614fb83b44c3dbc137?d=https%3A%2F%2Fidenticons.github.com%2Fee981369817e3688a41520b7e7fee996.png&r=x&s=30" None/"width"="30"
+end Some("media") "thumbnail" Some("http://search.yahoo.com/mrss/")
+text "\n"
+start None "author" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "name" Some("http://www.w3.org/2005/Atom")
+text "Florob"
+end None "name" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "uri" Some("http://www.w3.org/2005/Atom")
+text "https://github.com/Florob"
+end None "uri" Some("http://www.w3.org/2005/Atom")
+text "\n"
+end None "author" Some("http://www.w3.org/2005/Atom")
+text "\n"
+start None "content" Some("http://www.w3.org/2005/Atom") None/"type"="html"
+text "\n<pre style='white-space:pre-wrap;width:81ex'>Adapt to Rust changes</pre>\n"
+end None "content" Some("http://www.w3.org/2005/Atom")
+text "\n"
+end None "entry" Some("http://www.w3.org/2005/Atom")
+text "\n"
+end None "feed" Some("http://www.w3.org/2005/Atom")

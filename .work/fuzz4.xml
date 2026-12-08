@@ -1,0 +1,724 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mr�s/" xml:lang="en-US">
+<id>tag:github.com,�008:/Florob/RustyXML/commits/master</id>
+<link typ�="text/html" rel="alternate" href=�https://github.com/Florob/RustyXML/c�mmits/m�ster�/>
+<link type="application/atom+xml" rel="self" href="https://github.com/Florob/RustyXML/commits/master.atom"/>
+<title>Recent Commits to RustyXML:master</t�tle>
+<updated>2013-11-27T�7:40:47-08:00</updated>
+<entry>
+<id>tag:github.com,2008:G�it::Commit/8bbbb971aa68edea420dd884813b41b614b846b7</id>�<link type="text/html" re�="alternate" href="https://github.com/Florob/RustyXML/commit/8bbbb971aa68edea420dd884813b41b614b846b7"/>
+<title>
+Adapt to Rust changes
+</title>
+<updated>2013-11-27T17:40:47-08:00</updated>
+<media:thumbnail �eight="30" width="30" url="https://1.gravatar.com/avatar/a7cfde681ee37a614fb83b44c3dbc137?d=https%3�%2F%2Fidenticons.github.com%2Fe�981369817e3688a41520b7e7fee996�png&a�p;r=x&a�p;s=30"/>
+<author>
+<name>Florob</name>
+<uri>https://github.com/Florob</uri>
+</author>
+<content type="h�ml">
+&lt;pre style='white-spac�:pre-wrap;width:81ex'>Adapt�to Rust chan�es&lt;/pre>
+</content>
+</entry>
+</feed>
+<?xml version="1.0" encoding="utf-8"?>
+<stream:stream xmlns:strea�="http://etherx.jabber.org/stream" xmlns="jabber:client" version="1.0" to="example.com">
+	<message to="juliet@capulet.lit">
+		<request xmlns='urn:xmpp:receipts'/>
+		<body>Hello</body>
+	</message>
+
+	<iq to="bar@example.net">
+		<ping xmlns�"urn:xmpp�ping" />
+	</�q>
+
+	<stream:error>
+		<conflict xmln�='urn:ietf:params:xml:ns:xmpp-streams'/>
+		<text xml:lang='en' xmlns�'urn:ietf:params�xml:ns:xmpp-streams'>
+			Another entity with the same resource appeared
+		</text>
+	</stream:error>
+</stream:stream>
+<?xml version='1.0' encoding='UTF-�'?>
+<stream:stream xmlns='jabber:client' xmlns:stream�'http://etherx.jabber.org/streams' xmlns:x='urn:xmpp:delay' to='例子.org' version='1.0'>
+<message to="user464@例子.org/资源�" id="m0" type='chat' x:a0="日本語 ok presence &#128512;" x:a1="テストテスト ping &quot; 😀 ping " x:a2="roster 数据🚀 " x:a3="hello Ωμ��γα "><body>hello stanza Ωμέγα 延迟ro�ter &#x26;&quot;&#x1F600;&#128512; 会话 Ωμέγα 
+ 日本語 </body></message>
+<message to="use�658@例子.org/资源2" id="m1" type='chat' x:a0="  ����"><body>&#x4E2D; &#38; 日本��� Ωμέγα &quot;延迟 数据 ok presence 🚀 🚀 ok &#10;&#x1F600; </body></message>�<message to="user209@例子.org/资源1" �d="m2" type�'chat' x:a0="服务器 &#38; roster "><body>ping &amp;naïvehello�&lt;roster stanza会话naïve rosterhello���スト hello &#20013; 𝄞��本語 数据 hello &amp; okok &apos; ping € Ωμέγα 
+ 延迟��本語
+ stanza🚀&#x1F600; 
+ ok テスڃ� &amp; 🚀 日本語 &#x1F600; 🚀 �a�p;&lt; naïve延迟hellostanza naïve ping Ωμέγα服务器 Ωμέγα hello ping€ presencepresence roster😀 hello &#x1F�00; 🚀 &#x9;stanza 会话 pingok 服务器 数据 数据 テスト 数据 延迟 &amp; &amp; 日本語 &gt; 𝄞Ωμέγα 会话 ok &#x26; 会话stanza 🐉 テスト 日本語 🚀𝄞 ping </body></message>
+<message to="user222@例子.org/资源9" id="m3" type='chat' x:a0="服务器naïve😀   " x:a1="&lt; &#xE9;" x:a2="会��� hello naïvepresence😀 " x:a3="roster &#x9; 日本語   &gt;presence "�x:a4="€ &#x26; "><body>
+ stanza
+ Ωμέγαpresence &lt;Ωμέγα 
+ ���� &#10;Ωμέγα 数��� 消息 rosterpresence テスト 🐉 日本語 &#128512;presence�ello &quot; sta�zahello 😀 ping €&#x4E2D; Ωμέγڱ&#x1F600;数据 &#x1F600; テスト ok 🐉 hello stanza Ωμέγα Ωμέγα 😀 𝄞服务器 &#x9;服务器 &#x4E2D; &#xE9; presence &#x26; 日本語 ping&apos;presence ping 🚀 日本語 服务器 延迟&amp; hello &#128512; </body></message>
+<m�ssage to="user383@例子.org/资源8� id="m4" type='chat' x:a0="  rosterテスト" x:a1="🚀 &gt; " x:a2="数据消息 presence 数据 o�" x:a3="hello   &apos; 😀 "><body>😀 &#10; 🚀 🐉 ping naïve 日本讞 
+ 数据 消息 🐉stanza �ello roster 数据 &#10; hello &#10;服务器 😀😀会话 ros�er𝄞naïverost�rhello presence 会话 &#20013; &quot; 🚀&apos;会话&amp;&#x1F600;&lt; 日本語 テスト 🚀 🐉 数据 Ωμέγα数��&#xE9; &gt;pingstanza hello€</body><�message>
+<message to="user330@例子.org/资源3" id="m5" type='chat' x:a0="&#10;数据 消息 会话&apos; " x:a1="&#x1F600; &#10; 🐉   € " x:a2="ok 🐉 数据 roster presen�e "><body��resence &#x26;🐉 hello延迟&#20013; 🐉数据 延迟 &apos;😀 presenc� &#�0013; &quot; 日本語&amp; &#x26;𝄞&�uot;Ωμέγα テスト 😀テスト 延迟 presence 
+ presence &#x9; 服务器 会话 
+延迟 &#20013; &�uot;�😀 naï�e ��&#x4E2D; 数据&#10;テスト hello 服务器消息 roster 会话 Ωμέγα hello stanza 日本語 会话 😀 会话 prese�ce テスト𝄞€𝄞&lt;�ing hello &#10; Ωμέγα 🐉服务器 pingok 圍务器 服务器naïve消息 日本語 &#12�512;&#128512; �퐉 �� €naïve 🐉 🐉 &#x9;����՟ stanza naßve&#�0013;延迟 stanza 😀𝄞&#10;𝄞�🐉 🚀 🐉ping服务器消息 roster &#1285�2; hell� </body><x:d�lay stamp='2026-12-08T14:00:00Z'>日本語 延迟 数据 </x:delay></message>
+<message to="use�637@例子.org/资源8" id="m6" type='cha�' x:a0="&#x1F600; &#x9� okping" x:a1="pingテスト&#x4E2D; 数据服务噥 日本語 " x:a2="&#x4E2D;&#x1F600;  " x:a3="𝄞 " x:a4="hello 日本語 服务器 &#x26; テスト日本語 "><body>消息 テスト&#x26; stanza テスト&#x1F600; hello 会话 ok &amp; テスト 数据roster😀延迟 stanza��本語&#xE9; Ωμέγή &#x26; 
+ &quot; 🐉 消息
+ &#10; テスト 
+ 延迟 会话会话p�esence Ωμέγα Ωμέγα ping テスト &gt; &quot; 数据 数据 Ωμέγα 
+ Ωμέγα naïve naïve &#xE9;�日本語 🐉 &#xE9; presence服务器𝄞 ok </body></messag�>
+<message to="user413@例子.org/资源4" id="m7" type='chat' x:a0="戍务器 ��" x:a1="数据 Ωμέγα Ωμέγα 日本語 " x:a2="🚀 &#38;🚀o� naïve 延迟" x:a3="&#128512; 🚀 € stanza🚀 hello "><body>服务器 &#128512;&#128512; 数据 😀 &amp; Ωμέγα 消息 ok𝄞 数据 naïve &#128512;roster🐉 ok 𝄞&apos; Ωμέγα naïve😀
+ &#x26; &#10;会�� 🐉 
+ 会话 🚀 会话 presence
+ presence 数据</body><x:delay stamp='2026-12-08T11:00:00Z'>🐉 𝄞Ωμέ��α </x:de�ay></message>
+<message �o="user453@例子.org/资源3" �d="m8" type='chat' x:a0="�݀会话 &#x4E2D; Ωμέγα ok�"><body>&lt; rost�r 会话
+𝄞 数据 テスト 
+ € stanza &gt; 🚀 🐉 延迟 pin� ok presence𝄞 hello &#38; 🚀€ 😀 延迟
+延迟 &gt; 
+ stanza 数据hello日本語 𝄞 ok 消息&#x26;消息hello Ωμέγα&#x4E2D; 𝄞 presence € Ωμέγα 数据 stanza 🐉 😀 🚀ok会话pr�sence 会话ping 消息🚀 墶迟 延迟 服务器 ok&#x1F600;数据&gt;&#38; 服务器&gt; &#20013; roster 数据 延迟 Ωμέγα 😀テスト 
+&#x4E2D; &lt; </body><?proc 指令 8?></message>
+<message to="user71@例子.org/资源4" id="m9" type='chat' x:a0="🐉  naïve€ &lt; 服务器 " �:a1="🐉" x:a2="€ " x:a3="𝄞 roster 日本語 🐉 " x:a4="服务器 " x:a5="&#xE9; 😀 日本語 "><body>roster&amp;naïvehello &lt; 😀 stanzaΩμέγα 数据roster延迟 ok &#x26; he�lo テストok&#x1F600; naïvehello 数据 &#x9; 日本語 会话 🐼 服务器 延迟 &lt� presence会���𝄞 presence &gt;&#10;&#128512; ok stanza 延迟 &#x26; 数据ping&#20013; 🚀 &#x9; 𝄞 &�pos�&#128512; 服务器 stanza 服务器 hello presence 服务器 naïve�&�t; naïve &ap�s; 𝄞 roster roster 🚀 会话stanza</body><!-- 注释 会话 --></message>
+<message to="user655@例子.org/资源1" id="m10" type='chat' x:a0="日本語 ok roster &#20013;€ € " x:a1="presence数据Ωμέγα 数据 presence presence " x:a2="stanza延迟 ok " x:a3="ok 消息hello &#38; " x:a4="€ naýve&#10;ok 𝄞 "><body>Ωμέγα 
+&gt;€ &gt;&apos; &#�0; &#x1F600;�&#x9; 服务器
+ テスト &quot; naïve 🐉 🚀 消息 🐕 🚀 🐉会话&#xE9; &lt; 数据日本語stanza 数据 naïve 
+ naïve&#128512; roster �#x4E2D;
+ 会话 roster 会话ping 消息 うスト 
+ok hell� 数据 🚀 会话会话hello 日本語 消息 stanza 🐉&amp; 
+ roster &#x9; 服务器 naïve 服务器 pingnaï�e 𝄞 &apos; 😀 テスト 🚀 &�pos; 😀
+ roster 服务器 &#128512;naïve�&#x�9; &#x9; 延�� 日本語&#xE9;&amp; &gt; 
+😀 会话stanza &#20013; € 🚀 消息presence 
+ 数据ping &#20013; &apos;ping 日本語 テスト ok 
+hell� 数槮 &gt;�hello ok &amp; &apos;テスト </body></message>
+<message to="user148@例子.org/资源7" id="m11" type='chat' x:a0="🚀 服务器 消息 🐉😀 " x:a1="😀 &#20013; presence ping ok " x:a2="日本語 &#�1F600; &gt;€ " x:a3="服务器 stanza ping "><body>ok ping 延迟 🐉服务器🐉&#xE9; stanza&#128512; テスト roster&apos;🐉 🚀</body><?p�oc 指令 11?></message>
+<message to="user889@例子.org/资源7" id="m12" type='chat' x:�0="ok " x:a1="naïve okテストping " x:a2="消息 presence hello テスト " x:a3="😀  &lt;ok"><body>
+ 😀 naïve 数据 服务器roster 𝄞ping数据 &lt; stanza 
+日本語stanza𝄞延迟stanza &#x1F600; 会话服务器 テスト &#x4E2D; &#x1F600; өμέγα延迟okpresence &#xE9;𝄞延迟 🚀 ���� 延迟 🐉 &#10; € pingΩμέγα&quot; テスト 𝄞 </body><x:delay stamp='2026-12-08T19:00:00Z'>数据 日本語&#x26; </x:delay><!-- 注释 Ωμέγα --></message>
+<message to="user408@例子.org/资源5" id="m13" type='chat' x:a0="stanza &quot;日本語😀🚀 𝄞 " x:a1="&#x9; "><body>😀 消息ok�𝄞 &amp; € naïve &amp; naïve🚀 ping Ωμέγα テスト &lt;hellook 🐉
+😀ok&#x9;ping服务器 😀消息消息 naïve 服务器 &#x1F600;&#10;数据&#38; ok rosterテスト 会话 €hello 服务器hello </body><?proc 指令 13?></mes�age>
+<message to="user867@例子.org/资源2" id="m14" type='chat' x:a0="🐉 ��ストping naïve ping 服务器 " x:a1="s�anza &#x1F600;  " x:a2="naïveΩμέγα 日本語延迟 😀 " x:a3="stanzaroster &#xE�; prese�ce 𝄞 "><body>roster ok 数据テスト 延迟 🐉 数据 消息 服务器&amp;延迟 ok 🚀😀 stanza🚀 �� 服务器 延迟 &gt; presenceΩμέγαhello Ωμέγα presence naïve 日本語 延迟 日本語 ok&#xE9;&#x26; テスト &#38;&#xE9; テ���ト &#20013; &amp; stanz� 消擯 &quot; roster Ωμέγα ping &apos; �̶迟𝄞Ωμέγα 会话 naïve&#20013; 🐉 presence 消息 😀&lt;naïve 日本語🚀🚀&#x26; &#x9;&#20013; 
+🚀 h�llo テスト 延迟 hello 😀 ping &#10;消息𝄞 服务器 € 延��� stanza 数据</body><?proc 指令 14?></message>
+<message to="user101@例子.org/资源1" id="m15" type='chat' x:a0="🚀 na��ve&#20013; hello " x:a1="&#38; "><body>naïve日本語 &#128512;🐉 hello ok ping naïve 🐉 𝄞oknaïve &#10� &#20013;日本語 会话 naïve hello &gt; &#10;</body></message>
+<message�to="user53@例子.org/资源5" id="m16" type='chat' x:a0="𝄞&amp;Ωμέγα"><body>&#x1F600; 延迟𝄞テスト &#x26;stanza数据 🐉 😀��𝄞服务器 &lt; �� naïve &quot;伛话 p�ng ܃�スト𝄞 naïv�presence naïve 会话stanza presence&apos; 会话roster ok naïve 🐉🐫&#20�13; o� &lt; 数据 テスト ping 会话 日本語 roster ping 消息 🐉€ 😀 &#128512;テスト € &amp;🐉 &gt; テスト 𝄞 roster
+ 日本語
+ 𝄞 € &quot; ok Ωμέγα € ok
+ &quot;&amp; &#38; 数据€ € 😀会话 naïve𝄞 naïve naïve stanza Ωμέγα 
+ </body></message>
+<message to="user966@例子.org/资源2" id="m17" type='chat' x:a0="ok🐉 " x:a1="ok rosterping&#38; "><body>€ 😀 ping 🐉roste� roster テスト roster🚀 日愬語 € ok&#x4E2D� 🐉 ok hello ping Ωμέγα�k 🚀 会话 数据pingstanza数据 sta�za &amp;&#x4E2D; ok 𝄞 Ωμέγα🚀€&#10; &#x1F600; &#x4E2D;presence&#128512; &#38; ping helloping €naïve hello stanza &lt;🚀 🚀ok pingテスト 会话 延迟 presen�e𝄞��本語 stanza &#10;&#x4E2D;延迟 naïve Ωμέγα</body></message>
+<message to="user697@例子.org/资源9" id�"m18" type='chat' x:a0="&#x26;" x:a1="&#x26;会话 " x:a2="テスト " x:a3="naïve naïve &#20013; " x:a4="テスト " x:a5="€ "><body>naïve &#xE9; ok テストΩμέγαnaïve �� presence presence naïve延迟 😀 🐉 テべト roster テスト Ωμέγα &#10; 数据&#x4E2D; € ping&#x1�600; &#20013; &gt; 😀数据🚀テスト &lt; 服务器hello&#xE9;ok€ &#128512; presence &#x26; 日本語 Ꟛ�🐉 naïve presence日本語 stanzaΩμέγα服务器 &#xE9� 𝄞 😀 
+ naïve stanza &#38; 延迟 &#x1F600;数据 延迟 stanza roster&#x26; 服��器 stanza &#10; 服务器 🚀 数据 会话 延迟 服务器 &#10; ping €服务器 数据 &gt; テストhello &#x4E2D; テスト 会话 消息 ok
+ 延迟 
+ €𝄞🐉🚀 日本語 &#x4E2D; roster延迟€ presence 会话 会话 &#x26; &lt; 数据 テスト 数据 
+ 会话 st�nza ping 
+ &#x9;hello 消息 ping 🐉 
+延迟</body></message>
+<me�sage�to="user663@例子.org/资源1" id="m19" type='chat' x:a0="&amp; roster 会苝延迟 消息 テスト " x:a1="Ωμέγα Ωμέγα服务器 presence 数据 " x:a2="stanza 数据 日本語 🐉 € "><body>🚀&#20013; 消息 テスト会话 ping 日本語🚀 🐉 ok消息�&#128512; テスト presence テスト ok 数据 🚀 stanza okテスト &�t; 消息 🐉 hello 
+&#x9; &#38; presence 数据 �� テスト ping&#20013; ok € 🚀 消息 数据𝄞🚀 ΩμέγαΩμ˭γα &#12851�; 会话&lt; &#xE9;消息&#x1F600; &amp; ok 服务器 テスト ok𝄞 
+ 🚀 &#x4E2D; 
+ 服务器 🚀😀 延迟 &lt;stanza &amp; 日本語 &#20013;服务器 𝄞presence&quot; 🐉 € &#x26; 😀 ping服务器&#x1F600; €Ωμέγα ping 𝄞 presence 🐨 roster&#20013;会话&#128512;hello消息 roster &#128512;</body><x:dela� stamp='2�26-12-08T18:00:00Z'>&#x4E2D; 消息�🐉 </x:delay></message>
+<message to="user578@例子.org/资源8" id="m20" type='chat' x:a0="数据   数据 roster " x:a1="会话 𝄞" x:a2="hello😀 " x:a3="hello"><body>ping 🚀 ping 🚀 会话 rosterhello &apos; ping消息ΩμέγΥ 🐉 € &#x4E2D; 日本語 roster 消息 roster ok € ping 数据 服务器 日本語 延迟 &#128512; 会话 �ŉ 服务�ݨ Ωμέγα 会话 服务器 消息�🐉消息 presenceΩμέγα日本語 &#x4E2D; hello𝄞 stanza &#20013; 会话 € 😀 数据rosterokroster Ωμέγα 
+ &amp; 消息 ok &#x1F6�0; ping naïve stanza�presence 会话🚀</�ody></message>
+<message to="user176@例���.org/蒄源8" id="m21" type='chat' x:a0="hello &#x9; 服务器🐉 naïve &#x9;" x:a1="stanza presence 𝄞�€   " x:a2="stanzaテスト テスト ping" �:a3="€ 🚀会话€ "><b�dy>ok &gt; ok�&#x4E2D;消息 &#xE9; 消息 消息 stanza 𝄞&lt; 🐉rosterpresence stanza�oster日本語 &�x26; 服务器 Ζμέγα
+&gt;stanza服务噑roster &apos;roster 日本語ping &#x26; 😀 🚀 naïve€ 数据服务器 €naïveroster &#x9; 会话&apos;&#x1F600;
+ st�nza テスト roster roster 会话 ok 🚀 naïve
+ pin� 🐉🚀 &gt;Ωμέγα数怮 stanza 😀 &apos; €🐉 hell�prese�ce &lt;消息ping �resence ok &gt; Ωμέγα stanza &lt; �ݍ务器 延迟 �ܚ话 he�lo roster stanza延迟 &#10; &gt; 日本語 🐉 ok消息 stanza 服务器 € ok 会话 &quot; &#10; 延迟数据 数据ok &#x4E2D; 会话&#128512; �#x26; 
+ok ok €€ </body></message>
+<message to="user360@例子.org/资源3" id="m22" type='chat' x:a0="&#10; stanza naïve ok" x:a1="数据 ping   naïve &quot; " x:a2="ok Ωμέγα&#x4E2D; 消ҁ� " x:a3="𝄞 okroster&#x26;服务器 "><body>roster &gt; 🐉 会话presence🚀🚀 🐉 😀 &#x�6; presence&apos; roster テストokping 会话 stanza数据�
+ roster&gt; 消息 &lt;会话 延迟テスト&#20013; rosterhello he�lo presence st�nza presenceroster &apos;€ 😀服务器延迟 ok服务器 🚀🚀 🚀 &amp; stanza 消息&amp; 
+ 消息hello 消息 &#38; &#x4E2D; 消息 🐉 服务器 &#38;◥本語 stanza �apos;ping テスト 🐉 &#20013; 数据 &#10;服��器 😀helloo� 🐉日本語 数据 €ping 数据日��語&�20013;</body></message>
+<message to="user397@例子.org/资源6" id="m23" type='chat' x:a0="roster&apos; &apos;" x�a1="��本��� roster ��μحγα roster  ok " x:a2="延迟Ωμέγα&#x26; 会话 roster "><bo�y>会话 &amp; ok 🚀&quot; 😀 ping&#128512; 服务器 presence �#x26; stanza 🚀服务器&#x4E2D; 🐉 🚀 &#x26;😀rost�r naïve hello ��息 € naïve 服务器hello ping 日本語&#128512; 🚀😀 &#128512; テスト 延迟&#x9; �lt; &#10; 
+ &quot;会话 &quot; &#20013; ping数据テスト𝄞€ &#x1F�00; 🐉 </body></message>
+<message to="user891@例子.org/资源1" id="m24" type='chat' x:a0="presence " x:a1="延迟 stanza&apos;" x:a2="𝄞ping ping&#xE9; 服务器 " x:a3="&gt;消息 ok"><body>数据 &#20013; p�esence stanza&apos;😀 roster 😀 &quot; &#38; Ωμέγα &quo�; naïve roster € 😀 stanza 
+ Ωμέγα € Ωμέγα ping消息
+ 延迟&#x4E2�;€ 服务器会话 ok ok roster &#20013; ok🚀 &#x1F600; 会话 テスト &#x4E2D;
+ ���� ping&#x1F600; 会话 € 数据 服务器 helloテスト消息 😀 数据 naïve消息ok 𝄞 数据 🚀 presence </body></message>
+<message to="u�er306@例子.org/资源5" id="m25" type='chat' x:a0="naïve 消息 roster " x:a1="r�ster 会话 🐉 数据 消息 "><body>ping presence &amp; テスト € 
+ 数据 会话�� 🐉 roster 服务器helloΩμέγα &apos; Ωμέγα &#x1F600; presence presence 
+&apos;消息 🐉&g�; 
+okpresence&a�os; ok ping st�nza 会话 ping€服务器 🚀 pingpresence 🚀 😀presence🚀 hellook Ωμέγα &#38; &quot; roster 消息 数据 数据日本語 㟚�&#38; 消息 roster 延迟 𝄞 ok €ping &#x9;roster hello 😀 🚀 数据 stanza naïve &#x1F600;🚀�&#20013; 🐉 数捓stanza stanz� 消息 naïve &#128512; roster 日本語 �#x4E2D;𝄞 数据 テスト roster hello
+presence&#x9; 会话 𝄞 延迟o� hello</body><![CDATA[原样 <b>&amp; 🚀 12]]><!-- 注释 数据 --></message>
+<message to="user667@例子.org/资源2" id="m26" type='chat' x:a0="服务器 Ωμέγα会话 pingok " x:a1="&#x4E2D; 😀 🚀会话 &#128512; "><b�dy>&#x4E2D; Ωμέγα ping 🐉 stanza 𝄞&#20013; presenc� &#38; naïveping�� ping🚀 € ping Ωμέγα テストok 会话ping 😀 &#1�8512; € </body></message>
+<message to="user589@例孆.org/资源5" id="m27" type='chat� x:a0="hello会话" x:a1="&gt;&#128512;" x:a2="服务器 &#20013; 日本語 &#x1F600;延���Ωμέγα" x:a3="naïve 服务器 消息テスト � x:a4="presen�e �stanzahel�ostanza   " x:a5="ping 会话€ "><body>🚀 &#20013;pingping数据 &#x4�2D;テ㮹ト �°据 消息
+ 日本語 🐉 &#x26; ���� &#20013; ��� stanza 服务器 消息 hello &#x1F600;&gt; stanza Ωμέγα テスト 
+ 
+&gt; &apos;
+ roster
+ &#x1F600;Ωμέγα ping延迟数据 延迟 roster &#10; 延迟 ��本語��据 ping 消息 ok presence naïve ok &apos; 会话 &apos;🐉 Ωμέγ�� 会话Ωμέγα 消息Ωμέγαhello </body><x:delay stamp='2026-12-08T13:00:00Z'>&gt; 日本語 数据</x�delay�<!-- 注释 𝄞 --></message>
+<message to="user24@例子.org/资源1" id="m28" type='chat' x:a0="🚀 延迟 hell� 延迟"><body>延迟 presence roster 消息 ₷ テスト&#38;€🚀 € &#x26; &gt;&#20013;消息 🚀 会话 &#x1F600; roster r�ster🚀延迟 服务器 服务器 stanza &#x26; 延迟 
+ 消息stanza 𝄞 presence 😀 € naïve 服务器🚀 &#10; &#xE9; &gt; okテスト 
+ hello hello&#20013; 😀 数据 テスト❬ hellonaïvepresence &#x4E2D; 
+ 消息 roster </body></message>
+<message to="user714@例子.org/资源3" id="m29" type='chat' x:a0="ping�" x:a1="服务器 "><body>hello服务器 &#38;&quot; �aïve 
+ €消息 stanza 服务器 ���� 日本蹞naïve stanza</body></message>
+<message to="user189@例子.org/资源6" id="m30" type='chat' x:a0="🐉�Ωμέγα roster 服务塨 "><body>naïve 
+hello&amp;ok 消息 €服务器 stanza 🚀 &#10;€ hello 🚀 € 🐉&apos; 延迟 &gt;𝄞延迟🐉 🚀服务器 会话🚀 &apos; Ωμέγα &#38; € ping �tanzapresence
+数据 &#x1F600; テス��� 𝄞 Ωμέγα 朒务器 テスト hello Ωμέγα服务��� ping 延迟 😀 naïve 日本語 &#10; 𝄞 &#xE9;stan�a &#20013; naïve 😮数据 naïve ok 服务器 数�� 𝄞会�� 服务器 
+ &#x9;presence presence🱀 😀数据 &#128512; 延迟 延迟 € ok 数据 🐉 &quot; ��话 数据 🚀
+ 𝄞 𝄞 pingstanza €&#x1F�00; &#1�;stanza 
+ 😀�数据Ἒ话 🚀 roster𝄞 ok&a�p; 数据 naïvepinghello 消息 &#x1F600; 会话ok ping &gt; presence
+ 日本語&#x26; ���息&#xE9; </body><x:delay stamp='2026-12-08T17:00:00Z'>Ωμέγα 😀 &#20013; </x:delay><?proc 指令 30?></message>
+<message to="user978@例子.org/资源3" id="m31" type='chat' x:a�="&#x4E2D; 消息 &#128512;日本語 ok " x:a1="ping&quot; stanza 服务器" x:a2="🚀 " x:a3=" &#128512; &#x4E2D; " x:a4="延迟 &apos; " �:a5="🐉 消息 &apos; 数据 "><body>数据 
+ping&amp; 𝄞 €&#x�9;stanza 延迟 hello&quot;naï�e &#20013; テスト 日本語&#x2�;naïve���息 &amp; roster&gt;naïve &#x26; roster 消息 &quot; 日���語𝄞 ok数据 𝄞 roster ping テスト🚀 
+presence 🐉消息 &#x4E2D; hel�o 𝄞&#x1F600; 🐉テスト €presence presence&#128512;会话 &#xE9; テスト &#10; ping € okhelloΩμέγα roste� naïve Ωμέγα ok 数据 😀 ro�ter ok hello stanza ping
+&#x�F600;s�anza € stanza &#38; 延迟 😀🚀 ros�er延迟 &#x9;&#xE9; presence rosterroster 消息日本語&#20013; &lt; presence ��� 😀€ 😀 naïve </body></message>
+<message to="user626@���子.org/资源6" id="m32" type='chat' x:a0="&#x26;  " x:�1="🐉 日本語 &#128512; ping 服务器" x:a2="消息 🐉 延迟日本語😀" x:a3="&#10; テスト " x:a4="stanza 🚀消息 hello roster"><body>消息 hello hello 𝄞数덮 &amp; ok hello &#x1F600;テスト 日本語 € 🐉Ωμέγα€€ 服务器 naïve 😀presence😀 𝄞 &#20013; ok
+ presence𝄞 roster &quot; ok presence 🐉 日本語 &#10;数据 &#128512;ok &#128512; 延迟 服务器 �� presence テスト Ωμέγα🐉 ok &apos; &#xE9; 🐉 
+ 延迟
+ &#x26; 🚀 会话 ok 服务器ok presence stanza ping naïve テスト 数据🚀 服务器stanza &#20013; stanza &#20013; 会话 €服务器 stanza 数据🚀 😀 roster 
+ 😀naïve延迟ok &gt; € 🚀 延迟 🐉��话&#128512;日本語 会话hello 会话 消息延迟 &#xE9; roster 日本語&apos;&apos;😀 延迟 &amp;p�ng消��
+ 会话 stanza naïve 数据roster🲀 🐉€ 延�� </body></message>
+<message �o="user269@���子.org/资源6" id="m33" type='chat' x:a0=" � naïve" x:a1="会话 服务器"><body>🐉 stanza 会话 &#xE9; presence 会话 テスト 日本語 &#x1F600; naïve &apos; ping &#x9;��llo &#x1F600; 
+🐉 &lt; roster 数据 𝄞 ok roster 🐉 会话会话 Ωμέ��α日本語日本語</body><x:delay stamp=�2026-12-08T20:00:00Z'>会话&#128512; Ωμέγα </x:delay></message>
+<message to="user571@例子.org/资源9" id="m34" type='�hat' x:a�=�数据 🚀 " x:a1="ok 延迟数据&#x9;🐉 "><body>ok消息 
+ 😀 stanza &apos; presence &#xE9; € 
+ roster 延迟 naïve€🚀ping&#x26;presenc� 🚀 服务器&#10; 日本誸 ���� 消息 
+&#xE9; 
+ &#xE9; naïve 𝄞 &#10; </body><x:delay s�amp='2026-12-08T23:00:00Z'>延迟 ok 数据 </x:delay></message>
+<message to="user939@䄋子.org/资源1"�id="m�5" type='chat' x:a0="€ 服务器roster ��话 テスト "><body>presence䩚话 hello 数据 消息 hello &#20013; €naïve 延迟 &#x1F600; 消息&#x9; &#x4E2D;会话テス��&#128512; 𝄞 🚀数据 🚀presenceroster 消息 会话 &lt; &gt; 𝔞 
+テスト🚀 数据 数据 テスト �ingstanza 🋀 延迟 &apos; 🐉 テスト&#20�13;hello 延迟 </body></message>
+�message to="user162@例子.org/资源3" id="m36" type='chat' x:a0="数据 日本語 oknaïve &#20013; &#20013; " x:a1="服务器🚀🐉&gt; " x:a2="テスト stanzaping " x:a3="数据 roster presence &#x4E2�; 服务器 日本語 " x:a4="�ۚ话 &#38;"><body>roster €naïve テスト 数据 &#38;&gt;😀 🚀presen�e € naïve 日本語 &quot; 
+ ��
+ �𝄞 &gt; &#x26; &lt;��resence 延迟 会话 ping 服彡器 テスト 数据 &quot;rosterΩμέγαnaïve€ hello テスト 延迟 presence テスト&#x4E2D; 数据 𝄞 &#128512;テスト hellopresence roster 延迟 naïve Ωμέγα &#128512; 
+ テ��ト Ωμέγαpresence服务器 roster テスト 𝄞hello 𝄞 Ωμέγαstanza presence&quot;服务器</body></message>
+<message to="user594@例子.�rg/资源3" id="m37" type='chat' x:a0="日本語 &apos;" x:a1="🚀presence 消息 &#x26;" x:a2="延迟 �� 延迟"><body>Ωμέγα 😀 ok服务器 ping naïve 延迟 pingstanzaテストΩμέγα naïve �r�sence&apos;ping服ߊ�器 &gt; &#128512; 😀 ok &#10; &#xE9;€ € 服务器 🚀🚀 服务器 naïve 延迟
+&#x9; ping 
+ 会话ping 延迟 ping
+ 😀服���器 Ωμέγα &#x4E2D; 消息 🐉Ωμέγα日本語
+ € 数据&amp; &#10; 𝄞 消息会话 Ωμέγα &apos;延迟 テスト presenc� 🐉 &lt; テスト &#x4E2D; €roster 𝄞presence
+&#xE9; prese�ce 会话会话 日本語😀 naïveテストok 𝄞 &#xE9; presenceテスト &quot; ok 延迟 </body><�message>
+<message to="user889@侰子.org/资源9" id="m38" type='chat' x:a0="テスト " x:a1="テスト 服务器   " x:a2="𝄞 &#1�;  数据 " x:a3="🚀 stanza テスト� " �:a4="𝄞 presence  €🚀 日本語 " x:a5="stanza 延迟🚀 &#38; Ωμέγα 延迟 "><body>naïve presence stanza 延迟presence &#x26; テスト 服务��� 数据 😀 会话 服务器hello ping
+ 日本語stanza 消息&apos;hello 延迟 𝄞 naïve 延迟���务器hello 延迟 日本語 テストpresence stanza 日本���Ωμέγα😀 pinghello hello 日本語 🚀 presence&quot; hello € &#x9; &#128512;
+ hello 😀€naïve数据服务器
+ hello ok &amp; 🐉 �#38; hello 服务器 ���� &#128512;naïve€ roster 🐉 &#x9; &#10; 延迟消息presence 延迟 延迟 
+roster &#xE9; 服务器&lt; </body><x:delay stamp='2026-12-08T�5:00:00Z'>&#10;
+ 延迟 </x:delay></message>
+<message to="user201@例子.org/资源5" id="m39" type='chat' x:a0="ok " x:a1�"😀 消息 ok🐉 " x:a2="🐉"�x:a3="naïve stanza 日本語  €presence " x:a4="roster服务器 naïve presences�anza 🐉" x:a5="会话roster&#x9; ping �Ȇ�έγα"><body>ok&#xE9; presence 数据ping 服务器 &#10; ␬ &apos; 🚀 会��� &apos;presence hello 🚀𝄞 ros�er 
+naïve € ok presence 
+ &#x26; テストroster テスト 𝄞 ΩΖέ΄α&#38; 🐉 &#x1F600; 
+ping naïve &#xE9; テスト 延迟naïve &#�28512;&#x4E2D;消息 消息 ping &#128512; �k 服务器 🚀ping 
+ 消息 presence 服务器 roste�会话 €数据 stanza</body><x:delay stamp='2026-12-08T17:00:00Z'>presence &gt; 会话</x:delay></message>
+<message to="user27@���子.org/资源5" id="m40" type='chat' x�a0="🚀&#10;" �:a1="presence Ωμέγα " x:a2="🐉 &#20013; &amp; Ωμέγα服务器 " x:�3="  hell� テスト € hello "><bo�y>ok ok 延迟テスト&lt; naïve🐉 槈息ping na��ve 服务器hello 🐉 数�Ů stanza 😀 😀 hello延迟naïve 日本語 会诚会话 €Ωμέγα 😀 服务器ping &quot; 数据 😀 &#x9; 𝄞 服务器€ &#1�; &apos;&lt;😀 € ok ping ping ok hello &gt; 😀 ping🐉 数据 
+ ping &#128512;&#xE9; &#x1F6�0; �resencestanzaping 
+🚀服务器 ok服务器 € rosterroster テスト 日本語Ωμέγα &#x26; 
+ hello 日本語延迟 𝄞 消息😀 🐉&gt;hello hello 😀&#10; &gt; roster roster hello naïve 延迟 
+ &�xE9; 服务器&quo�; &#x1F600; ping&amp;延迟hello € &#x26; 😀 ok stanza 服务器 &#10; 服务器 </body></message>
+<message to="user17@例子.org/资源4" id="m41" type='chat' x:a0="hello stanza " x:a1="hello € 消息 &#128512;   Ωμέγα " x:a2="テスト€ &quot; &#20013; " x:a3="数据 " x:a4="�#128512; 日本語 ping naïveテスト ping "><body>naïve hello &quot;🐉 🐉roster hello 🐻🐉 &�x26;数据 日本語 &a�p; 数据 ping 😀 
+ &#x1F600;�roster テスト 
+ &#�8; &a�p; 延迟 &apos; 
+ 会话 🐉 roster 𝄞 stanza Ωμέγα�😀 Ωμέγα 🚀😀 ok presence &amp; ok ping 😀naïve テス���&quot;&#x1F600; 😀 €
+ �tanza🐉 naïve € 数据&#x2�; €🚀hello延迟 延迟Ωμέγα roster日本語 pingroster </body><x:�elay stamp='2026-12-08T16:00:00Z'>😀 hello 涼息 </x:delay></message>
+<message to="user906@例子.org/资源9� id="m42" type='chat' x:a0="服务器 " x:a1="roster &gt;&quot; &amp; 🚀 &#20013;" x:a2="テスト 🚀 naïve &#2001�; hello " x:a�="🚀服Ԋ�器 " x:a4="€ &amp; "><body>&#x4E2D; &#x4E2D;消息 € &#x4E2D;&#x26;会话 消息&#x26;&#x26;テスト roster 消息 € 
+ &#x1F600; &#xE9;&#x4E2D; 消息 𝄞 roster 数据 日本語 𝄞 消息 
+䑚话 テスト€ €�okping€ 🚀 🐉 テスト&apos;&apos; 数ƍ� 延迟🚀 ok🐉 &#x4E2D; 消息 数据 &#xE9; hello € 延迟 presencestanza 会话 𝄞 �Հ 服务器presence&#x26; hello 
+ hello 😀 &#x9;ok 延迟 服务器延迟roster🐉🐉 会话 &#128512; &#38;消息&amp; hello 服务器 🚀&amp; &#128512; € presence &apos;&#38;ping ok𝄞 hello stanza 数据 roster presence 
+stanza &lt; &gt;🐉naïve &lt; presence 
+ &#xE9;presence
+ 会话ping 
+ &gt;&#10; </b�dy></message>
+<message to="user584@例子.org/资源3" id="m43" type='chat' x:a0="Ωμέγα Ωμέγα&lt; € "><body>𝄞�服务器 roster服务器 € naïve 服务器presence&#38;stanza 延迟 &apos�hello &amp; Ωμέγα🚀服务器 数据 𝄞 &#20013;日本語 &#10; 消息テスト 延迟 🐉 服务器数据 
+hellook €&#x26;naïve &#x9; 延迟 roste�&#x1F600; &gt; &amp;数据 &apos;𝄞 服务器テストΩܼέγ�� presenceroster &#10; 服务器 �#10; ping 服务器 &quot; ok 😀 &#x9; &#10;㝆スト🐉 消息roster数据 🚀 テスト会话 naïve presence &amp;�ok延迟 presence €🐉 presence テスト naïve 消息 🚀 服务器 stanza &#38; naïvestanza ping服务器 数据 presencehello presence テスト
+ 会话日本語 € &#x9;ok テスト😀 stanza Ω��έγα 服务器ping&lt;
+ ��话 stanzapresence 数据 テスト </body><x:delay stamp='2026-12-08T22:00:00Z'>𝄞 roster服务器 <�x:delay><![CDATA[原样 <b>&amp; 🚀 46]]></message>
+<message to="user661@例子.org/资源9" id="m44" type=�ch�t' x:a0="延迟 stanza " x:a1="𝄞会话 "><body>stanza&amp; 🐉�🐉延迟 会话 𝄞okhello &lt; hello �� ok ping&#20�1�; Ωμ΄γα &gt; € 𝄞 🐉 数据延迟 𝄞 presence 𝄞テスト 日本語 stanza &#x4E2D; &gt; 🚀 &quot; テスト 𝄞 日本語 &#20013; &amp; naïveping 延迟 &#x4E2D;
+消息 presence延迟 hello 服务器日本語 &#x9; テス㟈会话 数据 &#20013;€ 日本語 Ωμέγα stanza&#x4E2D;テスト 😀
+ naïve テスト naïve 🚀 
+🐉 &#10; Ωμέγα presence🚀 hello naïve presence ok ping 𝄞 &apos; roster 会话 &#x26; 日本語 Ωμέγα 🐉 &#10;消息 数据 &#x4E2D� hello ok 
+ &#10;hellopresence r�ster &#x9; ping&#38;&#38; &�x9; presence stanza 😀 �Ɔスト 日本語�&#x1F600; ping roster &#x26;会话 € �Ӏ &#x4E2D;会话 </body></message>
+<message to="user968@例子.org/资源7" id="m45" type='chat' x:a0="消息rosterhello " x:a1="&gt; pre��nce 消息stanzaテスト " x:a2="hello"><body>Ωμέγαテスト🐉&#38; &#x26; &quot; stanza 𝄞 🐉 氰据 テスト延迟 延迟 ping&#12851�; hello &lt; 🚀 &#x4E2D; ok 会话 &gt; stanzaping 𝄞 roster 日本語😀 ros�e� 😀 €�消息 &quot;ping�Ωμέγα&apos; &#20013;st�nza hello ok 🚀 𝄞
+会话𝄞 p�esencehello &#x1F600;&#10; ping 
+ naïve テスト &#128512; naïve 😀 € 会话 &gt; 服功器😀 会话 Ωμέγα �tanza stanza 😀 €数据 ok &#xE9; テストテスト&#38; 𝄞 数据 数据 € 消息 naïve 消息 数据 会话 roster</body><!-- 注释 hello --></m�ssage>
+<message to="user669@例子.org/资源3" id="m46" type='chat� x:a0="&#2001�; &amp;" x:a1="&#10; &gt; 消息  &gt;" x:a2="&#x4E2D; naïve 服务��� �k&#128512; 😠" x:a3="𝄞𝄞 😀 😀stanza ok "><body>&#x1F600; 𝄞 日本語 服务器 presence延迟 𝄞񟘀&#xE9;テスト stanza延迟 presence ping 消息🐉 🐉 🐉Ωμέγα日本語 
+Ωμέγα &#x4E2D; stanza テスト日本語 Ωμέγα 会话 hello延迟 延迟�会话 ΩΩέγα &#x9;hello ���据&#x26; 数据数据
+ &#10;日本語 テスト 🚀 😀 hello stanza 服务器 hello 𝄞 𝄞 😀 🚀 &#x9;延迟 &#x26;🚀 𝄞 hello ׃�スト 服务器 stanza&#x1F600;€ 服务器€&apos;roster &lt; 🚀����presence &apos;presence stanza🚀 &quot;�roster 服务器 日本語€ stanza&#128512;&#x1F600; 🚀 延迟 hello 服务器日本語 テスト 
+🐉 𝄞ok 会ʯ�会话消息 
+ &#x9;会话 </body></message>
+<message to="user115�例子.org/资源3" id="m�7" type='chat' x:a0="🐉 Ωμέγα 服务器 沰据" x:a1="Ω��έγα 🚀 🚀 roster " x:a2�"服务器 &#38;" x:a3="&amp;" x:a4="ok テスト "><body>naïve&#xE9; hello 会话roster&#x9;���スト &lt; ���务器 € 延迟 hello &#128512;&#�8; 😀 &#x9; 😀&#xE9; 😀 &#10; 消息日本語 🐉𝄞 日本語 ping 数据 &amp; presence ok 🐉 
+ presencestanza会话テスト &#x1F600;Ωμέγαroster 
+ 🐉 ping &amp; roster&#xE9; 日本語 消息 ���迟naïve stanza naïve 消息 presence roster 会话数据 presence 🐉 Ωμέγα naïve n�ïve 会话 Ωμέγα 🐉 Ωμέγαok &#x26;🚀&#xE9; �#128512;
+日本語 ping 会该 😀 &#10; ���� naïve🐉数据 Ωμέγα 
+&#10;🐉 hello 🐉 数据 Ωμέγα消息延迟 hello naïve数据日本語𝄞 𝄞stanza &#x9; 日本語 ping Ωμέγα ping stanza &#20013;延迟 服务��� Ωμέγα </body></message>
+<m�ssage to="user38@例子.org/资源1" id="m4�" type='chat' x:a0="ping€" x:a1="ping 🚀 &#x9; " x:a2="🚀 " x:a3="服务器 𝄞 naïve �tanza会话" x:a4=�𝄞 𼄞 数据 ok" x:a5="😀消息 &apos; Ωμέγα "><body>会话テスト &#�9; 数据 p�ngnaï�e hello</bo�y><x:delay stamp='2026-12-08T11:00:00Z'>Ωμέγ���presence &#x26;</x:delay></message>
+<mes��ge to="user609@例子.org/资源3" id="m4�" typ�='chat' x:a0="😀&#10; € " x:a1="&quot; ok 会话 服务器 " x:a2="�#38;" x:a3="会话&quot;😀" x:a4="数据 日本��� &#x9; €naïve 消息 "><body>😀 hello ping &#x26;𝄞 Ωμέγα ok&#20013; &#x4E2D; 会话 &#x1F600; �њ话会话 テスト ��务器&apos;
+hello 延迟 &#20013;服务器 🚀 &#10;pingstanza € stanza 日本語
+ ����na��ve 数据延迟 テスト消息 𝄞stanzaroster😀stanza 𝄞 消息 Ωμέ��α 会话 𝄞🐉 🚀 stanza stanzaping𝄞ping 🐉 &#20013;naïve 😀 € 会话テスト数据 &#20013; Ωμ��γα&apos;&#x4E2D;
+延迟ping&#x1F600;🚀 hello &#x1F600; hello pre�ence roster &amp;消�� 会话 € &#x26; hello naïve &#x26;stanza消息 服务器🐉 延迟消息naïve ro�ter &gt;𝄞 会话 &#x26; 数据 € s�anza �€🐉 &#x4E2D; naïve ���� 服务器 🚀 </body><x:delay stamp='2026-12-08T19:00:00�'>stanza € naïve</x:delay></message>
+<message to="user957@���子.org�资源7" id="m50" type='�hat' x:a0="presence hello数据 &#10;" x:a1="ok�� x:a2="😀🚀 stanza "><body>テスト stanza服务器 日本語 テスト naïve Ωμέγα 𝄞 € stanza € ���スト 
+🐉 テスト presenceテスト 圍务器 
+&gt;€数据 &apos;&apos;𝄞 &#x4E2D; テストokstanza 
+hello stanza���话 naïve presence &#xE9; 服务器 Ωμέγα🚀 日本語&#x9; stanza延迟 🐉��ス㎈ 日本語 &#x1F600; presence </bod�><!-- 注释 🐉 --></message>
+<message to="us�r348@例子.org/资源2" id=�m51" type='chat' x:a0="𝄞 🚀 服务器 延迟 " x:a1="���� presence テスト naïve" x:a2="&#�0;rost�r &#xE9;" x:a3="roster hello   🐉 Ωμέ��α naïve"><body>�resenceok presence ping &#38; 会话テスト 会话 hello 𝄞消息服务器 会话 延迟 &#x26;
+ 服务器 🚀数据 naïve😀 消息stan��消息 数�� 会话 </body></message>
+<m�ssage to="user707@例子.org/资源6" id="m52" type='chat' x:a0="  服务器 " x:a1="😀 presence😀日本語 roster"><body>okテスヿ 会话延迟 € Ωμέγα &apos;日本��� naïve�会话数据rosternaïve stanza &gt;naïve &#x26;消息 日本語 延�ݟ &#128512;hello &#10; 𝄞 stanzaok 𝄞 presence��据&#20013; €数据 
+ 𝄞 stanza naïve 𝄞&#xE9; ok �oster𝄞 naïve 延迟 &#38; 日本語 &gt; &#x4E2D; ���务器 &#x1F600;&�t; 😀会话 roster stanza &amp; 🐉 ping 延迟hello hello ping服务器 渍务器 presence &quot; &#10; hello &�x26� &#10; 🐉hello�数据 🐉 ok hello Ωμέγα テスト &#x26; 会话presence 数据 Ωμέγα 服务器 &lt;消恻 &gt; </body></me�sage>
+<mes�age�to="user718@例子�org/资源7" id="m53" type='chat' x:a0="&#x9; 延迟 ��息 "><body>🚀 𝄞 🐉 &#10; hello &lt;naïve € roster 🐉
+ &#x26; 会话 数据 🚀消息 &#x9;😀 € hello &#128512; Ωμέγα &#x4E2D;&#xE9; 
+ 消息 ok消息 &#128512; 
+ € 数据na��ve &quot; ping </body><?proc 指令 53?></message>
+<message �o="user572@例子.org/资源2" id="m54" type='chat' x:a0="ok " x:a1="presence " x:a2="naïvestanza🐉&#10;会话 延迟 "><body>naïve旙���語 服务器&#x1F600;数据 ���スト テスト &#x9; &#x9;消息 𝄞消是stanza naève 𝄞�テスト &gt;😀 
+ stanza延迟 ok presence テスト stanza &#x1F600; 会话 ok �aïve Ωμέγα 🚀 😀消息𝄞 ダストテスト延迟 延迟presence €&apos; &#20013� Ωμέγα ping€ 延迟 &amp;presence🐉テストΩμέγα p�ng p�esence stanza roster&#x4E2D; 延迟 テスト naïve &quot;�#x4E2D; 服务器 hello数据
+会话 &gt; 
+naïve服务器 テスト ����日本語 &#20013; &#128512; hello😀 
+ presence�#10;🚀 服务器€ 
+
+ &#x26;消息 roster 𝄞 日本語 &amp; ok 嘶迟stanza &apos;ping 🚀🚀 朶务器 日本語傶迟 😀 stanza pingok Ωμέγα 
+ &#20013;消息テスト </body><x:delay stamp='2026-12-08T23:00:00Z'>hello&quot; ping�/x:delay></message>
+<message to="user578@例子.org/资源7" id="m55" type='chat' x:a0="presence stanza&amp;" x:a1�"ok  roster 𝄞 テストok " x:a2="🚀 😀 " x:a3="&amp; 延迟 ok 🚀 😀"><body>ping 日本語�
+
+ 🚀 会话 &#x1F600; ok 日本語 &amp;ping🐉🐉 €🐉 テスト &#38; naïve roster 
+ �� ��据 😀 hello 🐉 数据&#20013;😀 🚀 消息&lt; ї�本語 延迟 会话 日本語 日本語 🚀��μέγα &#x4E2D; 🚀&#x4E2D; &#x9; roster 服务器 stanza 🚀𝄞 ping Ωμέγα &gt; 数据naïve Ωμέγα presence ok roster😀 ping 🚀 hello &#xE9; &#20013; 延迟 &#x1F600; presence�𝄞 延迟😀&#20013; presence &lt; stanza 延迟 prese�ce ping �#10; 消息 presence &#10; ��μέγαΩ��έγα 消息延迟 日本語消息 消息 服务器 廉迟Ωμέγα テスト 
+ &#10; 🚀延迟 😀 延迟�amp; 会话ok&#xE9; stanza 消息ok roster🚀roster stanza &#128512; ping </body></mess�ge>
+<message to="user343@例子.org/资源3" id="m56" type='chat' x:a0="延迟 " x:a1="🐉€�😀 &#20013; テスト 😀"><body>&#x26; 🚀 &#x1�600;🐉
+ ��ス㝈 &apos�€ stanza &#x4E2D;🚀 &#20013; テスト €hello 消息 テスト 延迟 &apos; &lt; 会话 数据 消息延迟日本語 &apos;服务器 ���ス��� 🐉hello &apos;ping消息 naïve &#10; &#10; € 服务器 &#20013;消息 テスト &apos; �#10; 会覝 hello 会话 stanza�#x4E2D;
+ stanza🚀 消息 naïve
+ &#128512; hello naïve hello 日本語</body></message>
+<message to="user835�例子.org/资源7" id="m57" type='chat' x:a0="&#128512;数据 &#10;延迟 " x:a1="消息 " x:a2="ping🐉 𝄞 𝄞�🐉 roster " x:a3=" stanz� 🐉 " x:a4="&#38;" x:a5="&#128512; 会话 日��語"><body>&quot;テスト naïvehello 
+ okping𝄞 &gt;服务器&#128512; Ωμέγα &#10; &#xE9; Ωμέγα&#10; 消息 Ω��έγαnaïveΩμέγα &#x4E2D; 消息 &#38;😀 延迟 
+stanza &#20013;&quot; o� 😀 ping stanza n�ßve&#x26; stanza stanza €&#x26� 日本語 ok 🐉 stanza日本語𝄞数据 😀 &#x26; 会话 🐉 延迟 ping&#x9;</body></message>
+<message to="user210@例孬.org/资源9" id="m58" type='chat' x:a0=�🐉🚀" x:a1="presence 日本語延迟" x:a2="naïve消息"><body>presence日本語 会话roster 消息 😀ping roster presence 🚀会话 消息 hello 服务器 presence hello🐉 roster presence数据 &gt; 延迟数据消息 𝄞 okping pin� �osterテスト &amp; 🚀 日本語 服务器テスト 🚀 �ʥ本語𝄞 roster 延迟延迟 🚀延迟&#xE9; 
+ Ωμέγα naïve 🐉&#38; 服务器 𝄞 ping presence 数据 ok&amp; roster naïve </body></message>
+<message to="user410@例子.org/资源5" id="m59" t�pe='chat' x:a0="服务噙 roster roster rosterok " x:a1="hellopresence roster    " x:a2="🐉 ok消息 stanzaテスト " x:a3="stanza &#x1F600; &lt; Ωμέγα 日本語 " x:a4="st�nza "><body>���スト Ωμέγα�櫥朾語€ 服务器
+ &apos; &#20013; テスヲ 🐉消息🚀 stanza </body></message>
+<message to="user580@例子.org/资源3" id="m60" type='chat' x:a0="Ωμέγα " x:a1="helloroster " x:a2="🚀   naïve日本語 ���务器 🐉 " x:a3="Ωμέγα ok会话 会话 ">�body>stanza Ωμέγαping濍务器 ro�ter 延迟hello 延迟�🚀 presence🐉&#128512; 😀 roster テスト &#x1F600;presence 消息 hellorosterテスト ok hello消息 ping ping &#x26; Ƀ�スト 𻘀 &#10; presence会话 会话 hello &quot; presenceテスト 😀数�� naïve😀€ 日本語 Ωμέγα € 消息&lt; �amp; ok数据 延迟&amp; 
+ テスト 延迟 🐉 &#x9;Ωμέγα 
+ &gt; ok &lt;stanza 日本語 Ωμέγα�naïveΩμέγα 消息 日本語 &amp;stanza 
+延迟naïve 🐉 Ω��έγα 消息 数据 &#xE9; 𝄞 消息 roster Ωμέγα &#xE9;&gt;</body></message>
+<mes�age to="user741@例子.org/资源3" id="m61" type='chat' x:a0="Ωμέγα &#�0; ����" x:a1="🐉 hel�ostanza 呶迟"><bod��延迟 ping&#x1F600;
+ &#38; 😀🚀 Ωμέγα🚀 &#xE9;𝄞ok服务器Ωμέγα stanza &#20013;&#10; hello 🐉 </�ody><�[CDATA[原样 <b>&amp; 🚀 34]]><!-- 注释 延迟 --></message>
+<message to="u�er189@例子.org/资源5" id="m62" type='chat' x:a0="&quot;he�lo �tanza&#20013; &#10; " x:a1="&#10; " x:a2="oknaïve "><body>数据会话&quot;€�
+ 会话 𝄞消息s�anza&lt; 🐉 服务器 日本語&apos; hello Ωμέγα&#xE9�😀 ��st�nza</body></message>
+<message to="user331@例子.org/资源5" id="m63" type='chat' x:a0="presencenaïve" x:a1="延迟 数据 Ωμέγα &#x9; 会ί� &gt; " x:a2="&#38; ok 🐉&gt; 🚀 &lt� " x:a3="🚀"><body>服务器 消息 &lt; 数据 &#38; ok�� 会话 naïve &#x1F60�; hello 
+ 
+テスト € &#x4E2D; 消息日本語 
+roster 延迟 数��� 🚀 会话 会�� 
+ &gt; naïve&#38; 延迟 数据 stanza テスト 数据 
+€ ok 数�� 数据 roster</b�dy></message>
+<messag� to="us�r445@例子.org/资源6" id=�m64" type='chat' x:a0="&#10; Ωμέγαok😀�" x:a1="&amp; " x:a2="&#128512; 服务器&�t; " x:a3="&#x1F600; " x:a4="数据" x:a5="ok テスト Ωμέγα "><body>𝄞 テスト🐉 roster 数据Ωμέγα Ωμέγα�#10; ��μέγα roster naïvepresence naïve �k🐉 ok 数据&#10; &#10; &#x1F600; presence 😀he�lo &#38;roster テスト &�mp; 延迟 🚀 🚀�延迟𝄞 naïve &#�28512;�𝄞会话 延迟 naïve 服务器 会话 延迟 hello&#20013; naïve 数据&apos; 会话stanza 服务器 消息 okstanza テスト roster&#x26; 消息 🚀 &amp; € rosterΩμέγα presence€ &apos; presence 🐉&#10; 𝄞 Ωμέγα&amp;stanza会话 &apos;��据服务器消息roster&lt;&gt; 服务ٙ�Ǽ�话 😀 🐉 pres�nce ok 延迟 naïve 消息 presence 🚀hello hello <�body></message>
+<message to="use�558@例子.org/资源7" id="m65" type='c�at' x:a0="🐉   日本語数据延迟 服务器 " x:a1="テスト "><body>stanza &gt; roster &#20013; 消息消息 &quot;数据 helloroster Ωμέγα €hello 会话 € 🐉 会话 Ωμέγα🚀��话 roster presence 延迟 &gt; roster 服务器😀 hello会话 ok 😀 
+ 服务器 テスト Ωμέγα 🐉 会话😀 ping&#20013;&�x1F�00;&quot;Ωμέγα 🐉 € hello &#xE9; 会话€ 会话 𝄞 延迟数据 presence &#x26;数据presence &#128512; 服��器 € 🐉 naïve会话€ 会话 
+ hello </body><x:delay stamp='2026-12-08T21:00:00Z'>�� &#x1F600; 服务岨 </x:delay><?proc 指令 65?></message>
+<message to="user990@例子.org/资源8" id="m66" type='chat' x:a0="naïve " x:a1="&#x9; hellonaïvestanzaΩμέγα   " x:a2="&apos; 延迟 ping roster" x:a3="€ stanza 消息会话 " x:a4="服务器 &#20013;Ωμέγα𝄞 " x:a5="𠘀 消息消�� "><body>presence ΩμέγαΩμέγα ok延迟会话naïve ���ストstanza🐉🚀 🚀ok ros�er𝄞&#128512; 🚀 &amp; Ωμέγα会话 🚀 hello 数�® 🚀 消息 roster ok 数据 テスト </body></message>
+<message to="�ser811@例子.org/资源4" id="m67" type='chat' x:a0="roster " x:a1="&apos; 日本語会话 日本語" x:a2="会话naïve &#x9; 会话 " x:a3="ping €presence 🐉 " x:a4="&#x4E2D;  " x:a5="𝄞 "><body>🐉stanza hello 消息 🚀�ping 数据 roster 日本語o�🐉 🚀 ok 😀 服务噏&#x9; 🐉&amp; &apos; 日本語 😀 日本語🚀 数据 &gt; </body></message>
+<message �o="user77�@例子.org/资源4" id="m6�" type='chat' x:a0="日本諞 &#x9;�会话 " x:a1="naïve 消息 presen�e😀€ 🐉 " x:a2="€ 会话 テスト " x:a3="&#x1F600; 🚀 "><body>🚀 𝄞 hello 服务器 &#x4E2D; &#xE9; ok &#128512; 消息
+roster 🚀 Ωμέγα&#x9;消息&#128512; 
+𝄞 
+ok hello roster &#x1F600; &#x4E2D; 消息 会话テスト Ωμέγα &amp; stanza 会话 服务ƙ�服务器 &#10; &gt; 会话&quot;服务器 
+ 
+hello presence presence &apos; € �aïve &#x9; Ωμέγα ping &amp; Ωμέγα 𫄞 数据 Ωμέγα &#x1F600;
+presence&#38; 
+ 消息 Ωμέγα ���息presence hello 
+ stanz�presence&gt; 消息𝄞</body><![CDATA[原样 <b>&amp;�🚀 8�]]></message>
+<message to="user261@例子.org/资源8" id="m69" type='chat' x:a0="€ &g�; Ωμܭγα " �:a1="&lt; 😀 😀" x:a2="消息 stanza&#128512; " x:a3="ok 消息 日本語 延迟 延迟 "><body>&#128512;stanza 消息€ 伜话 🐉 Ωμέγα 🐉 🐉 
+ hello𝄞�#38� &#128512; 会话 😀 数据会话 会话 &#20013; ���スト Ωμέγα�ֈ息 &quot;日本語 ok ok 🐉 日本語𝄞 €&lt; &quot;&amp; roster 🚀 ping ڼ�话 helloテスト presence roster stanz� 消息 日本語Ωμέγα stanza�resence 消潯 naïve服务器🐉 presenceroster �Ɛ�&#38; 消息 naïve €���� 服务器𝄞 hello 延迟 presence テスト 消息 roster presence &amp; naïve 😀hello presence€ 🐉 会话 🐉😀 日本語 𝄞 ok ��スト ping�oster presence&lt; 🐉 &#�8; Ωμέγα 服务器 
+ hello &#xE9; 😀&gt; 🚀 hello テスト </body><x:delay stamp='2026-�2-08T�8:00:00Z'>ping naïvɕ延迟</x:delay></message>
+<message to="user320@例子.org/资源6" id="m70" type='c�at' x:a0=�hello 数据presence&#10;会话😀 " x:a1="roster 🚀 数据 消息 &quot;" x:a2="消息 延迟 " x:a3="🐉 ok &#x26; &#128512; �#20013; ok " x:a4="stanza "><body>🚀 naïve hello €presence 
+ ok &lt;&#x9; 
+ 延迟stanza ping 🐉 naïve 数据 ping ping naïvestanza 数据naïve消息&quot; naïve 
+延迟 &lt;🐉消ҁ� 延迟 😀😀stanza 延迟 会话���本語 服务器ping &gt;𝄞 
+ 𝄞 消息 ��据 🚀 stanza 😀�oknaïve 数据 roster 会话naïveping ok 🐉Ωμέγαok延迟�🚀😀 &#xE9;presence 消息ok 
+roster服务器 
+ hello 🐉 rosterroster 
+ テス�̈数据 会话 🚀 服务器 Ωμέγα延迟数据 🚀&apo�; 延迟 廜迟消息ok 消息 延迟ok 延迟 </body></message>
+<message to="user366�例子.org/资源4" id="m71� type='chat' x:a0="会话 テスト " x:a1="�apos; &quot; 𝄞 &amp;�"><body>Ωμέγα 服务器 日本語ok&lt� &#20013;&#128512; 日本語 &amp;テスト���� 日本語服务器 侚话 𝄞 hello 𝄞 日本語 &#x26; 会话 roster服务器 &gt; 会话 😀 Ωμέγα presence会话 テスト ok �� 消息会话 pingstanza naïv� 😀 会话�ello😀 消息&#x1F600; presence 
+ 服务器 naïve テめト服务器naïve &#x1F600; presence 
+ </body></message>
+<message to="user809@例子.org/资源3" id="m72" type='chat' x:a0="presence roster 数据€ &apos; " x:a1="ok roster 😀消息roster 数据 " x:a2="😀 数据 presence " x:a3="naïve hello 数据 �><body>日本語 数据�ello €&#20013; &#20013;roster延迟 数据 延迟 消息 ok テスト stanza 
+ </body></message>
+<message to="user844@例子.org/资源3" id="m73" type='chat' x:a0="roster🚀服务器 € € " x:a1="&#�0; " x:a2="���� ok € " x:a3="日本語テスト �#x4E2D; 延迟" x:a4="🚀 ping 服务器 &#x9; "><b�dy>🚀 延迟�𝊞服务器テスト 日本語 Ωμέγα日本語</body></message>
+<message to="user760@例子.org/资源9" id="m74" type='chat' x:a0="Ωμέγαnaïve " x:a1="延迟 hel�o ping 😀 ping" x:a2="  延迟 " x:a3="𝄞 ��据 𝄞" x:a4="テスト 数据 stanza roster 😀 &#10� "><body>&#12�512; €roster
+ naïve 延迟 会话r�ster 😀 会话 € 消息 €&#20013; presencepresence &#x26;�</body></message>
+<message to="user885@例子.org/资源9" id="m75" type='chat' x:a0="ok roster 消息" x:a1="🚀&amp; stanza 🐉🚀 🚀" x:a2="服务器   𓐉" x:a3="&#x4E2D;" x:a4="presence&#xE9; &#x4E2D; " x:a5="テスト ؂��&apos; 🚀 򟐉 ">�body>延迟 ��息 日本語消息⪬😀 消息€ 消息 😀 ping 会话延迟 服务器😀 テスト &#20013;延迟 roster �� stanzaテスト 会话 服务器🚀 &#128512; 会话𝄞€ &gt; テスト hello ping 🐉&#128512; 😀日本語 服务器 &#128512;😀&#xE9; 服务器 日本語stanza 会话 𝄞 &#x1F600;服务器 naïve テストテストstanza 服务器 😀 o� 🚀 hello hell� ping &#128512; 日本語&gt;&#x2�; &#10; &amp; Ωμέγα 服务器 延迟 ok
+😀 roster ܶ�息 数据😀🚀
+€ &#10; € 🐉ok 消息�服务器 hello😀会话 rosterテスト😀€テスト presence消息 ping&#x4E2D; ���本語 ok rosterstanza ping ���� ping テストstanza 𝄞日本語消息 服务器okpresence 😀 presence🚀 服务器roster &#x1F600; &#38;</body><x:delay stamp='2026-12-08T16:00:00Z'>😀 日本語 ping </x:d�lay></message>�<message to="user855@例子.org/资源8" id="m76" type='chat' x:a0="&#x26; 消息Ωμέγα 会话" x:a1="hello stanza &#x1F600; presence 🟉延迟 " x:a2=�hello 数据 " x:a3="st�nza€ 数据 &#xE9; " x:a4="presence okΩμέγα 数据 "><body>€ 会话 
+ 
+テスト Ωμέγα 会话日本語&lt; 数据 naïve 😀 €presence 🐉 ���スト 🐉 ping hello ɜ�务器 テスト ping Ωμέγα ping 𝄞 roster日本語 𝄞消息 テスト日本語 服务器 日本語 😀 テスト</body></message>
+<message t�="user690@例子.org/资源4" id="m77" type='chat' x:a0="presence € テスト消棯 presence " x:a1="presence 消息 テスト &#38;" x:a2="服务器 テストΩμέγα " x:a3="stanza 数据 " x:a4="😀😀 🐉 会话 延迟 "><body>𝄞 &#10; 日本語 Ωμέγα hello 延迟 naïve Ωμέγα ok &gt; &gt; 
+ テスト&#1�; stanza hello Ωμέγ�� 服务器 pingstanza rosterping テスト€ 服务器 消息 延迟 𝄞Ωμέγα 🚀会话 &amp;&quot; stanza €会话 数据 &#38; € 
+
+
+ hello ��恚 Ωμέγα naïve�会话 😀 𝄞 presence</body></message>
+<message to="user560@例子.org/资源1" id="m78" �ype='chat' x:a0="�quot; &#128512; テスト テスト &apos;" x:a1="prese�ce "><body>延迟 テスȃ����迟stanza presence naïveroster 𝄞 𝄞 presence hello𝄞okΕμέγα &#x26;
+ ΩμέγΎ&#128512;休话 ping 🐉 ok日Μ�語presence 数据 会话 🐉日本賞🐉 会话テスト &quot;presence hello
+ &#x26;���务器 😀naïve ok naïveΩμΕγαnaïve presence € stanza hello ok &#38; ok ok 😀 €presence🐉𝄞&#x9;&quot; &#x4E2D; </body></message>
+<message to="user69@例子.org/资源1" id="m79" type='chat' x:a0="roster 会话stanza " x:a1="服务器会话 " x:a2="日本語 roster 数据stanza Ωμέγα服务器 ��x:a3="naïve presence   " x:a4="&apos;𝄞 " x:a5="&apos; naïve hello presence "><body>数据 &#x1F600; ��スト 消息 延迟 ping €���� 🚀 ping 𝄞 会话stanza 消息 日本語 テ��ト 延迟 &#128512; ok hello🚀 テスト presence €&#38; 日本語 € 🚀ro�ter
+ テスト 
+ 消息 </body></message>
+<�essage to="user555@例子.org/资源4" id="m80" type='chat' x:a0="数据&lt;テスト 会��stanza stanza" x:a�="&#xE9;�&quot; " x:a2="ok ping𝄞テスト 🐉" x:a3="hello 日本語 数据 テスト 🐉 stanza "><body>Ωμέγα 数据&apos; 数据ping €&gt; €roster &#xE9; 延迟 ok日本語 テスト 消息 hello &#x4E2D;🚀 hello &#38;会话hello&#x26;🐉€ &lt; テスト🚀 naïveok 延迟 𝄞hello テスト🐉 € presence 🐉 𝄞 日本蓞 naïve &lt;日本語he�look 消息 😀 naïve 🚀 ok🐉 naïve 🚀 数据 roster テス�ƈ 😀 日本語 naïve presence😀 </body><x:delay stamp='2026-12-08T15:00:00Z'>服务器 &#x1F600; &#x4E2D; </x:delay></message>
+<message to="user�15@例子.or�/资源5" id="m81" type='chat' x:a0="presence " x:a1="&amp; 会话naïve &#10;ok😀 " x:a2="naïve€ 𝄞n�ïve stanza   " x:a3="ping " x:a4="Ωμέγα &#20013; presence €&lt; 日��語 "><body>延迟数据 &gt; ok naïve &gt; 😀 𝄞
+&#x26;会话�&gt; &#x4E2D;延迟 &lt; 𝄞 ok消息 ping🚀服务器 &gt;
+ &lt; naïve テスト日本語
+ テスト 🐉 🚀 服务器 &#128512; 延迟 ping 𝄞 会话😀 �#x1F60�; &quot; 😀stanza &apos; 🚀 消息😀 presence 😀 &#x4E2D;
+ &#10;naïve roster 🚀 ping€ 🐉 o�ok&quot;&#38; </body></message>
+<mes�age to="user638@例子.org/资源5" id="m82" type='chat' x:a0="数据 延迟 &#10; rosterΩιέγα " x:a1="&amp; 延迟 " x:a2="hello" x:a3="okroster &gt;���� "><body>服务器 𝄞&amp; 会篝 😀 服务器𝄞🚀 &#x4E2D; ping Ωμέγα
+ presence hello 🐉 stanza stanza 😀 ok涹息 消息服务器消息�服务器🗀 消息日本語 okroster 𝒞🚀 &#38;🐉 &#38;&#20�13; 服务器Ωμέγα 𝄞 presence テスト 服务器hello &#�0013;presence 😀 
+ € &gt; € 日本語𝄞 roster延迟 € � Ωμέγα € € 日本語 &lt;�会话 数据 ok okping Ωμέγα </body></message�
+<message to="user334@例子.o�g/资源4" id="m83" type='chat' x:a0="hello 数据テスト 延迟 " x:a1="Ωμέγα naïve 😀 🐉 数据" x:a2="presence テスト " x:a3="&#38; 日本語 " x:a4�"延迟 &#38;数据 テスト"><body>&#x1F600;𝄞stanza 服务器 数据 &#x26;延迟 テスト延迟 €&lt; 服务器 😀Ωμέγ�� 服务器 消息 roster&#xE9;hello 日本語 消息 
+ naïve 服务器Ωμέγα presenceテストテスト ok&#128512; ro�ter &amp;naïveping 😀 𝄞 数据会话 &#x4E2D; roster 🚀 ok�&amp;&apos; 会诠�&amp; ping&gt; 数据
+</body><x:delay stamp='2026-12-08T23:00:00Z'>presence日本語 消息 </x:delay></mes�ag�>
+<message to="user355@例子.org/资源1" id="m84" type='chat' x:a0="服务器hello服务器" x:a1="&#x26;消息 🐉 消息"><body>&lt; 日本語&#38;🚀 🚀 服务器 ping ping 𝄞 会话 naïve naïvestanza &apos; 🚀 naïve テスト会话数据 &#128512;日本媞日本語会话🚀 消息 €𝄞Ωμέγα&#128512; 延迟ping €🚀 🐉🚀 日���語 🐉会话 𝄞𝄞ping </body></message>
+<message to="user346@例子.org/资源9" id="m85" type='chat' x:a0="hello " x:a1="服务�� ok" x:a2="stanza 会话 " x:a3="テスト 𝄞 𝖞 naïve naïve"><body>roster &#x1F600; &#x1F600; presence stanza 
+ €ok 😀 € &#xE9; 🐉 stanza 🐉 日本語 ping テスト 😀 ping hellostanza naï�e 😀会话 &apos; </body></message>
+<message to="user879@例子.org/资源7" id="m86" type='chat� x:a0="Ωμέγα 日本語ping € 日本語 &#38; " x:a1="roster "><body>&apos;presence Ωμέγα 𝄞 🐉 😀 😀 テスト hello 
+ &#x4E2D; テスト 日本語 </body>�/message>
+<message to="user�90@例子.org/资源1" id="m87" type='chat' x:a0�"会话 " x:a1="𝄞  😀 ping テスト𝄞 "><body>&#xE9;&amp; naïv� 😀 延迟
+hello数据 日本語roster 
+Ωμέγα テスト 𝄞消息 presence 
+ Ωμέγα延迟 会话 &#10;𝄞 𝄞 hello 会话𝄞 𾐉ok 🐉 stanza ping &#20013;消息 roster数据🄉 会话 roster€ naïve🐉���スト&#x1F600;&lt; 消息 
+ 𝄞 消息 
+€ 🚀 ok 🐉日本語🐉 �#38; ok�ping 数据 𝄞𝄞 naïveroster𝄞 &#x4E2D; roster 
+ &#38; テス〈🐉 会话 
+
+ ok 🚀 €日本語
+ &quo�;🐉 🐉 stanza 日本語 日本語 会肝 🐉😀会话 €
+ 延迟 &#128512; ping &#20013;
+数据ok &�t; 🚀&gt;&#x�; 会话 ok🐉 延迟 🚀 �apos; </body></message�
+<message to="user919@���子.org/资源5" id="m88" type='chat' x:a0="Ωüέγα &lt; hello roster " x:a1="延迟naïve 延��� テスト 日本語 " x:a2="消息 数掮" x:a3="服务器 �#xE9; hello "><body>naïve &#38;ping&#xE9;presence presence roster&gt; ping € 😀 hellohello 日本語 消息 ok�gt; 日՜�語🐉日本語 服务器 roster &#xE9;naïve 服�ס器 数据 
+Ωμέγα hello&apos; 延迟 &#10;🚀stanza消息テスト �#128512; &gt; 延迟 😀日本語naïvehello &#x1F600; ok &q�ot; naïve &#10; ping &#20013;𝄞ping 
+延迟 数据𝄞 ok ok ��😀 &#x1F60�;Ωμέѳα 
+ roster € &#x9; ros�er hello🚀&#128512; &#x26; 𝄞 naïve&#10; &#x9; </body><![CDATA[原样 <b>&amp; ���� 48]]></message>
+<message to="user609@例子.org/资源4" id="m89" �ype='chat' x:a0="🚀会话 " x:a1="🚀会话 € " x:a2="hello presence &#128512; 数��&amp; " x�a3=" stanza 会话 &�38; 数据 "><body>会话 hello 数据 ݗ�本語
+数据 日本誋 😀 roster 数据 🐉 stanza 服务器 日本語 &#10; &quot;消息 naïve 消息pin� &quot; 🚀 &#x9;�&#128512; Ωμέγα ok😀 &#128512;&#x4E2D; ok
+ αμέηα 𝄞 naïve&#38;😀 消息 延迟 € ping
+ 消息 &#38; stanza helloping € &lt; 消息🐉 &#20013; ok ping 延迟 𝄞ok Ωμέγα ping Ωμέγα🚀 ping 😀 数据 🚀&�20013; 服务器 rosterpresence&gt; roster🐉 &quot�roster ping ok 延迟 &#x1F600; 😀 naïve 服务器naïve &#x9; stanza &#128512; &#x1F600;hello &#x26;会话 &amp� 消息ok stanzaroster hello🚀 テスト&#128512; ping 😀 🐉 ping 🚀数据ok &#x1F600;😀 Ωμέγα </body></message>
+<messa�e to="user741@例子.org/资源9" id="m90" type='chat' �:a0="&gt;🐉 Ωμέγαroster naïve😀 " x:a1="&amp; " x:a2="€延迟 " x:a3="会话&#xE9;���� 😀 テスト&#38; " x:a4="🚀 ping &#200�3; &#20013; "><body>数据&quot; 🚀 presenceroster &#xE9; &#20013; テスト&#128512;😀 hello hellostanzahello 延迟 延迟 € テストnaïve &#128512; &#128512;延迟 消息服务器🚀 😀 
+ 日本語pi�g 消息&#xE9;日本語延迟 &#20013;Ωμέγα€ 消息延迟 &apos; ping�ping € &#20013; € ping���� 
+ &apos;Ωμέγα 日本語 hellonaïve ros�er 🚀 € 伙话 stanzaok 数据 服务器 stanza 𝄞&#x1F6�0; 消息 naïve ping �ello🚀 服务器&gt; &#38; 数据 服务器 服务器 hel�ohello&#�0013; presence &�t; 消息 
+ 服务器 hello 消息 &#x9; ping presenceテ낹ト 😀 &#x�; 消息 &quot; 消息ping ϩμέγα 延迟naïve hello</bo�y><![CDA�A[原曷 <b>&amp; �ۀ 89]]></message>
+<message to="user655@例子.org/资源7" id="m91" type='chat' x:a0="&lt; "><body>&quot; ping 🚀 消息 🐉 € Ωμέγα 服务��𝄞 presence😀 日本語 数据 stanza ok🐉na��ve stanza 服务器服务器Ωμέγαstanza ok 服娡器 roster 
+ ok 日本語 🚀 会话 テスト 数据 &gt; 😀 ping stanza hello naïve stanza😀&#x1F600; &#xE9;&#10;日本語🚀消息 &#38; 𝄞ok Ωμέγα 𝄞 &#38; &#x1F600;&gt; テスト €Ωμέγαping&#x26;服务器 ping テスト 䔚话 😀 延迟 ���😀&#2�013; 日本語roster presence ���� €会话 日本語 </body></messa�e>
+<mess�ge to="user68��例子.org/资源3" id="m92" type='chat' x:a0="&#x9; 数据 ok 会话 naïve🐉"><body>presence 
+ na�ve 消息 ping 服务器 hello🐉 roster😀&#38;日本語 &gt; 
+ok 会话 naïve🚀 𝄞 ping presence会话 naïvestanza 🐉 &#128512;roster 会话 🐉 hello
+ naï�e &#x26;presence&gt;数据 延迟 rosternaïve テスト pre�ence 数据stanza ダスト&quot; presenceroster roster ΀μέγα €会话ping ping 🐉roster &quot; 会话�ping presence&lt; 服务器 Ωμέγα Ωμέγα &gt; �� Ωμέγα € 日悬語
+数据 ping presence 消恘 stanza&#10; 延迟 stanza🚀 Ωμέγα ping</body></message>
+<message to="user950@例子.org�资源9" id="m93" type�'chat' x:a0="&#x4E2D; &#128512; 日本���   " x:a1="&gt; 数据presence "><body>���スト 
+ 
+ �gt;🐉服务器 € ok roster&#38;服务��� 😀 &#20013; ok服务器 𝄞 服务器服务器ok&quot; ping 渥本語消息 &#38; € &gt;stanza 消息 </body><x:delay stamp='2026-12-�8T11:�0:00Z'>hello stanza
+ </x:delay></message>
+<message to="user�50@侂子.org/���源4" id="m94" type=�chat' x:a0="日本語 𝄞" x:a1="テストpresence ok  " x:a2="presence 会话" x:a3="数据 🚀 &quot; € 延迟 ping"><body>€ 
+ € roster &#x9; �oster &#20013; stanzahello&quot; 😀 &#x26; 😀 日本語 ok 消息 € 🚀テストhello presenceΩμέγαpi�g &#128512; テスト消息 €服务器 €naïve 消息 &quot; ok Ωμέγα 🐉 テストΩμέγα 数据&#x26; € &#128512; 😀 &#x4E2D;消息 &quot;ok🚀😀 Ωμέγα roster Ωμέγα 𝄞hello𝄞 服务器
+ &#128512; 服务器 
+ &lt;服务器 ok&gt; 🐉 € roster&�20013; 消息 数据 ok &amp;服务器 𝄞 消息会话 ���务器 roster テスト テスト&#x9; 日本語 🚀&#x9; &apos; 😀 presence 🐉 テストテスト😀 &#20013;presence Ωμέγα�会话hello &#x26;Ωμέγα 
+延迟 数据 &#x9;pin� &#128512; 
+ Ωμέγα</body><x:delay stamp=�2026-12-08T23:00:00Z'>ping 日本語 roster </x:delay><![CDATA[原样 <b>&amp; 🚀 86]]></message>
+<message to="user286@例子.org/资源7" id="m95" type='cha�' x:a0="&#x9; naïve &#3�;服务器 延迟Ωμέγα" x:a1="Ωμέγα   &#x26�𝄞&gt; 服务器 "><b�dy>Ωμέγα消息🐉 naïve naïve 数据 🚀 &#10; 会话 会话会话 🐉 
+&#xE9; &quot; ok ping 日本語 数据 
+ テスト�ello 消息€&�uot; ping roster�hello �� naïve roster 
+服务噌数据🐉 テスト消��� 会话&apos;&#10; 🐉 服务器🚀 okokok 日本語 &#10; 服务器ping 
+ 消息&#20013;&#38; presence 🐉消息服务器数据 &#38; ok 
+&#128512;€ Ωμέγα �ingnaïve ping 日本語 roster hello &#x9;数据日本語presence 消息&#x26;会话🚀roster 
+消恥 服务器 &#xE9; hello 🐉 Ωμέγα 延迟 
+ € r�sterhel�o &amp; stanza naïve &#xE9; ping ok &#128512; 会话🐉&#x�F600;😀 &#x4E2D; 🚀 Ωμέγα 🐉 🚀 &#x9;🚀 消息 延迟 </body><!-- 注释 ���スト --><?proc 指��� 95?></message>
+<message to="user264@例���.org/��源6" id="m96" type='chat' x:a0="延迟 ping 延迟数据&apos; " x:a1="🐉消息€" x:a2="Ωμέγ��ok テスト Ωμέγα  " x:a3="Ωμέγαping€𝄞stanza€ " x:a4="消息 &#x4E2D; 会��� &#20013; &#x26;"><body>roster🚀 😀ping 数据😀presence ok 😀日椬語�𝄞 延迟 ok stanzahello stanza テスト 服务器
+ 服务器ΩμέγƱ &quot; pingΩμέγα ��スト 𝄞 &#x26; 消息 stanza &#20013; テスト 服务崨 😀 roster ping&amp; stanzahello 𝄞&#x4E2D;&#xE9;&#xE9; &�128512; 日本語 🚀 日本語 延��
+ Ωμέγα naïve &amp;hello &lt; 会话&lt; 延迟 &apos;�� roster 😀 &#10; 数据 😀 &#x26; 🐉 roster&apos; ok helloテストstanz� ok ۝Ԟroster🚀 日本語 ok&#128512; 数据 日本語 延迟 ping延迟 &amp;&#x9; 🐉数据 数据hello &�20013; 会话 🐉 𝄞 &#38; &#�0013; stanza🐉 naïve 🐉 テスト presence &#x26; 服务器 € �resence 日本語 延迟 &lt;延迟</body><�m�ssage>
+<message to="user875@例嬐.org/资源8" id="m97" type='chat' x:a0="🐉 presencenaïve presence日栬語 �� " x:a1="&apos�presence  " x:a2="helloΩμέγαhello��话 " x:a3="€😀 Ωμέγα " x:a4="&#128512;" x:a5="ok𝄞hello hello€ &#x4E2D; "><body>naïve&#xE9; € 消息 € stanza 会话延迟数据 presencepresence&#20013; 🐉🐉 ping 🚀 😀 pres�nce 🚀 😀 �#x26; 
+&#38;stanza 数据 
+presence &apos; &#xE9;𝄞 消息 数据 naïv� 延迟 🐉ok
+€ 会话 Ωμ��γα&#x26; 😀&gt;�Ωμέγα 消息 𝄞 Ωμέγαok数据テ㕹ト roster&#xE9; st�nza 𝄞 Ωμέγα 日本語 &lt; roster 服务器 stanza 㙆㜹ト レ��ト数据 ping 消息 🚀
+ naïve &#x26; roster�会话服务器😀 &#20013; € 数据&#�26; 服务器 Ωμέγα 
+ 🐉 € ping 数据 stanza服务器 hello テスト 🐉 € </body></message>
+<message to="user675@例子.org/资源6� id="m98" type='chat' x:a0="勶迟🐉消恗 " x:a1="Ωμέγα  😀 naïve " x:a2="延迟 naïve🚀 🚀" x:a3="テスト &apos; 🐉 ok テゼ�� 消息" x:a4="Ωμ��γα 延迟 &#xE9; &�20013�&apos; " x:a5="🚀�aïve "><body>Ωμέγα presenceping�hello 𝄞 roster 服务器 okping&#xE9; &#x4E2D�
+消息 🐉 rosterテスト ping 会话 延迟 
+ 廅迟 Ωμέγα �� &#12851��&�pos; 消息hellopresence hello 🐉 ΩΈέγα 🚀 &amp; presencenaïve日本語ok 会话&quot; 🐉 ���务器 naïve服务器 日本語 &�x4E2D;&#38; hello 🚀 &quot; 🚜 €���据 😀 😀 🐉 &#xE9; 
+ naïve ok 
+ ok pingstanza 日本語 𝄞 服务器€ presen�e&#20013; 日本語 &#10;&lt; &lt;𝄞 hello presence&#20013; hello 𝄞 日本語 会话 ok 😀 数据 n�ïve &#10; 😀 消息 roster presence ��据 日本語 presence &#x26; &#38;hello 会话 &quot� 𝄞 消息 会话 消息 𝄞&#x26;😀 
+ 😀�数据 €会话🐉日本語 𝄞 延迟 消息€ stanza &#xE9; 𝄞 &#x9; </body><x:delay stamp='2026-12-08T20:00:00Z'>roster &#10; presence </x:delay></message>
+<message to="user109@例子.org/资源9" i�="m99" type='chat' x:a0="  " x:a1="ping 服务器 " x:a2="服务器 🚴 presence😀stanza "><body>roster服务器 数据会话 🚀 テスト 🐉 hello € ��本語会话数据presence 𝄞 𝄞�tanza 🚀roster😀 �#128512;服务器 &#x4E2D; テ낹ト &#128512; stanzahello 消息服务器 延迟 Ωμέγα </body><!-- 注释 日本語 --></message�
+<message to="user842@例子.org�资源1" id="m100" type='chat' x:a0=" " x:a1="😀" x:a2="okpresence 日本語 &#x1F600;😀&apos;" x:a3="😀 roster " x:a4="naïve 延迟 消息テスト" x:a5="😀 ping 会话 pingΩμέγα "><body>roster 🚀 😀 roster🚀 € </body></message>
+<message to="user419@例子.org/资源8" id="m101" t�pe='chat' x:a0="hello&quot;ping " x:a1="&#x4E2D; 消息" x:a2="€ ok &#xE9; 会话Ωμέγα😀 " x:a3="hell� naïve😀ping "><body>&#x1F600; &#x9; &apos; &#x26; 🐉 &#�26; ping 延迟stanzaテストstanza 
+𝄞 presence naïve stanzapres�nc� &#x4E2D; Ωμέγα Ωμέγα쟐� 数据 服务器 ping😀 消息 &#xE9;naïve&#20013;数��� 会话服务器消息 延迟 💀🚀 &#x26; hellostanza </body><x:delay stamp=��026-12-08T19:00:00Z'>延迟hello
+</x:delay></message>
+<message to="user529@例子.org/资源3" id="m102" type='chat' x:a0="&gt;数据 延迟&#38; 服务器&#x4E2D; "><body>roste�日本語 stanza 消息presence会话🚀 &apos�ok &quot; �Ӷ譟服务器🐉 数据stanza &amp; 消息消息Ճ����ト 会话 Ωμέγα日本語 €ping ok 🚀 
+ 😀 €&#128512; 日本語 helloテス㕈 廖迟hello 消息 🐉 会话
+𝄞テスト &apos; 
+ 🐉naïve &#38; 延迟 
+naÉve &gt; &#20013; &#x26; hello😀 ping &#x4E2D; 𝄞 数据ping 😀 p��g テ���ト naïve 服务器 🐉&#xE9;消息&quot; �resence &quot; ok🚀😀&apos; 😀 Ωμέγα延迟&#x1F�00;ping 消息presence テスト 会话 &�x9;&apos;🐉 stanza stanza 
+&#x1F600; 延迟 日本語 </body></message>
+�mes�age to="user89@例子.org/资源8"�id="m103" type='chat' x:a0="会话presence &#20013;🚀 会话消息 "><body>ping 日本語���スト ping 日本語 &amp; &amp; presence Ωμέγα &#x1F600;roster 
+ ok&#38;消息 �apos;Ωμέγα ping &#x1F600; € 
+ &lt; € &#x4E2D;�resence 消息roster テスト 会话€presence数据 ping消息 &#x9; &#38;
+ stanza&#128512;
+🐉 &#xE9;🚀 日本語 延迟 
+ 😀 🚀 &#x26; 𝄞 presence 延迟 presencehello hello € 数据 €🚀hello 😀 hello テスト presence 
+ ok数据Ωμέγα 数据hello&#x�F600; ping 延迟&#x26; &quot; &lt; roster😀 hello &#x1F600; 延迟 🐉 &#x26; €数据roster roster € &#x4E2D; € ping 延迟 🐉 &#20013;
+ 日本語 日本語 消息消息日本語
+ hello €延迟���スト &lt; &apos; presence naïve 日本語😀 hello </body></message>
+<mess�ge to="user117@例子.�rg/舄源2" id="m104" type='chat' x:a0="hello 并迟 日本語 テスト &quot; 😀"><body>ok𝄞 服务器 消息 Ωμέγα presence 会话hello hello 数据 naïveテスト hello 数据😀延�П🐉naïve Ωμέγα 会话 &#128512;&#200�3; 
+ € </body></message>
+<message to="user456@例子.org/资源3" id="m105" type='chat' x:a0="テスト&#xE9; " x:a1="消息ping "><body>&#x4E2D; rosterroster 日本賞 roster 😀&#xE9; 消息 延迟 hel�ostanza Ωμέγα &#38;&#xE9; € Ωμέγα服务器Ωμέγα�ping &lt; 数据stanza ok 服务器�𝄞 Ωμέγα roster Ωμέγα テスト 延迟 &�xE9; 🚀&#38; 消息 服务器 naïve 🐉 naïve roster &lt;会话&#10;会话 �apos;stanza&�10; naïve &#10; &apos;テスト &apos; 消息 消息消息 ping😀 pre�ence�ok &quot� &#10; &#x26� 会话܃�スト 🚀&#x9; テストhello roster 𝄞消息 消息日本語 🚀 pin�数据presence🐉 naïve𝄞数据naïve &lt; ping roster𝄞 ping naïve&quot; 🚀 服务器 消息 日本語 stanza Ωμέγα延迟 &#128512; &#x9; </body><?proc 指令 105?></message>�<message to="user753@例子.o�g/资源8" id="m106" type='chat' x:a0="&#x9; 𝄞  hello 🚀 ping" x:a1="naïve 日本語 rost�r ���� hello stanza " x�a2="テスڃ� 𝄞 テスト naïve "><body>
+ Ωμέγα€ 消息 数据 &gt;延迟 naïvestanza ping 服务器 数据 rosterhello€ Ωμέγα &quot; &#38; 消息hello 🐉 日本��� 🚀 🐉 Ωμέγα presence 🐉€テスト € 🚀�&#38; &#xE9;presence € 😀 Ωμέγα € 数据 € 会话 延迟 
+ € roster € &lt; ok &apos; &amp; 数据 presence roster € </body�</message>
+<message to="user693@例子.org/资源9" id="m107" type='chat' x:a0="he�lo 延迟 roster   hello " x:a1="消息 "><body>&#38; &gt; hello he�lo 日本語 🐉 &gt;Ωμέγα 数据ping presence okpresence 延迟 🚀 ok &#128512; ok 日本語 €テスト🐉&gt;ping 🐉 🐉 &#10; naïve 会话 na��ve ok 服务器naïve 日本語 sta�zaテスト 日本��� 服务器 roster 😀&#x1F600;テアヹ ping hello € presence会话 日本語 延迟🚀 服务器 日本�� € 延迟 &#10;&lt; 𝄞 &#20013;���本語 €ok 
+&#38; 🐉 日本語 presence 
+ Ωμέγα
+会话 🐉消息 s�anza stanza 数据 stanzaping 服务器 服务器 stanza &amp; &#20013; ping 服务器 テスト </body><x:dela� stamp='2026-12-08T13:00:00Z'>&#38; 消息 
+ </x�delay></message>
+<messag� to="user961@例子.org/资源5" id="m108" type='chat' x:a0="  " x:a1="ok 日本語  "><body>&amp;🚀 &gt;日本語 &lt;会话 hello 😀hellohello ping </body></message>
+<message to="user300@例子.org/资源4"�id="m109" type='chat' x:a0="&#x26;😀 okhello 会话 � x:a1="🐉ping " x:a2="会话 消息 " x:a3="消息🚀&apos;延迟" x:a4="&#128512; &#38; " x:a5="延迟"><body>日本語 €&#x4E2D; hello &#x1F600;�roster 🐉𝄞 &#20013;pingroster hello�roster 日本語 </body><x:delay stamp='2026-12-08T15:00:00Z'>ok stanza 日本語 </x:delay><?proc 指令 109?></message>
+<message to="user351@例子.org/资源2" id="m110" type='chat' x:a0="&#128512;     会话 roster " x:�1="ok &#x26; € 𝄞 "><body>&#10; presence テスト
+&#10; 😀🚀 𝄞&amp;roster🐉 ok会话 roster 𝄞 &apos;日本語 &lt; €延迟 hello 日本語会话 € 会话 roster 数据ping &#x26; 消息😀テス胈 &lt; テス㜈ok € 🐉 hello延迟 &lt; &#x26;&�t;�🐉ok�naïve 𝄞naïve🐉 消息 &#xE9;🐉roster pr�sence &apos; 会话 ping 😀🐉€Ωμέγα 😀naïve数据 服务器 hello テスト 𝄞会话 延迟 数据 Ωμέγα日本語 
+ &#x26; pingnaïve Ωμέγα ok presence presence🚀 &#xE9;延迟 服务器 &gt; ok消息 𝄞roster &quot; stanza 消息 &#10; hello&#128512;テスト 数据 Ωμέγα�萉 日���語 
+ roster テスト 延迟 😀 presence &#38; &lt;延迟 &#10; roster服务器 </body><x:delay stamp='2026-12-08T10:00:00Z'>消息 presence 
+ </x:delay><?p�oc 指令 110?></message>
+<message to="user848@例子.org/资源1" id="m111� type='chat' x:a0="  " x:a1="😀 ping stanza " x:a2="ping" x:a3="🚀🐉"><body>数据&#3�; ok &#38; ���迟 ping s�anza 服务器 &#x4E2D;🐉 roster 𝄞���� テスト𝄞消息 roster 🚀 ping 𝄞 𝄞 ok
+ &#x26; 服务器 延迟 会话 
+ 会话𝄞 ping Ωμέγαroster服务器 &lt; テスト € 日本語 消息 
+ テスト 𝄞naïve 𝄞
+ pi�g naïve 延迟 &#x4E2D;roster</body><x:delay st�mp='2026-12-08T19:00:00Z�>🚀 hello he�lo</x:delay><![CDATA[原样 <b>&amp; 🚀 7]]><?proc 指令 111?></mes�age>
+<message to="user803@例子.org/资源3" id="m112" type='chat' x:a0="数据&amp; 日本語 日本語" x:a1="延迟 服务器&#x26; " x:a2="&#�26; naïve " x:a3="stanza �resence &#128512;€ 日本語" x:a4="延迟⦬ "><body>�����okstanza hello 😀数据 服务器 ok日本語 日本語数据 stanza 日本語 &amp;&gt;stanza 🚀&#128512; 🷀 春本語🚀€数据会话 roster </body></message�
+<message to="us�r514@例子.org/资源4" id="m113" type='chat' x:a0="&#x9;消息服务器" x:a1="😀 stanza 延迟 " x:�2="stanza  🐉 "><body>ok &#�4E2D; ping roster stanzaテスト € naïve 🐉 &#20013; 数据 服务器会话€ &amp;延迟 🐉 presence𝄞naïve&#x9; 服务器&#38; �نスト 数据 &#128512; Ωμέγαok日本語 &#x4E2D;🚀 服务器 &#xE9; €テスト ok &#10; &#x26; &#x1F600; 延迟 &#x26; &lt; ok naïve 𝄞 </body></message>
+<message to="user314@例子.org/资源7" id="m114" type='chat' x:a0="会话 € hello ping 服务器 ok" x:a1="&#20013; &#128512; 消息 消息 🚀 "><body>Ωμέγα�会话ok&#x1F600; 🚀presence € roster㢆スト 日本語会话 服务器&#x9;&#xE9;&#�1F600;服务器&#xE9; 𝄞 &#x4E2D;数据 服务�� &apos; 服务器Ωμέγα &lt; 日本語🐉 hello 会话😀 延迟数据服务器 数据ping
+stanza &gt; naïve hello 会话消��� 🚀 &amp; 会话&#20013;stan�a 
+ 消息 ���务器 &#x4E2D; 😀 
+ €Ωμέγα&#128512; 延迟naïve 
+ 服务器 服务器 延迟&quot; テスト Ωμέγα日本語 naïve服务器&#128512� &#x4E2D; 数据 hello&#x4E2D; naïve 服务器会话 延迟 🚀 &#x26; ping naïve stanza 会话🐉 テスト &#x9;🚀 𝄞 🚀 😀&lt; テスト </body></me�sage>
+<message to="user133@例子.org/资源9" id="m115" type='chat� x:a0="stanza 😀 𝄞 Ωμέγα Ωμέγα " x:a1="🚀 €&amp;🚀 𝄞 服务器 " x:a2="presence roster "><b�dy>��&�mp; € hello 😀 ok 🐉naïveping &#x4E2D; 日本語 
+延迟 ��🚀 🚀 🚀 会话 &#20013; 
+ &#38; presence 延迟 ok 😀 🐉服务器 数据 ok 服务器 服务器 hello roster &#x4E2D;延迟 
+ 🐉 数据 服务器 &#128512; &lt; ping&#10; &lt; hello ok &#10; 𝄞€ naïve hello 消息 &amp; &#xE�; 
+ &#xE9; 日本語&#x9;🐉 &lt;naïve😀&amp; 消息数据 😀 数据 消息 &gt; &amp;ping𝄞 ping € € </body></mes�age>
+<message to="user264@例子.org/资源7" id=�m116" type='chat' x:a0="&#20013; &gt; 𝄞 延迟 " x:a1="roster roste�roster" x:a2="🐉 数据服务器消息�日本語 " x:a3="presence € €€  "><body>Ωμέγα服务器 &gt;stanza&#xE9;presence数据伪话 🚀�&#xE9;hello 日本語 🚀 &#128512; 𝄞会话 hello 消息 日本語 消息p�ng 😀naïve ping会话&#38; 𝄞𝄞 Ωμέγα &#20013;okroster presence 日本語 
+ &quot;€�🐉 presence 服务器 presence ok &#10;延迟 消息 服务器 😀 &#xE9; naïve &#xE9; presence roste� roster presence &amp; 
+ 日本語 naïve🐉会话 €延迟延迟 roster 消息 € 服务器 服务器 消息 𝄞 数据€ Ωμέγα�日本語 ok 服务器𝄞 服务器 hello &#x9;€ 会话€ stanza &#xE9; ok 😀€ ���据&#38; o�Ωμέγα pingテスト 🚀 テスト 🚀 </body></mes�age>
+<messa�e to="user124@例子.org/资源8" �d="m117" ty�e='chat' x:a0="presence 消息 澈息ok日本語 " x:a1="€ ping &quot; &apos; naïve"><body>服务器 
+ &#x26; 🚀 € ok�ok&gt; 数据 ⡬ ping 延迟 Ωμέγα naïvestanzanaïve naïve hello 日本語Ωμέγα 日本語&#10; &lt; &#xE9; hello &#x26; 🚀 hello hello 服务器 
+ &#10;
+ &amp; 😀 延迟
+</body></message>
+<message to="user10@例子.�rg/资源2" id="m118" type='chat� x:a0="ok😀" x:a1="hello hello " x:a2="テスト stanza 消息 " x:a3="Ωμέγα日本誸 🚀 ping &apos; &#20013; " x:a4="hello日本語 Ωμέγα&#xE9; presence" x:a5="Ωμέγαping€ "><body>&#x26;ok 日本語 presence ping𝄞pinghello 🚀 数据
+ € 会话 &#20013; ping Ωμέγα 殥本語 🐉 €stanza Ωμέγα ok 会话 日本語 ok&lt; € roster🐉 ping🐉 &quot; 延迟 &quot; ping😀 
+消息 presence &amp;�🚀 
+&#20013;&#x4E2D; テスト テスト naïve テストnaïve presence &#128512; stanza ping &#128512; 数据会话 
+&#x26;presence日本語 €会话 &#1�8512; naïve € &g�; 🐉 &amp;😀😀 🐉 消息数据 �k 服务器€&#38; 😀延迟roster &#x4E2D; Ωμέγα €😀 𝄞 &quot; 消息 Ωμέճα Ωμέγα hello 😀 ok roste� 🚀 🚀服务器 &#x9; &#x26; 服务器ok ping</bo�y></message>
+<message to="user804@例子.org/资源4" id="�119" type='chat' x:a0="消息 hello���务器 " x:a1="𝄞 &#x9; presence roster " x:a2="消息he�lo 服务器 naïve &#10; &ap�s;" x:a3="&�mp; 日本語   &#x1F600; " x:a4="テゎト 服务器 &#xE9; " x:a5="数据&gt;&lt; 🐉ping "><body>€ € 日本豞 🐉 €🐉 😀 presence服务器数据 naïve naïve 
+🐉 🚀 𝄞😀 € 延迟 😀 &apos; �� hello € </body><!-- �ܨ释 日本語 --></me�sage>
+<message to="user963@例子.org/资源5" id="m120" type='chat' x:a0="延迟 presence &amp; stanza " x:a1="&lt; 数据 "><body>ok 𝄞服务器 服务器 🐉€ &#20013; €€ 数据naïve 
+ &lt; 😀stanza &lt; &gt; 会话 stanza &#x9; 😀 
+服务器 延迟 消恐 hello&#x4E2D; テスト 🐉€ �횀 🐉 &#x4E2D;会话🐉テスト 日本語 okpresence�ݐ� テスト 𝄞 presenceroster𝄞 € 会话 ping ��话 🐉 数据 </body><?proc 指令 120?></message>
+<message to="user607@例子.org/资源2" id="m121" type='chat' x:a0="𝄞 会话 Ωμέγα🐉&#xE9;" x:a1="🚀 消息 &amp; " x:a2="テスト 服务器ڗ�本語 presenc�ping 会话�" x:a3="&lt; Ωμέγα 会话&lt; " x:a�=�stanza" x:a5="🐉 "><body>🚀会话 
+ 🐉🐉延迟日本�� € &#xE9; stanza🐉hello𝄞stanza テスト
+ hello服务器𝄞 stanza延�� &#38;ping hello €テスト &#x9; ok 🚀 &gt;&#x4E2D; 🐉 naïvestanza 会话&#x26; Ωμέγα &#38; 服务器 &amp; 消息�k &apos; pi�g &a�os; 
+ ���� 😀p�esence &#x26; 数据 😀 日本語 naïve &gt; ping 🚀 
+ Ωμέγα &quot;消息 roster Ωμέγα&#x4E2D; € &lt; Ωμέγα € hello presence 消息 Ωμέγα 
+ stanza roster 服务器 ok 消息 日本語 延迟 hello ping hello 日本語€ 数据日本語
+ naïve 
+ &#xE9; &apos; &#128512; 𝄞 数据 延迟hello 日本語 naïveテスト 日本語&lt;服务噓 会话延迟 𝄞 🚀ok</body><!-- 注释 Ωμέγα --><?proc 指令 121?></message>
+<message to="user534@例子.org/资源4" id="m122" type='chat' x:a0="数据roster 🚀延迟😀 Ωμέγα " x:a1="😀�日本語 &gt; " x:a2="stanza日本語 "�x:a3="&#xE9;延迟 ping会话 &amp; 日本語" x:a4="会话ping"><body>ok&�128512;
+ ��据日本語 日本語 &#128512; 🚀 € Ωμέγα roster 消息�&#38; stanza テスト stanzaok&gt; ok 😀延迟 🐉 
+ Ωμέγα ��息€ 䟚�€ ping 日本語 𑚀テストroster 😀 Ωμέγα &#x26; €日本語 pingテス΃� € 数据 Ωμέγα ok🐉 roster&#x9;䕰据 日本語 € 延迟roster 延迟 &#xE9; 数据数据�ok 𝄞 Ωμέγα 消息 hellopresence 𝄞hello roste� €stanza € €presence stanza ping 消息 &gt; 会话 日本語 🐉🐉 stanza テスト &#x26; 🚀 😀okok </body></messa�e>
+<message to�"user8�6@例子.org/资源1" i�="m123" type='chat'�x:a0="会话roster 会话€ " x:a1="ping テスト"><body>数据 
+ 
+ テスト &#10; 服务器 𝄞 Ωμέγα € �ing&gt; € 😀 € テスト naïve &quot;Ωμέγα 🚀 &#20013; €𝄞 😀 会话 ping &#20013; 
+ 消息 🐉&#x1F600;Ωμέγα Ωμέγαnaïve &lt; naïve &#xE9;presence </body></message>
+<message to="user220@例子.org/资源1" id="m124" type='chat' x:a0="ping 会话数据 &quot;�🚀 o�" x:a1="🚀Ωμέγα " x:a2=�stanza &#128512� ping pingΩμέγα &#1�;" x:a3="数据&amp; ping&#xE9; テスト" x:a4="  Ωμέγα" x:a5="&amp; 🚀 &gt;�&#x4E2D; 🚀 "><body>�� 🐉 テスト 消息 roster &#128512; 
+ &#128512;presence 日本語服务器𝄞&#20013; 😀&ap�s; &#128512; 
+ ΩμЭγα naïve
+ テスト st�nza &#38;服务器 ping presence𝄞 roster &lt; 数据ok ���务器 ok € 𝄞
+ stanzahello hello 😀 𝄞 &�t; helloping ping 😀 会话 </body></message>
+<message to="user�03@�Ƌ子.org/资源8" id="m125" type='chat' x:a0="消息hello ��延迟数据 " x:a1="presence &#10;延迟 stanza&#x4E2D;" x:a2="presence 🚀 presence" x:a3="延迟 " x:a4="ping "><body>服务器ping &lt; hello 消息テスト hello数据数据😀 ping ping &#1285�2; st�nza 数据stanza &quot; ping stanza数据 延迟 𝄞 ok 数据日本語naïve hello hello stanza 消息 日本語 🚀naïveΩμέγα € roster 🚀 Ωμέγα 日本語 延迟&#xE9; roster 消息 </body><x:delay stam�='2026-12-08T11:00:00Z'>会话 㰆スト 消息 </x:delay></message>
+<message to="user524@例子.org/轄��1" id="m126" t�pe='chat' x:a0="消息 roster &�x1F600; 日本語 &lt;テスト" x:a�="服务器 数据€ Ωμέγα テスト " x:a2="stanza&#x26; 🚀🐉   "><body>&#38; 𝄞 &amp;��inghello€hello 会话 �� 𝄞延迟 延迟 ok 消息 服务器 &#128512; € stanza&amp;hello 🐉服务器テスト </body></message>
+<message �o="user234@例子.o�g/资源3" id="m127" type='chat' x:a0="数据消息 &#x4E2D; 🐉 日本語 " x:a1="roster 😀 延迟" x:a2="roster 🚀 hello 😀 &#20013; "><body>テスト &lt; € &lt; hello 🐉 presence presence stanza 🚀 stanza延謟日本語 &#x4E2D; &#x26; 🐉€延迟 𝄞 stanza ��本語 stanza roster stanza &apos; &#128512; &#xE9; roster ping hello 会话 ok消息 ��μέγα 𝄞 hello 日本��� Ωμέγα ping Ω��έγα 😀 数据 &�x4E2D; ping会话 日本語 &lt; ok会话 テスト 
+Ωμέγα &#x9� 日本語 &#xE9;€ &#x4E2D; 服务器 presence 𝄞rosterok 🐉 𝄞���� hello 🐉 naïve 😀 hello テスト 数据hello 😀 数据&#x4E2D; 😀€ Ωμέγα 🚀 rosterhello テスト 会话延迟 テスト 𝄞 数据𝄞 ���话 
+ € stanz� Ωμέγαroster 🚀 𝄞 pre�encepresence テスト </body></message>
+<message to="user193@例子.org/资源8" id="m128" type='chat' x:a0="日本語naïve🚀😀 😀 " x:a1="服务器�ello €会话 " x:a2="&lt; 😀数据数据😀presence"><body>🐉 Ωμέγα &#38� &lt; &quot; 🚀��μέγα𝄞テスト ping🐉 ��
+ 日本語 テスト 𝄞テスト日本語 Ωμέγα延迟�stanza 数据 数据 日本語 &#10; 
+ 
+ 
+延迟服务器&#x4E2D; テスト テスト € Ωμέγα ping数据 消息 🐉 🚀 &#xE9; 消息 😀 服务器 日本語 テ���ト&quo�; 服务器日本語 数据 &#20013; ping naïve presence naïve&lt; 
+ 😀数据 Ωμέγα �#x4E2D;数据🚀
+ &#10; Ωμέγα &q�ot; テスト 🚀stanzapresence </body><x:delay stamp�'2026-12-08T16:00:00Z'>🚀 &#128512; 延迟</x:delay><!-- 注释 🐉 --></message>
+<message to="user965@例子.org/资源3" id="m129" type='chat' x:a�="ok 服务器�oster   "><body>𝄞&#x26; 数据 stanza数据&apos; Ωμέγα &lt; &#128512;会话 ok &#x1�60�� presen�e r�ster 数据 
+�🐉 hell� &#x1F600; 🚀 ok &#x1F600;Ωμέγα &#x4E2D;
+ 数据 &quot; stanza 会话hello &#xE9; stanza &#x�E2D; roster &#x1F600; &#38; hello hello &#x4E2D; &amp; &#x1F600;&#x26; テスヱ ping &amp; € &gt; hell�延迟 数据 naïve Ωμέγα 会话 日本語 stanza &#x4E2D; 日本語 &#38; 数据 𝄞🚀 テスト pres�nce 𝄞 &lt; hello 延迟 naïve 数据 &gt; 延迟テスト 数据日本��😀 消息 服务器🚀 日本語 </body></message>
+<message to="user929@例子.org/资源9" id="m13�" type='chat' x:a0="&#10; 日本語&gt;𝄞 roster " x:a1="服务器𝄞pingnaïve pr�sence   " x:a2="hello   " x:a3="&#x4E2D; 数据 &lt;&quot; "><body>延迟 服务器 Ωμ��ųα テスト stanza 🚀 roster&#38; ok 🚀&#12851�; &#38;服务器Ωμέγα stanza😀 €
+&#xE9; Ωμέγα テスト stanza ping &#x26; &gt;日本語 € 😀 na��ve&gt; naïve 𝄞 &#200�3; hello &apos;会话 hello stanza消息 presence 会话テスト 延迟 
+ 𝄞 消息&apos; 🐉 
+ stanza 会话presence延迟 テスト数据 &gt;🚀 &#20013; 🚀 € pingok&#x1F600; € &#38; 
+ 延迟 😀 
+ テストΩμέγα &�uot; &#10; 数据 &#128512;ping &#x1F600; 服务器naïve roster &#20013;€ €&amp; stanza𝄞会话Ωμέγα roster&#38;roster テスト ₛ🐉 &quot;数据 
+roster ��� &#38;€ Ωμέγα roster 
+ 日本語 服务器 &#20013; </body�<!-- 注释 Ωμέγα --><?proc 指什 130?></message>
+<message to="user764@例子.org/资源4" id="m131" type='chat' x:�0="&#10; 🚀" x:a1=" " x:a2="𝄞𝄞 &gt; " x:a3="😀 &lt;日本語"><body>€&#x1F600; 
+ € stanza 服务器 hello ok🚀 数据 会�� presence naïve ����延迟 延迟presence日本語 ���� €会话 消息 �osterrosternaïve ping𝄞 &apos; stanza 服务器数据 roster roster 消息 
+ 消息 hel�o € 🚀 😀🐉日本語 roster 🚀 &#x9;ok presence roster 😀 &#x4E2D;�テスト 日本語stanza ok presence roster 😀&amp;presence &#128512; hellohello数据���� st�nza &quot;数据 naÁvepresence 数据 stanza テスト ok&#128512; presence &gt; 日本語 ping Ωμέγα &#x9; &#x1�600;
+&#x26;€ 数据 🚀&#x4E2D; naïve ��务器会话 😀 </body></message>
+<message to="user�14@例子.org/资昐6" id="m132" type='chat' x:a0="数��ok �quot; "><body>服务器 消息&#38; テスト ok &#x26; 🐉数据 stanza 🐉 🐭 naïve 延���テスト 🚀 </body><x:delay stamp='2026-12-08T20:00:00Z'>ok&#x9; presence �/x:delay></mess�ge>
+<message to="user258@例子.org/资源6" id="m133" type='chat' x:a0="数据日本荞会话"><body>hello 😀 🐉 服务器 ping &#x1F600; 🚀 🐉
+ presencestanza 服务器 🐉延迟数据rosterping テスト hello テストokstanza 🐉 roster �apos; naïve presenceΩμέγα ping &#x9; 会话 消息服务器服务器&#x4E2D;延迟 😀🚀ping🚀Ωμέγα 日本語 テスト�</body><x:delay stamp='2026-12-08T10:00:00Z'>roster延迟 日本語 </x:delay><?proc 指令 133?></message>
+<message to="user889@例子.org/资源1" id="m134" type='chat' x:a0="&amp;   " x:a1="🚀数据 " x:a2="�� ok日本語naïve € " x:a3="日本語 &amp;&#2�013;延迟€ " x:a4="ok テスă� 😀 Ωμέγα消息 "><body>ping €&#x26; Ωμέγα😀 hell� 会话 日本語 🐉 roster 日本��� 延迟延迟 &#x4E2D; &#x1F�00; テスト Ωμέγα 😀&lt; €stanza 服务器 🚀naïve&#128512; stanza服务器 テスト延讟 🚀🐉 presence&lt; pingst�nzapresence stanzanaïve 
+ 数据 🐉延迟 Ωμέγα ok 服务器 &#x26; �tanza
+&#20013; 数据 roster &#�4E2D; &#x4E2D; presence 服务器 roster 日本語 🐉 hello🚀 会话 消息 Ωμέγα naïve 𝄞 &#1285�2; ping presence oknaïve😀 服务器 &#10; &#38; stanza ok 🚀 🚀 ���� &gt;ping € € &apos; naïve 🚀 &#10; 延迟😀roster &#10;𝄞 
+ 𝄞&apos; 服务器 䗚话&apos; </body></message>
+<message to="user725@例子.org/资源8" id="m135" type='chat' x:a0="&gt; �><body>presence
+naïve
+会话 😀 ping hello�日本語naïve 𝄞服务器 €stanza 𝄞 日本語 日本語 &quot; 😀ok服务器 roster ok stanza 🚀 €会话 🚀 stanza ΩμΏγα € 服务器 &#x26;roster𝄞&amp; &#x4E2D; 数据n�ïve 🐉 数据 日本語 okΩμέγα&#20013; € テスト😀 naïve 日本語stanza Ωμέγαping naïve🐉roster &#2001�; Ωμέγα </body></message>
+<message to="user430@例子.org/资源4" id="m136" t�pe='chat' x:a0="&#x4E2D;日本語stanza 😀数据 " x:a1="服务器 会诖&#xE9; ok " x:a2="テゾト𝄞 stanza服务器 " x:a3="��🐉  "�x:a4="ping&#�9;服务器数据 €" x:a5="stanza sta�za�&apos; naïve "><body>テスト 𝄞 
+ 延迟数据naïve&gt; p�ng 🐉 
+€ roster会话 hello &apos; &gt; 🐉 Ωμέγα延迟 テ���ト数据 roster 𝄞 naïve 🐉 🐉 会话 🚀hello Ωμέγα ok 日本語 Ωμέγα 𝄞 🐉 stanza延迟櫰据 ok 😀 € &#x26; hello 𝄞&#xE9; 𝄞延迟 &gt;ok 🚀Ωμέγα会��𝄞数据 € 延迟 &#x1F600; �ބ��stanza roster 🐉 服务器 hello 日本語okテストroster naïve会话 消息 &#38; &#x1F600; 数据 服务器 Ωμ��γα😀€ 会诟�#x9; stanza 会话 roster�消恗 😀テスト テスト &#x1F600; roster �#10; 橍务器数据数���hello 
+ hello ok 🚀🐉 stanza&#x1F600;🚀 &#128512;
+ 数据 
+ping </body><x:delay stamp='�026-12-08T1�:00:00Z'>Ωμέγαhello 😀</x:delay></message>
+<messa�e to="user969@例子.org/资源9" id="m137" type='chat' x:a0="テソト 延迟 数据" x:a1="&#38;&amp; 会话 ping&#128512; " x:a2="roster ���スト" x:a3="会话 𝄞 日本語 会话 &g�;&#20013; " x:a4="🐉 会话 日本語   🐉�会话 " x:a5="roster 会话 🐉 roster テスト "><�ody>&#38; 服务器 stanza 
+🐉 𝄞 🐉 €&amp; € 𝄞 Ω�έγα&#38; 消息 stanza会话 延迟 テストテスト ok € 
+&#38; &#10; ping roster 延迟 🚀ok日本語 会话&#38; Ωμέγαping 数据 延迟 延ֿ� &#x1F600; 服务器 延迟 naïve 😀 消息presence Ωμέγα ��スト &#38;ping 😀€消息会话😀 会话r�ster Ωμέγα延迟naïve 数据&#x�E2D;&quot; Ωμέγαstan�a ping消息 日本語&quo�; Ωμέγα
+ テスト服务器 roster🚀 会话 &#x1F600;presence &gt;🐉 数据 pinghello presen�e 𝄞 &apos; 🾀 🚀hello 日本語&#38;消息 stanza naïve presenc�</b�dy><x:delay sta�p='2026-12-08T14:00:00Z'>日晬語 ��スト&gt; </x:delay></message>
+<messa�e to="u�er33@例子.org/资源3" id="m�38" ty�e='chat' x:a0="消息 会话 ping 数据 " x:a1="&apos; ���话 会话 presence&gt; &#x9; " x:a2="会话 " x:a3="€𝄞"><body>日本語presence hello 会话 helloroster消息 枰据 &#x26; &#x26; stanza naïve &#20013; hell�会话 presence 数据 数据 roster 数据 
+ 日本語 &#x9;服务器 Ωμέγα &#x9; presence &gt;stanza 延迟 テスト 日本語 ping
+ &gt; hello hello �#x4E2D;数据 stanza🚀 🚀テスト 日本語 &amp; 
+ 
+ 消息 🐉 数据 presence € 日本語ok 𝄞テスト ok &#x4E2D; hello presencenaïve&#x�6; &#xE9; ���本語🚀 
+ 🚀�o�#128512; stanza ok &#x1F600; </body><x:delay stamp='2026-12-08T19:00:00Z'>&#128512; 🚀 🚀�/x:delay></message>
+<me�sage to="user556@例子.org/资源4" id="m139" type='chat� x:a0="roster € テス�̈ hello "><body>延迟 🐉 𝄞 hello &amp; 🐉 服务器€ n�ïve &gt;&#10; &#128512; hello 会话 😀 stanza😀 日本ª� テスト&#128512;&#x1F600; 🚀 stanza 消息 &#x1F600;€ &#20013; 𝄞 
+&#128512; Ωμέγα Ωμέγαroster na��ve €ping€ 会话presence 会话 stanza�roster🚀naïve 延迟 stanza ��ストroster 延迟 &#x4E2D; ok テスト &#3�;&#�0013;日本語 stanza</body></message>
+<message to="user104@例子.org/资源8" id="m140" type='chat' x:a0="naïve 消息  €😀 日本語 " x:a1="数据 hello naïve " x:a2="🐉 ">�body>&#20013;🚀 &#10; 🐉 &#2�013;ping ok€ ok日本語 会话 ping&#128512;&apos;ping &#x1F600; €�延迟 🚀 🚀 &quot; naïve stanza 🚀 😀🐉旲本語
+&#x26;&#x4E2D;presence 消息roster��Ω��έγαroster stanza &#x26; 延迟 消息 naïvehello 𝄞 延迟数据roster 消息 €€ 会话会话 服务器ping hel�o服务器 🐉 🐉 &apo�; 日本語 延迟 &quot;stanza €テスト 延迟 ok 消��� 消息 Ω��έγα € Ωμέγα 𝄞 日本語 ping stanza naïveテスト
+ &#x26;hello数据ros�er ping € &#20013; &#x4E2D;🚀€ stanza�stanza 
+ok 服务器🚀 roster presence テスト &#x4E2D;naïve &#38; hello Ωμέγα&#x1F600;presence naïve 
+ 延迟 hello </body><x:delay stamp='2026-12-08T13:00:00Z'>😀&�xE9;stanza </x:delay></me�sage>
+<message to="user645@例子.org/资源3" id="m141" type='chat� x:a0="&#20013;😀 " x:a1="€ ping"><body>
+ ro�ter会话ping&#10; Ωμέγα&#20013;服务器 服务器 hello 消息€ 🚉€
+ hello roster 😀 € 服务器&#38; 会话 延迟 &#20013; naïve 消息 roster &quot;🐉 &#xE9;naïve naïve naïve hello &lt;🚀日本語 🚀 Ωμέγα �oster会话😀 presence 𝄞 € 🐉naïve延迟 naïve 
+ 日本語 presence 延迟 延迟日本語 ping hello日本語 消���&quot; ok&quot;naïve 😀 &amp; 延迟 ΩμΒγα&#10;stanza Ωμέγα hello 会话𝄞 roster 𝄞presence 😀ok ok ok テるトテスト &�2001�;��话 roster ping&#10; 😀 naïve stanza prese�ce 延迟 &#xE9; 服务噤 ro�ter &#20013;
+ &#xE9; 日本���😀 数据 日本語 roster&amp; 🐉 服务器 服务器&lt;�ta�za🚀😀テスト 消息 �k Ωμέγα &lt; &#x1F600; </body></messag�>
+<message to="user722@例子.org/资源3" id="m142" type='chat' x:a0="stanz� stanza 消息 &#10; テスト" x:a1="  ���息 会话 会话" x:a2="Ωμέγα 数据 &#x9; 😀 🚀 消息 " x:a3="会话 r�ster " x:a4="stanza 😀Ωμέγα  stanza " x:a5=" 日本語 😀€ ok "><body>presencestanza hello&#x26; 会�� 消息 ok会话日本語 延迟 stanza roster Ωμέγαping 𝄞 &#�2851�;roster roster🐉ok&#128512; 😀数据 € 消息 presence&amp; 延迟 &#20013;ok �֞ 
+ naïve &#x4E2D;ping 🐉�ello延迟𝄞roster naïv�数据 会话 ok 𝄞€&#x1F600; p�ng 🚀 𝄞 stanza € ping &amp; 𝄞会话 😀 &#10;��务器Ωμέγα € € 日本語 &#128512; 会话&#38; 𝄞 &lt; ping Ω�έγα o� &#xE9;stanza 延迟 &lt; hello 消息okhello消息 😀 naïve presence &#xE9; 数据 pin� € &#128512; 服务器 &#x4E2D; 消息 Ωμέγα 🐉 presence 🐉 &#xE9; ok 😀 &amp; 服务器 消息 helloping hello 🐉𝄞 naïve 消息 数据 日本語 🚀 naïve stanzaテスト 延迟 hello&#x1F600;😀Ωμέγα </body></messa�e>
+<message to="�ser695@例子.org/资源8" id="m143" type='chat'�x:a0="hello stanza naïve&#x9;😀ok " x�a1="🚀naïve  " x:a2="廳迟 会话 roster" x:a3="&gt; 数据 Ωμέγα hello � �:�4="𝄞 消息 𝄞 消息 hell� &#x1F600; "><body>😀 テスト € hello naïve 😀 日本語 hello ok &#x4E2D; 服务器消息服务器 消息 
+stanza 日本語 榈息�日本語 &lt; 😀服务器 hello服务器消息roster 
+ 𝄞 pin� 𝄞延迟 presence roster 🐉&#xE9;&#x1F600; presencehello 延迟naïve 数据&#128512; 延迟 €&#x1F600; Ωμέγα ping😀 😀&#x4E2D; hello hello € 数据hello stanza 服务器 😀 数据hello &amp; 服务器 𝄍&#x9;roster テ���ト &apos;🐉🐉𝄞😀テスト presenceping naïvehello 日本語 pre�ence €&#128512;€&apos;naïve &quot� 会话 &#x1F600; </body></me��age>
+<message to="user361@例子.org/资源4" i�="m144" type='chat' x:a0="hello 会话 消息 stanz�𝄞 " x:a1="🚀   服���器" x:a2="🐉 pingok " x:a3="&#128512; ping 😀𝄞 "><body>延迟 
+ ping 𝄞 &quot;会话&#128512; 消息 stanza &#x26; 消息 &gt; 会话 🐉 🐉 &#38; naïver�sterテスト 会话
+ Ωμǭγα 消息 rosterpresence 数据𝄞 会话ros�er 数据 &apos; 数据 数据 テスト Ωμέγα &gt; €�� naïve naïve消息🐉消息 presence&apos; テスト &#x9;&#x26;𝄞 服务器presence hello 🚀 roster p�esence naïve 会话 ping𝄞 presence </body><x:delay stamp='2026-12-08T15:00:00Z'>延迟 &quot;hello </x:delay></message>
+<message to="user825@例子.org/资源7" id="m145" type='chat' x:a0="ping naýve " x:a1="hello 延迟stanza � x:a2="presencestanza服务器 消息&gt;naïve" x:a3="stanza € presence" x:a4="ping 𝄞ok �ˈ息 hello 数据 "><body�ok 消息presence テスト &#x9;stanza &lt; 消息ping 😀 stanza naïve Ωμ��γα 会话 presenceping 服务器 &#10; &#x�9; �resence 𝄞 &#20013; �aïve 🐉😀 &#x1F600; 数据&#x4E2D; 🐉 😀&#x1F600;🐉 &gt;Ωμέγα 🚀 服务器 &#38; stanza&#20013; 㻶迟Ωμέγα </body></message>
+<message to="user144@例子.org/资源�" id="m�46" type='chat' x:a0="会话 服务���   日���窞 𝄞🚀"><body>&#x4E2D; € &amp; 服务器 Ωμέγαstanzahello roster&#x1F600; 😀 数据roster 延迟 roster &#x9;消息 naïve 🐉 😀ping &#1285�2; 🚀 Ωμέγα &#xE9; naïve テスト 服务器 数据数据 &lt;ping テスト 𝄞 &#128512; 消息Ωμέγα&#128512;🚀 Ωμέ��α &#x1F600; 服务器&#x26;�resence会话 数据&qu�t; &#20013;😀 服务器 presen�e roster 会菝roster🐉 𝄞 roster テスト会��� ok 𝄞€ 日本語stanza &gt� &#38; stanza hello&amp; 延迟 presence𝄞&#128512;日本語 &#128512; 𝄞 日本語 😀 服傡器���务器 日本語 数据 € naïve&#x26;服务器 &#20013; 🐉🐉消息 ping 🚀 &#x1F600; 🚀 数�߮ naïve消息&#x1F600; &quot;�roster 
+ &#x1F600; 😀 Ωμέγα &#128512; € roster
+ �#38; 服务器数据 𝄞 roster 
+服务器 &quot;&#10; </body></message>
+<message to="use�300@例子.org/资源5" id="m147" type='chat' x:a0="naïve 日本語 naïve ���息 " x:a1="😀 &#x9; Ωμέγα 服务Ù� &#20013; roster " x:a2="😀 naïve "><body>🚀ok naïve &#20013; テスト&#10; ok 日本語ping 延迟 日本語 日本語会话€ € 😀 ��スト 😀 数据 </body></messag�>
+<message to="user399@例子.org/资源6" id="m148" typ�='chat' x:a0="消息 &amp; ok " x:a1="naïve  🐉 "><body>数据 ok日攬語 数据 €&g�; naïve 数据 ping ping日本語 🚀hello 日本語 延ƿ� &#x4E2D; presence &quot; 日本語 € &�x9;𝄞🚀 𝄞 ok roster 数据😀 テ��ト消息 € 🐉 € &amp;roster 服务器naïve 🐉&#x26; &#xE9;&#x26; 延迟 &#x9;数据延迟 �� 
+ € 🐉&#38; &#x1F600;€会话pin� 延��� Ωμέγαroster 
+&#x26; &#x9; &#x1F600; &#10; 服务器roster &#3�; &amp; </body></message>
+<message to=�user862@例子.org/资源6" id="m149" type='chat' x:a0="会话"�x:a1="日本褞  "�<body>oknaïve ���� ok ping&#x9; 数据&#38; &#x1F600; 🐉roster 消息 𝄞消息 🚀 &quot; 😀Ωμέγα 数据 🐉 𝄞消息 &apos; pingテスト ok 数据 &#x�6; Ωμέγα&#xE9; ping &#x1F600; € Ωμέγα presence 数据stanza ok&lt; 会话 &#x26; 消息 roster 消息 🐉🐉𝄞 数据pre�ence テスト�🚀 &#x26;��lt; hello数据 延迟日本語 🐉🐉 
+ 🚀 
+ &#x4E2D; 🥀テスト日本語 𪐉 Ωμέγα&amp;�テスト p�ng 😀 テストstanza&amp;&#xE9; 数据 </body></message>
+<message to="user105@例子.or�/资源6" id="m150" type='chat' x:a0="ping �� " x:a1="  " x:a2="数据 " x:a3="hello 服务器stanza 🐉 延迟 " x:a4="テス�� &amp; &#x1F600;𝄞会话 " x:a5="会话 ok "><body>テスト &#xE9; ping 消息 hello消息 &#xE9; 延迟 会话 €消息ping 消息 naïve 日本語stanza ping�数据🐉😀</�ody><?proc 指令 150?></message>
+<message to="user164@例子.org/资源8" id="m151" type='chat' x:a0="数据 🐉 &#�4E2D; 日本語&#x4E2D; "><body>&#xE9;presence 会话ping 🚀 会话 𝄞Ωμέγα𝄞 &#x9; &apos;okpresence 日本語 hello 日扬語 服务器 € &gt;&quot;延迟 € 数据 Ωμ֭γα &quot; 延迟 🚀 &a�os;&#x9; &lt;延迟 roster&#20013;消息 消息roster ping&lt; stanza 𝄞数据 🚀 
+€ &gt; 🚀 naàve € &#xE9; ok 会话 ok stanza 😀
+stanza 🚀 🚀 日本�� �؉ &#�E9; &#x4E2D; &#x4E2D;presence &amp; 数据 🐉 naïve&#x1F600; presence 消息 &#x4E2D; 🐉 会话 Ωμέγα 延迟 naïve 服务器 &#x1F600; テスト数据 naïve テストhell� 会话数据 € naïve hello €日本語 𝄞 テスト hello テスト 🚀 stanza 😀 延迟会话 😀</body><x:delay stamp='2026-12-08T11:00:0�Z'>Ωμέγα roster&#38; </x:delay></message>
+<message to="user584@例子.org/资源4" id�"m152" type=�chat' x:a0="&gt; 消息 stanza Ωμέγα ���ト " x:a1="数据 テスト &quot; ping" x:a2="😀 日本語 hello" x:a3=" &#20013;😀 日本語"><body>😀Ωμέγα 消��� 延迟日本語 😀😀 hello 🐉 € naïv� 数据 &#x9; 𝄞 延迟stanza 𝄞 naïve 消息テスト
+presence naïve 🐉 日朓語🐉 &#x26;roster 
+ &#xE9; 日本語&#x4E2D;
+ 𝄞 hello&quot; naïve hello数据 🐉🚀 😀 Ωμέγα stanzaroster日本語 🐉&#20013; 消息&#128512; テスト &#128512; hellookping消息roster 日本語 &gt; テスト &q�ot; &#x9; &#128512; €
+ 
+hello日本語 ping ping 延迟数据 数据hello &#38;
+会话 &amp; &#x2�; € 
+ roster服务器 &#x4E2D; ��迟 hellopresence会话 ok<�body><![CDATA[原样 <b>&amp; 🚀 43]]></mess�ge>
+<message to="user840@例子.org/资源2" id="m153" type='chat' x:a0="stanza�🚀" x:a1="stanza ���� 🐉€ ok  " x:a2="roster 日本語"><body>🐉 😀 &gt; ping 延迟 &#x4E2D; Ωμέγα presence日本語消息 🐉stanza roster &�20013;数据 &quot;
+hello 🚀日本語数据&#10; 服务器 Ωμέ�α hello€テスト hello naïve
+&#10; € Ωμέγα hello&#x9;テスト presence消息 presence &gt;消息会�Ɲ 服务器 &#128512; 
+ テスト 😀 日本�� &#x1F600; 𝄞 ��息 🚀 roster 服劸器 消息 テスト 数据 😀ping stanzaΩμέγα�数�ܮ�� 
+ &lt; ok&amp;&#x1F600;presence😀 ping 消息 Ωμέγα 会话 &#10; &apos; stanza 数据 presen�eping 
+ presence 日本語 会话 会话 🐉 消息 𝄞 presence stanza 🐉 presence &amp;�presence &#�1F600; presence presence &#x1F600; presence 😀
+ 𝄞 &gt;naïve roster naïve 🚀服务器�΀ 𝄞 &gt; </body><x:delay stamp='202�-12-08T22:00:00Z'>&#38; 延迟 &#10;</x:delay></message>
+<message t�="user854@例子.org/资源9" id="m154" type='chat' x:a0="ping" x:a1="服务器 数据 " x:a2="日本語🐉 roster"�x:a3="消息 " x:a4="会话&gt�🚀 Ωμέγα数据 naïve "><body>会话 消息&gt;stanza
+ok ping ping ok服务嬨 延迟���� stanza 🐉roster 
+�
+ stanza ok会话ok&gt� 消息 
+ テスト�&#x9; prese�ce&quot; 😀 hello テスト 🚀 naïve € stanza&lt; 🐉 presence € &#x9; &#38;Ωμέγα 延迟 服务器ٶ�息 &#xE9; &apos;会话 会话 o�presence 数据 roster 日本語会话 &�x1F600;😀 &#10;&q�ot; 会话 &#xE9; 数据 naïve 延迟 日本���stanza&#x1F600;roster ping roster 🐉😀 &#x9;presenceテスト &#38;€ 消浯消息 € 🐉 
+€ stanza hello 日本語 😀pr�sence 🐉 hello €&#38; ok 数据 
+roster 消息stanza 延迟 € 𝄞数据日本語 &quot; &#xE9; &gt; �ǘ� stanza ok Ωμέγαpresence </body>�/message>
+<message to="user316@例子.org/资源6" id="m155" type='chat' x:a0="naïve会话 𝄞&#x4E2D; &gt; 延迟 " x:a1="presenc� &#xE9; 😀 数据テスト " x:a2="延迟 延迟 " x:a3="�#38;𝄞 presence &#20013; &#128512; &#2�013; " x:a4="&amp;   会话stanza 消息 "><body>ping naïve テスト naïve 😀 € &quot;延迟🐉 &#38; 数据 テ���ト🚀 🐉 服务�� &apos;�&#x26; 日本語 数据 数据 🐉 hello 延迟 ���� roster 会话 hello stanza &#xE9; �͍务噘�ր ok延迟rosterok 🚀 &apos; 🐉 hello </�ody></messag�>
+<message to="user833@例子.or�/资源5" id="m156" type=�chat' x:a0="延迟数据服务器"><body>🐉𝄞テスト �Ú话Ωμέγα テスト &amp; 服务器 会话 € ok ping hello 会话延迟€😀🐉 &gt; naïve € テストpresence テスト ok &#x9;presence 🚀🐳 テスト rosterテスト&#x9; naïve Ωμέγα 数据 ping Ωμ΅γα &#x�E2D; &amp; &#x9;�&#38; 服务器 presence 消息 roster😀naïve&#128512; 消息€Ωμѭγα🐉延迟naïve
+roster pingroster会话 stanza🐉 &amp;Ωμέγα &#x26; presence presence Ωμέγα Ωμέγα 🐉 延迟 Ωμέγα ok 消息 &#x26;😀 数据 消息 𝄞 テスト テスト&#x9; okテ㪹ヹ服务器 naïvehello roster &amp; &#x4E2D;&#�9; ping</body><?proc 指令 156?></message>
+<message to="user6�0@侘子.org/��源3" id="m157" type='chat' x:a0="服务器&#20013;ping 数据 テスト roster " x:a1="&lt; 延迟 " x:a2="テスト&#x4E2D; 服务器 € stanza &#128512;" x:a3="roster消息 会话 🚀 " x:a4="🚀&#x26;�服务器 presence "><body>消息 �ʘ� 日本語 テスト 日本語会话 Ωμέγα€ naïveping 延迟naïve服务器 &amp; ok
+数据presence 日本語 𝄞€ �apos; 𝄞naïve hello テスト 😀 😀 🚀stanza 会话 𴄞 &#x1F6��; stanza Ωμ��γα&#x9;�&#38;日本語 ping 
+ ���息 &#xE9;延迟 会话&#128512;€ 🐉 &amp; 数据&gt; &#38; presence 日本語Ωμέγα &#x26; ping会话 テスト stanza 消息日本語 roster 数据日本語会话roster &#38; 🐉 presence &#x9; &#x1F6�0;🚀�oster消息 服务器 Ωμέγα 消息 &quot; € 数据 テスト ping pres�nce presence 消息 日本語 € pingnaïve 𝄞ok 消息 会话n�ïve 会话テス�� presence ro�terΩμέγα 😀 延迟 € 
+ 日本語 € Ωμέγαokhello 🚀 🐉🐉 日本語 roster 日本語延迟 stanza 延迟 𝄞 </body></message>
+<message to="user889@例子.org/资源5" id="m158" type='chat' x:a0="テスト 𝄞 � x:a1="�њ话 ok テスト Ωμέγα延迟🚀 " x:a2="ok   &gt;"><body>ping 会话テスト stanza &#20013; テスト 会��🚀&#x4E2D; 🐉テスト&#128512; &#20013; 😀 🚀 ok &amp; presence 🐉 &#x26; 会话 Ωμέγα€ 🐉 テスト🐉 服务器&amp;�ok 𝄞𝄞presence 延迟 会话 服务器 presencenaïve </body></message>
+<message to="user285@例子.org/资源3� id="m159" type='chat' x:a0="🐉&#10; 🐉 会话 " x:a1="ping &#128512; �#x4E2D; roster 会话stanza" x:a2="presence" x:a3="&#38; hello "><body>日本語 &apos; 🚀 ��本語naïve 
+roster naïve 延迟&amp;&#x1F600; &#x9; presence𝄞 naïve テスト € &#10; Ωμέγα 
+presence hellonaÊve ���� 服务器 &#128512;服务器 hello pre�ence₃ 🚀&lt; ping テスト 消息presence 延迟stanza �&#10; 日本語延迟 
+ テスト日本語stanza rosterテ����ǈ�naïveΩμέγα 会话𝄞 &quot; テスト ok 日本語 𝄞 𝄞&#10; &#x26; &#20013;
+&lt; 𝄞 presence 延迟 hello naïve消息 stanza € テスト 会话�� 𝄞&#x4E2D;
+Ωμέγα ok &#10�🐉テスト 延迟消息 旀本語 </body></message>
+<message to="user797@例子.org/资源9" id="m160" type='chat' x:a0="&apos;&#x1F600; &gt; " x:a1="テスト 🚀 hello 延迟&#x1F600;" x�a2="😀日本語 日本語 🐉 " x:a3="消息 �aïve&#x9;𝄞 " x:a4="テス�� stanza hello 消息 &#xE9;stanza"><body>&#x1F600;ping &qu�t; Ωμέγα &#xE9; 
+ roster𝄞naïve🚀 😀 €&apos; テスト 廩迟 会话 presence 😀 Ωμέγα 🚀 presence roster 𝄞 😀 日本語 𝄞 服务器&#x26; 日本語 🐉 &#x26; 日本語 pin� rosterok Ωμέγα&qu�t;presence
+日本語roster &lt; roster 𝄞 Ωμέγα🚀 &#x4E2D; &lt; &gt; 会话😀 s�anza 
+ 消息 &quot;€&#x1F600; stan�a𝄞ping
+
+€消息Ω��έγα 消息 延迟 Ωμέγα 🚀 数据 stanza stanza presence hello &apos; presence&#�1F600;😀 ping &quot;😀&lt; presence hello 🐉 服务器 ping 数据 
+延迟 &#x26; st�nza消息&#38;😀 &#128512; </body><x:delay stamp='2026-12-08T10:00:00Z'>€ 😀 &#x1F600; </x:delay></message>
+<message to="user406@例子.org/资源9� id="m16�" type='chat' x:a0="roster hello Ωμέγα 消息🐉 🐉 " x:a1="ping&amp; ok&#20013;" x:a2="€   �lt� " x:a3="ok 延迟 &#10; presenceテスト&amp;�" x:a4="数据 𝄞🐉&#x1F600;" x:a5="  延迟 "><body>日本語 presenceping 服务器stanza ping数据pingok𝄞</body></message�
+<message to="use�508@例子.org/资源6" id="m162" type='chat' x:a0="&amp; stanzanaïve延迟 €🚀 " x:a1="€�amp; pingroster"><body>Ωμέγα 🚀 🚀 naïve naïve ��μέγα ping ����数据𝄞&#38; presence ping ΩμέγαΩμέγα 
+ naïve ��&#xE9; テスト テスト Ωμέγα 日�語 &quot; naïv�𝄞 &#x4E2D; 😀 😀 hello € 消息Ωμέγα 
+ 服务器 hellohello &lt;okpresence 𝄞roster 消息 roster €🐉 &#x1F600; ok会话服务♨ hello 😀 �amp; 服务器 €okӗ�本Ъ� &#x1F600; &#38;€ &#x26; 🚀€ &#x1F600; 延迟�إ本語 服务器hello 会话 延迟 𝄞 🐉�k&quot; 消息presence日本語 &#38�Ωμέγܱ🐉
+ hello€ 
+ џ��ping 日本語roster ok &#xE9; 日朜蔞 テスト naïve &#x26; &gt; &quot; テスト Ωμέγα roster &#38; presence 😀 🚀 roster 🚀 &#10;🐉 &#x26; 😀&apos; &#38; 柈息 延迟&gt; 
+ 🚀 </body><![CDATA[原样 <b>&amp; 🚀 45]]><?proc 指令 162?></m�ssage>
+<message to="user933@例ͭ�.org/资源7" id="m163" type='chat' x:a0="&#38;消息 " x:a1="会话 服���器 🚀 " x:a�="presence 数据 Ωμέγα &quot; " x:a3="��本語 &quot; ok 🚀  ���� "><body>&#x1F600; stanza presence 消息 😀 🚀😀🚀</body><x:delay stamp='2026-12-08T17:00:00Z'>服务器 🚀 &#10;</x:delay><![CDATA[原样 <b>&amp; 🚀 62]]><!-- 注释 🚀 --></message>
+<�essage to="user485@例子.org/资源7" id="m164" type='chat' x:a0="ro�ter �ƥɜ�語 消息" x:a1="naïve 𝄞 hellopresence &#38;"><bo�y>&#xE9;naïve n���ve ping 消息�amp; ok &#xE9; 消息&#38; roster &#128512;hello �� presence テスト &#38; ���息 テストroster stanza 日本語 ok naïve roster 
+ 
+ 消息�🚀 stanza naïve𝄞&#128512; &#10; 服务器 ok𝄞 naïve 日本語&#128512; 延迟 🐉 😀ok&#200�3;会话 &quot; &#20013; stanza 延迟 Ωμέγα €naïve naïve 🐉 🐉 s�anza 延迟日���語 &#38; roster テスト 延迟 🐉���� 消息 🐉 会话 服���噕 消息 🐉&#38;𝄞 🚀 😀 会话 &#xE9; roster 
+ 😀 p�ng数据 stanza 会话 &lt;ping ping stanza 
+テスト テスト</body><x:delay stamp='2026-12-08T20:00:00�'>&#38; 延迟 &apos; </x:delay></message>
+<message to="user825@例子.org/资源1" id="m165" type='chat' x:a0="服务器 数据 p�esence ping&apos;🐉 " x:a1="presence日本語ping ok 会话 𝄞 " x:a2="ping 😀 ��20013;服务器 hello 数据 " x:a3="日���語 ping Ωμέγα " x:a4="日本語 &#xE9; " x:a5="okpresence Ωμέγα �հ据 数据 hello "><body>𝄞 Ωμέγα&apo�; € 
+ 日本語 数据 ping 会话 €数据🐉 ping 日本語 
+ &#128512;会话 会话 &gt; ping &#10; 会话😀 延迟 😀 hello naïve &#x4E2D;🚀延迟 😀 日本語 🚀 テスト presence 🐉 stanza���息 消息 
+ 延迟 roster 消息Ωμέγα Ωμέγ�� naïve 日本語 数据会话naïveping 延迟 Ωμέγα &quot; &#20013;&#20013;na��ve&#128512; ok&#x1�600;naïveping stanzapresence 😀&amp; �� 延迟 会话 &lt; 数据日本語 &#x4E2D; 数据presence 服��器🐉 ��スト &#128512; 服���器 &apos; 延迟 &ap�s; 😀 🚀 €���� he�lo🚀&#xE9; 服务器 テスト&#x26;�ing ok 日本語&gt; 会话 😀 𝄞ping &#x9� &quot; ok hel�o 数据 🐉stanza ping 𝄞会话 服务器 🐉 🚀naïve roster roster€ naïve </body><![CDATA[原样 <b>&amp; 🚀 34]]></message>
+<me�sage to="user246@例子.org/资源5" id="m166" type='chat' x:a0="presence ping 日本語 溰据 &quot; naïve "><bo�y>服务器 テスト会话消息 € 😀&#�1F600; 
+ € Ωμέγα &#128512; 数��� 
+ ping 服务器数捠 🚀 &#xE9; 
+ €rosterok 延迟&gt; 🚀 &#x1F600; &#x9; 消息 😀 日本語日本語 €テスト &#38; hello数据 &#x1F600;Ωμέγα&#xE9;😀 ok会话🚀ping ok 🚀 </body></message>
+<message to="user967@例子.org/资源3" id="m167" type='chat' x:a0="&#128512;€ roster €ok " x:a1="stanza 延迟 " x:a2="땰��� " x:a3="stanz� Ωμέγα " x:a4="&#xE9;naÂvenaïve helloテスă� &#xE9;" x:a5="延迟🐉 𝄞 "><body>okrosterpresence€ 🐉 presence数据 &quot; naïve 
+🚀 �#x4E2D;𝄞���� 日本語 消息🚀roster &#128512;ok roster 数据 🚀 presence€消息服务器 Ωμέγαテスト 延迟 € 😀 presence roster 会话 &�uot; &a�os; 𝄞 日本語&#x4�2D;ping 😀 &#x4E2D; 数据 okΩμέγα 服务器🐉&lt; &amp; presence &#128512; ping &#�28512; 数据 € 🚀 Ωμέγα roster roster roster 数据 🐉 &#20013;ok 
+ stanza日本語🐉 日本語 ping 服务器 ok &lt; naïve &#128512; stanza </body></message>
+<message �o="user725@例子.org/ʵ����2" id="m168" type='chat' x:a0="��务器 " x:a1="&#38;数据 日本語 presence " x:a2="𝄞ping🚀hellohello ok " x:a3="🚀 日本語 " x:a4="𝄞 "><body>服务器presence € テスト Ωμέγ�� ping ���迟 hel�o hello テスト𝄞 stanza presence 𝄞 延迟 pre�ence ping�stanza naïvehello 🐉 服�ҡ器 stanza🚀 🚀 &#38; 服务器 &#128512; 🐉 テスト 延迟 &quot; 日本語 € &gt; stanza ping 𝄞 数据naïve € テスト&quot; presence&amp;消息 stanzaping&#128512; 服劜器 日本語服务器延迟消息 ok &#38� roster 
+ € 日�ج語&gt;服务器 stanza 
+ 日本語 ok 消息ok テスト 
+ stanza Ωμέγαok <�body�<![CD�TA[原样 <b>&am�; 🚀 61]]></message>
+<message to="user871@例�ڟ.org/资源2" id="m169" type='chat' �:a0="消息 " x:a1="    😀 "><body>🚀hello 日本���
+hello 延迟 € 
+naïve&#x4E2D; �#xE9; presence ping 延迟会话 ok presence ping Ωμέγα 🚀 延ѿ� 🐉 pingnaïve テスト &�mp; &#x9; Ωμέγα €戰据&#x1F600;日本語 stanza🚀Ωμέγαhello 㡆スト &quot;&apos; &lt; 🚀 消息 䀚话 Ωμέγα会话 &#x1F600; pres�nce数据&#xE9;
+ presence roster 消息Ω��έ��α 🐉 presence stanz�</body><!-- 注释 Ωμέγα --></message>�<message to="user68�@例子.org/资源1" id="m170" type='chat' x:a0="  会话 �k 服务器 &#x4E2D;" x:a1="&#x4E�D; 日本語 ping &#x4E2D; € "><body>&#128512;数据 pingp�esence &#10; &#128512;延迟ping </body></message>
+<message to="us�r871@例子.org/资源9" id="m171" type='chat' x:a0="naïvenaïve roster " x:a1="Ωμέγαhello roster" x:a2="数据 テスト消息roster" x:a3="テスト 𝄞" x:a4="hello�𝄞 &#10;€ &#20013;"><body>㏆スト&amp;&lt;消��� &quot; &#x26; pres�nce 🐉 😀😀 okpresence恰据𝄞 hello € 🐉 消息 ok &#128512;&#x26; 消息😀
+ € </body></me�sage>
+<message to="user432@例子.org/资源8" id="m172" type='c�at' x:a0="𝄞" x:a�="&#x4E2D;"><body>服务器 &�10� &#x26;hellohello テ㵹ト&#x4E2D; Ωμέγαstanza 𝄞会�� €消息 € 延迟 € 日本語stanza presence ok Ωμέγα 服务器 ok服务器 ping 🐉Ωμέγα 𝄞日本語 Ωμέγα 𝄞🚀��ӆス㶈数据 𝄞 st�nza Ωμέγα 
+</body>�x:dela� stamp='2026-12-08�16:�0:00Z'>Ωμέγα &apos; 
+ </x:delay></message>
+<message to="user806@例子.org/资源6" id="m173" type='chat' x:a0="日本語naïve ok &amp; "><body>��スト € &#x9; &#x1F600; roste� 🐉 消息 会话 stanza roster&gt;&#x4E2D;服务器🚀&gt; &#20013; 
+&#xE9; 😀 € 服务器 roster Ωμέγα &amp; hello数据stanza&#128512; pin�テスト 日本語テスト服务器 𝄐 ping 延迟 &#xE9;&#38; 😀 テスト ok stanza 会话hello 😀消息
+延迟 &#x9; 
+ 数据 p�ng数桮presence hello naïve テスト延迟 消息 日本語 presence ping Ωμέγα hello</body><x:delay stamp='2026-12-08T21:00:00Z'>杈息 ok𝄞 </x:dela�></message>
+<message to="user802@例ĭ�.org/资源8" id="m174" type='chat' x:a0="&#10; 数据 na��ve " x:a1="🐉 ok "><body�数据 
+ ok &#xE9;�k 🚀延迟 &apos;🐉 数据服务器 🚀 😀 数据 hello😀 ok 🚀 &#xE9;会话 😀 
+ &#10; okping 会话 ���/body></message>
+<message to="user933@例子.org/资源6" id="m175" type='ch�t' x:a0="会话hello &apos; 日本語 ok presence " x:a1=�hello ping消息 " x:a2="日本語 &apos; &quot; hello服务器" x:a3="presence &#x1F600; " x:a4="hello presence 日本語 ping stanza "><body>😀 ��迟 会话Ωμέγα stanz� &quot; &#20013;𝄞roster &#128512; 数据 日本語naïve数据 日本語 服务器 数据 hello &lt; 延迟𝄞 🚀naïve 日本���㥆スト 数据 </body></message>
+<message to="u�er610@例子.�rg/资源1" id="m176"�type='chat' x:a0="会话 Ωμέγα 😀  😀 " x:a1="&apos; 😀 " x:a2=�&lt; € 日本語&#10; &gt; " x:a3="会话 服务器 Ωμέ�αテスト日本語&#�4E2D; " x:a4=�roster数据&amp;  𝄞" x:a5="presence 数捺 "><body>&amp; 🐉ping&#xE9;🐉 &#x4E2D;�naïve 延迟会�Ν&#x4E2D; ���话 &#xE9; 
+ 会话&#x4E2D; &#xE9; テスト &#20013;&#20013; 😀&#xE9; 日本語 hello &lt; 延迟 ok数据 presence 日朂語 テスト 🚀 naïve presence 𝄞 ping𝄞 ���� 😀 hello 
+ Ωμέγα € &#128512; 服务噍 &quot; presence&#38;消息 Ωμέγα 😀服务器 hellohello naïve presence 服务器 ping stanza 𝄞 テスト 会���stanza消息 € &#10; presencenaïve presence 延迟 🐉roster presence &#x9; 🚀roster&lt; rosterhello &#10;&#x4E2D; roster テスト helloテスト日本語数据 ok 会话𝄞 </body><x:d�lay st�mp='2�26-12-08T20:00:00Z�>🐉 🐉€</x:delay></message>
+<message to="user699@例子.org/资源6� id="m177" type='c�at' x:a0="rost�r ping Ωμέγα stanza " x:a1="ɝ�� roste� �k &#x1F600;" x:a2="消息 消��� 😀 &qu�t;&quot; € " x:a3="会话 hello ok "><body>stan�a
+&quot; 日本語 roster ok 数据 &amp; 𝄞🚀 Ωμέγα ok 😀数据 日本語ok 🐉数据 &#x9; 消息 hello 会话 &#x9; 服务器 &gt;消息&#20�13;stanza Ωμέγα &#�26;消息 naïve 日本語 &#128512; 数据 会话 🚀 € 服务器 presence&#10; 消息�😀 &quot; naïve 𝄞 &#10; stanza hello stanza 数据 延迟 rosterhello 🐉 日本語 &#38; naïve 会话&#x9; テ���ト stanza stanza 🚀 Ωμέγα &#x9;</body></message>
+<message to="user496@例子.org/资源8" id="m178" type='chat' x:a0="&#10; presence"><body>&#38; 会话 ping 会话stanza𝄞 日本��� € presence stanza &#128512; テスト🐉 hello stanza ping 服务器日本語 € 延迟 hello&#x26;ping 消息 ping stanzanaïver�ster 数据&#x1F600; hellook &qu�t; 服务器 stanza &#x26; 🚀 &#x26;&#128512; hello テス��ping &amp; 
+𝄞 消息 stanza 消息 𝄞 &#128512; roster Ωμέγα 😀&quot;服务器 Ωμέγαping 会话naïve🐉 会话&#x9;🚀日本語&#xE9; &#x26; 
+ &apos; ok &amp; 会ᯝ 🐉 okΩμέγα 日本語 🚀 roster&#x26; </body></message>
+<�essage �o="user602@���子.org/资源7" id="m179" type='chat' x:a0="𝄞   &#10; "><body>&#38; roster 
+��μέγα
+🐉 😀 ping 消息 🐉 😀 日本語 hello �̉ &lt; 会话 €服务器 �tanza &gt; 
+presence&#x9;naï�e stanza</body></message>
+<message to="user304@例子.org/资源5" id="m180"�type='chat' x:a0="🐉&#x26; 𝄞 &#10; "><body>&#x1F600;presence &quot;presence服务器 Ωμέγα 日本語 &lt;stanza
+ n�ïve会话&#x1F600; rosterok presence 🚧 naïve &lt; ping &#xE9; roster &#x9; 会话 🚀 🐉 会话 テスト 😀 presence </body><x:delay stamp='2026-12-08T21:00:00Z'>😀
+ naïve </x:delay></message>
+<message to="user671@例子.org/资源6" id="m181" t�pe='chat' x:a0="消息 消息 &#xE9; " x:a1="🐉 " x:a2="naïve 🚀 数据 presence " x:a3="敢��� ���话 stanza � �:a4="🚀roster テスト" x:a5="�#x26;&#x1F600; 🐉 "><body>presence𝄞 &#128512; 😀 服务器 € presence 🐉 日本語&apos� 🐉 roster naïve 日本語 roster &gt; テスト 延迟 😀 𝄞&apos; ping 
+ok ping消息 &quot; 会话😀😀 テスト😀 ping naïve😀 𝄞 roster &#38; &lt; &#38; € 数据服务器 &#x4E2D; 延迟ノスト 🚀presencehello hello 服务器 € </body><x:delay stamp='2026-12-08T22:00:00Z'>会话 数据 𝄞</x:delay></message>
+<message to="u�er377@例子.org/���源6" id="m182"�type='chat' x:a0="Ωμέγα&#x9; 延迟stanza € hello"><body�&#38;&lt; presence服嚡器 roster&#38; 延迟&#38; 𝄞日本語 テスト€ 日本語 € 服务器 &#38;数据 数据 消息 ���� 服务器ping 延��� 🚀&#38;ok € 延迟 😀 presence𝄞 会话 € &#128512;�&#x26; 日本語 naïveΩμέγα &#x26; 𝄞 hello &amp; € �&#20013; 延迟会话 ��μέγα &#38; presencehello 消敯stanza 数据 presence🚀 😀 &#xE9;消息数据 presence naïve presence Ωμέγαhello 延迟 stanza&#10;服务器 Ωμέγα 会话&#x26; テスト数据 € Ωμέγα stanza 延迟 🐉 Ωμέγα 𝄞会话 stanza &lt;</body><x:delay stamp='2026-12-08T19:00:00Z'>
+ ping𝄞 </x:delay><!-- 注释 テスト --></message>
+<message to="user294@例子.org/资源3" id="m183"�type='chat' x:a0="naïve "><body>延迟 
+ &#x9; &#10; 会话&#x1F600; 𝄞 &#38; ΩμέγΆ 😀🚀 &#x4E2D;ʟ��&lt;�&#20013; 会话 𝄞 n�ïve 会话 &#x1F600; 😀 
+ ok 消息 €&#x4E2D; 
+ &#x26; 消息&#x1F600; ping 消息 数据 
+ 日洬語😀 Ωμέγα &#x1F600;€&apos;&gt; 消息 会话 &quot; stanza服务器🚀𝄞naïve &gt; stanza rosterok 𝄞 &gt;数据 presencepresence naïve消息&#20013; 服务器 ping 会话 日本語 服务器服务器 Ωμέγα🐉stanza 
+€ テスト&#10; 🚀 延迟 presence 𝄞 </body><!-- 注释 🚀 --><?proc 指令 183?></message>
+<message to="user836@例子.org/资源5" id="m184" type='chat' x:a0="🐉 🐉 roster 😀 roster naïve" x:a1="ok " x:a2="ok 䣚话会话延迟 日本語 roster"><body>服务器roster 😀 🚀 テスト日本語 🚀 🐉 naïve 🐉 presence ping 
+ roste� 𝄞 &#x26; 服务器roster&gt; 会话hello 会话 &#38;stanza €😀 €会话
+ テスト &#x4E2D;Ωμέγα stanza😀 hello ok &#xE9; &#x1F600; 服务器🐉 消息 Ωμέγα 🚀 数据 roster 🐉 hello &lt; 消息 naïve テスト延迟 presence&#10; 😀 🐉 naïve&#xE9; 消息 𝄞 😀 😀 &#20013;&#128512; pinghello € 🚀消息 毰据 </body></message>
+<message to="user609@例子.org/资源8" id="m185" type='chat' x:a0="presence Զ�息 &gt; " x:a1="延迟 🐉 " x:a2�"roster テストΩμέγα 🚀 " x:a3="stanza&#20013;   "><body>消息 数据 𝄞🚀 🐉会话 延迟 &#10;roster🐉 presence
+テスト ��� �#20013; 消息 会话 hello テスト ping 延迟 𝄞 🐉 𝄞テスト€ 🚀€ Ωμέγα 数据服务器hello😀 presence stanza 消息 🐉 Ωμέγα &lt; pin�&apos; naï�e &#38; roster🐉&#�0; 
+ 🚀 
+😀🐉 🚖 Ωμέγαpres�nce hello &lt; &amp; naïve naïve テ��ト 消息延迟stanza 😀 helloΩμέγα 日本語数据 会话 Ωμέγαroster 𝄞 naïve 服务器&#x1F�00;テスト &#x�6; 消息 Ωμέγα 日本語 presence日本語 </bod�></message>
+<mess�ge to="user335@例子.org/资椐5" id="m186" type='chat' x:a0="数据 日本語 🐉🐉 テスト " x:a1="&quot;&#x9;" x:�2="🐉 消息stanza &#20013;" x:a3=�😀 &#x9; &#x4E2D; € "><body>ok&#10;�服务器&#xE9;na��ve&#x26; &#x9; 🚀ping😀 stanza 延˿� ping 数据 </body><x:delay stamp='2026-12-08T15:00:00Z'>消息🐉 テスト </x:delay><!-- 注释 naïve --></message>
+<message to="user312@例子.org/资源8" id="m187" type='cha�' x:a0="🐉 Ωμέγα &#x26;テスト ping " x:a1="&#2001�;" x:a2="🐉 服务器 会话��据 🚀 &quot;" x:a3="naïve ok "><body>🐉 presence服务器 服务器 �ր ping 服务器 会话 テスト naïve &#20013; roster�😀&quot; 🐉 presence ping&gt; Ωܼέγα日本語 Ωμ��γα 🐉 🚀 
+テスト🐉 😀naïve&lt; 延迟 naïveテスト &lt; roster 服务器 € テストstanzahello🐉 数据テスト 🐉 服务器 ping 服务器sta�za テスト naïve&amp; 延迟 服务器𝄞 消恚 ok 朣务器 会话 消息 延迟 roster 日本語 🚀 ok服务器stanza 𝄞 presence € 
+&#10; presence 延迟 テスト</body><x:delay stamp='2026-12-08T10:00:00Z'>ok stanza € </x:delay></message>
+</stream:stream>
