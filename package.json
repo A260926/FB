@@ -1,0 +1,39 @@
+{
+  "name": "iconv-lite",
+  "description": "Convert character encodings in pure javascript.",
+  "version": "0.7.3",
+  "license": "MIT",
+  "keywords": [
+    "iconv",
+    "convert",
+    "charset",
+    "icu"
+  ],
+  "author": "Alexander Shtuchkin <ashtuchkin@gmail.com>",
+  "main": "./lib/index.js",
+  "typings": "./lib/index.d.ts",
+  "homepage": "https://github.com/pillarjs/iconv-lite",
+  "bugs": "https://github.com/pillarjs/iconv-lite/issues",
+  "files": [
+    "lib/",
+    "encodings/",
+    "types/"
+  ],
+  "funding": {
+    "type": "opencollective",
+    "url": "https://opencollective.com/express"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pillarjs/iconv-lite.git"
+  },
+  "engines": {
+    "node": ">=0.10.0"
+  },
+  "scripts": {
+    "stream-check": "node scripts/stream-check.js"
+  },
+  "browser": {
+    "stream": false
+  }
+}
