@@ -1,0 +1,13 @@
+StartDocument(1.0, UTF-8)
+Doctype("<!DOCTYPE foo [\n    <!ENTITY ampersand \"&amp;\">\n    <!ENTITY rsq \"&#x5d;\">\n    <!ENTITY lb \"late &ampersand; bound\">\n    <!ENTITY omg \"omg <wat/> why\">\n]>")
+Whitespace("\n")
+StartElement(foo)
+Characters("\n    omg ")
+StartElement(wat)
+EndElement(wat)
+Characters(" why\n    &\n    ]\n    late & bound\n    omg ")
+StartElement(wat)
+EndElement(wat)
+Characters(" why\n")
+EndElement(foo)
+EndDocument
