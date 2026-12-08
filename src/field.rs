@@ -330,33 +330,50 @@ impl Stream for Field<'_> {
         };
 
         let state = &mut *lock;
-        if let Err(err) = state.buffer.poll_stream(cx) {
-            return Poll::Ready(Some(Err(err)));
-        }
+        loop {
+            // One chunk per iteration: keep polling while the stream makes
+            // progress, and only suspend when it reports `Pending`, which
+            // guarantees the waker is registered.
+            let progress = match state.buffer.poll_stream(cx) {
+                Ok(progress) => progress,
+                Err(err) => return Poll::Ready(Some(Err(err))),
+            };
 
-        match state
-            .buffer
-            .read_field_data(&state.boundary, state.curr_field_name.as_deref())
-        {
-            Ok(Some((done, bytes))) => {
-                state.curr_field_size_counter += bytes.len() as u64;
+            match state
+                .buffer
+                .read_field_data(&state.boundary, state.curr_field_name.as_deref())
+            {
+                Ok(Some((done, bytes))) => {
+                    state.curr_field_size_counter += bytes.len() as u64;
 
-                if state.curr_field_size_counter > state.curr_field_size_limit {
-                    return Poll::Ready(Some(Err(Error::FieldSizeExceeded {
-                        limit: state.curr_field_size_limit,
-                        field_name: state.curr_field_name.clone(),
-                    })));
+                    if state.curr_field_size_counter > state.curr_field_size_limit {
+                        return Poll::Ready(Some(Err(Error::FieldSizeExceeded {
+                            limit: state.curr_field_size_limit,
+                            field_name: state.curr_field_name.clone(),
+                        })));
+                    }
+
+                    if done {
+                        state.stage = StreamingStage::ReadingBoundary;
+                        self.done = true;
+                    }
+
+                    // A delimiter found at the front (every preceding byte was
+                    // held back across polls) yields an empty chunk. Signal
+                    // end-of-field instead of surfacing a zero-length item.
+                    if bytes.is_empty() {
+                        debug_assert!(done);
+                        return Poll::Ready(None);
+                    }
+
+                    return Poll::Ready(Some(Ok(bytes)));
                 }
-
-                if done {
-                    state.stage = StreamingStage::ReadingBoundary;
-                    self.done = true;
-                }
-
-                Poll::Ready(Some(Ok(bytes)))
+                // Nothing emittable yet. If the stream just made progress the
+                // waker may not be armed, so poll again instead of suspending.
+                Ok(None) if progress => continue,
+                Ok(None) => return Poll::Pending,
+                Err(err) => return Poll::Ready(Some(Err(err))),
             }
-            Ok(None) => Poll::Pending,
-            Err(err) => Poll::Ready(Some(Err(err))),
         }
     }
 }

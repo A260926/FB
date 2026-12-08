@@ -29,23 +29,3 @@ pub(crate) fn parse_content_type(headers: &HeaderMap) -> Option<mime::Mime> {
         .and_then(|val| val.to_str().ok())
         .and_then(|val| val.parse::<mime::Mime>().ok())
 }
-
-/// Returns the offset of the trailing bytes of `tail` that could be the
-/// beginning of `delimiter`, i.e. the part that has to be kept until more
-/// data arrives.
-pub(crate) fn partial_delimiter_start(tail: &[u8], delimiter: &[u8]) -> Option<usize> {
-    let mut matched = 0;
-
-    for b in tail {
-        if matched < delimiter.len() && *b == delimiter[matched] {
-            matched += 1;
-        } else {
-            matched = 0;
-        }
-    }
-
-    match matched {
-        0 => None,
-        n => Some(tail.len() - n),
-    }
-}

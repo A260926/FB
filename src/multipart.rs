@@ -251,177 +251,161 @@ impl<'r> Multipart<'r> {
             return Poll::Ready(Ok(None));
         }
 
-        state.buffer.poll_stream(cx)?;
+        loop {
+            // One stream poll per iteration. A `false` result means the stream
+            // reported `Pending` and the waker is registered, so it is the
+            // only point where returning `Poll::Pending` is sound.
+            let progress = state.buffer.poll_stream(cx)?;
 
-        if state.stage == StreamingStage::FindingFirstBoundary {
-            let boundary = &state.boundary;
-            let boundary_deriv = format!("{}{}", constants::BOUNDARY_EXT, boundary);
-            match state.buffer.read_to(boundary_deriv.as_bytes()) {
-                Some(_) => state.stage = StreamingStage::ReadingBoundary,
-                None => {
-                    state.buffer.poll_stream(cx)?;
-                    if state.buffer.eof {
+            macro_rules! wait_for_more {
+                () => {{
+                    if state.buffer.is_eof() {
                         return Poll::Ready(Err(Error::IncompleteStream));
-                    }
-                }
-            }
-        }
-
-        // The previous field did not finish reading its data.
-        if state.stage == StreamingStage::ReadingFieldData {
-            match state
-                .buffer
-                .read_field_data(state.boundary.as_str(), state.curr_field_name.as_deref())?
-            {
-                Some((done, bytes)) => {
-                    state.curr_field_size_counter += bytes.len() as u64;
-
-                    if state.curr_field_size_counter > state.curr_field_size_limit {
-                        return Poll::Ready(Err(Error::FieldSizeExceeded {
-                            limit: state.curr_field_size_limit,
-                            field_name: state.curr_field_name.clone(),
-                        }));
-                    }
-
-                    if done {
-                        state.stage = StreamingStage::ReadingBoundary;
+                    } else if progress {
+                        continue;
                     } else {
                         return Poll::Pending;
                     }
-                }
-                None => {
-                    return Poll::Pending;
-                }
-            }
-        }
-
-        if state.stage == StreamingStage::ReadingBoundary {
-            let boundary = &state.boundary;
-            let boundary_deriv_len = constants::BOUNDARY_EXT.len() + boundary.len();
-
-            let boundary_bytes = match state.buffer.read_exact(boundary_deriv_len) {
-                Some(bytes) => bytes,
-                None => {
-                    return if state.buffer.eof {
-                        Poll::Ready(Err(Error::IncompleteStream))
-                    } else {
-                        Poll::Pending
-                    };
-                }
-            };
-
-            if &boundary_bytes[..] == format!("{}{}", constants::BOUNDARY_EXT, boundary).as_bytes() {
-                state.stage = StreamingStage::DeterminingBoundaryType;
-            } else {
-                return Poll::Ready(Err(Error::IncompleteStream));
-            }
-        }
-
-        if state.stage == StreamingStage::DeterminingBoundaryType {
-            let ext_len = constants::BOUNDARY_EXT.len();
-            let next_bytes = match state.buffer.peek_exact(ext_len) {
-                Some(bytes) => bytes,
-                None => {
-                    return if state.buffer.eof {
-                        Poll::Ready(Err(Error::IncompleteStream))
-                    } else {
-                        Poll::Pending
-                    };
-                }
-            };
-
-            if next_bytes == constants::BOUNDARY_EXT.as_bytes() {
-                state.stage = StreamingStage::Eof;
-                return Poll::Ready(Ok(None));
-            } else {
-                state.stage = StreamingStage::ReadingTransportPadding;
-            }
-        }
-
-        if state.stage == StreamingStage::ReadingTransportPadding {
-            if !state.buffer.advance_past_transport_padding() {
-                return if state.buffer.eof {
-                    Poll::Ready(Err(Error::IncompleteStream))
-                } else {
-                    Poll::Pending
-                };
+                }};
             }
 
-            let crlf_len = constants::CRLF.len();
-            let crlf_bytes = match state.buffer.read_exact(crlf_len) {
-                Some(bytes) => bytes,
-                None => {
-                    return if state.buffer.eof {
-                        Poll::Ready(Err(Error::IncompleteStream))
-                    } else {
-                        Poll::Pending
-                    };
+            if state.stage == StreamingStage::FindingFirstBoundary {
+                let boundary = &state.boundary;
+                let boundary_deriv = format!("{}{}", constants::BOUNDARY_EXT, boundary);
+                match state.buffer.read_to(boundary_deriv.as_bytes()) {
+                    Some(_) => state.stage = StreamingStage::ReadingBoundary,
+                    None => wait_for_more!(),
                 }
-            };
-
-            if &crlf_bytes[..] == constants::CRLF.as_bytes() {
-                state.stage = StreamingStage::ReadingFieldHeaders;
-            } else {
-                return Poll::Ready(Err(Error::IncompleteStream));
             }
-        }
 
-        if state.stage == StreamingStage::ReadingFieldHeaders {
-            let header_bytes = match state.buffer.read_until(constants::CRLF_CRLF.as_bytes()) {
-                Some(bytes) => bytes,
-                None => {
-                    return if state.buffer.eof {
-                        return Poll::Ready(Err(Error::IncompleteStream));
-                    } else {
-                        Poll::Pending
-                    };
-                }
-            };
+            // The previous field did not finish reading its data, e.g. it was
+            // dropped before consuming every chunk. Drain it here so the next
+            // field can be parsed; this loops on progress and only suspends
+            // when the stream itself is pending, so it can never deadlock.
+            if state.stage == StreamingStage::ReadingFieldData {
+                match state
+                    .buffer
+                    .read_field_data(state.boundary.as_str(), state.curr_field_name.as_deref())?
+                {
+                    Some((done, bytes)) => {
+                        state.curr_field_size_counter += bytes.len() as u64;
 
-            let mut headers = [httparse::EMPTY_HEADER; constants::MAX_HEADERS];
+                        if state.curr_field_size_counter > state.curr_field_size_limit {
+                            return Poll::Ready(Err(Error::FieldSizeExceeded {
+                                limit: state.curr_field_size_limit,
+                                field_name: state.curr_field_name.clone(),
+                            }));
+                        }
 
-            let headers = match httparse::parse_headers(&header_bytes, &mut headers).map_err(Error::ReadHeaderFailed)? {
-                httparse::Status::Complete((_, raw_headers)) => {
-                    match helpers::convert_raw_headers_to_header_map(raw_headers) {
-                        Ok(headers) => headers,
-                        Err(err) => {
-                            return Poll::Ready(Err(err));
+                        if done {
+                            state.stage = StreamingStage::ReadingBoundary;
+                        } else {
+                            wait_for_more!();
                         }
                     }
+                    None => wait_for_more!(),
                 }
-                httparse::Status::Partial => {
-                    return Poll::Ready(Err(Error::IncompleteHeaders));
-                }
-            };
-
-            state.stage = StreamingStage::ReadingFieldData;
-
-            let field_idx = state.next_field_idx;
-            state.next_field_idx += 1;
-
-            let content_disposition = ContentDisposition::parse(&headers);
-            let field_size_limit = state
-                .constraints
-                .size_limit
-                .extract_size_limit_for(content_disposition.field_name.as_deref());
-
-            state.curr_field_name = content_disposition.field_name.clone();
-            state.curr_field_size_limit = field_size_limit;
-            state.curr_field_size_counter = 0;
-
-            let field_name = content_disposition.field_name.as_deref();
-            if !state.constraints.is_it_allowed(field_name) {
-                return Poll::Ready(Err(Error::UnknownField {
-                    field_name: field_name.map(str::to_owned),
-                }));
             }
 
-            drop(lock); // The lock will be dropped anyway, but let's be explicit.
-            let field = Field::new(self.state.clone(), headers, field_idx, content_disposition);
-            return Poll::Ready(Ok(Some(field)));
-        }
+            if state.stage == StreamingStage::ReadingBoundary {
+                let boundary = &state.boundary;
+                let boundary_deriv_len = constants::BOUNDARY_EXT.len() + boundary.len();
 
-        Poll::Pending
+                let boundary_bytes = match state.buffer.read_exact(boundary_deriv_len) {
+                    Some(bytes) => bytes,
+                    None => wait_for_more!(),
+                };
+
+                if &boundary_bytes[..] == format!("{}{}", constants::BOUNDARY_EXT, boundary).as_bytes() {
+                    state.stage = StreamingStage::DeterminingBoundaryType;
+                } else {
+                    return Poll::Ready(Err(Error::IncompleteStream));
+                }
+            }
+
+            if state.stage == StreamingStage::DeterminingBoundaryType {
+                let ext_len = constants::BOUNDARY_EXT.len();
+                let next_bytes = match state.buffer.peek_exact(ext_len) {
+                    Some(bytes) => bytes,
+                    None => wait_for_more!(),
+                };
+
+                if next_bytes == constants::BOUNDARY_EXT.as_bytes() {
+                    state.stage = StreamingStage::Eof;
+                    return Poll::Ready(Ok(None));
+                } else {
+                    state.stage = StreamingStage::ReadingTransportPadding;
+                }
+            }
+
+            if state.stage == StreamingStage::ReadingTransportPadding {
+                if !state.buffer.advance_past_transport_padding() {
+                    wait_for_more!();
+                }
+
+                let crlf_len = constants::CRLF.len();
+                let crlf_bytes = match state.buffer.read_exact(crlf_len) {
+                    Some(bytes) => bytes,
+                    None => wait_for_more!(),
+                };
+
+                if &crlf_bytes[..] == constants::CRLF.as_bytes() {
+                    state.stage = StreamingStage::ReadingFieldHeaders;
+                } else {
+                    return Poll::Ready(Err(Error::IncompleteStream));
+                }
+            }
+
+            if state.stage == StreamingStage::ReadingFieldHeaders {
+                let header_bytes = match state.buffer.read_until(constants::CRLF_CRLF.as_bytes()) {
+                    Some(bytes) => bytes,
+                    None => wait_for_more!(),
+                };
+
+                let mut headers = [httparse::EMPTY_HEADER; constants::MAX_HEADERS];
+
+                let headers =
+                    match httparse::parse_headers(&header_bytes, &mut headers).map_err(Error::ReadHeaderFailed)? {
+                        httparse::Status::Complete((_, raw_headers)) => {
+                            match helpers::convert_raw_headers_to_header_map(raw_headers) {
+                                Ok(headers) => headers,
+                                Err(err) => {
+                                    return Poll::Ready(Err(err));
+                                }
+                            }
+                        }
+                        httparse::Status::Partial => {
+                            return Poll::Ready(Err(Error::IncompleteHeaders));
+                        }
+                    };
+
+                state.stage = StreamingStage::ReadingFieldData;
+
+                let field_idx = state.next_field_idx;
+                state.next_field_idx += 1;
+
+                let content_disposition = ContentDisposition::parse(&headers);
+                let field_size_limit = state
+                    .constraints
+                    .size_limit
+                    .extract_size_limit_for(content_disposition.field_name.as_deref());
+
+                state.curr_field_name = content_disposition.field_name.clone();
+                state.curr_field_size_limit = field_size_limit;
+                state.curr_field_size_counter = 0;
+
+                let field_name = content_disposition.field_name.as_deref();
+                if !state.constraints.is_it_allowed(field_name) {
+                    return Poll::Ready(Err(Error::UnknownField {
+                        field_name: field_name.map(str::to_owned),
+                    }));
+                }
+
+                drop(lock); // The lock will be dropped anyway, but let's be explicit.
+                let field = Field::new(self.state.clone(), headers, field_idx, content_disposition);
+                return Poll::Ready(Ok(Some(field)));
+            }
+        }
     }
 
     /// Yields the next [`Field`] with their positioning index as a tuple
