@@ -2958,3 +2958,85 @@ func TestIssue112(t *testing.T) {
 		return err
 	})
 }
+
+// writeRawFile writes data to data.db, opens it, checks it against wantErr
+// (nil means it must open), and returns the database (already closed).
+func testOpenRaw(t *testing.T, data string) (err error) {
+	t.Helper()
+	if err = os.RemoveAll("data.db"); err != nil {
+		t.Fatal(err)
+	}
+	if err = ioutil.WriteFile("data.db", []byte(data), 0666); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open("data.db")
+	if err == nil {
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return err
+}
+
+// TestPowerLossRecovery checks the rules used to recover a file that a power
+// cut left with zero-filled pages or a cut-short tail.
+func TestPowerLossRecovery(t *testing.T) {
+	cmd := "*3\r\n$3\r\nset\r\n$1\r\nk\r\n$1\r\nv\r\n"
+
+	// NUL padding between and after good commands is residue and is allowed.
+	for _, data := range []string{
+		"\x00\x00\x00" + cmd + "\x00\x00\x00" + cmd,
+		cmd + "\x00\x00\x00\x00",
+		cmd + "\x00\x00\x00" + cmd[:len(cmd)-3], // truncated tail after padding
+	} {
+		if err := testOpenRaw(t, data); err != nil {
+			t.Fatalf("padding should be recoverable: %v", err)
+		}
+	}
+
+	// A value is length delimited, so NUL bytes inside it are data, not
+	// padding. They must be preserved exactly.
+	bin := "*3\r\n$3\r\nset\r\n$1\r\nk\r\n$9\r\na\x00\x00\r\n$3*\r\n"
+	if err := testOpenRaw(t, bin); err != nil {
+		t.Fatalf("binary value should load: %v", err)
+	}
+
+	// Genuine format errors must still be reported, not silently truncated.
+	bad := []string{
+		cmd + "*3\r\n$3\r\nxxx\r\n$1\r\nk\r\n$1\r\nv\r\n", // bad command name
+		cmd + "*2\r\n$3\r\nset\r\n$1\r\nk\r\n",            // bad argument count
+		cmd + "garbage\r\n" + cmd,                         // garbage between commands
+		cmd + "\x00\x00\x00garbage\r\n",                   // short padding then garbage
+		"*3\r\n$3\r\nxxx\r\n$1\r\nk\r\n$1\r\nv\r\n",       // bad first command
+	}
+	for _, data := range bad {
+		err := testOpenRaw(t, data)
+		if err == nil {
+			t.Fatalf("expected an error for malformed data")
+		}
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("expected ErrInvalid, got %v", err)
+		}
+	}
+}
+
+// TestPowerLossTruncatesResidue checks that an unconfirmed damaged tail is
+// dropped and the next write does not land on top of surviving data.
+func TestPowerLossTruncatesResidue(t *testing.T) {
+	cmd := "*3\r\n$3\r\nset\r\n$1\r\nk\r\n$1\r\nv\r\n"
+	// A whole zero-filled page after a command, followed by the surviving
+	// middle of the next command.
+	data := cmd + strings.Repeat("\x00", 4096) + "*3\r\n$3\r\nset\r\n$2\r\nk2\r\n$1\r\nv"
+	if err := testOpenRaw(t, data); err != nil {
+		t.Fatalf("damaged tail should recover: %v", err)
+	}
+	// The file must have been truncated back to the last complete command so
+	// that later writes do not overwrite surviving data.
+	fi, err := os.Stat("data.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Size() != int64(len(cmd)) {
+		t.Fatalf("file was not truncated: size %d, want %d", fi.Size(), len(cmd))
+	}
+}

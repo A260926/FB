@@ -6,6 +6,7 @@ package buntdb
 
 import (
 	"bufio"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -803,137 +804,335 @@ func renameFile(src, dest string) error {
 	return err
 }
 
+// aofPageSize is the alignment used by the file system when it zero-fills
+// pages after a power loss. It is only used to tell a page that was never
+// written from a value that happens to contain NUL bytes.
+const aofPageSize = 4096
+
+// aofReader reads the append-only file while keeping track of the physical
+// offset of the next byte. Physical offsets are required because NUL padding
+// between commands takes up space in the file even though it is not part of
+// any command.
+type aofReader struct {
+	br  *bufio.Reader
+	off int64
+}
+
+func newAOFReader(rd io.Reader) *aofReader {
+	return &aofReader{br: bufio.NewReaderSize(rd, 64*1024)}
+}
+
+// indexNonZero returns the index of the first non-zero byte in b, or len(b).
+// It scans a machine word at a time so that long runs of NUL residue left by
+// a power loss are skipped quickly.
+func indexNonZero(b []byte) int {
+	i := 0
+	for ; i+8 <= len(b); i += 8 {
+		if binary.LittleEndian.Uint64(b[i:]) != 0 {
+			break
+		}
+	}
+	for ; i < len(b); i++ {
+		if b[i] != 0 {
+			break
+		}
+	}
+	return i
+}
+
+// skipZeros consumes NUL bytes at a command boundary. NUL bytes are not
+// special: values are length delimited, so they may contain any byte. The
+// NULs skipped here are file-system residue or page padding outside of a
+// command. It returns the number of bytes skipped and io.EOF when the rest of
+// the input is only NULs.
+func (a *aofReader) skipZeros() (int64, error) {
+	var skipped int64
+	for {
+		// Fast path: the common case is that the next byte starts a command,
+		// so peek only one byte instead of filling the whole buffer.
+		first, err := a.br.Peek(1)
+		if err != nil {
+			return skipped, err
+		}
+		if first[0] != 0 {
+			return skipped, nil
+		}
+		// There is NUL padding. Consume as much of it as the buffered bytes
+		// show.
+		b, _ := a.br.Peek(a.br.Buffered())
+		i := indexNonZero(b)
+		if i > 0 {
+			_, _ = a.br.Discard(i)
+			a.off += int64(i)
+			skipped += int64(i)
+		}
+		if i < len(b) {
+			return skipped, nil
+		}
+		// The whole buffered window was NULs; read more.
+	}
+}
+
+// readLine reads up to and including the next newline.
+func (a *aofReader) readLine() ([]byte, error) {
+	line, err := a.br.ReadBytes('\n')
+	a.off += int64(len(line))
+	return line, err
+}
+
+// parseAOFCount parses the number in a RESP array or bulk string header such
+// as "*3\r\n" or "$12\r\n". It returns ok=false when the header is malformed.
+func parseAOFCount(line []byte) (n int, ok bool) {
+	if len(line) == 4 && line[len(line)-2] == '\r' {
+		if line[1] < '0' || line[1] > '9' {
+			return 0, false
+		}
+		return int(line[1] - '0'), true
+	}
+	if len(line) < 5 || line[len(line)-2] != '\r' {
+		return 0, false
+	}
+	for i := 1; i < len(line)-2; i++ {
+		if line[i] < '0' || line[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int(line[i]-'0')
+	}
+	return n, true
+}
+
+// hasNul reports whether b contains a NUL byte.
+func hasNul(b []byte) bool {
+	for _, c := range b {
+		if c == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// aofLineError classifies a malformed header line. A NUL byte can only come
+// from a page that was zero-filled by a power loss; any other malformation is
+// a genuine format error.
+func aofLineError(line []byte) error {
+	if hasNul(line) {
+		return io.ErrUnexpectedEOF
+	}
+	return ErrInvalid
+}
+
+// aofZeroCoversPage reports whether the NUL run [start, start+length) covers
+// a file-system page boundary. A power loss can only leave a run like that
+// when a whole page (or the tail of the page that held the last command) was
+// zero-filled. A short run of NULs used as plain padding does not qualify.
+func aofZeroCoversPage(start, length int64) bool {
+	if length <= 0 {
+		return false
+	}
+	next := (start/aofPageSize + 1) * aofPageSize
+	return next <= start+length
+}
+
+// aofBodyDamaged reports whether a bulk string body contains a run of NULs
+// that is a zero-filled file-system page rather than value data.
+//
+// A body that parsed with an intact header and an intact "\r\n" terminator
+// can only contain a damaged page that lies wholly inside it: if the page
+// reached the header or the terminator those bytes would have been NUL and
+// the command would already have been rejected. A whole page is aligned and
+// is at least aofPageSize bytes long. The run must also be followed by more
+// of the value: a run that reaches the end of the body may simply be a value
+// made of NUL bytes, which must be preserved. Values that merely contain NUL
+// bytes never look like this.
+func aofBodyDamaged(body []byte, bodyStart int64) bool {
+	for i := 0; i < len(body); {
+		if body[i] != 0 {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(body) && body[j] == 0 {
+			j++
+		}
+		if j < len(body) && j-i >= aofPageSize &&
+			(bodyStart+int64(i))%aofPageSize == 0 &&
+			(bodyStart+int64(j))%aofPageSize == 0 {
+			return true
+		}
+		i = j
+	}
+	return false
+}
+
+// aofNonZeroEnd returns the offset just past the last non-zero byte in the
+// file. It reads pages backwards from the end so that a long zero-filled tail
+// costs a handful of reads instead of a full sequential scan. The result is
+// rounded up to the end of the page that held the last non-zero byte, so a
+// command that shares that page with trailing zeros is still read in full.
+func aofNonZeroEnd(f *os.File, size int64) (int64, error) {
+	if size <= 0 {
+		return 0, nil
+	}
+	buf := make([]byte, aofPageSize)
+	end := size
+	for end > 0 {
+		start := (end - 1) / aofPageSize * aofPageSize
+		nn := end - start
+		n, err := f.ReadAt(buf[:nn], start)
+		if err != nil && err != io.EOF {
+			return 0, err
+		}
+		if n > 0 && hasNonZero(buf[:n]) {
+			return end, nil
+		}
+		end = start
+	}
+	return 0, nil
+}
+
+// hasNonZero reports whether b contains any non-zero byte.
+func hasNonZero(b []byte) bool {
+	i := 0
+	for ; i+8 <= len(b); i += 8 {
+		if binary.LittleEndian.Uint64(b[i:]) != 0 {
+			return true
+		}
+	}
+	for ; i < len(b); i++ {
+		if b[i] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // readLoad reads from the reader and loads commands into the database.
 // modTime is the modified time of the reader, should be no greater than
 // the current time.Now().
-// Returns the number of bytes of the last command read and the error if any.
+// Returns the physical offset just past the last complete command, and io.ErrUnexpectedEOF
+// when the data ends inside a command or a power loss damaged the last part.
 func (db *DB) readLoad(rd io.Reader, modTime time.Time) (n int64, err error) {
 	defer func() {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
 	}()
-	totalSize := int64(0)
+	ar := newAOFReader(rd)
 	data := make([]byte, 4096)
 	parts := make([]string, 0, 8)
-	r := bufio.NewReader(rd)
+	lastGood := int64(0)
 	for {
-		// peek at the first byte. If it's a 'nul' control character then
-		// ignore it and move to the next byte.
-		c, err := r.ReadByte()
+		// NUL padding at a command boundary is allowed. It may be left behind
+		// by the file system after a power loss.
+		zeroPad, err := ar.skipZeros()
 		if err != nil {
 			if err == io.EOF {
-				err = nil
+				return lastGood, nil
 			}
-			return totalSize, err
+			return lastGood, err
 		}
-		if c == 0 {
-			// ignore nul control characters
-			n += 1
-			continue
-		}
-		if err := r.UnreadByte(); err != nil {
-			return totalSize, err
-		}
-
-		// read a single command.
-		// first we should read the number of parts that the of the command
-		cmdByteSize := int64(0)
-		line, err := r.ReadBytes('\n')
+		first, err := ar.br.Peek(1)
 		if err != nil {
-			return totalSize, err
+			if err == io.EOF {
+				return lastGood, nil
+			}
+			return lastGood, err
 		}
-		if line[0] != '*' {
-			return totalSize, ErrInvalid
+		if first[0] != '*' {
+			// The byte is not the start of a command. If no NUL padding was
+			// skipped this is a genuine format error. With padding, the byte
+			// may be the surviving middle of a command whose leading pages
+			// were zero-filled by a power loss; everything after the last
+			// complete command is unconfirmed and may be discarded. The zero
+			// run must cross a page boundary, which is what a zero-filled
+			// file-system page looks like; plain NUL padding before garbage
+			// is still treated as an error.
+			if zeroPad > 0 && aofZeroCoversPage(lastGood, zeroPad) {
+				return lastGood, io.ErrUnexpectedEOF
+			}
+			return lastGood, ErrInvalid
 		}
-		cmdByteSize += int64(len(line))
 
-		// convert the string number to and int
-		var n int
-		if len(line) == 4 && line[len(line)-2] == '\r' {
-			if line[1] < '0' || line[1] > '9' {
-				return totalSize, ErrInvalid
-			}
-			n = int(line[1] - '0')
-		} else {
-			if len(line) < 5 || line[len(line)-2] != '\r' {
-				return totalSize, ErrInvalid
-			}
-			for i := 1; i < len(line)-2; i++ {
-				if line[i] < '0' || line[i] > '9' {
-					return totalSize, ErrInvalid
-				}
-				n = n*10 + int(line[i]-'0')
-			}
+		line, err := ar.readLine()
+		if err != nil {
+			return lastGood, err
 		}
-		// read each part of the command.
+		np, ok := parseAOFCount(line)
+		if !ok {
+			return lastGood, aofLineError(line)
+		}
+
+		// Read each part of the command.
 		parts = parts[:0]
-		for i := 0; i < n; i++ {
-			// read the number of bytes of the part.
-			line, err := r.ReadBytes('\n')
+		for i := 0; i < np; i++ {
+			line, err = ar.readLine()
 			if err != nil {
-				return totalSize, err
+				return lastGood, err
 			}
 			if line[0] != '$' {
-				return totalSize, ErrInvalid
+				// Anything other than a bulk string header here can only be
+				// the tail of a command whose pages were lost if a zero-filled
+				// page run preceded this command; otherwise it is a format
+				// error.
+				if zeroPad > 0 && aofZeroCoversPage(lastGood, zeroPad) {
+					return lastGood, io.ErrUnexpectedEOF
+				}
+				return lastGood, aofLineError(line)
 			}
-			cmdByteSize += int64(len(line))
-			// convert the string number to and int
-			var n int
-			if len(line) == 4 && line[len(line)-2] == '\r' {
-				if line[1] < '0' || line[1] > '9' {
-					return totalSize, ErrInvalid
-				}
-				n = int(line[1] - '0')
-			} else {
-				if len(line) < 5 || line[len(line)-2] != '\r' {
-					return totalSize, ErrInvalid
-				}
-				for i := 1; i < len(line)-2; i++ {
-					if line[i] < '0' || line[i] > '9' {
-						return totalSize, ErrInvalid
-					}
-					n = n*10 + int(line[i]-'0')
-				}
+			sz, ok := parseAOFCount(line)
+			if !ok {
+				return lastGood, aofLineError(line)
 			}
-			// resize the read buffer
-			if len(data) < n+2 {
+			// Resize the read buffer.
+			if len(data) < sz+2 {
+				need := sz + 2
 				dataln := len(data)
-				for dataln < n+2 {
+				for dataln < need {
+					if dataln > need/2 {
+						dataln = need
+						break
+					}
 					dataln *= 2
 				}
 				data = make([]byte, dataln)
 			}
-			if _, err = io.ReadFull(r, data[:n+2]); err != nil {
-				return totalSize, err
+			bodyStart := ar.off
+			if _, err = io.ReadFull(ar.br, data[:sz+2]); err != nil {
+				return lastGood, err
 			}
-			if data[n] != '\r' || data[n+1] != '\n' {
-				return totalSize, ErrInvalid
+			ar.off += int64(sz + 2)
+			if data[sz] != '\r' || data[sz+1] != '\n' {
+				if data[sz] == 0 || data[sz+1] == 0 {
+					return lastGood, io.ErrUnexpectedEOF
+				}
+				return lastGood, ErrInvalid
 			}
-			// copy string
-			parts = append(parts, string(data[:n]))
-			cmdByteSize += int64(n + 2)
+			if aofBodyDamaged(data[:sz], bodyStart) {
+				return lastGood, io.ErrUnexpectedEOF
+			}
+			// Copy the string.
+			parts = append(parts, string(data[:sz]))
 		}
-		// finished reading the command
+		// Finished reading the command.
 
 		if len(parts) == 0 {
+			lastGood = ar.off
 			continue
 		}
-		if (parts[0][0] == 's' || parts[0][0] == 'S') &&
-			(parts[0][1] == 'e' || parts[0][1] == 'E') &&
-			(parts[0][2] == 't' || parts[0][2] == 'T') {
-			// SET
+		name := parts[0]
+		switch {
+		case strings.EqualFold(name, "set"):
 			if len(parts) < 3 || len(parts) == 4 || len(parts) > 5 {
-				return totalSize, ErrInvalid
+				return lastGood, ErrInvalid
 			}
 			if len(parts) == 5 {
 				arg := strings.ToLower(parts[3])
 				if arg != "ex" && arg != "ae" {
-					return totalSize, ErrInvalid
+					return lastGood, ErrInvalid
 				}
 				ex, err := strconv.ParseInt(parts[4], 10, 64)
 				if err != nil {
-					return totalSize, err
+					return lastGood, err
 				}
 				var exat time.Time
 				now := time.Now()
@@ -960,23 +1159,22 @@ func (db *DB) readLoad(rd io.Reader, modTime time.Time) (n int64, err error) {
 			} else {
 				db.insertIntoDatabase(&dbItem{key: parts[1], val: parts[2]})
 			}
-		} else if (parts[0][0] == 'd' || parts[0][0] == 'D') &&
-			(parts[0][1] == 'e' || parts[0][1] == 'E') &&
-			(parts[0][2] == 'l' || parts[0][2] == 'L') {
-			// DEL
+		case strings.EqualFold(name, "del"):
 			if len(parts) != 2 {
-				return totalSize, ErrInvalid
+				return lastGood, ErrInvalid
 			}
 			db.deleteFromDatabase(&dbItem{key: parts[1]})
-		} else if (parts[0][0] == 'f' || parts[0][0] == 'F') &&
-			strings.ToLower(parts[0]) == "flushdb" {
+		case strings.EqualFold(name, "flushdb"):
 			db.keys = btreeNew(lessCtx(nil))
 			db.exps = btreeNew(lessCtx(&exctx{db}))
 			db.idxs = make(map[string]*index)
-		} else {
-			return totalSize, ErrInvalid
+		default:
+			if hasNul([]byte(name)) {
+				return lastGood, io.ErrUnexpectedEOF
+			}
+			return lastGood, ErrInvalid
 		}
-		totalSize += cmdByteSize
+		lastGood = ar.off
 	}
 }
 
@@ -990,16 +1188,31 @@ func (db *DB) load() error {
 	if err != nil {
 		return err
 	}
-	n, err := db.readLoad(db.file, fi.ModTime())
+	// A power loss can leave a long tail of NUL bytes after the last command.
+	// Find the end of the last non-zero page first so that the parser does
+	// not have to read and discard the whole residue every time the database
+	// is opened. The parser would handle it anyway; this only avoids the I/O.
+	size := fi.Size()
+	if size > aofPageSize {
+		if end, err := aofNonZeroEnd(db.file, size); err == nil && end < size {
+			size = end
+		}
+	}
+	n, err := db.readLoad(io.NewSectionReader(db.file, 0, size), fi.ModTime())
 	if err != nil {
-		if err == io.ErrUnexpectedEOF {
-			// The db file has ended mid-command, which is allowed but the
-			// data file should be truncated to the end of the last valid
-			// command
-			if err := db.file.Truncate(n); err != nil {
-				return err
-			}
-		} else {
+		if err != io.ErrUnexpectedEOF {
+			return err
+		}
+		// The db file has ended mid-command, or a power loss damaged the
+		// unconfirmed tail. That is allowed, but the data file should be
+		// truncated to the end of the last valid command so that the next
+		// write does not land on top of surviving data.
+	}
+	if fi.Size() > n {
+		// Everything after the last complete command is NUL residue left by
+		// the file system. Dropping it keeps the file from growing forever
+		// and makes the next open cheap.
+		if err := db.file.Truncate(n); err != nil {
 			return err
 		}
 	}
