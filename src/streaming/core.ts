@@ -78,6 +78,11 @@ export function jsonrepairCore({
   let iFlushed = 0
   const stack = createStack()
 
+  // A long double-quoted string can span many incoming chunks. While its
+  // resumable scan is active, the main parse loop is parked and the session
+  // is pumped directly from transform()/flush().
+  let stringSession: StringSession | null = null
+
   function flushInputBuffer() {
     while (iFlushed < i - bufferSize - chunkSize) {
       iFlushed += chunkSize
@@ -88,7 +93,16 @@ export function jsonrepairCore({
   function transform(chunk: string) {
     input.push(chunk)
 
-    while (i < input.currentLength() - bufferSize && parse()) {
+    if (stringSession !== null) {
+      if (stringSession.pump() === 'suspend') {
+        // the string is waiting for more input; reclaim consumed input and stop
+        flushInputBuffer()
+        return
+      }
+      stringSession = null
+    }
+
+    while (stringSession === null && i < input.currentLength() - bufferSize && parse()) {
       // loop until there is nothing more to process
     }
 
@@ -97,6 +111,11 @@ export function jsonrepairCore({
 
   function flush() {
     input.close()
+
+    if (stringSession !== null) {
+      stringSession.pump()
+      stringSession = null
+    }
 
     while (parse()) {
       // loop until there is nothing more to process
@@ -297,6 +316,394 @@ export function jsonrepairCore({
 
       return stack.update(Caret.afterValue)
     }
+  }
+
+  interface StringSession {
+    pump: () => 'suspend' | 'done'
+  }
+
+  /**
+   * Entry point for string parsing from the state machine.
+   *
+   * The blocking scan in parseStringBlocking assumes it can walk to the end
+   * quote within the buffered input. That is always true for short strings and
+   * for a single large write. For a long double-quoted string arriving in tiny
+   * chunks, the end quote is not buffered yet when the parser reaches the
+   * opening quote; the blocking scan would run into the input frontier and
+   * throw "Index out of range". Such strings are handed to a resumable
+   * StringSession which streams the same repair rules chunk by chunk with a
+   * bounded moving window.
+   */
+  function parseString(stopAtDelimiter = false, stopAtIndex = -1): boolean {
+    // Object keys are followed by the key/colon transition inside
+    // parseObjectKey, which cannot resume around a suspended scan; the long
+    // fields in tool calls are string *values*, so stream only value-position
+    // strings. Keys keep the proven blocking scan (and its buffer semantics).
+    if (stopAtDelimiter || stopAtIndex !== -1 || input.charAt(i) !== '"' || stack.caret === Caret.beforeKey) {
+      return parseStringBlocking(stopAtDelimiter, stopAtIndex)
+    }
+
+    if (findUnescapedDoubleQuote(i) === -1) {
+      stringSession = createStringSession()
+      const status = stringSession.pump()
+      if (status === 'suspend') {
+        // The session owns the scan until the remaining chunks arrive. Report
+        // progress so the state machine loop unwinds; transform() parks it.
+        return true
+      }
+      stringSession = null
+      return true
+    }
+
+    return parseStringBlocking()
+  }
+
+  /**
+   * Raw, output-free scan for the first literal double quote that is not
+   * escaped by a preceding backslash. Returns -1 when no such quote is present
+   * in the currently buffered input. This is only a routing probe: the full
+   * quote validation and repair logic lives in the string parsers.
+   */
+  function findUnescapedDoubleQuote(start: number): number {
+    const length = input.currentLength()
+    let j = start + 1
+    while (j < length) {
+      if (input.charAt(j) === '\\') {
+        j += 2
+        continue
+      }
+      if (input.charAt(j) === '"') {
+        return j
+      }
+      j++
+    }
+    return -1
+  }
+
+  /**
+   * Resumable, streaming counterpart of parseStringBlocking for a plain
+   * double-quoted string whose closing quote has not arrived yet.
+   *
+   * The scan state is the shared cursor `i` (plus the local bracket counters);
+   * pump() processes all currently available characters and returns
+   * 'suspend' at the input frontier, preserving every state for the next
+   * chunk. Output is emitted incrementally through the same OutputBuffer, so
+   * memory stays proportional to the configured windows instead of the string
+   * length. The emitted bytes are kept identical to parseStringBlocking:
+   * valid JSON string contents are copied with the same escape/control
+   * handling, and an unescaped quote inside the string is repaired as `\"`
+   * via an append-only equivalent of the blocking parser's output surgery.
+   */
+  function createStringSession(): StringSession {
+    const iBefore = i
+    const oBefore = output.length()
+
+    // Incremental equivalent of isInsideUnclosedBracket(input.substring(iBefore,
+    // iQuote), closeChar): count bracket characters over the scanned prefix
+    // so the check stays valid after the input buffer has flushed its start.
+    const brackets = { '(': 0, ')': 0, '[': 0, ']': 0, '{': 0, '}': 0 }
+
+    function charAtSafe(index: number): string {
+      if (index < 0 || index >= input.currentLength() || index < input.offset()) {
+        return ''
+      }
+      return input.charAt(index)
+    }
+
+    function countChar(char: string) {
+      if (char === '(') brackets['(']++
+      else if (char === ')') brackets[')']++
+      else if (char === '[') brackets['[']++
+      else if (char === ']') brackets[']']++
+      else if (char === '{') brackets['{']++
+      else if (char === '}') brackets['}']++
+    }
+
+    function countRange(start: number, end: number) {
+      for (let p = start; p < end; p++) {
+        countChar(charAtSafe(p))
+      }
+    }
+
+    function bracketUnclosed(closeChar: string): boolean {
+      switch (closeChar) {
+        case ')':
+          return brackets['('] > brackets[')']
+        case ']':
+          return brackets['['] > brackets[']']
+        case '}':
+          return brackets['{'] > brackets['}']
+        default:
+          return false
+      }
+    }
+
+    function prevNonWhitespaceIndexSafe(start: number): number {
+      let prev = start
+      while (prev > 0 && isWhitespace({ charCodeAt: (p) => charAtSafe(p).charCodeAt(0) }, prev)) {
+        prev--
+      }
+      return prev
+    }
+
+    function nextQuoteIsEndQuoteSafe(index: number): boolean {
+      const length = input.currentLength()
+      let next = index + 1
+      while (next < length && isWhitespace({ charCodeAt: (p) => charAtSafe(p).charCodeAt(0) }, next)) {
+        next++
+      }
+      return next >= length || isDelimiter(charAtSafe(next))
+    }
+
+    /**
+     * Frontier-safe mirror of parseWhitespaceAndSkipComments(false) used to
+     * look past a candidate end quote. Runs on a local cursor (the shared `i`
+     * and output are untouched until the quote is accepted). `complete` is
+     * false when the scan reaches the available-input frontier mid-run, in
+     * which case validation must be retried once more data arrives.
+     */
+    function lookaheadAfterQuote(start: number): { nextI: number; whitespace: string; complete: boolean } {
+      const length = input.currentLength()
+      let j = start
+      let whitespace = ''
+
+      const scanWhitespace = (): boolean => {
+        let changed = false
+        const text = { charCodeAt: (p: number) => charAtSafe(p).charCodeAt(0) }
+        while (j < length) {
+          if (isWhitespace(text, j)) {
+            whitespace += charAtSafe(j)
+            j++
+            changed = true
+          } else if (isSpecialWhitespace(text, j)) {
+            // repair special whitespace
+            whitespace += ' '
+            j++
+            changed = true
+          } else {
+            break
+          }
+        }
+        return changed
+      }
+
+      let changed = scanWhitespace()
+      while (changed) {
+        if (charAtSafe(j) === '/' && charAtSafe(j + 1) === '*') {
+          // block comment
+          j += 2
+          while (j < length && !(charAtSafe(j) === '*' && charAtSafe(j + 1) === '/')) {
+            j++
+          }
+          if (j >= length) {
+            return { nextI: j, whitespace, complete: false }
+          }
+          j += 2
+          changed = scanWhitespace()
+        } else if (charAtSafe(j) === '/' && charAtSafe(j + 1) === '/') {
+          // line comment
+          j += 2
+          while (j < length && charAtSafe(j) !== '\n') {
+            j++
+          }
+          if (j >= length) {
+            return { nextI: j, whitespace, complete: false }
+          }
+          changed = scanWhitespace()
+        } else {
+          changed = false
+        }
+      }
+
+      return { nextI: j, whitespace, complete: j < length }
+    }
+
+    // Emit the opening quote, exactly like parseStringBlocking.
+    output.push('"')
+    i = iBefore + 1
+
+    function pump(): 'suspend' | 'done' {
+      while (true) {
+        if (i >= input.currentLength()) {
+          if (!input.isClosed()) {
+            // More chunks may contain the rest of the string.
+            return 'suspend'
+          }
+
+          // End of the document with a missing end quote (mirrors the
+          // end-of-text branch in parseStringBlocking).
+          const iPrev = prevNonWhitespaceIndexSafe(i - 1)
+          if (isDelimiter(charAtSafe(iPrev))) {
+            // The text ends with a delimiter: retry in stop-at-delimiter
+            // mode via the proven blocking parser, rolling back this attempt.
+            i = iBefore
+            output.remove(oBefore)
+            stringSession = null
+            parseStringBlocking(true)
+            return 'done'
+          }
+
+          output.insertBeforeLastWhitespace('"')
+          stack.update(Caret.afterValue)
+          return 'done'
+        }
+
+        const char = input.charAt(i)
+
+        if (char === '"') {
+          // Candidate end quote. Validate it before emitting anything, using
+          // a frontier-safe lookahead so a quote split across chunks suspends
+          // and retries instead of reading past the buffered input.
+          const iQuote = i
+          const lookahead = lookaheadAfterQuote(iQuote + 1)
+
+          if (!lookahead.complete && !input.isClosed()) {
+            i = iQuote
+            return 'suspend'
+          }
+
+          const j = lookahead.nextI
+          const charAfter = charAtSafe(j)
+          const atEnd = j >= input.currentLength()
+
+          const isLegitEnd =
+            atEnd ||
+            (isDelimiter(charAfter) && !bracketUnclosed(charAfter)) ||
+            (isQuote(charAfter) && !nextQuoteIsEndQuoteSafe(j)) ||
+            isDigit(charAfter)
+
+          if (isLegitEnd) {
+            // The post-string helpers (whitespace/comment skipping and string
+            // concatenation) scan a little further ahead. Honor the same
+            // lookahead slack the main parse loop relies on: if the input
+            // frontier is too close, park at this candidate and retry with
+            // the next chunk (or finish at flush once the input is closed).
+            if (!input.isClosed() && input.currentLength() - j < bufferSize) {
+              i = iQuote
+              return 'suspend'
+            }
+
+            // The quote is the real end of the string: emit the closing quote
+            // and the whitespace that the blocking parser pushed while
+            // looking ahead, then continue with the shared grammar.
+            output.push('"')
+            if (lookahead.whitespace.length > 0) {
+              output.push(lookahead.whitespace)
+            }
+            i = j
+
+            parseConcatenatedString()
+            stack.update(Caret.afterValue)
+            stringSession = null
+            return 'done'
+          }
+
+          if (charAfter === '\\') {
+            throwUnexpectedCharacter()
+          }
+
+          const iPrevChar = prevNonWhitespaceIndexSafe(iQuote - 1)
+          const prevChar = charAtSafe(iPrevChar)
+
+          if (prevChar === ',') {
+            // A comma followed by a quote, like '{"a":"b,c,"d":"e"}':
+            // re-parse the string stopping at that comma.
+            i = iBefore
+            output.remove(oBefore)
+            stringSession = null
+            parseStringBlocking(false, iPrevChar)
+            return 'done'
+          }
+
+          if (isDelimiter(prevChar)) {
+            // Not the right end quote (preceded by a delimiter, not followed
+            // by one): re-parse in stop-at-delimiter mode.
+            i = iBefore
+            output.remove(oBefore)
+            stringSession = null
+            parseStringBlocking(true)
+            return 'done'
+          }
+
+          // The candidate quote is an unescaped quote inside the string.
+          // The blocking parser reverts its speculative quote and inserts a
+          // backslash via output surgery; appending `\"` here is the same bytes.
+          output.push('\\"')
+          i = iQuote + 1
+          continue
+        }
+
+        if (char === '\\') {
+          // The escape introducer may be the last character of the buffered
+          // prefix (chunk boundary inside an escape sequence): wait for the
+          // next chunk instead of reading past the input frontier.
+          if (i + 1 >= input.currentLength() && !input.isClosed()) {
+            return 'suspend'
+          }
+
+          // Handle escaped content like \n or ★ (same rules as the
+          // blocking parser).
+          const escapeChar = input.charAt(i + 1)
+          const mapped = escapeCharacters[escapeChar]
+
+          if (mapped !== undefined) {
+            output.push(input.substring(i, i + 2))
+            countRange(i, i + 2)
+            i += 2
+          } else if (escapeChar === 'u') {
+            let j = 2
+            while (j < 6 && isHex(charAtSafe(i + j))) {
+              j++
+            }
+
+            if (j === 6) {
+              output.push(input.substring(i, i + 6))
+              countRange(i, i + 6)
+              i += 6
+            } else if (i + j >= input.currentLength() && !input.isClosed()) {
+              // Truncated \u escape waiting for the next chunk: retry whole.
+              return 'suspend'
+            } else if (i + j >= input.currentLength()) {
+              // Truncated unicode at end of text: drop the partial escape and
+              // let the end-of-text branch close the string.
+              countRange(i, i + j)
+              i += j
+            } else {
+              throwInvalidUnicodeCharacter()
+            }
+          } else if (escapeChar === '\n') {
+            // Repair a backslash escaped newline (like in Bash scripts)
+            output.push('\\n')
+            countRange(i, i + 2)
+            i += 2
+          } else {
+            // Repair invalid escape character: remove the backslash
+            output.push(escapeChar)
+            countRange(i, i + 2)
+            i += 2
+          }
+
+          continue
+        }
+
+        // Regular character
+        if (isControlCharacter(char)) {
+          // unescaped control character
+          output.push(controlCharacters[char])
+          countChar(char)
+          i++
+        } else {
+          if (!isValidStringCharacter(char)) {
+            throwInvalidCharacter(char)
+          }
+          output.push(char)
+          countChar(char)
+          i++
+        }
+      }
+    }
+
+    return { pump }
   }
 
   function parseRepairMissingObjectValue(): boolean {
@@ -638,19 +1045,11 @@ export function jsonrepairCore({
   }
 
   /**
-   * Parse a string enclosed by double quotes "...". Can contain escaped quotes
-   * Repair strings enclosed in single quotes or special quotes
-   * Repair an escaped string
-   *
-   * The function can run in two stages:
-   * - First, it assumes the string has a valid end quote
-   * - If it turns out that the string does not have a valid end quote followed
-   *   by a delimiter (which should be the case), the function runs again in a
-   *   more conservative way, stopping the string at the first next delimiter
-   *   and fixing the string by inserting a quote there, or stopping at a
-   *   stop index detected in the first iteration.
+   * Blocking string parser: the original one-shot scan, used for every string
+   * whose complete span (including its end quote) is already present in the
+   * buffered input, and for the speculative retries of the streaming session.
    */
-  function parseString(stopAtDelimiter = false, stopAtIndex = -1): boolean {
+  function parseStringBlocking(stopAtDelimiter = false, stopAtIndex = -1): boolean {
     const skipEscapeChars = input.charAt(i) === '\\'
     if (skipEscapeChars) {
       // repair: remove the first escape character
