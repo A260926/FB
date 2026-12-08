@@ -25,6 +25,9 @@ import (
 // FuzzReader decodes arbitrary input every way the Reader can, which must not
 // panic or hang and must agree.
 func FuzzReader(f *testing.F) {
+	for _, tc := range malformedCases(f) {
+		f.Add(tc.in)
+	}
 	for _, opts := range [][]lz4.Option{
 		nil,
 		{lz4.BlockChecksumOption(true), lz4.ChecksumOption(true), lz4.SizeOption(1000)},

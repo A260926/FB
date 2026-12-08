@@ -153,6 +153,81 @@ func TestBlockDecode(t *testing.T) {
 	}
 }
 
+func TestDecodeBlockInvalid(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name string
+		src  string
+		size int // Output size to try.
+	}{
+		{
+			"empty_input",
+			"",
+			100,
+		},
+		{
+			// A string of zeros could be interpreted as empty match+empty literal repeated,
+			// but only the last block may have an empty match (with the offset missing).
+			"repeated_zero_few",
+			string(make([]byte, 6)),
+			100,
+		},
+		{
+			"repeated_zero_many",
+			string(make([]byte, 100)),
+			100,
+		},
+		{
+			"final_lit_too_short",
+			"\x20a", // litlen = 2 but only a single-byte literal
+			100,
+		},
+		{
+			"no_space_for_offset",
+			"\x01", // mLen > 0 but no following offset.
+			10,
+		},
+		{
+			"write_beyond_len_dst",
+			"\x1b0\x01\x00000000000000",
+			len("\x1b0\x01\x00000000000000"),
+		},
+		{
+			"bounds-crasher", // Triggered a broken bounds check in amd64 decoder.
+			"\x000000",
+			10,
+		},
+		{
+			// Zero offset in a short literal.
+			"zero_offset",
+			"\xe1abcdefghijklmn\x00\x00\xe0abcdefghijklmn",
+			40,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dst := make([]byte, test.size+8)
+			for i := range dst {
+				dst[i] = byte(i)
+			}
+			dst = dst[:test.size]
+
+			r := decodeBlock(dst, []byte(test.src), nil)
+			if r >= 0 {
+				t.Errorf("no error for %s", test.name)
+			}
+
+			dst = dst[:cap(dst)]
+			for i := test.size; i < len(dst); i++ {
+				if dst[i] != byte(i) {
+					t.Error("decodeBlock wrote out of bounds")
+					break
+				}
+			}
+		})
+	}
+}
+
 // Literal lengths should be checked for overflow.
 //
 // This test exists primarily for 32-bit platforms. Since a length n takes
@@ -203,6 +278,9 @@ func TestDecodeWithDict(t *testing.T) {
 		// to test the short match shortcut in the amd64 decoder.
 		{"\x35abc\x09\x00\xf0\x0f0123456789abcdefghijklmnopqrst", "012defghi",
 			"abcdefghiabc0123456789abcdefghijklmnopqrst"},
+
+		// Offset points before start of dictionary.
+		{"\x35foo\xff\xff\x401234", "XYZ", ""},
 	} {
 		// Add sentinel for debugging.
 		dict := []byte(c.dict + "ABCD")[:len(c.dict)]

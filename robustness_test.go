@@ -176,6 +176,134 @@ func TestFrameRoundTripBoundaries(t *testing.T) {
 // detector runs are there for the concurrent paths, and are much slower.
 func thorough() bool { return !testing.Short() && !raceEnabled }
 
+// truncationCuts returns the prefix lengths to try: all of them for small
+// frames, otherwise the start, the end, and a sample in between.
+func truncationCuts(n int) []int {
+	if n <= 256 || (n <= 2048 && thorough()) {
+		cuts := make([]int, n)
+		for i := range cuts {
+			cuts[i] = i
+		}
+		return cuts
+	}
+	edge, stride := 64, 997
+	switch {
+	case n <= 2048:
+		edge, stride = 16, 7
+	case !thorough():
+		edge, stride = 16, 4999
+	}
+	var cuts []int
+	for i := 0; i < edge; i++ {
+		cuts = append(cuts, i, n-1-i)
+	}
+	for i := edge; i < n-edge; i += stride {
+		cuts = append(cuts, i)
+	}
+	return cuts
+}
+
+func TestFrameTruncated(t *testing.T) {
+	small := testData(300, true, 1)
+	multi := testData(2*int(lz4.Block64Kb)+100, true, 2)
+	random := testData(2*int(lz4.Block64Kb)+100, false, 3)
+	for _, tc := range []struct {
+		name string
+		data []byte
+		opts []lz4.Option
+	}{
+		{"default", small, nil},
+		{"empty", nil, nil},
+		{"checksums", small, []lz4.Option{lz4.BlockChecksumOption(true), lz4.ChecksumOption(true), lz4.SizeOption(uint64(len(small)))}},
+		{"nochecksum", small, []lz4.Option{lz4.ChecksumOption(false)}},
+		{"multiblock", multi, []lz4.Option{lz4.BlockSizeOption(lz4.Block64Kb), lz4.BlockChecksumOption(true)}},
+		{"raw", random, []lz4.Option{lz4.BlockSizeOption(lz4.Block64Kb)}},
+		{"concatenated", small, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := encode(t, tc.data, append([]lz4.Option{lz4.BlockSizeOption(lz4.Block64Kb)}, tc.opts...)...)
+			want := tc.data
+			if tc.name == "concatenated" {
+				frame = append(frame, frame...)
+				want = append(append([]byte{}, want...), want...)
+			}
+			for _, cut := range truncationCuts(len(frame)) {
+				out, err := decodeAllModes(t, frame[:cut])
+				if !bytes.HasPrefix(want, out) {
+					t.Fatalf("cut %d/%d: output is not a prefix of the data", cut, len(frame))
+				}
+				// An empty input is an empty stream, and a cut between
+				// concatenated frames is indistinguishable from the end.
+				if cut == 0 || (tc.name == "concatenated" && cut == len(frame)/2) {
+					if err != nil {
+						t.Fatalf("cut %d/%d: %v", cut, len(frame), err)
+					}
+					continue
+				}
+				if err == nil {
+					t.Fatalf("cut %d/%d: truncated frame decoded without error (%d bytes)", cut, len(frame), len(out))
+				}
+			}
+		})
+	}
+}
+
+// Legacy frames have no end mark, so a cut between blocks cannot be detected,
+// but a cut must still never panic or produce anything but a prefix.
+func TestFrameTruncatedLegacy(t *testing.T) {
+	data := testData(3*int(lz4.Block64Kb), true, 4)
+	frame := encode(t, data, lz4.LegacyOption(true))
+	for _, cut := range truncationCuts(len(frame)) {
+		out, _ := decodeAllModes(t, frame[:cut])
+		if !bytes.HasPrefix(data, out) {
+			t.Fatalf("cut %d/%d: output is not a prefix of the data", cut, len(frame))
+		}
+	}
+}
+
+// With block and content checksums, any corrupted byte must be detected.
+// Without them, corruption must at least be handled consistently.
+func TestFrameCorrupted(t *testing.T) {
+	small := testData(300, true, 5)
+	multi := testData(2*int(lz4.Block64Kb)+100, true, 6)
+	random := testData(int(lz4.Block64Kb)+100, false, 7)
+	for _, tc := range []struct {
+		name     string
+		data     []byte
+		opts     []lz4.Option
+		detected bool
+	}{
+		{"checksums", small, []lz4.Option{lz4.BlockChecksumOption(true), lz4.ChecksumOption(true)}, true},
+		{"checksums/size", small, []lz4.Option{lz4.BlockChecksumOption(true), lz4.ChecksumOption(true), lz4.SizeOption(uint64(len(small)))}, true},
+		{"checksums/multiblock", multi, []lz4.Option{lz4.BlockSizeOption(lz4.Block64Kb), lz4.BlockChecksumOption(true), lz4.ChecksumOption(true)}, true},
+		{"checksums/raw", random, []lz4.Option{lz4.BlockSizeOption(lz4.Block64Kb), lz4.BlockChecksumOption(true), lz4.ChecksumOption(true)}, true},
+		{"nochecksum", small, []lz4.Option{lz4.ChecksumOption(false)}, false},
+		{"legacy", small, []lz4.Option{lz4.LegacyOption(true)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := encode(t, tc.data, append([]lz4.Option{lz4.BlockSizeOption(lz4.Block64Kb)}, tc.opts...)...)
+			bad := make([]byte, len(frame))
+			masks := []byte{0x01, 0x80, 0xFF}
+			if !thorough() {
+				masks = masks[2:]
+			}
+			for _, pos := range truncationCuts(len(frame)) {
+				for _, mask := range masks {
+					copy(bad, frame)
+					bad[pos] ^= mask
+					out, err := decodeAllModes(t, bad)
+					if tc.detected && err == nil {
+						t.Fatalf("byte %d ^ %#x: corruption not detected", pos, mask)
+					}
+					if err == nil && len(out) > 2*len(tc.data)+int(lz4.Block4Mb) {
+						t.Fatalf("byte %d ^ %#x: implausible output size %d", pos, mask, len(out))
+					}
+				}
+			}
+		})
+	}
+}
+
 // Helpers to build frames by hand.
 
 const (
@@ -262,6 +390,189 @@ func linkedData(n int) (period, data []byte) {
 		data = append(data, period...)
 	}
 	return period, data[:n]
+}
+
+// The Reader keeps the last 64 KiB of output for the blocks that follow to
+// refer to, however the frame is cut into blocks.
+func TestReaderLinkedBlocks(t *testing.T) {
+	_, data := linkedData(400000)
+	for _, tc := range []struct {
+		name  string
+		bd    byte
+		sizes []int
+	}{
+		{"full", bd64K, []int{64 << 10}},
+		{"small", bd64K, []int{4000}},
+		{"tiny", bd64K, []int{100, 1, 250}},
+		{"mixed", bd64K, []int{1, 70, 30000, 64 << 10, 5, 64<<10 - 1, 12345}},
+		{"large", bd4M, []int{300000, 100, 70000}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := linkedFrame(t, tc.bd, nil, data, tc.sizes...)
+			if len(frame) > len(data)/2 {
+				t.Fatalf("frame is %d bytes of %d: blocks do not refer to earlier ones", len(frame), len(data))
+			}
+			for _, m := range decodeModes {
+				out, err := decodeWith(m, frame)
+				if err != nil {
+					t.Fatalf("%s: %v", m.name, err)
+				}
+				if !bytes.Equal(out, data) {
+					t.Fatalf("%s: output differs at byte %d of %d (got %d bytes)", m.name, firstDiff(out, data), len(data), len(out))
+				}
+			}
+		})
+	}
+}
+
+// Reading linked blocks must leave the preset dictionary as it was, for the
+// next frame.
+func TestReaderLinkedBlocksKeepDictionary(t *testing.T) {
+	period, data := linkedData(200000)
+	// Larger than the 64 KiB that the Reader keeps.
+	dict := cat(testData(10000, false, 4), period)
+	frame := linkedFrame(t, bd64K, dict, data, 64<<10)
+	if len(frame) > len(data)/10 {
+		t.Fatalf("frame is %d bytes of %d: the first block does not refer to the dictionary", len(frame), len(data))
+	}
+	stream := cat(frame, frame)
+	want := cat(data, data)
+
+	r := bytes.NewReader(stream)
+	zr := lz4.NewReader(r)
+	if err := zr.Apply(lz4.DictionaryOption(dict)); err != nil {
+		t.Fatal(err)
+	}
+	for _, reset := range []bool{false, true, true} {
+		if reset {
+			r.Reset(stream)
+			zr.Reset(r)
+		}
+		got, err := io.ReadAll(zr)
+		if err != nil {
+			t.Fatalf("reset=%v: %v", reset, err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("reset=%v: output differs at byte %d of %d (got %d bytes)", reset, firstDiff(got, want), len(want), len(got))
+		}
+	}
+}
+
+type malformedCase struct {
+	name    string
+	in      []byte
+	want    []byte // output, or for errors, what the output must be a prefix of
+	wantErr error
+}
+
+func malformedCases(t testing.TB) []malformedCase {
+	hello := []byte("hello, hello, hello, hello, hello, hello!")
+	comp := compressBlock(t, hello)
+	hello2 := append(append([]byte{}, hello...), hello...)
+	F := byte(flgV1 | flgIndep)
+	hdr := cat(magic, desc(F, bd64K))
+	valid := cat(hdr, compBlock(comp), endMark)
+	allCk := cat(magic, desc(F|flgBlkCk|flgCntCk, bd64K))
+	max64K := testData(int(lz4.Block64Kb), false, 8)
+	over64K := compressBlock(t, make([]byte, int(lz4.Block64Kb)+1))
+	comp8 := compressBlock(t, []byte("01234567")) // literals only: 9 bytes
+	comp7 := compressBlock(t, []byte("89abcde"))  // literals only: 8 bytes
+	if len(comp8) != 9 || len(comp7) != 8 {
+		t.Fatalf("literal blocks are %d and %d bytes", len(comp8), len(comp7))
+	}
+	withSize := func(n uint64) []byte { return cat(magic, desc(F|flgSize, bd64K, le64(n)...)) }
+
+	cases := []malformedCase{
+		{"empty", nil, nil, nil},
+		{"valid/raw", cat(hdr, rawBlock(hello), endMark), hello, nil},
+		{"valid/compressed", valid, hello, nil},
+		{"valid/checksums", cat(allCk, compBlock(comp), xxh(comp), endMark, xxh(hello)), hello, nil},
+		{"valid/dependent", cat(magic, desc(flgV1, bd64K), compBlock(comp), rawBlock(hello), endMark), hello2, nil},
+		{"valid/emptyRawBlock", cat(hdr, rawBlock(nil), endMark), nil, nil},
+		{"valid/emptyCompressedBlock", cat(hdr, compBlock([]byte{0}), endMark), nil, nil},
+		{"valid/max64KRawBlock", cat(hdr, rawBlock(max64K), endMark), max64K, nil},
+		{"contentSize/ok", cat(withSize(uint64(len(hello))), compBlock(comp), endMark), hello, nil},
+		{"contentSize/zero", cat(withSize(0), endMark), nil, nil},
+		// 0 means unknown, as in C, so frames that releases up to v4.1.30
+		// wrote with a size of 0 still read.
+		{"contentSize/zeroMeansUnknown", cat(withSize(0), compBlock(comp), endMark), hello, nil},
+		{"contentSize/zeroMeansUnknown/concatenated", cat(withSize(0), compBlock(comp), rawBlock(hello), endMark, withSize(0), rawBlock(hello), endMark), cat(hello, hello, hello), nil},
+		{"contentSize/tooBig", cat(withSize(uint64(len(hello))+1), compBlock(comp), endMark), hello, lz4.ErrInvalidContentSize},
+		{"contentSize/tooSmall", cat(withSize(uint64(len(hello))-1), compBlock(comp), endMark), hello, lz4.ErrInvalidContentSize},
+		{"contentSize/huge", cat(withSize(1<<63), compBlock(comp), endMark), hello, lz4.ErrInvalidContentSize},
+		{"contentSize/secondFrame", cat(valid, withSize(1), endMark), hello, lz4.ErrInvalidContentSize},
+
+		{"magic/bad", le32(0x184D2205), nil, lz4.ErrInvalidFrame},
+		{"magic/partial", magic[:2], nil, io.ErrUnexpectedEOF},
+		{"magic/only", magic, nil, io.ErrUnexpectedEOF},
+		{"descriptor/partial", cat(magic, []byte{F}), nil, io.ErrUnexpectedEOF},
+		{"descriptor/noChecksum", cat(magic, []byte{F, bd64K}), nil, io.ErrUnexpectedEOF},
+		{"descriptor/partialContentSize", cat(magic, []byte{F | flgSize, bd64K, 1, 2, 3}), nil, io.ErrUnexpectedEOF},
+		{"descriptor/partialDictID", cat(magic, []byte{F | flgDict, bd64K, 1, 2}), nil, io.ErrUnexpectedEOF},
+		{"descriptor/badChecksum", cat(magic, []byte{F, bd64K, desc(F, bd64K)[2] ^ 1}, endMark), nil, lz4.ErrInvalidHeaderChecksum},
+		{"descriptor/version0", cat(magic, desc(flgIndep, bd64K), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/version2", cat(magic, desc(0x80|flgIndep, bd64K), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/version3", cat(magic, desc(0xC0|flgIndep, bd64K), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/reservedFLG", cat(magic, desc(F|0x02, bd64K), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/reservedBDLow", cat(magic, desc(F, bd64K|0x01), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/reservedBDMid", cat(magic, desc(F, bd64K|0x08), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/reservedBDHigh", cat(magic, desc(F, bd64K|0x80), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/dictID", cat(magic, desc(F|flgDict, bd64K, 1, 2, 3, 4), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+		{"descriptor/dictIDAndSize", cat(magic, desc(F|flgDict|flgSize, bd64K, cat(le64(0), le32(7))...), endMark), nil, lz4.ErrInvalidFrameDescriptor},
+
+		{"block/tooBigRaw", cat(hdr, le32(uint32(lz4.Block64Kb)+1|1<<31)), nil, lz4.ErrOptionInvalidBlockSize},
+		{"block/tooBigCompressed", cat(hdr, le32(uint32(lz4.Block64Kb)+1)), nil, lz4.ErrOptionInvalidBlockSize},
+		{"block/maxSizeField", cat(hdr, le32(0xFFFFFFFF)), nil, lz4.ErrOptionInvalidBlockSize},
+		{"block/decodesTooLarge", cat(hdr, compBlock(over64K), endMark), nil, lz4.ErrInvalidSourceShortBuffer},
+		{"block/garbage", cat(hdr, compBlock([]byte{0xF0, 0xFF, 0xFF}), endMark), nil, lz4.ErrInvalidSourceShortBuffer},
+		{"block/badChecksum", cat(allCk, compBlock(comp), le32(xxh32.ChecksumZero(comp)^1), endMark, xxh(hello)), nil, lz4.ErrInvalidBlockChecksum},
+		{"block/partialSize", cat(hdr, []byte{1, 0}), nil, io.ErrUnexpectedEOF},
+		{"block/partialData", cat(hdr, le32(uint32(len(comp))), comp[:len(comp)/2]), nil, io.ErrUnexpectedEOF},
+		{"block/noData", cat(hdr, le32(uint32(len(comp)))), nil, io.ErrUnexpectedEOF},
+		{"block/missingChecksum", cat(allCk, compBlock(comp)), nil, io.ErrUnexpectedEOF},
+		{"block/partialChecksum", cat(allCk, compBlock(comp), []byte{1, 2}), nil, io.ErrUnexpectedEOF},
+
+		{"end/missing", cat(hdr, compBlock(comp)), hello, io.ErrUnexpectedEOF},
+		{"end/missingNoBlocks", hdr, nil, io.ErrUnexpectedEOF},
+		{"end/partial", cat(hdr, compBlock(comp), []byte{0, 0}), hello, io.ErrUnexpectedEOF},
+		{"end/missingContentChecksum", cat(allCk, compBlock(comp), xxh(comp), endMark), hello, io.ErrUnexpectedEOF},
+		{"end/partialContentChecksum", cat(allCk, compBlock(comp), xxh(comp), endMark, []byte{1}), hello, io.ErrUnexpectedEOF},
+		{"end/badContentChecksum", cat(allCk, compBlock(comp), xxh(comp), endMark, le32(xxh32.ChecksumZero(hello)^1)), hello, lz4.ErrInvalidFrameChecksum},
+
+		{"skippable/thenFrame", cat(skippable(0, []byte("abc")), valid), hello, nil},
+		{"skippable/afterFrame", cat(valid, skippable(3, nil)), hello, nil},
+		{"skippable/between", cat(valid, skippable(7, []byte("x")), valid), hello2, nil},
+		{"skippable/partialSize", cat(le32(0x184D2A50), []byte{1, 0}), nil, io.ErrUnexpectedEOF},
+		{"skippable/partialData", cat(le32(0x184D2A50), le32(10), []byte("abc")), nil, io.ErrUnexpectedEOF},
+		{"skippable/hugeSize", cat(le32(0x184D2A5F), le32(0xFFFFFFFF), []byte("abc")), nil, io.ErrUnexpectedEOF},
+
+		{"concatenated", cat(valid, valid), hello2, nil},
+		{"trailing/zeros", cat(valid, endMark), hello, lz4.ErrInvalidFrame},
+		{"trailing/partialMagic", cat(valid, magic[:3]), hello, io.ErrUnexpectedEOF},
+
+		{"legacy/empty", magicLegacy, nil, nil},
+		{"legacy/block", cat(magicLegacy, compBlock(comp)), hello, nil},
+		{"legacy/concatenated", cat(magicLegacy, compBlock(comp), magicLegacy, compBlock(comp)), hello2, nil},
+		{"legacy/kernelSizeTrailer", cat(magicLegacy, compBlock(comp), le32(uint32(len(hello)))), hello, nil},
+		// The second block's compressed size equals the size decoded so far,
+		// which is what the Linux kernel size trailer looks like.
+		{"legacy/blockSizeEqualsTotal", cat(magicLegacy, compBlock(comp8), compBlock(comp7)), []byte("0123456789abcde"), nil},
+		{"legacy/sizeTrailerMismatch", cat(magicLegacy, compBlock(comp), le32(uint32(len(hello))+1)), hello, io.ErrUnexpectedEOF},
+		{"legacy/partialSize", cat(magicLegacy, []byte{1, 0}), nil, io.ErrUnexpectedEOF},
+		{"legacy/partialBlock", cat(magicLegacy, le32(uint32(len(comp))), comp[:3]), nil, io.ErrUnexpectedEOF},
+		{"legacy/blockTooBig", cat(magicLegacy, le32(uint32(lz4.CompressBlockBound(8<<20)+1))), nil, lz4.ErrOptionInvalidBlockSize},
+	}
+	for i := range byte(16) {
+		cases = append(cases, malformedCase{fmt.Sprintf("skippable/only%d", i), skippable(i, []byte("skip me")), nil, nil})
+	}
+	for idx := range byte(8) {
+		c := malformedCase{fmt.Sprintf("blockSizeIndex%d", idx), cat(magic, desc(F, idx<<4), compBlock(comp), endMark), hello, nil}
+		if idx < 4 {
+			c.want, c.wantErr = nil, lz4.ErrOptionInvalidBlockSize
+		}
+		cases = append(cases, c)
+	}
+	return cases
 }
 
 // TestReaderDictID checks that a Reader with a dictionary decodes frames whose
@@ -444,6 +755,62 @@ func TestDictionaryIDNeedsDictionary(t *testing.T) {
 			_, err := io.ReadAll(zc)
 			check(t, err)
 		})
+	}
+}
+
+func TestFrameMalformed(t *testing.T) {
+	for _, tc := range malformedCases(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, m := range decodeModes {
+				out, err := decodeWith(m, tc.in)
+				if !bytes.HasPrefix(tc.want, out) {
+					t.Errorf("%s: output %q is not a prefix of %q", m.name, out, tc.want)
+				}
+				switch {
+				case tc.wantErr == nil && err != nil:
+					t.Errorf("%s: unexpected error %v", m.name, err)
+				case tc.wantErr == nil && !bytes.Equal(out, tc.want):
+					t.Errorf("%s: got %q, want %q", m.name, out, tc.want)
+				case tc.wantErr != nil && !errors.Is(err, tc.wantErr):
+					t.Errorf("%s: got error %v, want %v", m.name, err, tc.wantErr)
+				}
+			}
+		})
+	}
+}
+
+// Once a Reader fails, it must keep failing until Reset, and then work.
+func TestReaderErrorIsSticky(t *testing.T) {
+	valid := encode(t, []byte("some valid data"))
+	for _, tc := range malformedCases(t) {
+		if tc.wantErr == nil {
+			continue
+		}
+		for _, conc := range []int{1, 4} {
+			t.Run(fmt.Sprintf("%s/conc%d", tc.name, conc), func(t *testing.T) {
+				zr := lz4.NewReader(bytes.NewReader(tc.in))
+				if err := zr.Apply(lz4.ConcurrencyOption(conc)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := io.ReadAll(zr); err == nil {
+					t.Fatal("no error")
+				}
+				buf := make([]byte, 16)
+				for i := range 3 {
+					if _, err := zr.Read(buf); err == nil || err == io.EOF {
+						t.Fatalf("Read %d after failure: err=%v", i, err)
+					}
+				}
+				if _, err := zr.WriteTo(io.Discard); err == nil {
+					t.Fatal("WriteTo after failure: no error")
+				}
+				zr.Reset(bytes.NewReader(valid))
+				out, err := io.ReadAll(zr)
+				if err != nil || string(out) != "some valid data" {
+					t.Fatalf("after Reset: %q, %v", out, err)
+				}
+			})
+		}
 	}
 }
 
@@ -713,6 +1080,16 @@ func TestWriterSizeOption(t *testing.T) {
 		}
 	}
 }
+
+func firstDiff(a, b []byte) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return min(len(a), len(b))
+}
+
 func writeFrame(tb testing.TB, data []byte, opts ...lz4.Option) []byte {
 	tb.Helper()
 	var buf bytes.Buffer

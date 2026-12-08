@@ -116,6 +116,124 @@ func testPattern(n int, seed byte) []byte {
 	return b
 }
 
+func TestDecodeLengthBoundaries(t *testing.T) {
+	// Literal and match lengths on either side of the 4-bit token limit and of
+	// each extra length byte.
+	litLens := []int{0, 1, 14, 15, 16, 17, 15 + 254, 15 + 255, 15 + 256, 15 + 255 + 255, 1000}
+	matchLens := []int{4, 5, 18, 19, 20, 19 + 254, 19 + 255, 19 + 256, 19 + 255 + 255, 1000}
+	offsets := []int{1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33}
+	tail := []byte("final")
+
+	for _, ll := range litLens {
+		for _, ml := range matchLens {
+			for _, off := range offsets {
+				lits := testPattern(ll, 0x3C)
+				src := appendSeq(nil, lits, off, ml)
+				src = appendSeq(src, tail, 0, 0)
+				want, ok := refDecodeSeq(nil, nil, lits, off, ml)
+				if ok {
+					want = append(want, tail...)
+				}
+				name := fmt.Sprintf("lit%d/match%d/off%d", ll, ml, off)
+				for _, d := range testDecoders {
+					for _, slack := range []int{-1, 0, 1, 8, 32} {
+						dstLen := len(want) + slack
+						if !ok {
+							dstLen = 2048 + slack
+						}
+						if dstLen < 0 {
+							continue
+						}
+						got, n := guardedDecode(t, d.fn, src, nil, dstLen)
+						switch {
+						case !ok || slack < 0:
+							if n >= 0 {
+								t.Fatalf("%s %s slack=%d: want error, got %d bytes", d.name, name, slack, n)
+							}
+						case n < 0:
+							t.Fatalf("%s %s slack=%d: unexpected error %d", d.name, name, slack, n)
+						case !bytes.Equal(got, want):
+							t.Fatalf("%s %s slack=%d: output mismatch", d.name, name, slack)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestDecodeDictBoundaries(t *testing.T) {
+	tail := []byte("final")
+	for _, dictLen := range []int{0, 1, 3, 4, 15, 16, 17, 1<<16 - 1, 1 << 16, 1<<16 + 1, 1 << 20} {
+		dict := testPattern(dictLen, 0x5A)
+		for _, ll := range []int{0, 3, 20} {
+			for _, off := range []int{1, 3, 4, 16, dictLen - 1, dictLen, dictLen + ll, dictLen + ll + 1, 1<<16 - 1} {
+				if off < 1 || off > 1<<16-1 {
+					continue
+				}
+				for _, ml := range []int{4, 19, 100} {
+					lits := testPattern(ll, 0xC3)
+					src := appendSeq(nil, lits, off, ml)
+					src = appendSeq(src, tail, 0, 0)
+					want, ok := refDecodeSeq(nil, dict, lits, off, ml)
+					if ok {
+						want = append(want, tail...)
+					}
+					name := fmt.Sprintf("dict%d/lit%d/off%d/match%d", dictLen, ll, off, ml)
+					for _, d := range testDecoders {
+						got, n := guardedDecode(t, d.fn, src, dict, ll+ml+len(tail))
+						switch {
+						case !ok:
+							if n >= 0 {
+								t.Fatalf("%s %s: want error, got %d bytes", d.name, name, n)
+							}
+						case n < 0:
+							t.Fatalf("%s %s: unexpected error %d", d.name, name, n)
+						case !bytes.Equal(got, want):
+							t.Fatalf("%s %s: output mismatch\n got %x\nwant %x", d.name, name, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// Every prefix of a valid block, and every single byte corruption of it, must
+// be handled identically by both decoders without writing out of bounds.
+func TestDecodeTruncatedAndCorruptBlocks(t *testing.T) {
+	var src []byte
+	src = appendSeq(src, testPattern(20, 1), 3, 40)
+	src = appendSeq(src, testPattern(300, 2), 17, 300)
+	src = appendSeq(src, nil, 1, 4)
+	src = appendSeq(src, testPattern(7, 3), 0, 0)
+	dict := testPattern(100, 4)
+
+	check := func(name string, blk []byte) {
+		t.Helper()
+		for _, dstLen := range []int{0, 1, 100, 671, 672, 1024} {
+			for _, dc := range [][]byte{nil, dict} {
+				want, wn := guardedDecode(t, decodeBlockGo, blk, dc, dstLen)
+				got, gn := guardedDecode(t, decodeBlock, blk, dc, dstLen)
+				if (gn < 0) != (wn < 0) || (gn >= 0 && (gn != wn || !bytes.Equal(got, want))) {
+					t.Fatalf("%s dst=%d dict=%d: decodeBlock=%d decodeBlockGo=%d", name, dstLen, len(dc), gn, wn)
+				}
+			}
+		}
+	}
+	for i := 0; i <= len(src); i++ {
+		check(fmt.Sprintf("prefix%d", i), src[:i])
+	}
+	blk := make([]byte, len(src))
+	for i := range src {
+		for _, v := range []byte{0, 1, 0x0F, 0x10, 0x7F, 0xF0, 0xFF, src[i] ^ 0x80} {
+			copy(blk, src)
+			blk[i] = v
+			check(fmt.Sprintf("byte%d=%#x", i, v), blk)
+		}
+	}
+}
+
 func compressionInputs() map[string][]byte {
 	rnd := rand.New(rand.NewSource(1))
 	random := func(n int) []byte {

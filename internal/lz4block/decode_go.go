@@ -9,7 +9,7 @@ import (
 
 // decodeBlockGo is the portable decoder. It backs decodeBlock where there
 // is no assembly decoder, and is the reference the assembly is fuzzed against.
-func decodeBlockGo(dst, src, dict []byte) int {
+func decodeBlockGo(dst, src, dict []byte) (ret int) {
 	// Restrict capacities so we don't read or write out of bounds.
 	dst = dst[:len(dst):len(dst)]
 	src = src[:len(src):len(src)]
@@ -19,6 +19,12 @@ func decodeBlockGo(dst, src, dict []byte) int {
 	if len(src) == 0 {
 		return hasError
 	}
+
+	defer func() {
+		if recover() != nil {
+			ret = hasError
+		}
+	}()
 
 	var si, di uint
 	for si < uint(len(src)) {
@@ -40,11 +46,13 @@ func decodeBlockGo(dst, src, dict []byte) int {
 					}
 				}
 			}
-			if si+lLen > uint(len(src)) || di+lLen > uint(len(dst)) {
-				return hasError
-			}
-			for i := uint(0); i < lLen; i++ {
-				dst[di+i] = src[si+i]
+			if lLen <= 16 && si+16 < uint(len(src)) {
+				// Shortcut 1: if we have enough room in src and dst, and the
+				// literal length is at most 16, then copy 16 bytes, even if not
+				// all are part of the literal. The compiler inlines this copy.
+				copy(dst[di:di+16], src[si:si+16])
+			} else {
+				copy(dst[di:di+lLen], src[si:si+lLen])
 			}
 			si += lLen
 			di += lLen
@@ -65,7 +73,17 @@ func decodeBlockGo(dst, src, dict []byte) int {
 		}
 		si += 2
 
-		if mLen >= 15+minMatch {
+		if mLen <= 16 {
+			// Shortcut 2: if the match length is at most 16 and we're far
+			// enough from the end of dst, copy 16 bytes unconditionally
+			// so that the compiler can inline the copy.
+			if mLen <= offset && offset < di && di+16 <= uint(len(dst)) {
+				i := di - offset
+				copy(dst[di:di+16], dst[i:i+16])
+				di += mLen
+				continue
+			}
+		} else if mLen >= 15+minMatch {
 			for {
 				x := uint(src[si])
 				if mLen += x; int(mLen) < 0 {
@@ -76,9 +94,6 @@ func decodeBlockGo(dst, src, dict []byte) int {
 					break
 				}
 			}
-		}
-		if di+mLen > uint(len(dst)) {
-			return hasError
 		}
 
 		// Copy the match.
@@ -91,15 +106,22 @@ func decodeBlockGo(dst, src, dict []byte) int {
 			if mLen -= n; mLen == 0 {
 				continue
 			}
+			// We copied n = offset-di bytes from the dictionary,
+			// then set di = di+n = offset, so the following code
+			// copies from dst[di-offset:] = dst[0:].
 		}
 
-		// The match may overlap the bytes it produces, so copy it forward
-		// one byte at a time.
-		for i := di - offset; mLen > 0; mLen-- {
-			dst[di] = dst[i]
-			di++
-			i++
+		expanded := dst[di-offset:]
+		if mLen > offset {
+			// Efficiently copy the match dst[di-offset:di] into the dst slice.
+			bytesToCopy := offset * (mLen / offset)
+			for n := offset; n <= bytesToCopy+offset; n *= 2 {
+				copy(expanded[n:], expanded[:n])
+			}
+			di += bytesToCopy
+			mLen -= bytesToCopy
 		}
+		di += uint(copy(dst[di:di+mLen], expanded[:mLen]))
 	}
 
 	return int(di)

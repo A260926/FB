@@ -213,7 +213,7 @@ func (r *Reader) read(buf []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if !r.frame.Descriptor.Flags.BlockIndependence() && !block.Size.Uncompressed() {
+	if !r.frame.Descriptor.Flags.BlockIndependence() {
 		r.dict = slideWindow(r.dict, dst)
 	}
 	r.cum += uint32(len(dst))

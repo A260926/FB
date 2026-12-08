@@ -669,6 +669,10 @@ func TestDictCommand(t *testing.T) {
 						t.Fatalf("Reader with concurrency %d: %d bytes, %v", conc, len(got), err)
 					}
 				}
+				// Without the dictionary, the frame does not decode.
+				if _, err := io.ReadAll(lz4.NewReader(bytes.NewReader(frame))); err == nil {
+					t.Fatal("decoded without the dictionary")
+				}
 			})
 		}
 
@@ -1250,6 +1254,11 @@ func TestWriter_DictionaryConcurrency(t *testing.T) {
 			if err != nil || !bytes.Equal(out, data) {
 				t.Fatalf("%s: Reader concurrency %d: %d bytes, %v", level, conc, len(out), err)
 			}
+		}
+		// The blocks refer to the dictionary, so that the checks above
+		// would fail if either Writer ignored it.
+		if out, err := io.ReadAll(lz4.NewReader(bytes.NewReader(frames[1]))); err == nil && bytes.Equal(out, data) {
+			t.Fatalf("%s: frame decodes without the dictionary", level)
 		}
 	}
 }

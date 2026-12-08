@@ -369,7 +369,11 @@ func (b *FrameDataBlock) Write(f *Frame, dst io.Writer) error {
 func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, error) {
 	x, err := f.readUint32(src)
 	if err != nil {
-		return 0, err
+		if f.isLegacy() {
+			// Legacy frames have no end mark: they end with the source.
+			return 0, err
+		}
+		return 0, unexpectedEOF(err)
 	}
 	var read int // bytes of block data already read
 	if f.isLegacy() {
@@ -397,8 +401,7 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, erro
 	b.Size = DataBlockSize(x)
 
 	size := b.Size.size()
-	if f.isLegacy() && (size > cap(b.data) || size < read) {
-		// Only legacy blocks can be larger than the block size.
+	if size > cap(b.data) || size < read {
 		return x, lz4errors.ErrOptionInvalidBlockSize
 	}
 	b.data = b.data[:size]
@@ -411,7 +414,7 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, erro
 	if f.Descriptor.Flags.BlockChecksum() {
 		sum, err := f.readUint32(src)
 		if err != nil {
-			return 0, err
+			return 0, unexpectedEOF(err)
 		}
 		b.Checksum = sum
 	}
