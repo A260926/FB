@@ -1103,3 +1103,374 @@ new mode 100755\r";
         );
     }
 }
+
+mod patchstream {
+    use super::*;
+    use crate::patch_set::FilePatch;
+    use crate::patch_set::PatchSetParseError;
+    use crate::patch_set::PatchStream;
+    use alloc::format;
+    use alloc::string::String;
+
+    /// Renders one parse result the same way for both parsers so the
+    /// sequences can be compared: the operation and every hunk line (via
+    /// `Debug`), and the error kind with its byte offset (via `Display`).
+    fn render(item: Result<FilePatch<'_, [u8]>, PatchSetParseError>) -> String {
+        match item {
+            Ok(patch) => format!("{patch:?}"),
+            Err(e) => format!("error: {e}"),
+        }
+    }
+
+    fn whole_buffer(input: &[u8]) -> Vec<String> {
+        PatchSet::parse_bytes(input, ParseOptions::unidiff())
+            .map(render)
+            .collect()
+    }
+
+    fn stream(input: &[u8], chunks: &[usize]) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stream = PatchStream::new();
+        let mut pos = 0;
+        for &len in chunks {
+            let end = (pos + len).min(input.len());
+            stream.feed(&input[pos..end], |p| out.push(render(p)));
+            pos = end;
+        }
+        if pos < input.len() {
+            stream.feed(&input[pos..], |p| out.push(render(p)));
+        }
+        stream.finish(|p| out.push(render(p)));
+        out
+    }
+
+    /// Feeding the input in any number of chunks must produce the
+    /// whole-buffer result sequence.
+    fn assert_all_chunkings(input: &[u8]) {
+        let want = whole_buffer(input);
+
+        for size in 1..=16 {
+            assert_eq!(stream(input, &[size]), want, "chunk size {size}");
+        }
+        // Every two-chunk cut.
+        for cut in 0..=input.len() {
+            assert_eq!(
+                stream(input, &[cut, input.len() - cut]),
+                want,
+                "cut at {cut}"
+            );
+        }
+        // Pseudo-random chunkings (xorshift64, no dependencies).
+        let mut state = 0x9E3779B97F4A7C15u64;
+        let mut rand = move |max: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % max as u64) as usize
+        };
+        for round in 0..8 {
+            let max = [37, 2920, 5, 1460][round % 4];
+            let mut chunks = Vec::new();
+            let mut remaining = input.len();
+            while remaining > 0 {
+                let len = 1 + rand(max.min(remaining));
+                chunks.push(len);
+                remaining -= len;
+            }
+            assert_eq!(stream(input, &chunks), want, "random chunking {chunks:?}");
+        }
+    }
+
+    #[test]
+    fn empty_and_garbage() {
+        for input in [
+            &b""[..],
+            b"\n",
+            b"hello\nworld\n",
+            b"hello\nworld",
+            b"From",
+            b"From\n",
+            b"Fro",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn simple_patches() {
+        for input in [
+            &b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n"[..],
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new",
+            b"--- a\n+++ b\n",
+            b"--- a\n+++ b",
+            b"--- a\n+++ b\n@@ -0,0 +0,0 @@\n",
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n--- c\n+++ d\n@@ -1 +1 @@\n-foo\n+bar\n",
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\njunk\nmore junk\n--- c\n+++ d\n@@ -1 +1 @@\n-foo\n+bar\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn no_newline_marker() {
+        for input in [
+            &b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n"[..],
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file",
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n",
+            b"--- a\n+++ b\n@@ -1,2 +1,2 @@\n ctx\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n",
+            // A marker on an already-stripped line is an error.
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n\\ No newline at end of file\n",
+            // A marker with no preceding content line is an error.
+            b"--- a\n+++ b\n@@ -1 +1 @@\n\\ No newline at end of file\n-old\n+new\n",
+            // The patch continues after the marker.
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n@@ -3 +3 @@\n-c\n+d\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn hunk_lines_that_look_like_patch_syntax() {
+        for input in [
+            // Deleted SQL comments start with `--- `.
+            &b"--- a/f\n+++ b/f\n@@ -1,2 +1 @@\n---- sql comment ---\n--- another one\n+replacement\n"[..],
+            // Inserted lines start with `++` or `+++ `.
+            b"--- a/f\n+++ b/f\n@@ -1 +1,2 @@\n-old\n+++x;\n+++ another\n",
+            // Inserted hunk-header-looking and marker-looking lines.
+            b"--- a/f\n+++ b/f\n@@ -1 +1,3 @@\n-old\n+@@ -5,2 +5,3 @@\n+\\ No newline at end of file\n+text\n",
+            // An `@` line ends the hunk body.
+            b"--- a\n+++ b\n@@ -1,2 +1,2 @@\n-a\n@weird\n+b\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn file_operations() {
+        for input in [
+            &b"--- /dev/null\n+++ b/new\n@@ -0,0 +1 @@\n+hi\n"[..],
+            b"--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-bye\n",
+            b"--- /dev/null\n+++ /dev/null\n@@ -1 +1 @@\n-a\n+b\n",
+            b"--- /dev/null\n+++ b/empty\n",
+            b"+++ b\n@@ -0,0 +1 @@\n+hi\n",
+            b"--- a\n@@ -1 +0,0 @@\n-bye\n",
+            b"diff --git a/x b/x\nindex 111..222 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn headers() {
+        for input in [
+            &b"--- a\n--- b\n+++ c\n@@ -1 +1 @@\n-x\n+y\n"[..],
+            b"--- a\n+++ b\n+++ c\n@@ -1 +1 @@\n-x\n+y\n",
+            b"--- a/file\t2024-01-01\n+++ b/file\t2024-01-02\n@@ -1 +1 @@\n-a\n+b\n",
+            b"--- a/file",
+            b"--- a/file\tsome timestamp",
+            b"--- \"a/we\\341\\204\\253\"\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+            b"--- \"a/we\\x41\"\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn hunk_errors() {
+        for input in [
+            &b"--- a\n+++ b\n@@ -1,3 +1,3 @@\n-one\n+two\n"[..],
+            b"--- a\n+++ b\n@@ -1,3 +1,3 @@\n-one\n+two\njunk line\n",
+            b"--- a\n+++ b\n@@ not a header\n-x\n+y\n",
+            b"--- a\n+++ b\n@@ -1 +1\n-x\n+y\n",
+            b"--- a\n+++ b\n@@ -x +y @@\n-a\n+b\n",
+            b"--- a\n+++ b\n@@ -5 +5 @@\n-a\n+b\n@@ -2 +2 @@\n-c\n+d\n",
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n@@ stray\n",
+            b"--- a\n+++ b\n@@ -1,2 +1,2 @@\n-a\n!bang\n+b\n",
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n-b\n",
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n+c\n",
+            b"--- a\n+++ b\n@@ -1,2 +1,2 @@\n ctx\n\\ No newline at end of file\n-a\n+b\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn errors_between_patches() {
+        // Parsing continues after an error, like the whole-buffer parser.
+        for input in [
+            &b"--- a\n--- b\n+++ c\n@@ -1 +1 @@\n-x\n+y\n--- ok\n+++ ok2\n@@ -1 +1 @@\n-1\n+2\n"[..],
+            b"--- a\n+++ b\n@@ -5 +5 @@\n-x\n+y\n--- c\n--- d\n@@ -1 +1 @@\n-1\n+2\n--- e\n+++ f\n@@ -1 +1 @@\n-3\n+4\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn crlf() {
+        for input in [
+            &b"--- a\r\n+++ b\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n"[..],
+            b"--- a\r\n+++ b\r\n@@ -1 +1 @@\r\n-a\r\n\\ No newline at end of file\r\n+b\r\n\\ No newline at end of file\r\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn mbox() {
+        for input in [
+            &b"from abcdef Mon Sep 17 00:00:00 2001\nFrom: A <a@b.c>\nSubject: [PATCH] thing\n\nmessage\n---\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n"[..],
+            b"from abcdef Mon Sep 17 00:00:00 2001\nSubject: x\r\n\r\n---\r\n--- a\r\n+++ b\r\n@@ -1 +1 @@\r\n-old\r\n+new\r\n",
+            // No separator: the whole input is patch content.
+            b"from abcdef Mon Sep 17 00:00:00 2001\nSubject: x\n\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+            // `--- ` (with a space) is not the separator.
+            b"from abcdef Mon Sep 17 00:00:00 2001\n--- \n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+            // A `----` line in the message is not the separator.
+            b"from abcdef Mon Sep 17 00:00:00 2001\n\n---- not a separator\n---\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+            // Merely starting with "From" is not mbox either.
+            b"from here to there\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+            b"Fromx\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn binary_sections_are_skipped() {
+        for input in [
+            &b"diff --git a/bin b/bin\nindex 111..222 100644\nBinary files a/bin and b/bin differ\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n"[..],
+            b"diff --git a/bin b/bin\nindex 111..222 100644\nGIT binary patch\nliteral 4\nKcmV+b0RR6000031\n\nliteral 0\nKcmV+b0RR6000031\n\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+        ] {
+            assert_all_chunkings(input);
+        }
+    }
+
+    #[test]
+    fn many_files() {
+        let mut input = String::new();
+        for i in 0..50 {
+            input.push_str(&format!(
+                "--- a/f{i}\n+++ b/f{i}\n@@ -1 +1 @@\n-old{i}\n+new{i}\n"
+            ));
+        }
+        assert_all_chunkings(input.as_bytes());
+    }
+
+    #[test]
+    fn structured_random() {
+        // Deterministic pseudo-random diffs, valid and invalid.
+        let mut state = 0x2545F4914F6CDD1Du64;
+        let mut rand = move |max: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % max as u64) as usize
+        };
+        for _ in 0..30 {
+            let mut input = String::new();
+            if rand(4) == 0 {
+                input.push_str("from abcdef Mon Sep 17 00:00:00 2001\nsubject: x\n\n");
+                if rand(2) == 0 {
+                    input.push_str("---\n");
+                }
+            }
+            for _ in 0..1 + rand(6) {
+                if rand(4) == 0 {
+                    input.push_str("junk line\n");
+                }
+                input.push_str("--- f\n");
+                if rand(5) == 0 {
+                    input.push_str("--- g\n");
+                }
+                input.push_str("+++ h\n");
+                for _ in 0..rand(4) {
+                    let old = rand(4);
+                    let new = rand(4);
+                    input.push_str(&format!("@@ -1,{old} +1,{new} @@\n"));
+                    let (mut o, mut n) = (0, 0);
+                    loop {
+                        let complete = o >= old && n >= new;
+                        match rand(10) {
+                            0..=3 if !complete => {
+                                input.push_str(" ctx\n");
+                                o += 1;
+                                n += 1;
+                            }
+                            4..=5 if !complete => {
+                                input.push_str("--- del\n");
+                                o += 1;
+                            }
+                            6..=7 if !complete => {
+                                input.push_str("+++ ins\n");
+                                n += 1;
+                            }
+                            8 => input.push_str("\\ No newline at end of file\n"),
+                            _ => break,
+                        }
+                        if o > old + 2 || n > new + 2 {
+                            break;
+                        }
+                    }
+                }
+            }
+            assert_all_chunkings(input.as_bytes());
+        }
+    }
+
+    /// A patch must be reported in the very `feed` call that completes
+    /// the line following it, not deferred to a later call.
+    #[test]
+    fn emits_when_following_line_completes() {
+        let mut stream = PatchStream::new();
+        let mut n = 0;
+        stream.feed(b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n", |_| n += 1);
+        assert_eq!(n, 0, "the patch may still grow");
+        stream.feed(b"junk", |_| n += 1);
+        assert_eq!(n, 0, "the following line is not complete yet");
+        stream.feed(b"\n", |_| n += 1);
+        assert_eq!(n, 1, "the completed line ends the patch");
+        stream.finish(|_| n += 1);
+        assert_eq!(n, 1);
+    }
+
+    /// A `\ No newline at end of file` marker belongs to the patch, so
+    /// the patch is not over until the line after the marker arrives.
+    #[test]
+    fn no_newline_marker_extends_patch() {
+        let input =
+            b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\ntrailing\n";
+        let split = input.len() - "trailing\n".len();
+        let mut stream = PatchStream::new();
+        let mut n = 0;
+        stream.feed(&input[..split], |_| n += 1);
+        assert_eq!(n, 0, "the marker is part of the patch");
+        stream.feed(&input[split..], |_| n += 1);
+        assert_eq!(n, 1, "the line after the marker ends the patch");
+        stream.finish(|_| n += 1);
+        assert_eq!(n, 1);
+    }
+
+    /// A patch that runs to the end of the input is reported by `finish`.
+    #[test]
+    fn patch_at_eof_is_emitted_by_finish() {
+        let mut stream = PatchStream::new();
+        let mut n = 0;
+        stream.feed(b"--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n", |_| n += 1);
+        assert_eq!(n, 0);
+        stream.finish(|_| n += 1);
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn no_patches_found() {
+        for input in [&b""[..], b"garbage\n", b"no newline at end"] {
+            let got = stream(input, &[3]);
+            assert_eq!(got, whole_buffer(input));
+            assert_eq!(got.len(), 1);
+            assert!(
+                got[0].contains("no valid patches found"),
+                "unexpected item: {}",
+                got[0]
+            );
+        }
+    }
+}

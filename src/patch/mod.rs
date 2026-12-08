@@ -20,7 +20,7 @@ use crate::utils::fmt_escaped_byte;
 #[cfg(feature = "std")]
 use crate::utils::write_escaped_byte;
 
-const NO_NEWLINE_AT_EOF: &str = "\\ No newline at end of file";
+pub(crate) const NO_NEWLINE_AT_EOF: &str = "\\ No newline at end of file";
 
 /// Representation of all the differences between two files
 ///

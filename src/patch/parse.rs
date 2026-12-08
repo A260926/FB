@@ -173,7 +173,10 @@ fn skip_header_preamble<T: Text + ?Sized>(parser: &mut Parser<'_, T>) -> Result<
     Ok(())
 }
 
-fn parse_filename<'a, T: Text + ?Sized>(prefix: &str, line: &'a T) -> Result<Cow<'a, T>> {
+pub(crate) fn parse_filename<'a, T: Text + ?Sized>(
+    prefix: &str,
+    line: &'a T,
+) -> Result<Cow<'a, T>> {
     let line = line
         .strip_prefix(prefix)
         .ok_or(ParsePatchErrorKind::InvalidFilename)?;
@@ -245,7 +248,9 @@ fn hunk<'a, T: Text + ?Sized>(parser: &mut Parser<'a, T>) -> Result<Hunk<'a, T>>
     Ok(Hunk::new(range1, range2, function_context, lines))
 }
 
-fn hunk_header<T: Text + ?Sized>(input: &T) -> Result<(HunkRange, HunkRange, Option<&T>)> {
+pub(crate) fn hunk_header<T: Text + ?Sized>(
+    input: &T,
+) -> Result<(HunkRange, HunkRange, Option<&T>)> {
     let input = input
         .strip_prefix("@@ ")
         .ok_or(ParsePatchErrorKind::InvalidHunkHeader)?;
