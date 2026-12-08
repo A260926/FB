@@ -81,21 +81,17 @@ func createFile(info types.SegmentInfo, wf types.WritableFile, bufPool *sync.Poo
 }
 
 func recoverFile(info types.SegmentInfo, wf types.WritableFile, bufPool *sync.Pool) (*Writer, error) {
-	r, err := openReader(info, wf, bufPool)
+	// RecoverTail's contract is that the recovered writer reflects the file
+	// exactly: a durably sealed file stays sealed (the segment tests rely on
+	// this). reopenFile performs the shared scan and keeps the writer writable;
+	// re-apply the discovered seal here.
+	w, scan, err := reopenFile(info, wf, bufPool)
 	if err != nil {
 		return nil, err
 	}
-	w := &Writer{
-		info: info,
-		wf:   wf,
-		r:    r,
+	if scan.seal.Sealed {
+		w.markRecoveredSealed(scan.seal.IndexStart)
 	}
-	r.tail = w
-
-	if err := w.recoverTail(); err != nil {
-		return nil, err
-	}
-
 	return w, nil
 }
 
@@ -115,125 +111,6 @@ func (w *Writer) initEmpty() error {
 	offsets := make([]uint32, 0, 32*1024)
 	w.offsets.Store(offsets)
 	return nil
-}
-
-func (w *Writer) recoverTail() error {
-	// We need to track the last two commit frames
-	type commitInfo struct {
-		fh         frameHeader
-		offset     int64
-		crcStart   int64
-		offsetsLen int
-	}
-	var prevCommit, finalCommit *commitInfo
-
-	offsets := make([]uint32, 0, 32*1024)
-
-	readInfo, err := readThroughSegment(w.wf, func(_ types.SegmentInfo, fh frameHeader, offset int64) (bool, error) {
-		switch fh.typ {
-		case FrameEntry:
-			// Record the frame offset
-			offsets = append(offsets, uint32(offset))
-
-		case FrameIndex:
-			// So this segment was sealed! (or attempted) keep track of this
-			// indexStart in case it turns out the Seal actually committed completely.
-			// We store the start of the actual array not the frame header.
-			w.writer.indexStart = uint64(offset) + frameHeaderLen
-
-		case FrameCommit:
-			// The payload is not the length field in this case!
-			prevCommit = finalCommit
-			finalCommit = &commitInfo{
-				fh:         fh,
-				offset:     offset,
-				crcStart:   0,            // First commit includes the file header
-				offsetsLen: len(offsets), // Track how many entries were found up to this commit point.
-			}
-			if prevCommit != nil {
-				finalCommit.crcStart = prevCommit.offset + frameHeaderLen
-			}
-		}
-		return true, nil
-	})
-	if err != nil {
-		return err
-	}
-
-	if finalCommit == nil {
-		// There were no commit frames found at all. This segment file is
-		// effectively empty. Init it that way ready for appending. This overwrites
-		// the file header so it doesn't matter if it was valid or not.
-		return w.initEmpty()
-	}
-
-	// Assume that the final commit is good for now and set the writer state
-	w.writer.writeOffset = uint32(finalCommit.offset + frameHeaderLen)
-
-	// Just store what we have for now to ensure the defer doesn't panic we'll
-	// probably update this below.
-	w.offsets.Store(offsets)
-
-	// Whichever path we take, fix up the commitIdx before we leave
-	defer func() {
-		ofs := w.getOffsets()
-		if len(ofs) > 0 {
-			// Non atomic is OK because this file is not visible to any other threads
-			// yet.
-			w.commitIdx = w.info.BaseIndex + uint64(len(ofs)) - 1
-		}
-	}()
-
-	if finalCommit.offsetsLen < len(offsets) {
-		// Some entries were found after the last commit. Those must be a partial
-		// write that was uncommitted so can be ignored. But the fact they were
-		// written at all means that the last commit frame must have been completed
-		// and acknowledged so we don't need to verify anything. Just truncate the
-		// extra entries from index and reset the write cursor to continue appending
-		// after the last commit.
-		offsets = offsets[:finalCommit.offsetsLen]
-		w.offsets.Store(offsets)
-
-		// Since at least one commit was found, the header better be valid!
-		return validateFileHeader(*readInfo, w.info)
-	}
-
-	// Last frame was a commit frame! Let's check that all the data written in
-	// that commit frame made it to disk.
-	// Verify the length first
-	bufLen := finalCommit.offset - finalCommit.crcStart
-	// We know bufLen can't be bigger than the whole segment file because none of
-	// the values above were read from the data just from the offsets we moved
-	// through.
-	batchBuf := make([]byte, bufLen)
-
-	if _, err := w.wf.ReadAt(batchBuf, finalCommit.crcStart); err != nil {
-		return fmt.Errorf("failed to read last committed batch for CRC validation: %w", err)
-	}
-
-	gotCrc := crc32.Checksum(batchBuf, castagnoliTable)
-	if gotCrc == finalCommit.fh.crc {
-		// All is good. We already setup the state we need for writer other than
-		// offsets.
-		w.offsets.Store(offsets)
-
-		// Since at least one commit was found, the header better be valid!
-		return validateFileHeader(*readInfo, w.info)
-	}
-
-	// Last commit was incomplete rewind back to the previous one or start of file
-	if prevCommit == nil {
-		// Init wil re-write the file header so it doesn't matter if it was corrupt
-		// or not!
-		return w.initEmpty()
-	}
-
-	w.writer.writeOffset = uint32(prevCommit.offset + frameHeaderLen)
-	offsets = offsets[:prevCommit.offsetsLen]
-	w.offsets.Store(offsets)
-
-	// Since at least one commit was found, the header better be valid!
-	return validateFileHeader(*readInfo, w.info)
 }
 
 // Close implements io.Closer

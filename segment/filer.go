@@ -66,6 +66,12 @@ func (f *Filer) Create(info types.SegmentInfo) (types.SegmentWriter, error) {
 // return a valid segmentWriter that is ready for further appends. If the
 // expected tail segment doesn't exist it must return an error wrapping
 // os.ErrNotExist.
+//
+// If the segment file was itself durably sealed before the crash (the index
+// frame and commit were fsynced) the returned writer preserves that sealed
+// state and rejects further appends. Callers that need the WAL to always remain
+// writable (the normal recovery path) should use ReopenTail instead, which
+// reports the seal separately and always returns a writer that accepts appends.
 func (f *Filer) RecoverTail(info types.SegmentInfo) (types.SegmentWriter, error) {
 	fname := FileName(info)
 
@@ -75,6 +81,29 @@ func (f *Filer) RecoverTail(info types.SegmentInfo) (types.SegmentWriter, error)
 	}
 
 	return recoverFile(info, wf, &f.bufPool)
+}
+
+// ReopenTail re-opens a tail segment after an unclean shutdown and always
+// returns a writer ready to accept new appends, even if the file on disk was
+// durably sealed before the crash. In that case the returned TailSeal reports
+// the committed seal (including its index offset) so the caller can finish the
+// interrupted rotation. This is what keeps a power loss between sealing a
+// segment file and persisting the rotation metadata from wedging the whole WAL
+// in a sealed-only state. If the expected tail segment doesn't exist the error
+// wraps os.ErrNotExist, matching RecoverTail.
+func (f *Filer) ReopenTail(info types.SegmentInfo) (types.SegmentWriter, TailSeal, error) {
+	fname := FileName(info)
+
+	wf, err := f.vfs.OpenWriter(f.dir, fname)
+	if err != nil {
+		return nil, TailSeal{}, err
+	}
+
+	w, scan, err := reopenFile(info, wf, &f.bufPool)
+	if err != nil {
+		return nil, TailSeal{}, err
+	}
+	return w, scan.seal, nil
 }
 
 // Open an already sealed segment for reading. Open may validate the file's

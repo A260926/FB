@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/raft"
 	"github.com/hashicorp/raft-wal/metrics"
+	"github.com/hashicorp/raft-wal/segment"
 	"github.com/hashicorp/raft-wal/types"
 )
 
@@ -86,6 +87,15 @@ type WAL struct {
 
 type walOpt func(*WAL)
 
+// tailReopener is an optional capability of a SegmentFiler. Implementers can
+// re-open a tail segment while keeping it writable and report whether the file
+// was durably sealed before metadata recorded the rotation. The production
+// segment.Filer implements it; SegmentFiler doubles (e.g. in tests) that don't
+// are used through the plain RecoverTail method instead.
+type tailReopener interface {
+	ReopenTail(info types.SegmentInfo) (types.SegmentWriter, segment.TailSeal, error)
+}
+
 // Open attempts to open the WAL stored in dir. If there are no existing WAL
 // files a new WAL will be initialized there. The dir must already exist and be
 // readable and writable to the current process. If existing files are found,
@@ -117,10 +127,28 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 
 	// Get the set of all persisted segments so we can prune it down to just the
 	// unused ones as we go.
-	toDelete, err := w.sf.List()
+	onDisk, err := w.sf.List()
 	if err != nil {
 		return nil, err
 	}
+
+	// Keep only files that aren't referenced by the committed metadata; the
+	// loop below needs the same set later to avoid deleting anything in use.
+	toDelete := make(map[uint64]uint64, len(onDisk))
+	for id, base := range onDisk {
+		toDelete[id] = base
+	}
+	for _, si := range persisted.Segments {
+		delete(toDelete, si.ID)
+	}
+
+	// Delete unused segment files left over from a crash before we start
+	// recovering anything. A rotation that lost its metadata commit may already
+	// have created the next segment file on disk; recovery will re-create a tail
+	// with that same ID, and the underlying create is exclusive (O_EXCL), so the
+	// orphan has to be gone first. These files are by definition unreferenced by
+	// the committed metadata and so can never contain data the log still needs.
+	w.deleteSegments(toDelete)
 
 	// Build the state
 	recoveredTail := false
@@ -132,38 +160,62 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 			return nil, fmt.Errorf("segment with BasedIndex=%d uses an unknown codec", si.BaseIndex)
 		}
 
-		// We want to keep this segment since it's still in the metaDB list!
-		delete(toDelete, si.ID)
-
 		if si.SealTime.IsZero() {
 			// This is an unsealed segment. It _must_ be the last one. Safety check!
 			if i < len(persisted.Segments)-1 {
 				return nil, fmt.Errorf("unsealed segment is not at tail")
 			}
 
-			// Try to recover this segment
-			sw, err := w.sf.RecoverTail(si)
-			if errors.Is(err, os.ErrNotExist) {
-				// Handle no file specially. This can happen if we crashed right after
-				// persisting the metadata but before we managed to persist the new
-				// file. In fact it could happen if the whole machine looses power any
-				// time before the fsync of the parent dir since the FS could loose the
-				// dir entry for the new file until that point. We do ensure we pass
-				// that point before we return from Append for the first time in that
-				// new file so that's safe, but we have to handle recovering from that
-				// case here.
-				sw, err = w.sf.Create(si)
+			// Recover this segment. Prefer a filer that keeps the tail writable
+			// even when the file itself was durably sealed before the crash:
+			// without that, a power loss between sealing the file and committing
+			// the rotation metadata would leave the WAL wedged with every append
+			// failing with ErrSealed.
+			var (
+				sw       types.SegmentWriter
+				tailSeal segment.TailSeal
+			)
+			if reopener, ok := w.sf.(tailReopener); ok {
+				sw, tailSeal, err = reopener.ReopenTail(si)
+				if errors.Is(err, os.ErrNotExist) {
+					// Handle no file specially. This can happen if we crashed right
+					// after persisting the metadata but before we managed to persist
+					// the new file. In fact it could happen if the whole machine
+					// looses power any time before the fsync of the parent dir since
+					// the FS could loose the dir entry for the new file until that
+					// point. We do ensure we pass that point before we return from
+					// Append for the first time in that new file so that's safe, but
+					// we have to handle recovering from that case here.
+					sw, err = w.sf.Create(si)
+					tailSeal = segment.TailSeal{}
+				}
+			} else {
+				sw, err = w.sf.RecoverTail(si)
+				if errors.Is(err, os.ErrNotExist) {
+					sw, err = w.sf.Create(si)
+				}
 			}
 			if err != nil {
 				return nil, err
 			}
-			// Set the tail and "reader" for this segment
-			ss := segmentState{
-				SegmentInfo: si,
-				r:           sw,
+
+			if tailSeal.Sealed {
+				// The segment file was sealed and fsynced (its entries are
+				// durable), but the metadata commit that records the rotation was
+				// lost in the crash. Finish that rotation now so the recovered WAL
+				// has an unsealed tail and accepts appends immediately.
+				if err := w.recoverInterruptedRotation(si, sw, tailSeal, &newState); err != nil {
+					return nil, err
+				}
+			} else {
+				// Set the tail and "reader" for this segment
+				ss := segmentState{
+					SegmentInfo: si,
+					r:           sw,
+				}
+				newState.tail = sw
+				newState.segments = newState.segments.Set(si.BaseIndex, ss)
 			}
-			newState.tail = sw
-			newState.segments = newState.segments.Set(si.BaseIndex, ss)
 			recoveredTail = true
 
 			// We're done with this loop, break here to avoid nesting all the rest of
@@ -227,13 +279,59 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 	// don't need to jump through the mutateState hoops yet!
 	w.s.Store(&newState)
 
-	// Delete any unused segment files left over after a crash.
-	w.deleteSegments(toDelete)
-
 	// Start the rotation routine
 	go w.runRotate()
 
 	return w, nil
+}
+
+// recoverInterruptedRotation completes a rotation whose segment file was
+// durably sealed (index frame and commit fsynced) before the crash but whose
+// metadata update was lost. It marks the recovered segment sealed in the state
+// being built, persists that and then creates the next unsealed tail so the
+// re-opened WAL is immediately writable. newState is mutated in place; the
+// caller stores it once the whole open sequence has succeeded.
+func (w *WAL) recoverInterruptedRotation(si types.SegmentInfo, sw types.SegmentWriter, tailSeal segment.TailSeal, newState *state) error {
+	// The sealed segment's last durable index is exactly what the recovered
+	// writer tracked as its commit point.
+	maxIndex := sw.LastIndex()
+
+	sealedInfo := si
+	sealedInfo.SealTime = time.Now()
+	sealedInfo.MaxIndex = maxIndex
+	sealedInfo.IndexStart = tailSeal.IndexStart
+	newState.segments = newState.segments.Set(si.BaseIndex, segmentState{
+		SegmentInfo: sealedInfo,
+		// The recovered writer also implements the read interface, which is all
+		// a sealed segment needs from here on.
+		r: sw,
+	})
+
+	// Create the replacement tail, starting at the index after the sealed
+	// segment's last entry.
+	nextBaseIndex := maxIndex + 1
+	newTail := w.newSegment(newState.nextSegmentID, nextBaseIndex)
+	newState.nextSegmentID++
+	ss := segmentState{SegmentInfo: newTail}
+	newState.segments = newState.segments.Set(newTail.BaseIndex, ss)
+
+	// Persist the metadata before creating the new file, matching the ordering
+	// of a normal rotation: if power is lost again in between, the file is
+	// either re-created (if its dir entry was lost too) or pruned as unused on
+	// the next open because it won't be in the committed segment list until the
+	// commit actually lands.
+	if err := w.metaDB.CommitState(newState.Persistent()); err != nil {
+		return err
+	}
+
+	nw, err := w.sf.Create(newTail)
+	if err != nil {
+		return err
+	}
+	newState.tail = nw
+	ss.r = nw
+	newState.segments = newState.segments.Set(newTail.BaseIndex, ss)
+	return nil
 }
 
 // stateTxn represents a transaction body that mutates the state under the
