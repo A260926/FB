@@ -33,7 +33,7 @@ use crate::{
 pub struct MidiStream<B = DefaultBuffer> {
     status: Option<u8>,
     data: B,
-    pending: Vec<u8>,
+    dropped: bool,
 }
 impl MidiStream {
     /// Create a new clean midi stream with the default buffer size.
@@ -50,7 +50,7 @@ impl<B: Buffer> MidiStream<B> {
         MidiStream {
             status: None,
             data: buf,
-            pending: Vec::new(),
+            dropped: false,
         }
     }
 
@@ -61,156 +61,119 @@ impl<B: Buffer> MidiStream<B> {
         }
     }
 
-    /// Decode as many complete messages as possible from `buf`.
+    /// Processes a slice of bytes, updating the stream state and emitting events as they become
+    /// complete.
     ///
-    /// Returns the offset of the first byte that belongs to a message that is not complete yet.
-    /// Everything before that offset has been fully processed.
-    /// When a message is left unfinished, its status is left in `self.status` and the data bytes
-    /// seen so far are left in `self.data`.
-    fn scan(&mut self, buf: &[u8], handle_ev: &mut impl FnMut(LiveEvent)) -> usize {
+    /// The scan is fully incremental: all the state needed to continue parsing (`status`, the
+    /// partial message data and the running status) lives in `MidiStream` and every byte is
+    /// examined exactly once. A message is never re-parsed or copied when the input is split, so
+    /// the events produced do not depend on where the call boundaries fall.
+    fn scan(&mut self, buf: &[u8], handle_ev: &mut impl FnMut(LiveEvent)) {
+        //Running status: the status of the message currently accepting data bytes. This is either
+        //a channel message (complete or partially accumulated), a fixed-length system common
+        //message being accumulated, or an open-ended SysEx or undefined System Common message.
+        //Realtime bytes never become running status. `self.status` holds the same value across
+        //calls; `running` just mirrors it for the duration of this scan.
         let mut running = self.status;
         let mut i = 0;
         while i < buf.len() {
-            let start = i;
             let byte = buf[i];
             if byte >= 0xF8 {
-                //System Realtime, never affects the running status
+                //System Realtime, delivered immediately and never affecting the running status
                 handle_ev(LiveEvent::Realtime(SystemRealtime::new(byte)));
                 i += 1;
                 continue;
             }
             let status = if byte >= 0x80 {
+                //A non-realtime status byte ends the previous message and starts a new one
+                if let Some(prev) = running {
+                    if prev >= 0xF0 && fixed_len(prev).is_none() && !self.dropped {
+                        //Open-ended messages are delivered when terminated, even if they carry
+                        //no data (a bare SysEx is still an event)
+                        self.event(prev, &mut *handle_ev);
+                    }
+                    //A truncated message is simply dropped
+                    self.data.clear();
+                    self.dropped = false;
+                }
+                //A new status starts a fresh message, so any partially-buffered bytes are
+                //already discarded and nothing has been dropped from the new buffer yet
+                running = Some(byte);
+                self.status = Some(byte);
                 i += 1;
-                byte
+                if fixed_len(byte) == Some(0) {
+                    //Tune Request carries no data, so it is complete right away
+                    self.event(byte, &mut *handle_ev);
+                    self.data.clear();
+                    running = None;
+                    self.status = None;
+                }
+                continue;
             } else {
                 match running {
-                    Some(status) => status,
+                    //A data byte without a status has nothing to attach it to
                     None => {
-                        //Data byte without a status, nothing to attach it to
                         i += 1;
                         continue;
                     }
+                    Some(status) => status,
                 }
             };
-            running = Some(status);
-            self.data.clear();
-            if status < 0xF0 {
-                //Channel message, fixed length
-                let len = MidiMessage::msg_length(status);
-                if let Some(raw) = buf.get(i..i + len) {
-                    if raw.iter().all(|&b| b < 0x80) {
-                        //Fast path: the whole message is contiguous in the input
-                        if let Ok(ev) = LiveEvent::read(status, u7::slice_from_int(raw)) {
-                            handle_ev(ev);
-                        }
-                        self.status = Some(status);
-                        i += len;
-                        continue;
-                    }
-                }
-                loop {
-                    let byte = match buf.get(i) {
-                        Some(&b) => b,
-                        None => {
-                            self.status = Some(status);
-                            return start;
-                        }
-                    };
-                    if byte >= 0xF8 {
-                        handle_ev(LiveEvent::Realtime(SystemRealtime::new(byte)));
-                        i += 1;
-                    } else if byte >= 0x80 {
-                        //Truncated by another status, the partial message is dropped
-                        break;
-                    } else {
-                        let _ = self.data.push(&[u7::new(byte)]);
-                        i += 1;
-                        if self.data.as_slice().len() == len {
-                            self.event(status, &mut *handle_ev);
-                            self.data.clear();
-                            self.status = Some(status);
-                            break;
-                        }
-                    }
-                }
-            } else if let 0xF1 | 0xF2 | 0xF3 | 0xF6 = status {
-                //System Common with a fixed length.
-                //Delivered as soon as its data is complete, and cancels running status
-                let len = match status {
-                    0xF2 => 2,
-                    0xF6 => 0,
-                    _ => 1,
-                };
-                loop {
-                    if self.data.as_slice().len() == len {
-                        self.event(status, &mut *handle_ev);
-                        self.data.clear();
-                        running = None;
-                        break;
-                    }
-                    let byte = match buf.get(i) {
-                        Some(&b) => b,
-                        None => {
-                            self.status = Some(status);
-                            return start;
-                        }
-                    };
-                    if byte >= 0xF8 {
-                        handle_ev(LiveEvent::Realtime(SystemRealtime::new(byte)));
-                        i += 1;
-                    } else if byte >= 0x80 {
-                        //Truncated by another status, the partial message is dropped
-                        self.data.clear();
-                        break;
-                    } else {
-                        let _ = self.data.push(&[u7::new(byte)]);
-                        i += 1;
-                    }
-                }
-            } else {
-                //SysEx and undefined System Common: the message runs until the next non-realtime
-                //status byte
-                loop {
-                    let run = buf[i..]
-                        .iter()
-                        .position(|&b| b >= 0x80)
-                        .map(|off| i + off)
-                        .unwrap_or(buf.len());
-                    if running.is_some() && self.data.push(u7::slice_from_int(&buf[i..run])).is_err() {
-                        //Data for this message is too long, drop it
-                        running = None;
-                        self.data.clear();
-                    }
-                    i = run;
-                    match buf.get(i) {
-                        Some(&b) if b >= 0xF8 => {
-                            handle_ev(LiveEvent::Realtime(SystemRealtime::new(b)));
-                            i += 1;
-                        }
-                        Some(_) => {
-                            if running.is_some() {
-                                self.event(status, &mut *handle_ev);
+
+            let len = fixed_len(status);
+            if let Some(len) = len {
+                //Fast path: when the whole message is contiguous in the input and not already
+                //partially buffered, decode it directly without going through the buffer
+                if self.data.as_slice().is_empty() && !self.dropped {
+                    if let Some(raw) = buf.get(i..i + len) {
+                        if raw.iter().all(|&b| b < 0x80) {
+                            if let Ok(ev) = LiveEvent::read(status, u7::slice_from_int(raw)) {
+                                handle_ev(ev);
                             }
-                            self.data.clear();
-                            break;
-                        }
-                        None => {
-                            if running.is_none() {
-                                return i;
+                            i += len;
+                            if status < 0xF0 {
+                                //Channel messages keep the running status
+                                self.status = Some(status);
+                            } else {
+                                //Fixed-length system common messages cancel it
+                                running = None;
+                                self.status = None;
                             }
-                            if status == 0xF7 && self.data.as_slice().is_empty() {
-                                //A lone end-of-exclusive never produces an event, so there is no
-                                //need to hold it back
-                                return i;
-                            }
-                            self.status = Some(status);
-                            return start;
+                            continue;
                         }
                     }
                 }
             }
+
+            //Slow path: accumulate the message byte by byte, possibly across several calls.
+            //A message that does not fit in the buffer is abandoned: its bytes are no longer
+            //accumulated, and no event is produced for it when it ends.
+            if self.dropped || self.data.push(&[u7::new(byte)]).is_err() {
+                self.dropped = true;
+            }
+            i += 1;
+            if let Some(len) = len {
+                if !self.dropped && self.data.as_slice().len() == len {
+                    self.event(status, &mut *handle_ev);
+                    self.data.clear();
+                    if status < 0xF0 {
+                        //Channel messages keep the running status
+                        self.status = Some(status);
+                    } else {
+                        //Fixed-length system common messages cancel it
+                        running = None;
+                        self.status = None;
+                    }
+                } else if self.dropped {
+                    //The complete message could not be buffered: cancel the running status so
+                    //that no partial data is ever delivered later
+                    running = None;
+                    self.status = None;
+                    self.dropped = false;
+                }
+            }
+            //Open-ended messages keep accumulating until a status byte or `flush`
         }
-        buf.len()
     }
 
     /// Feeds a slice of bytes to the stream, calling the `handle_ev` closure whenever a complete
@@ -222,18 +185,10 @@ impl<B: Buffer> MidiStream<B> {
     /// Note that some calls to `feed` might produce no events, and others may produce as many as
     /// the amount of bytes fed in.
     pub fn feed(&mut self, bytes: &[u8], mut handle_ev: impl FnMut(LiveEvent)) {
-        if self.pending.is_empty() {
-            let used = self.scan(bytes, &mut handle_ev);
-            self.pending.extend_from_slice(&bytes[used..]);
-        } else {
-            //Glue the unfinished message to the new bytes so that it can be decoded from one
-            //contiguous slice
-            let mut buf = mem::take(&mut self.pending);
-            buf.extend_from_slice(bytes);
-            let used = self.scan(&buf, &mut handle_ev);
-            buf.drain(..used);
-            self.pending = buf;
-        }
+        //The scan is incremental: all the state needed to continue is kept in `self`, so the input
+        //never has to be buffered or rescanned. This keeps the cost linear in the input size,
+        //regardless of how the stream is split into calls.
+        self.scan(bytes, &mut handle_ev);
     }
 
     /// Indicates to the stream that this is an event boundary, such as for example when the stream
@@ -242,15 +197,32 @@ impl<B: Buffer> MidiStream<B> {
     pub fn flush(&mut self, handle_ev: impl FnMut(LiveEvent)) {
         //The unfinished message was already decoded up to the end of the input by the last
         //`feed`, so its status and data are ready to be finished off
-        self.pending.clear();
         if let Some(status) = self.status.take() {
             //Only SysEx and undefined System Common messages are open-ended, anything else that
             //is still pending is incomplete
             if let 0xF0 | 0xF4 | 0xF5 = status {
-                self.event(status, handle_ev);
+                if !self.dropped {
+                    self.event(status, handle_ev);
+                }
             }
             self.data.clear();
+            self.dropped = false;
         }
+    }
+}
+
+/// The number of data bytes a message with the given status takes once it is complete, or `None`
+/// for messages that are open-ended (SysEx and undefined System Common, `0xF0` and `0xF4..=0xF5`).
+/// Note that `0xF7` (end of exclusive) is open-ended as well: when it is not terminating a SysEx
+/// message it is parsed as an undefined System Common message.
+#[inline]
+fn fixed_len(status: u8) -> Option<usize> {
+    match status {
+        0x80..=0xEF => Some(MidiMessage::msg_length(status)),
+        0xF1 | 0xF3 => Some(1),
+        0xF2 => Some(2),
+        0xF6 => Some(0),
+        _ => None,
     }
 }
 

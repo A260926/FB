@@ -462,6 +462,241 @@ fn test_stream_api(file: &str) {
     );
 }
 
+/// Feeds `bytes` to a fresh stream in the given chunk sizes (cycling through them), returning
+/// all events including those produced by the final `flush`.
+fn collect_stream(bytes: &[u8], chunks: &[usize]) -> Vec<String> {
+    use crate::stream::MidiStream;
+    let mut out = Vec::new();
+    {
+        let mut stream = MidiStream::new();
+        let mut handle = |ev: crate::live::LiveEvent| out.push(format!("{:?}", ev));
+        let mut taken = 0;
+        let mut chunk_idx = 0;
+        while taken < bytes.len() {
+            let len = chunks[chunk_idx % chunks.len()].min(bytes.len() - taken);
+            chunk_idx += 1;
+            stream.feed(&bytes[taken..taken + len], &mut handle);
+            taken += len;
+        }
+        stream.flush(handle);
+    }
+    out
+}
+
+/// Assert that the stream produces the same events no matter how the input is split.
+fn assert_split_invariant(bytes: &[u8], splits: &[&[usize]]) {
+    let whole = collect_stream(bytes, &[bytes.len().max(1)]);
+    for chunks in splits {
+        let split = collect_stream(bytes, chunks);
+        assert_eq!(whole, split, "splitting with chunks {:?} changed the events", chunks);
+    }
+    //Feeding byte by byte is the strongest possible split
+    let byte = collect_stream(bytes, &[1]);
+    assert_eq!(whole, byte, "feeding byte by byte changed the events");
+}
+
+#[test]
+fn stream_split_invariance() {
+    let cases: &[&[u8]] = &[
+        //Channel message split across all possible boundaries
+        &[0x90, 0x3F, 0x72],
+        &[0x90, 0x3F, 0x72, 0x3F, 0x24, 0x80, 0x10],
+        //Running status, with and without realtime interleaved
+        &[0x90, 0x3F, 0x72, 0x09, 0x05],
+        &[0x90, 0x3F, 0xF8, 0x72, 0xF8, 0x09, 0xF8, 0x05],
+        //SysEx terminated by a status byte
+        &[0xF0, b'h', b'e', b'l', b'l', b'o', 0xF7],
+        &[0xF0, b'h', b'e', 0xF8, b'l', b'l', b'o', 0xF7],
+        //SysEx cut short by a channel status (delivered at the cut)
+        &[0xF0, 1, 2, 3, 0x90, 0x10, 0x20],
+        //SysEx terminated by another SysEx status, after realtime bytes
+        &[0xF0, 1, 2, 0xF8, 0xF0, 3, 4, 0xF7],
+        //Bare SysEx with no data (still an event)
+        &[0xF0, 0x90, 1, 2],
+        //Lone end-of-exclusive
+        &[0xF7, 0x90, 1, 2],
+        &[0xF0, 1, 2, 0xF7, 0xF7, 0x90, 1, 2],
+        //Fixed-length system common messages
+        &[0xF1, 0x36, 0xF2, 0x08, 0x01, 0xF3, 0x05, 0xF6, 0x90, 1, 2],
+        &[0xF1, 0xF8, 0x36, 0xF2, 0x08, 0xF8, 0x01, 0xF6],
+        //Truncated fixed-length system common message
+        &[0xF2, 0x08, 0x90, 1, 2],
+        &[0xF1, 0xF1, 0x36],
+        //Undefined system common messages
+        &[0xF4, 1, 2, 3, 0xF5, 4, 0xF7, 0x90, 1, 2],
+        &[0xF4, 0xF8, 1, 0xF5, 0x90, 1, 2],
+        //A long sysex with many realtime bytes sprinkled in
+        &[0xF0, 0x01, 0xF8, 0x02, 0xFA, 0x03, 0xF0, 0x04, 0xFC, 0x05, 0x06, 0x07, 0xF7],
+        //Realtime bytes alone and leading stray data bytes
+        &[0xF8, 0xF8, 0x01, 0x02, 0x90, 0x10, 0x20, 0xFF],
+    ];
+    for bytes in cases {
+        assert_split_invariant(bytes, &[&[1], &[2], &[3], &[4], &[5], &[1, 7, 2, 3]]);
+    }
+}
+
+#[test]
+fn stream_truncated_message_is_dropped() {
+    use crate::stream::MidiStream;
+    //A channel message cut short by a new status byte must not be delivered
+    let mut out = Vec::new();
+    {
+        let mut stream = MidiStream::new();
+        stream.feed(&[0x90, 0x10], |ev| out.push(format!("{:?}", ev)));
+        stream.feed(&[0x91, 0x20, 0x30], |ev| out.push(format!("{:?}", ev)));
+    }
+    assert_eq!(
+        out,
+        vec!["Midi { channel: u4(1), message: NoteOn { key: u7(32), vel: u7(48) } }"]
+    );
+}
+
+#[test]
+fn stream_flush_only_finishes_open_ended() {
+    use crate::stream::MidiStream;
+    //A pending SysEx is delivered on flush
+    let mut out = Vec::new();
+    {
+        let mut stream = MidiStream::new();
+        stream.feed(&[0xF0, 1, 2], |ev| out.push(format!("{:?}", ev)));
+        stream.flush(|ev| out.push(format!("{:?}", ev)));
+    }
+    assert_eq!(out, vec!["Common(SysEx([u7(1), u7(2)]))"]);
+
+    //An incomplete fixed-length message is not
+    let mut out = Vec::new();
+    {
+        let mut stream = MidiStream::new();
+        stream.feed(&[0x90, 0x10], |ev| out.push(format!("{:?}", ev)));
+        stream.flush(|ev| out.push(format!("{:?}", ev)));
+    }
+    assert!(out.is_empty(), "incomplete message must not be delivered: {:?}", out);
+}
+
+#[test]
+fn stream_overflowed_sysex_is_dropped() {
+    use crate::stream::MidiStream;
+    //A SysEx longer than the buffer capacity is dropped as a whole, but later messages still work
+    let bytes: Vec<u8> = std::iter::once(0xF0)
+        .chain(std::iter::repeat(0x01).take(1024 * 1024 + 16))
+        .chain(std::iter::once(0x90))
+        .chain(std::iter::once(0x10))
+        .chain(std::iter::once(0x20))
+        .collect();
+    let events = collect_stream(&bytes, &[1, 2, 3, 7, 64]);
+    assert_eq!(
+        events,
+        vec!["Midi { channel: u4(0), message: NoteOn { key: u7(16), vel: u7(32) } }"]
+    );
+    let whole = collect_stream(&bytes, &[bytes.len()]);
+    assert_eq!(events, whole, "splitting changed the events around an overflow");
+}
+
+/// A simple, obviously-correct reference decoder for the byte-level semantics documented on
+/// `MidiStream`, used to check the incremental parser against an independent model.
+mod reference_stream {
+    use crate::live::LiveEvent;
+
+    /// Decode a raw MIDI byte stream according to the semantics documented on `MidiStream`.
+    pub fn decode(bytes: &[u8]) -> Vec<String> {
+        let mut out = Vec::new();
+        //The status of the message currently able to accept data bytes
+        let mut running: Option<u8> = None;
+        let mut data: Vec<u8> = Vec::new();
+        let emit = |out: &mut Vec<String>, status: u8, data: &[u8]| {
+            if let Ok(ev) = LiveEvent::read(status, crate::num::u7::slice_from_int(data)) {
+                out.push(format!("{:?}", ev));
+            }
+        };
+        let fixed_len = |status: u8| match status {
+            0x80..=0xEF => crate::event::MidiMessage::msg_length(status),
+            0xF1 | 0xF3 => 1,
+            0xF2 => 2,
+            0xF6 => 0,
+            _ => usize::MAX,
+        };
+        for &b in bytes {
+            if b >= 0xF8 {
+                //Realtime, delivered immediately and not affecting running status
+                emit(&mut out, b, &[]);
+            } else if b >= 0x80 {
+                //A status byte terminates the previous message. Open-ended messages are delivered
+                //when terminated; a truncated fixed-length message is simply dropped.
+                if let Some(prev) = running {
+                    if prev >= 0xF0 && fixed_len(prev) == usize::MAX {
+                        emit(&mut out, prev, &data);
+                    }
+                }
+                data.clear();
+                running = Some(b);
+                if b == 0xF6 {
+                    emit(&mut out, b, &[]);
+                    running = None;
+                }
+            } else if let Some(status) = running {
+                data.push(b);
+                let len = fixed_len(status);
+                if data.len() == len {
+                    emit(&mut out, status, &data);
+                    data.clear();
+                    if status >= 0xF0 {
+                        running = None;
+                    }
+                }
+            }
+            //A data byte with no running status is ignored
+        }
+        //Flush delivers the open-ended message left unfinished by the end of the input. As
+        //documented on `MidiStream`, only SysEx and undefined System Common messages are
+        //finished off this way.
+        if let Some(status) = running {
+            if let 0xF0 | 0xF4 | 0xF5 = status {
+                emit(&mut out, status, &data);
+            }
+        }
+        out
+    }
+}
+
+#[test]
+fn stream_matches_reference_on_random_data() {
+    //Pseudo-random mixes of status, realtime and data bytes, including long sysex dumps
+    let mut x: u32 = 0x9E37_79B9;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
+    };
+    for case in 0..64 {
+        let bytes: Vec<u8> = (0..(100 + (next() % 400) as usize))
+            .map(|_| match next() % 10 {
+                0..=3 => 0x80 + (next() % 0x78) as u8,
+                4..=5 => 0xF8 + (next() % 8) as u8,
+                //Occasionally start a long sysex dump, terminated later by a status byte
+                6 if case % 8 == 0 => 0xF0,
+                _ => (next() % 0x80) as u8,
+            })
+            .collect();
+        let expected = reference_stream::decode(&bytes);
+        assert_eq!(
+            collect_stream(&bytes, &[bytes.len()]),
+            expected,
+            "one-shot decode of case {} differs from the reference model",
+            case
+        );
+        for chunks in [&[1][..], &[2][..], &[3][..], &[7][..], &[13][..], &[1, 5, 2, 9][..]] {
+            assert_eq!(
+                collect_stream(&bytes, chunks),
+                expected,
+                "split decode of case {} with chunks {:?} differs from the reference model",
+                case,
+                chunks
+            );
+        }
+    }
+}
+
 macro_rules! def_tests {
     ($(
         $(#[$attr:meta])*
