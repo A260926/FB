@@ -611,6 +611,10 @@ export class SaxesParser<O extends SaxesOptions = {}> {
   private state!: number;
   private reportedTextBeforeRoot!: boolean;
   private reportedTextAfterRoot!: boolean;
+  // Whether non-whitespace text was seen outside the root element, carried
+  // across chunk boundaries so the associated error position does not depend
+  // on where a chunk happens to end.
+  private outsideNonSpace!: boolean;
   private closedRoot!: boolean;
   private sawRoot!: boolean;
   private xmlDeclPossible!: boolean;
@@ -807,6 +811,7 @@ export class SaxesParser<O extends SaxesOptions = {}> {
     // We want these to be all true if we are dealing with a fragment.
     this.reportedTextBeforeRoot = this.reportedTextAfterRoot = this.closedRoot =
       this.sawRoot = fragmentOpt;
+    this.outsideNonSpace = false;
     // An XML declaration is intially possible only when parsing whole
     // documents.
     this.xmlDeclPossible = !fragmentOpt;
@@ -1552,7 +1557,7 @@ export class SaxesParser<O extends SaxesOptions = {}> {
           break loop;
         }
         case EOC:
-          this.entity = chunk.slice(start);
+          this.entity += chunk.slice(start);
           // eslint-disable-next-line no-labels
           break loop;
         default:
@@ -2335,7 +2340,15 @@ export class SaxesParser<O extends SaxesOptions = {}> {
     // document root element.
     let { i: start } = this;
     const { chunk, textHandler: handler } = this;
-    let nonSpace = false;
+    // ``nonSpace`` is seeded from previous chunks: a chunk may end in the
+    // middle of the outside-root text, and the diagnostic must be reported at
+    // the same global position regardless of the chunk cut.
+    let nonSpace = this.outsideNonSpace;
+    // The diagnostic can be emitted right away when the scan stops at a real
+    // token (``<`` or ``&``). When it stops merely because the current chunk
+    // ended, we persist the state and let ``end`` report it at the stable
+    // end-of-input position.
+    let diagnoseNow = false;
     // eslint-disable-next-line no-labels, no-restricted-syntax
     outRootLoop:
     // eslint-disable-next-line no-constant-condition
@@ -2355,6 +2368,7 @@ export class SaxesParser<O extends SaxesOptions = {}> {
               handler(slice);
             }
           }
+          diagnoseNow = true;
           // eslint-disable-next-line no-labels
           break outRootLoop;
         }
@@ -2365,6 +2379,7 @@ export class SaxesParser<O extends SaxesOptions = {}> {
             this.text += chunk.slice(start, this.prevI);
           }
           nonSpace = true;
+          diagnoseNow = true;
           // eslint-disable-next-line no-labels
           break outRootLoop;
         case NL_LIKE:
@@ -2386,7 +2401,21 @@ export class SaxesParser<O extends SaxesOptions = {}> {
       }
     }
 
-    if (!nonSpace) {
+    this.outsideNonSpace = nonSpace;
+    if (!diagnoseNow) {
+      return;
+    }
+
+    this.reportOutsideRootText();
+  }
+
+  /**
+   * Report non-whitespace text encountered outside the root element. The
+   * ``reportedTextBeforeRoot`` / ``reportedTextAfterRoot`` flags ensure each
+   * condition is reported at most once.
+   */
+  private reportOutsideRootText(): void {
+    if (!this.outsideNonSpace) {
       return;
     }
 
@@ -2437,6 +2466,11 @@ export class SaxesParser<O extends SaxesOptions = {}> {
    * @returns this
    */
   private end(): this {
+    // Diagnose outside-root text whose scan ended at a chunk/stream boundary
+    // rather than at a ``<`` or ``&`` token. The reported* flags make this a
+    // no-op when the condition was already reported at a delimiter.
+    this.reportOutsideRootText();
+
     if (!this.sawRoot) {
       this.fail("document must contain a root element.");
     }
