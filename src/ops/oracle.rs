@@ -6,7 +6,7 @@ use std::{
 use yatp::{task::callback::TaskCell, Builder, ThreadPool};
 
 use super::transaction::Transaction;
-use crate::{closer::Closer, watermark::WaterMark, AgateOptions};
+use crate::{closer::Closer, refcount::RefCount, watermark::WaterMark, AgateOptions};
 
 struct CommittedTxn {
     ts: u64,
@@ -26,11 +26,11 @@ struct CommitInfo {
 }
 
 impl CommitInfo {
-    fn cleanup_committed_transactions(&mut self, is_managed: bool, read_mark: Arc<WaterMark>) {
+    fn cleanup_committed_transactions(&mut self, is_managed: bool, max_read_ts: u64) {
         let max_read_ts = if is_managed {
             self.discard_ts
         } else {
-            read_mark.done_until()
+            max_read_ts
         };
 
         assert!(max_read_ts >= self.last_cleanup_ts);
@@ -84,8 +84,10 @@ pub struct Oracle {
     /// Used to block `new_transaction`, so all previous commits are visible to a new read.
     txn_mark: Arc<WaterMark>,
 
-    /// Used by DB.
-    read_mark: Arc<WaterMark>,
+    /// Tracks the read timestamps of every live read-only transaction. The
+    /// smallest of them bounds how far compaction is allowed to garbage
+    /// collect old versions and deletion markers.
+    read_mark: RefCount,
 
     /// Used to stop watermarks.
     closer: Closer,
@@ -102,10 +104,8 @@ impl Oracle {
         let closer = Closer::new();
 
         let txn_mark = Arc::new(WaterMark::new("txn_ts".into()));
-        let read_mark = Arc::new(WaterMark::new("pending_reads".into()));
 
         txn_mark.init(&pool, closer.clone());
-        read_mark.init(&pool, closer.clone());
 
         Self {
             is_managed: opts.managed_txns,
@@ -116,7 +116,8 @@ impl Oracle {
             write_ch_lock: Mutex::new(()),
 
             txn_mark,
-            read_mark,
+
+            read_mark: RefCount::new(),
 
             closer,
 
@@ -129,15 +130,19 @@ impl Oracle {
         self.pool.shutdown();
     }
 
+    /// Registers a read at `read_ts` and returns a guard that must be held for
+    /// as long as the corresponding snapshot/transaction is alive.
+    pub(crate) fn begin_read(&self, read_ts: u64) -> crate::refcount::DiscardRef {
+        self.read_mark.register(read_ts)
+    }
+
     pub(crate) fn read_ts(&self) -> u64 {
         if self.is_managed {
             panic!("read_ts should not be used in managed mode");
         } else {
             let read_ts = {
                 let commit_info = self.commit_info.lock().unwrap();
-                let read_ts = commit_info.next_txn_ts - 1;
-                self.read_mark.begin(read_ts);
-                read_ts
+                commit_info.next_txn_ts - 1
             };
 
             // Not waiting here could mean that some txns which have been
@@ -156,7 +161,9 @@ impl Oracle {
     pub(crate) fn init_next_ts(&self, max_ts: u64) {
         self.commit_info.lock().unwrap().next_txn_ts = max_ts;
         self.txn_mark.done(max_ts);
-        self.read_mark.done(max_ts);
+        // On a freshly opened database there is no active reader, so the whole
+        // history up to the maximum version is safe to garbage collect.
+        self.read_mark.init_safe_ts(max_ts);
         self.increment_next_ts();
     }
 
@@ -170,7 +177,7 @@ impl Oracle {
     pub(crate) fn set_discard_ts(&self, discard_ts: u64) {
         let mut commit_info = self.commit_info.lock().unwrap();
         commit_info.discard_ts = discard_ts;
-        commit_info.cleanup_committed_transactions(self.is_managed, self.read_mark.clone());
+        commit_info.cleanup_committed_transactions(self.is_managed, self.read_mark.safe_ts());
     }
 
     pub(crate) fn discard_at_or_below(&self) -> u64 {
@@ -178,7 +185,18 @@ impl Oracle {
             let commit_info = self.commit_info.lock().unwrap();
             commit_info.discard_ts
         } else {
-            self.read_mark.done_until()
+            self.read_mark.safe_ts()
+        }
+    }
+
+    /// Read timestamp of the oldest currently alive read-only transaction, if
+    /// any. Used to decide when table files removed by compaction may finally
+    /// be unlinked.
+    pub(crate) fn oldest_reader_ts(&self) -> Option<u64> {
+        if self.is_managed {
+            None
+        } else {
+            self.read_mark.min_reader_ts()
         }
     }
 
@@ -189,8 +207,8 @@ impl Oracle {
             (0, true)
         } else {
             let ts = if !self.is_managed {
-                self.done_read(txn);
-                commit_info.cleanup_committed_transactions(self.is_managed, self.read_mark.clone());
+                let read_safe = self.read_mark.safe_ts();
+                commit_info.cleanup_committed_transactions(self.is_managed, read_safe);
 
                 let txn_ts = commit_info.next_txn_ts;
                 commit_info.next_txn_ts += 1;
@@ -212,13 +230,6 @@ impl Oracle {
             }
 
             (ts, false)
-        }
-    }
-
-    pub(crate) fn done_read(&self, txn: &mut Transaction) {
-        if !txn.done_read {
-            txn.done_read = true;
-            self.read_mark.done(txn.read_ts);
         }
     }
 
@@ -256,7 +267,9 @@ mod tests {
             let read_ts = oracle.read_ts();
             assert_eq!(read_ts, i);
 
-            oracle.read_mark.done(read_ts);
+            // Hold the read guard for the duration of this iteration, exactly
+            // like a read-only transaction would.
+            let _read = oracle.begin_read(read_ts);
 
             let commit_ts = oracle.next_ts();
             assert_eq!(commit_ts, i + 1);
@@ -314,5 +327,23 @@ mod tests {
         core.orc.set_discard_ts(1);
 
         assert_eq!(core.orc.commit_info.lock().unwrap().committed_txns.len(), 0);
+    }
+
+    #[test]
+    fn test_read_ref_keeps_discard_ts() {
+        let opts = AgateOptions::default();
+        let oracle = Oracle::new(&opts);
+
+        // No active read: compaction may discard everything so far.
+        oracle.read_mark.init_safe_ts(10);
+        assert_eq!(oracle.discard_at_or_below(), 10);
+
+        let guard = oracle.begin_read(5);
+        // The reader at 5 keeps its own timestamp and everything above it.
+        assert_eq!(oracle.discard_at_or_below(), 4);
+
+        drop(guard);
+        // Once gone, the earlier high watermark applies again.
+        assert_eq!(oracle.discard_at_or_below(), 10);
     }
 }

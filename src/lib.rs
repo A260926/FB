@@ -16,6 +16,7 @@ mod manifest;
 mod memtable;
 mod ops;
 pub mod opt;
+mod refcount;
 mod table;
 pub mod util;
 mod value;

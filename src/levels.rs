@@ -6,7 +6,7 @@ pub(crate) mod tests;
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
     },
     time::Duration,
 };
@@ -46,6 +46,32 @@ pub(crate) struct LevelsControllerInner {
     cpt_status: RwLock<CompactStatus>,
     manifest: Arc<ManifestFile>,
     // TODO: Add l0_stalls_ms.
+
+    /// Table files that have been removed from the LSM tree but must stay on
+    /// disk until every snapshot that could read them has ended.
+    to_delete: Mutex<std::collections::VecDeque<PendingDeletion>>,
+}
+
+struct PendingDeletion {
+    tables: Vec<Table>,
+    /// Oldest live read timestamp captured when the tables were swapped out.
+    /// A batch stays protected while an equally old (or older) reader exists.
+    oldest_reader: Option<u64>,
+}
+
+impl Drop for LevelsControllerInner {
+    fn drop(&mut self) {
+        // By the time the controller is dropped every transaction (and its
+        // snapshot guard) is gone, because transactions hold an `Arc<Core>`.
+        // These files are already absent from the MANIFEST, so remove them for
+        // real instead of leaking them on disk.
+        let queue = std::mem::take(self.to_delete.get_mut().unwrap());
+        for batch in queue {
+            for table in batch.tables {
+                table.mark_remove();
+            }
+        }
+    }
 }
 
 pub struct LevelsController {
@@ -63,6 +89,7 @@ impl LevelsControllerInner {
             orc,
             cpt_status: RwLock::new(CompactStatus::default()),
             manifest: manifest.clone(),
+            to_delete: Mutex::new(std::collections::VecDeque::new()),
         };
 
         {
@@ -246,11 +273,10 @@ impl LevelsControllerInner {
         mut iter: Box<TableIterators>,
         kr: &KeyRange,
         compact_def: &CompactDef,
+        discard_ts: u64,
     ) -> Result<Vec<Table>> {
         let has_overlap =
             self.check_overlap(&compact_def.all_tables(), compact_def.next_level_id + 1);
-
-        let discard_ts = self.orc.discard_at_or_below();
 
         // TODO: Collect stats for GC.
 
@@ -452,6 +478,7 @@ impl LevelsControllerInner {
         self: &Arc<Self>,
         level: usize,
         compact_def: &CompactDef,
+        discard_ts: u64,
         _pool: &yatp::ThreadPool<yatp::task::callback::TaskCell>,
     ) -> Result<Vec<Table>> {
         // TODO: This implementation is very very trivial.
@@ -513,6 +540,7 @@ impl LevelsControllerInner {
                     MergeIterator::from_iterators(iters, false),
                     &kr,
                     &compact_def,
+                    discard_ts,
                 )))
                 .ok();
             })
@@ -802,12 +830,29 @@ impl LevelsControllerInner {
             compact_def.splits.push(KeyRange::default());
         }
 
-        let new_tables = self.compact_build_tables(level, compact_def, &pool)?;
+        // Snapshot the discard threshold once and keep it fixed for the whole
+        // build. A read-only transaction that ends while the compaction runs
+        // must not cause us to drop a version it could still have observed.
+        let discard_ts = self.orc.discard_at_or_below();
+
+        let new_tables = self.compact_build_tables(level, compact_def, discard_ts, &pool)?;
 
         let change_set = build_change_set(compact_def, &new_tables);
 
         // We write to the manifest _before_ we delete files (and _after_ we created files).
         self.manifest.add_changes(change_set.changes)?;
+
+        // Every table that leaves the LSM tree here must survive on disk until
+        // the snapshots that were open when the build started are gone. Mark
+        // them saved and hand them to the deferred deletion queue instead of
+        // letting the last level-handler reference unlink them immediately.
+        let mut removed = vec![];
+        for table in compact_def.top.iter().chain(compact_def.bot.iter()) {
+            if !table.is_in_memory() {
+                table.mark_save();
+                removed.push(table.clone());
+            }
+        }
 
         // TODO: Re-examine this.
         if this_level_id != next_level_id {
@@ -819,6 +864,18 @@ impl LevelsControllerInner {
             let mut this_level = this_level.write().unwrap();
             this_level.delete_tables(&compact_def.top);
             this_level.replace_tables(&compact_def.bot, &new_tables)?;
+        }
+
+        if !removed.is_empty() {
+            // Capture the readers that are alive at the moment of the swap.
+            // Only those (and older ones) could still hold references to the
+            // removed tables; any later reader uses the new tables instead.
+            let oldest_reader = self.orc.oldest_reader_ts();
+            self.to_delete
+                .lock()
+                .unwrap()
+                .push_back(PendingDeletion { tables: removed, oldest_reader });
+            self.process_deletions();
         }
 
         // TODO: Add log.
@@ -958,6 +1015,49 @@ impl LevelsControllerInner {
         self.next_file_id
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     }
+
+    /// Physically removes table files whose protecting snapshots have all ended.
+    ///
+    /// A removed table stays on disk while a read that was open at the time of
+    /// the level swap (or an older one) is still alive. Once the oldest live
+    /// read is strictly newer than the batch captured, no remaining reader can
+    /// reference those tables, so they are unlinked.
+    fn process_deletions(&self) {
+        loop {
+            let ready: Vec<Table> = {
+                let mut queue = self.to_delete.lock().unwrap();
+                let current_oldest = self.orc.oldest_reader_ts();
+                let mut ready = vec![];
+                while let Some(batch) = queue.front() {
+                    let protected = match (batch.oldest_reader, current_oldest) {
+                        // No reader was open when the batch was created.
+                        (None, _) => false,
+                        // All readers that existed at the swap have ended.
+                        (Some(_), None) => false,
+                        // A reader as old as (or older than) the captured one is
+                        // still alive and might still read these tables.
+                        (Some(captured), Some(oldest)) => oldest <= captured,
+                    };
+                    if protected {
+                        break;
+                    }
+                    ready.extend(queue.pop_front().unwrap().tables);
+                }
+                ready
+            };
+
+            if ready.is_empty() {
+                break;
+            }
+
+            for table in ready {
+                // Allow the underlying file to be unlinked when the last
+                // reference (including any still-running iterator) goes away.
+                table.mark_remove();
+                drop(table);
+            }
+        }
+    }
 }
 
 impl LevelsController {
@@ -1033,7 +1133,12 @@ impl LevelsController {
 
             loop {
                 select! {
-                    recv(ticker) -> _ => run_once(),
+                    recv(ticker) -> _ => {
+                        // Reclaim files kept for snapshots that have since ended,
+                        // even when there is no compaction work left to do.
+                        inner.process_deletions();
+                        run_once();
+                    }
                     recv(closer.get_receiver()) -> _ => return
                 }
             }

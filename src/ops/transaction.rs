@@ -41,9 +41,13 @@ pub struct Transaction {
 
     pub(crate) num_iterators: AtomicUsize,
     pub(crate) discarded: bool,
-    pub(crate) done_read: bool,
     // Update is used to conditionally keep track of reads.
     pub(crate) update: bool,
+
+    /// Pins the read timestamp of this transaction for its whole lifetime, so
+    /// background compaction never garbage collects a version that an open
+    /// snapshot (or read-only transaction) still needs to read.
+    read_guard: Option<crate::refcount::DiscardRef>,
 
     pub(crate) core: Arc<crate::db::Core>,
 }
@@ -69,8 +73,8 @@ impl Transaction {
             duplicate_writes: vec![],
             num_iterators: AtomicUsize::new(0),
             discarded: false,
-            done_read: false,
             update: false,
+            read_guard: None,
             core,
         }
     }
@@ -270,9 +274,9 @@ impl Transaction {
         }
 
         self.discarded = true;
-        if !self.core.orc.is_managed && !self.reads.lock().unwrap().is_empty() {
-            self.core.orc.clone().done_read(self);
-        }
+        // Release the snapshot pin. After this point the read timestamp no
+        // longer needs to be preserved, so compaction may reclaim its versions.
+        self.read_guard.take();
     }
 
     fn commit_and_send(&mut self) -> Result<()> {
@@ -499,6 +503,10 @@ impl crate::db::Core {
 
         if !is_managed {
             txn.read_ts = self.orc.read_ts();
+            // Pin the snapshot for the whole lifetime of the transaction. The
+            // guard is released in `discard` (also reached via `Drop`), so the
+            // oldest live read timestamp always reflects the open snapshots.
+            txn.read_guard = Some(self.orc.begin_read(txn.read_ts));
         }
 
         txn

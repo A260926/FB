@@ -475,7 +475,12 @@ impl TableInner {
                 .load(std::sync::atomic::Ordering::SeqCst)
             {
                 drop(file);
-                fs::remove_file(name)?;
+                match fs::remove_file(name) {
+                    // The file may already have been removed through another
+                    // path during shutdown. That is harmless.
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    other => other,
+                }?;
             }
         }
         Ok(())
@@ -608,6 +613,14 @@ impl Table {
         self.inner
             .save_after_close
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Reverses a previous [`mark_save`], allowing the SST file to be deleted
+    /// once the last reference to this table is dropped.
+    pub fn mark_remove(&self) {
+        self.inner
+            .save_after_close
+            .store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
