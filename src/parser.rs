@@ -1,9 +1,3 @@
-use nom::branch::alt;
-use nom::bytes::streaming::{tag, take_while, take_while1, take_while_m_n};
-use nom::combinator::opt;
-use nom::sequence::{preceded, terminated, tuple};
-use nom::IResult;
-
 /// ; ABNF definition from HTML spec
 ///
 /// stream        = [ bom ] *event
@@ -35,84 +29,33 @@ pub fn is_lf(c: char) -> bool {
     c == '\u{000A}'
 }
 
+/// Parse one line of the event stream, without its terminating end-of-line,
+/// following the `comment / field / empty` productions of the ABNF above.
+///
+/// Lines are split off the input byte stream before this is called, so the
+/// line is always complete and there is no need to wait for more data.
 #[inline]
-pub fn is_cr(c: char) -> bool {
-    c == '\u{000D}'
-}
-
-#[inline]
-pub fn is_space(c: char) -> bool {
-    c == '\u{0020}'
-}
-
-#[inline]
-pub fn is_colon(c: char) -> bool {
-    c == '\u{003A}'
-}
-
-#[inline]
-pub fn is_bom(c: char) -> bool {
-    c == '\u{feff}'
-}
-
-#[inline]
-pub fn is_name_char(c: char) -> bool {
-    matches!(c, '\u{0000}'..='\u{0009}'
-        | '\u{000B}'..='\u{000C}'
-        | '\u{000E}'..='\u{0039}'
-        | '\u{003B}'..='\u{10FFFF}')
-}
-
-#[inline]
-pub fn is_any_char(c: char) -> bool {
-    matches!(c, '\u{0000}'..='\u{0009}'
-        | '\u{000B}'..='\u{000C}'
-        | '\u{000E}'..='\u{10FFFF}')
-}
-
-#[inline]
-fn crlf(input: &str) -> IResult<&str, &str> {
-    tag("\u{000D}\u{000A}")(input)
-}
-
-#[inline]
-fn end_of_line(input: &str) -> IResult<&str, &str> {
-    alt((
-        crlf,
-        take_while_m_n(1, 1, is_cr),
-        take_while_m_n(1, 1, is_lf),
-    ))(input)
-}
-
-#[inline]
-fn comment(input: &str) -> IResult<&str, RawEventLine> {
-    preceded(
-        take_while_m_n(1, 1, is_colon),
-        terminated(take_while(is_any_char), end_of_line),
-    )(input)
-    .map(|(input, comment)| (input, RawEventLine::Comment(comment)))
-}
-
-#[inline]
-fn field(input: &str) -> IResult<&str, RawEventLine> {
-    terminated(
-        tuple((
-            take_while1(is_name_char),
-            opt(preceded(
-                take_while_m_n(1, 1, is_colon),
-                preceded(opt(take_while_m_n(1, 1, is_space)), take_while(is_any_char)),
-            )),
-        )),
-        end_of_line,
-    )(input)
-    .map(|(input, (field, data))| (input, RawEventLine::Field(field, data)))
-}
-
-#[inline]
-fn empty(input: &str) -> IResult<&str, RawEventLine> {
-    end_of_line(input).map(|(i, _)| (i, RawEventLine::Empty))
-}
-
-pub fn line(input: &str) -> IResult<&str, RawEventLine> {
-    alt((comment, field, empty))(input)
+pub fn parse_line(line: &str) -> RawEventLine<'_> {
+    if line.is_empty() {
+        // empty = end-of-line
+        RawEventLine::Empty
+    } else if line.starts_with('\u{003A}') {
+        // comment = colon *any-char end-of-line
+        RawEventLine::Comment(&line[1..])
+    } else {
+        // field = 1*name-char [ colon [ space ] *any-char ] end-of-line
+        //
+        // A name char is any scalar value other than LF, CR or colon, so the
+        // field name runs up to the first colon (or to the end of the line)
+        // and the value is everything after the colon with at most one
+        // leading space removed.
+        match line.find('\u{003A}') {
+            Some(colon) => {
+                let value = &line[colon + 1..];
+                let value = value.strip_prefix('\u{0020}').unwrap_or(value);
+                RawEventLine::Field(&line[..colon], Some(value))
+            }
+            None => RawEventLine::Field(line, None),
+        }
+    }
 }
