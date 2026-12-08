@@ -133,7 +133,17 @@ impl CharReader {
 
     /// Reads more from the source after the buffered bytes. Returns `false` at the end of stream.
     fn fill_buf<R: Read>(&mut self, source: &mut R) -> io::Result<bool> {
+        // A caller may need more room while consumed bytes still sit at the front
+        // (e.g. a multi-byte character straddling a full buffer). Reclaim them first.
+        if self.end == self.buf.len() && self.pos > 0 {
+            self.buf.copy_within(self.pos..self.end, 0);
+            self.end -= self.pos;
+            self.pos = 0;
+        }
         loop {
+            if self.end == self.buf.len() {
+                return Ok(false); // nothing can be read without dropping unread bytes
+            }
             match source.read(&mut self.buf[self.end..]) {
                 Ok(n) => {
                     self.end += n;
@@ -162,16 +172,18 @@ impl CharReader {
     /// Bytes that have been read from the source, but not consumed yet.
     /// Reads more from the source if nothing is buffered.
     pub fn buffered<R: Read>(&mut self, source: &mut R) -> io::Result<&[u8]> {
-        // keep unread bytes at the front, so the next read can use the rest of the buffer
-        if self.pos > 0 {
+        if self.pos == self.end {
+            // nothing left, reuse the buffer from the start
+            self.pos = 0;
+            self.end = 0;
+            self.fill_buf(source)?;
+        } else if self.end == self.buf.len() {
+            // no room to read ahead; reclaim the consumed prefix
             self.buf.copy_within(self.pos..self.end, 0);
             self.end -= self.pos;
             self.pos = 0;
         }
-        if self.end == 0 {
-            self.fill_buf(source)?;
-        }
-        Ok(&self.buf[..self.end])
+        Ok(&self.buf[self.pos..self.end])
     }
 
     /// Marks `n` bytes returned by `buffered` as consumed.

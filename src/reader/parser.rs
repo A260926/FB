@@ -14,7 +14,7 @@ use crate::reader::DoctypeRef;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
-static STRING_RESERVE_CAPACITY: usize = 20;
+static STRING_RESERVE_CAPACITY: usize = 256;
 
 macro_rules! gen_takes(
     ($($field:ident -> $method:ident, $t:ty, $def:expr);+) => (
@@ -425,7 +425,8 @@ impl PullParser {
             debug_assert!(!self.pop_namespace);
 
             if self.st == State::OutsideTag && self.depth() > 0 && !self.config.trim_whitespace && self.lexer.can_take_text() {
-                if let Some(e) = self.take_text(r) {
+                let rv = self.take_text(r);
+                if let Some(e) = rv {
                     self.next_pos();
                     return self.set_final_result(e);
                 }

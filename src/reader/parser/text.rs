@@ -36,8 +36,46 @@ impl PullParser {
             let mut i = 0;
             let mut run = 0; // start of the literal run not yet copied to buf
             let mut stop = false;
+            // Whether this text event has produced anything yet. The event's position
+            // is taken from its first character, so this is what the `buf.is_empty()`
+            // checks in the loop below are really about.
+            let mut first = first_pos.is_none() && self.buf.is_empty();
             while i < len {
                 let b = bytes[i];
+                // Take a whole run of plain ASCII characters at once. Whitespace-only
+                // runs get no position of their own (the event's position comes from
+                // the first non-whitespace character), so batch them too.
+                if b >= 0x20 && b < 0x7F && !matches!(b, b'<' | b'&' | b']' | b';') {
+                    let start = i;
+                    let mut nonspace = b != b' ';
+                    loop {
+                        i += 1;
+                        if i >= len {
+                            break;
+                        }
+                        let nb = bytes[i];
+                        if !(nb >= 0x20 && nb < 0x7F) || matches!(nb, b'<' | b'&' | b']' | b';') {
+                            break;
+                        }
+                        if nb != b' ' {
+                            nonspace = true;
+                        }
+                    }
+                    if first && run == start {
+                        first_pos = Some(head);
+                        first = false;
+                    }
+                    if nonspace {
+                        has_text = true;
+                    }
+                    let mut left = i - start;
+                    while left > 0 {
+                        let step = left.min(255);
+                        head.advance(step as u8);
+                        left -= step;
+                    }
+                    continue;
+                }
                 if b < 0x80 {
                     match b {
                         b'<' | b']' | b'\r' => { stop = true; break },
@@ -47,14 +85,15 @@ impl PullParser {
                                 .position(|&b| !is_reference_byte(b)).unwrap_or(bytes.len() - name_start);
                             match bytes.get(name_start + name_len) {
                                 Some(b';') if name_len > 0 && name_len <= MAX_REFERENCE_LEN => {},
-                                None => {
-                                    // the reference continues in the next block
-                                    i = name_start;
-                                    stop = true;
-                                    break;
-                                },
                                 _ => {
-                                    // not ours to handle
+                                    // Not ours to handle: either the reference continues past
+                                    // the end of the buffer (the lexer reads across that
+                                    // boundary), or it's one we don't expand here. Consume the
+                                    // literal run before it and leave the '&' for the lexer,
+                                    // so the result doesn't depend on where a read() happened
+                                    // to end.
+                                    self.buf.push_str(ascii_str(&bytes[run..i]));
+                                    run = i;
                                     stop = true;
                                     break;
                                 },
@@ -73,29 +112,30 @@ impl PullParser {
                                 _ => { stop = true; break },
                             };
                             // flush the literal run before the reference
-                            self.buf.push_str(ascii_str(&bytes[run..i]));
-                            self.buf.push(value);
+                            push_ascii(&mut self.buf, &bytes[run..i]);
+                            push_char(&mut self.buf, value);
                             if !is_whitespace_char(value) {
                                 has_text = true;
                             }
+                            first = false;
                             head.advance((name_len + 2) as u8);
                             i = name_start + name_len + 1;
                             run = i;
                         },
-                        b';' if run == i && self.buf.is_empty() => { stop = true; break },
+                        b';' if run == i && first => { stop = true; break },
                         b'\n' => {
-                            if run == i && self.buf.is_empty() && first_pos.is_none() { first_pos = Some(head); }
+                            if run == i && first { first_pos = Some(head); first = false; }
                             head.new_line();
                             i += 1;
                         },
                         b'\t' | b' ' => {
-                            if run == i && self.buf.is_empty() && first_pos.is_none() { first_pos = Some(head); }
+                            if run == i && first { first_pos = Some(head); first = false; }
                             head.advance(1);
                             i += 1;
                         },
                         0..=0x1F | 0x7F => { stop = true; break },
                         _ => {
-                            if run == i && self.buf.is_empty() && first_pos.is_none() { first_pos = Some(head); }
+                            if run == i && first { first_pos = Some(head); first = false; }
                             has_text = true;
                             head.advance(1);
                             i += 1;
@@ -108,9 +148,9 @@ impl PullParser {
                         // invalid, special, or continues in the next block: the lexer handles it
                         None => { stop = true; break },
                     };
-                    if run == i && self.buf.is_empty() && first_pos.is_none() { first_pos = Some(head); }
-                    self.buf.push_str(ascii_str(&bytes[run..i]));
-                    self.buf.push(c);
+                    if run == i && first { first_pos = Some(head); first = false; }
+                    push_ascii(&mut self.buf, &bytes[run..i]);
+                    push_char(&mut self.buf, c);
                     has_text = true;
                     head.advance(1);
                     i += width;
@@ -142,6 +182,22 @@ impl PullParser {
 #[inline]
 fn ascii_str(bytes: &[u8]) -> &str {
     str::from_utf8(bytes).unwrap_or_default()
+}
+
+/// Appends bytes that only contain ASCII characters (so no re-encoding is needed)
+#[inline]
+fn push_ascii(out: &mut String, bytes: &[u8]) {
+    match str::from_utf8(bytes) {
+        Ok(s) => out.push_str(s),
+        Err(e) => out.push_str(str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default()),
+    }
+}
+
+/// Appends one decoded character
+#[inline]
+fn push_char(out: &mut String, c: char) {
+    let mut tmp = [0u8; 4];
+    out.push_str(c.encode_utf8(&mut tmp));
 }
 
 /// Decodes a well-formed UTF-8 sequence of a char that is allowed in text in both XML 1.0 and 1.1
