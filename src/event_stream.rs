@@ -5,7 +5,7 @@ use alloc::string::{FromUtf8Error, String, ToString};
 use std::string::FromUtf8Error;
 
 use crate::event::Event;
-use crate::parser::{is_bom, is_lf, line, RawEventLine};
+use crate::parser::{is_lf, parse_line, RawEventLine};
 use crate::utf8_stream::{Utf8Stream, Utf8StreamError};
 use core::fmt;
 use core::pin::Pin;
@@ -121,6 +121,7 @@ pub enum EventStreamState {
 }
 
 impl EventStreamState {
+    #[allow(dead_code)]
     fn is_terminated(self) -> bool {
         matches!(self, Self::Terminated)
     }
@@ -134,7 +135,15 @@ pin_project! {
 pub struct EventStream<S> {
     #[pin]
     stream: Utf8Stream<S>,
+    /// The bytes of the line currently being received; complete lines are consumed out of
+    /// it as they are found.
     buffer: String,
+    /// Index into `buffer` of the first byte that has not been consumed yet.
+    start: usize,
+    /// Index into `buffer` up to which line terminators have already been searched for.
+    /// Not searching the same bytes twice is what keeps a long line arriving one byte at
+    /// a time linear rather than quadratic.
+    scan: usize,
     builder: EventBuilder,
     state: EventStreamState,
     last_event_id: String,
@@ -147,6 +156,8 @@ impl<S> EventStream<S> {
         Self {
             stream: Utf8Stream::new(stream),
             buffer: String::new(),
+            start: 0,
+            scan: 0,
             builder: EventBuilder::default(),
             state: EventStreamState::NotStarted,
             last_event_id: String::new(),
@@ -207,30 +218,91 @@ where
 #[cfg(feature = "std")]
 impl<E> std::error::Error for EventStreamError<E> where E: fmt::Display + fmt::Debug + Send + Sync {}
 
-fn parse_event<E>(
-    buffer: &mut String,
-    builder: &mut EventBuilder,
-) -> Result<Option<Event>, EventStreamError<E>> {
-    if buffer.is_empty() {
-        return Ok(None);
-    }
-    loop {
-        match line(buffer.as_ref()) {
-            Ok((rem, next_line)) => {
-                builder.add(next_line);
-                let consumed = buffer.len() - rem.len();
-                let rem = buffer.split_off(consumed);
-                *buffer = rem;
-                if builder.is_complete {
-                    if let Some(event) = builder.dispatch() {
-                        return Ok(Some(event));
-                    }
+/// Find the end of the next complete line, starting the search at `scan`.
+///
+/// Returns the index one past the line terminator. A CR that is the last byte seen so far is
+/// not a terminator yet: it may be the first half of a CRLF, so resolution waits for one more
+/// byte. That single-byte wait is the only case where a line that has arrived is held back,
+/// and it matches a whole-buffer parse, which also cannot resolve a trailing CR.
+fn next_line_end(bytes: &[u8], start: usize, scan: &mut usize) -> Option<usize> {
+    let mut i = (*scan).max(start);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\n' => return Some(i + 1),
+            b'\r' => {
+                if i + 1 == bytes.len() {
+                    *scan = i;
+                    return None;
                 }
+                return Some(if bytes[i + 1] == b'\n' { i + 2 } else { i + 1 });
             }
-            Err(nom::Err::Incomplete(_)) => return Ok(None),
-            Err(nom::Err::Error(err)) | Err(nom::Err::Failure(err)) => return Err(err.into()),
+            _ => i += 1,
         }
     }
+    *scan = bytes.len();
+    None
+}
+
+/// Consume every complete line currently in the buffer, feeding the builder.
+///
+/// Returns an event as soon as one is dispatched, or a parse error. Consumed bytes are
+/// dropped, so the buffer only ever holds the current unterminated line.
+fn parse_event<E>(
+    buffer: &mut String,
+    start: &mut usize,
+    scan: &mut usize,
+    builder: &mut EventBuilder,
+) -> Result<Option<Event>, EventStreamError<E>> {
+    loop {
+        let bytes = buffer.as_bytes();
+        let end = match next_line_end(bytes, *start, scan) {
+            Some(end) => end,
+            None => return Ok(None),
+        };
+        let line_end = if bytes[end - 1] == b'\n' {
+            if end - 1 > *start && bytes[end - 2] == b'\r' {
+                end - 2
+            } else {
+                end - 1
+            }
+        } else {
+            end - 1
+        };
+        builder.add(parse_line(&buffer[*start..line_end]));
+        *start = end;
+        if *start == buffer.len() {
+            buffer.clear();
+            *start = 0;
+            *scan = 0;
+        }
+        if builder.is_complete {
+            if let Some(event) = builder.dispatch() {
+                return Ok(Some(event));
+            }
+        }
+    }
+}
+
+fn dispatch<E>(
+    buffer: &mut String,
+    start: &mut usize,
+    scan: &mut usize,
+    builder: &mut EventBuilder,
+) -> Option<Result<Event, EventStreamError<E>>> {
+    match parse_event(buffer, start, scan, builder) {
+        Ok(Some(event)) => Some(Ok(event)),
+        Err(err) => Some(Err(err)),
+        Ok(None) => None,
+    }
+}
+
+/// Strip a leading byte order mark.
+///
+/// `Utf8Stream` only ever emits whole characters: the three bytes of a U+FEFF that is
+/// split across input chunks are held back and delivered together with the rest of the
+/// character. So the BOM is at most a single leading char here, never a partial encoding.
+fn strip_bom_prefix(incoming: &str) -> &str {
+    incoming.strip_prefix('\u{feff}').unwrap_or(incoming)
 }
 
 impl<S, B, E> Stream for EventStream<S>
@@ -243,62 +315,54 @@ where
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context) -> Poll<Option<Self::Item>> {
         let mut this = self.project();
 
-        match parse_event(this.buffer, this.builder) {
-            Ok(Some(event)) => {
+        if let Some(result) = dispatch(&mut *this.buffer, this.start, this.scan, this.builder) {
+            if let Ok(event) = &result {
                 *this.last_event_id = event.id.clone();
-                return Poll::Ready(Some(Ok(event)));
             }
-            Err(err) => return Poll::Ready(Some(Err(err))),
-            _ => {}
+            return Poll::Ready(Some(result));
         }
 
-        if this.state.is_terminated() {
-            return Poll::Ready(None);
-        }
-
-        let mut received = false;
         loop {
             match this.stream.as_mut().poll_next(cx) {
                 Poll::Ready(Some(Ok(string))) => {
                     if string.is_empty() {
+                        // `Utf8Stream` can yield nothing while it holds an incomplete
+                        // character (e.g. a BOM split across input chunks); the stream has
+                        // not started yet in the sense that matters here.
                         continue;
                     }
-
                     let slice = if this.state.is_started() {
-                        &string
+                        &string[..]
                     } else {
                         *this.state = EventStreamState::Started;
-                        if is_bom(string.chars().next().unwrap()) {
-                            &string[1..]
-                        } else {
-                            &string
-                        }
+                        // Per the SSE spec, a byte order mark at the very start of the
+                        // stream is skipped. `Utf8Stream` yields whole characters, so the
+                        // BOM is never split across two of its outputs.
+                        strip_bom_prefix(&string)
                     };
                     this.buffer.push_str(slice);
-                    received = true;
+                    if let Some(result) =
+                        dispatch(&mut *this.buffer, this.start, this.scan, this.builder)
+                    {
+                        if let Ok(event) = &result {
+                            *this.last_event_id = event.id.clone();
+                        }
+                        return Poll::Ready(Some(result));
+                    }
                 }
                 Poll::Ready(Some(Err(err))) => return Poll::Ready(Some(Err(err.into()))),
                 Poll::Ready(None) => {
                     *this.state = EventStreamState::Terminated;
-                    break;
+                    // An unterminated trailing line is not an event: it is left undelivered,
+                    // exactly as a whole-buffer parse would (only a terminated line can
+                    // dispatch).
+                    this.buffer.clear();
+                    *this.start = 0;
+                    *this.scan = 0;
+                    return Poll::Ready(None);
                 }
-                Poll::Pending => {
-                    if !received {
-                        return Poll::Pending;
-                    }
-                    break;
-                }
+                Poll::Pending => return Poll::Pending,
             }
-        }
-
-        match parse_event(this.buffer, this.builder) {
-            Ok(Some(event)) => {
-                *this.last_event_id = event.id.clone();
-                Poll::Ready(Some(Ok(event)))
-            }
-            Err(err) => Poll::Ready(Some(Err(err))),
-            _ if this.state.is_terminated() => Poll::Ready(None),
-            _ => Poll::Pending,
         }
     }
 }
@@ -567,5 +631,112 @@ data: test
                 },
             ]
         );
+    }
+
+    async fn collect_bytes(chunks: Vec<Vec<u8>>, network: bool) -> Vec<Event> {
+        EventStream::new(TestSource {
+            chunks: chunks.into_iter(),
+            network,
+            parked: false,
+        })
+        .try_collect::<Vec<_>>()
+        .await
+        .unwrap()
+    }
+
+    /// A byte source that optionally returns `Pending` before every chunk, as a socket
+    /// does between packets.
+    struct TestSource {
+        chunks: std::vec::IntoIter<Vec<u8>>,
+        network: bool,
+        parked: bool,
+    }
+
+    impl Stream for TestSource {
+        type Item = Result<Vec<u8>, ()>;
+
+        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            if self.network && !self.parked {
+                self.parked = true;
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            self.parked = false;
+            Poll::Ready(self.chunks.next().map(Ok))
+        }
+    }
+
+    #[tokio::test]
+    async fn leading_bom_is_skipped() {
+        let data = b"\xef\xbb\xbfdata: hi\n\n".to_vec();
+        assert_eq!(
+            collect_bytes(vec![data.clone()], false).await,
+            vec![Event {
+                event: "message".to_string(),
+                data: "hi".to_string(),
+                ..Default::default()
+            }]
+        );
+        // The BOM is three bytes and can be split across chunks at any position.
+        for n in 1..=data.len() {
+            assert_eq!(
+                collect_bytes(data.chunks(n).map(|c| c.to_vec()).collect(), false).await,
+                collect_bytes(vec![data.clone()], false).await,
+                "chunk size {}",
+                n
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn arbitrary_splits_match_whole_input() {
+        // CRLF split across chunks, a multi-byte character split across chunks, and a
+        // BOM at the start.
+        let data = "\u{feff}event: x\r\nid: 1\r\ndata: 流式🙂\r\n\r\n: ping\r\ndata: two\n\ndata: \n\n"
+            .as_bytes()
+            .to_vec();
+        let whole = collect_bytes(vec![data.clone()], false).await;
+        for n in 1..=data.len() {
+            assert_eq!(
+                collect_bytes(data.chunks(n).map(|c| c.to_vec()).collect(), false).await,
+                whole,
+                "chunk size {}",
+                n
+            );
+        }
+        // Same sequence when a `Pending` separates every packet.
+        assert_eq!(
+            collect_bytes(data.chunks(3).map(|c| c.to_vec()).collect(), true).await,
+            whole
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_utf8_matches_whole_input() {
+        let data = [b"data: ok\n\ndata: ".as_ref(), &[0xff], b"rest\n\n"].concat();
+        let whole = EventStream::new(TestSource {
+            chunks: vec![data.clone()].into_iter(),
+            network: false,
+            parked: false,
+        })
+        .collect::<Vec<_>>()
+        .await;
+        for n in 1..=data.len() {
+            let split = EventStream::new(TestSource {
+                chunks: data.chunks(n).map(|c| c.to_vec()).collect::<Vec<_>>().into_iter(),
+                network: false,
+                parked: false,
+            })
+            .collect::<Vec<_>>()
+            .await;
+            assert_eq!(split.len(), whole.len(), "chunk size {}", n);
+            for (a, b) in split.iter().zip(&whole) {
+                match (a, b) {
+                    (Ok(a), Ok(b)) => assert_eq!(a, b),
+                    (Err(a), Err(b)) => assert_eq!(format!("{:?}", a), format!("{:?}", b)),
+                    _ => panic!("different item kind at chunk size {}", n),
+                }
+            }
+        }
     }
 }
