@@ -14,6 +14,110 @@ export type IncompleteJsonOptions = {
   prohibitPartialNumbers?: boolean
 }
 
+/**
+ * A container frame of the incremental value builder. Frames are mutable
+ * scratch state; every value handed out by {@link IncompleteJson.readValue}
+ * is a detached snapshot built from these frames, so published objects are
+ * never mutated by later chunks.
+ */
+type BuilderFrame =
+  | { kind: "object"; keys: string[]; values: Record<string, unknown>; currentKey: string | undefined }
+  | { kind: "array"; items: unknown[] }
+
+const SCALAR_CHARS = new Set([
+  "-",
+  "+",
+  ".",
+  "0",
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "e",
+  "E",
+  "t",
+  "r",
+  "u",
+  "f",
+  "a",
+  "l",
+  "s",
+  "n",
+])
+
+function decodeSimpleEscape(escaped: string): string {
+  switch (escaped) {
+    case '"':
+      return '"'
+    case "\\":
+      return "\\"
+    case "/":
+      return "/"
+    case "b":
+      return "\b"
+    case "f":
+      return "\f"
+    case "n":
+      return "\n"
+    case "r":
+      return "\r"
+    case "t":
+      return "\t"
+    default:
+      return escaped
+  }
+}
+
+function parseScalarRaw(raw: string): unknown {
+  if (raw === "true") return true
+  if (raw === "false") return false
+  if (raw === "null") return null
+  const n = Number(raw)
+  if (Number.isNaN(n)) throw new SyntaxError(`Invalid scalar token: ${raw}`)
+  return n
+}
+
+/**
+ * Exact content equality used by {@link IncompleteJson.fromReadable} to decide
+ * whether a chunk has produced a new value. Symbol keys carrying
+ * {@link ItemDoneStreaming} are compared as well. This allocates nothing on
+ * the happy shared-structure path (identical references short-circuit).
+ */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!sameContent(a[i], b[i])) return false
+    return sameSymbolMarkers(a, b)
+  }
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  for (let i = 0; i < ka.length; i++) {
+    const k = ka[i]
+    if (!sameContent((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false
+  }
+  return sameSymbolMarkers(a, b)
+}
+
+function sameSymbolMarkers(a: object, b: object): boolean {
+  const sa = Object.getOwnPropertySymbols(a)
+  const sb = Object.getOwnPropertySymbols(b)
+  if (sa.length !== sb.length) return false
+  for (const s of sa) {
+    if (!sameContent((a as any)[s], (b as any)[s])) return false
+  }
+  return true
+}
+
+type CheckpointKind = "none" | "string" | "number"
+
 export class IncompleteJson<T> {
   /**
    * Parse a prefix of a JSON serialized string into as much data as possible
@@ -49,11 +153,12 @@ export class IncompleteJson<T> {
       start() {},
       transform(chunk, controller) {
         parser.addChunk(chunk)
-        if (!/[\]}",]/.test(chunk)) return
-
         const next = parser.readValue()
 
-        if (next !== prior) {
+        // Emit after every consumed chunk whose content differs from the last
+        // handed-out value; identical snapshots (e.g. a chunk that only
+        // continued an unmarked token) are not enqueued again.
+        if (!sameContent(next, prior)) {
           controller.enqueue(next)
           prior = next
         }
@@ -61,7 +166,7 @@ export class IncompleteJson<T> {
       flush(controller) {
         parser.done()
         const next = parser.readValue()
-        if (next !== prior) {
+        if (!sameContent(next, prior)) {
           controller.enqueue(next)
           prior = next
         }
@@ -70,7 +175,13 @@ export class IncompleteJson<T> {
     return readable.pipeThrough(transformer)
   }
 
-  private consumed = ""
+  // --- chunk-boundary-safe lexical state -----------------------------------
+  /**
+   * Segments of the transformed (sentinel-wrapped) text. Kept as an array and
+   * joined only on {@link done}, so per-character consumption does not allocate
+   * a fresh growing string on every input character.
+   */
+  private consumedParts: string[] = []
   private unconsumed = ""
   private inString = false
   private inNumber = false
@@ -80,13 +191,32 @@ export class IncompleteJson<T> {
 
   private isDone = false
 
-  private truncationInfo:
-    | {
-        index: number
-        append: string
-        result?: Incomplete<T>
-      }
-    | undefined = undefined
+  // --- incremental value builder (mutable scratch, never published directly)
+  private frames: BuilderFrame[] = []
+  /** decoded content of the string currently being read */
+  private stringValue = ""
+  /** raw characters of the bare scalar token currently being read */
+  private scalarRaw = ""
+  /** value of a completed root-level container/scalar */
+  private rootValue: unknown
+
+  // --- latest checkpoint descriptor (the last truncation spot) -------------
+  // Marks are recorded while a chunk is consumed; the snapshot tree is built
+  // once per readValue call (i.e. once per chunk) from the last descriptor.
+  private hasCheckpoint = false
+  private checkpointDirty = false
+  private cpKind: CheckpointKind = "none"
+  private cpString = ""
+  private cpNumber: number | undefined
+  private cpDepth = 0
+  /** collection length of the top frame at the mark, so non-marking tail
+   *  events (a key being closed, a trailing number attached on whitespace)
+   *  cannot change the checkpoint view */
+  private cpTopCount = 0
+  private checkpointResult: Incomplete<T> | undefined
+
+  // --- final (done) result -------------------------------------------------
+  private finalResult: Incomplete<T> | undefined
 
   private internalObjectStreamComplete: string
   private internalObjectRawLiteral = "value"
@@ -110,24 +240,22 @@ export class IncompleteJson<T> {
   addChunk(chunk: string) {
     if (this.isDone) throw Error("Cannot add chunk to parser marked done")
 
-    // called to save the current state as a "safe" spot to truncate and provide a result
-    const markTruncateSpot = (delta = 0) =>
-      (this.truncationInfo = {
-        index: this.consumed.length + delta,
-        append: this.charsNeededToClose,
-      })
+    const partialStrings = !this.options?.prohibitPartialStrings
+    const partialNumbers = !this.options?.prohibitPartialNumbers
 
     // consume everything we didn't consume last time, then the new chunk
     const toConsume = this.unconsumed + chunk
 
     this.unconsumed = ""
 
-    const partialStrings = !this.options?.prohibitPartialStrings
-    const partialNumbers = !this.options?.prohibitPartialNumbers
-    const inKey = this.context[0] === "key"
-
     for (let i = 0; i < toConsume.length; i++) {
       const c = toConsume[i]
+
+      // evaluated per character against the current context stack, so that
+      // chunk boundaries (a chunk may open a container and immediately start
+      // its key string) behave exactly like feeding the same text one char at
+      // a time
+      const inKey = this.context[0] === "key"
 
       // atomically consume escape sequences
       if (this.inString && c === "\\") {
@@ -137,8 +265,10 @@ export class IncompleteJson<T> {
         // unicode escapes are of the form \uXXXX
         if (escaped === "u") {
           if (toConsume[i + 4] !== undefined) {
-            // if we can grab 4 chars forward, do so
-            this.consumed += c + escaped + toConsume.slice(i + 1, i + 5)
+            // if we can grab 4 chars forward, consume the whole sequence
+            const hex = toConsume.slice(i + 1, i + 5)
+            this.consumedParts.push(c + escaped + hex)
+            this.stringValue += String.fromCharCode(parseInt(hex, 16))
           } else {
             // otherwise, save the rest of the string for later
             this.unconsumed = c + escaped + toConsume.slice(i + 1, i + 5)
@@ -148,7 +278,8 @@ export class IncompleteJson<T> {
           i += 4
         } else if (escaped !== undefined) {
           // standard two char escape (\n, \t, etc.)
-          this.consumed += c + escaped
+          this.consumedParts.push(c + escaped)
+          this.stringValue += decodeSimpleEscape(escaped)
         } else {
           // end of chunk. save the \ to tack onto front of next chunk
           this.unconsumed = c
@@ -171,39 +302,57 @@ export class IncompleteJson<T> {
         c !== "."
       ) {
         this.inNumber = false
+        this.finishScalar()
       }
 
-      // inject completed object sentinels as required
-      // basically, convert:
-      // `A { B `    => `A {isComplete: false, value: { B `
-      // `A { B } C` => `A {isComplete: false, value: { B }, isComplete: true} C`
-      // `A [ B `    => `A {isComplete: false, value: [ B `
-      // `A [ B ] C` => `A {isComplete: false, value: [ B ], isComplete: true} C`
-      // Flattened and replaced with the IncompleteJson.ObjectStreamComplete in this.cachedJSONParse
+      // accumulate the raw text of a bare scalar token
+      if (!this.inString) {
+        if (SCALAR_CHARS.has(c)) {
+          this.scalarRaw += c
+        } else if (this.scalarRaw !== "") {
+          this.finishScalar()
+        }
+      }
+
+      // Container bookkeeping. The transformed sentinel text is retained only
+      // for the exact force-complete parse in done(); the live value tree is
+      // built incrementally alongside the same context/closer stack.
       if (!this.inString && c === "}") {
-        this.consumed += `}, "${this.internalObjectStreamComplete}": true}`
+        this.consumedParts.push(`}, "${this.internalObjectStreamComplete}": true}`)
         this.charsNeededToClose = this.charsNeededToClose.slice(2)
-        markTruncateSpot()
+        this.closeBuilderFrame()
+        this.commitCheckpoint("none")
       } else if (!this.inString && c === "{") {
-        this.consumed += `{"${this.internalObjectStreamComplete}": false, "${this.internalObjectRawLiteral}": {`
+        this.consumedParts.push(
+          `{"${this.internalObjectStreamComplete}": false, "${this.internalObjectRawLiteral}": {`,
+        )
         this.charsNeededToClose = "}" + this.charsNeededToClose
+        this.pushBuilderFrame("object")
       } else if (!this.inString && c === "[") {
-        this.consumed += `{"${this.internalObjectStreamComplete}": false, "${this.internalObjectRawLiteral}": [`
+        this.consumedParts.push(
+          `{"${this.internalObjectStreamComplete}": false, "${this.internalObjectRawLiteral}": [`,
+        )
         this.charsNeededToClose = "}" + this.charsNeededToClose
+        this.pushBuilderFrame("array")
       } else if (!this.inString && c === "]") {
-        this.consumed += `], "${this.internalObjectStreamComplete}": true}`
+        this.consumedParts.push(`], "${this.internalObjectStreamComplete}": true}`)
         this.charsNeededToClose = this.charsNeededToClose.slice(2)
-        markTruncateSpot()
+        this.closeBuilderFrame()
+        this.commitCheckpoint("none")
       } else {
-        //otherwise, consume the char itself
-        this.consumed += c
+        // otherwise, consume the char itself
+        this.consumedParts.push(c)
       }
 
       if (this.inString && c !== '"') {
+        // ordinary (non-escape) string content; escape sequences are decoded
+        // atomically in the branch above
+        this.stringValue += c
+
         // if partial strings allowed, every location in a string is a potential truncate spot
         // EXCEPT in key strings - the following cannot be completed: { "ab
         if (!inKey && partialStrings) {
-          markTruncateSpot()
+          this.commitCheckpoint("string")
         }
 
         // skip over the special char handling
@@ -216,7 +365,7 @@ export class IncompleteJson<T> {
 
         // good place to truncate, unless we're in a key
         if (!inKey) {
-          markTruncateSpot()
+          this.commitCheckpoint("string")
         }
       }
 
@@ -224,7 +373,7 @@ export class IncompleteJson<T> {
         // symbols found in numbers
         if (c === "e" || c === "." || c === "E") {
           // unparsable as suffixes, trim them if partials allowed
-          markTruncateSpot(-1)
+          this.commitCheckpoint("number")
         }
       }
 
@@ -236,15 +385,19 @@ export class IncompleteJson<T> {
         // note how to close this string
         if (partialStrings && this.inString) {
           this.charsNeededToClose = '"' + this.charsNeededToClose
+          this.stringValue = ""
           if (!inKey) {
-            markTruncateSpot()
+            this.commitCheckpoint("string")
           }
+        } else if (!this.inString) {
+          // closing quote of a string
+          this.completeString(inKey)
         }
       }
 
       if (c === ",") {
         // truncate right before the `,`
-        markTruncateSpot(-1)
+        this.commitCheckpoint("none")
 
         // when parsing object, comma switches from val context to key
         if (this.context[0] === "val") {
@@ -263,14 +416,14 @@ export class IncompleteJson<T> {
       if (c === "[") {
         this.context.unshift("arr")
         this.charsNeededToClose = "]" + this.charsNeededToClose
-        markTruncateSpot()
+        this.commitCheckpoint("none")
       }
 
       // in object: strings can be truncated in values, but not keys!
       if (c === "{") {
         this.context.unshift("key")
         this.charsNeededToClose = "}" + this.charsNeededToClose
-        markTruncateSpot()
+        this.commitCheckpoint("none")
       }
 
       // exiting our context, pop!
@@ -280,41 +433,211 @@ export class IncompleteJson<T> {
     }
   }
 
+  // --- incremental builder helpers ----------------------------------------
+
+  private pushBuilderFrame(kind: "object" | "array") {
+    if (kind === "object") {
+      this.frames.push({ kind: "object", keys: [], values: {}, currentKey: undefined })
+    } else {
+      this.frames.push({ kind: "array", items: [] })
+    }
+  }
+
+  /**
+   * Finish the bare scalar token accumulated so far and attach its value to
+   * the current container position.
+   */
+  private finishScalar() {
+    const raw = this.scalarRaw
+    this.scalarRaw = ""
+    if (raw === "") return
+    this.attachCurrentValue(parseScalarRaw(raw))
+  }
+
+  /**
+   * Handle a closing quote: key strings name a property, value strings are
+   * attached as the current value.
+   */
+  private completeString(isKey: boolean) {
+    const value = this.stringValue
+    this.stringValue = ""
+    if (isKey) {
+      const top = this.frames[this.frames.length - 1]
+      if (top && top.kind === "object") {
+        top.currentKey = value
+        if (!top.keys.includes(value)) top.keys.push(value)
+      }
+      return
+    }
+    this.attachCurrentValue(value)
+  }
+
+  private attachCurrentValue(value: unknown) {
+    const top = this.frames[this.frames.length - 1]
+    if (!top) {
+      this.rootValue = value
+      return
+    }
+    if (top.kind === "object") {
+      const key = top.currentKey ?? ""
+      top.values[key] = value
+      if (!top.keys.includes(key)) top.keys.push(key)
+    } else {
+      top.items.push(value)
+    }
+  }
+
+  /**
+   * Close the top builder frame: materialize it as a completed container
+   * carrying the {@link ItemDoneStreaming} marker and attach it to its parent.
+   */
+  private closeBuilderFrame() {
+    const frame = this.frames.pop()
+    if (!frame) return
+    this.attachCurrentValue(this.materializeCompletedFrame(frame))
+  }
+
+  private cloneObjectFrame(frame: Extract<BuilderFrame, { kind: "object" }>): Record<string, unknown> {
+    const clone: Record<string, unknown> = {}
+    // indexed loop on purpose: a `for...of` over the keys array would allocate
+    // iterator-result objects on every snapshot clone
+    for (let k = 0; k < frame.keys.length; k++) {
+      const key = frame.keys[k]
+      clone[key] = frame.values[key]
+    }
+    return clone
+  }
+
+  /** Materialize a frame that was closed in the input, with marker true. */
+  private materializeCompletedFrame(frame: BuilderFrame): Incomplete<T> {
+    if (frame.kind === "object") {
+      const node = this.cloneObjectFrame(frame)
+      node[ItemDoneStreaming] = true
+      return node as Incomplete<T>
+    }
+    const node = frame.items.slice()
+    ;(node as any)[ItemDoneStreaming] = true
+    return node as unknown as Incomplete<T>
+  }
+
+  /**
+   * Record a truncation spot. Only the latest mark of a chunk matters (the
+   * snapshot is materialized once in {@link readValue}); recording keeps the
+   * mark-time leaf reference and the top-frame collection boundary so the
+   * lazy build is immune to non-marking events in the chunk tail.
+   */
+  private commitCheckpoint(kind: CheckpointKind) {
+    this.hasCheckpoint = true
+    this.checkpointDirty = true
+    this.cpKind = kind
+    this.cpDepth = this.frames.length
+    const top = this.frames[this.frames.length - 1]
+    this.cpTopCount = top ? (top.kind === "object" ? top.keys.length : top.items.length) : 0
+    if (kind === "string") {
+      this.cpString = this.stringValue
+    } else if (kind === "number") {
+      this.cpNumber = this.trimmedNumber()
+    }
+  }
+
+  /**
+   * Value of a number checkpoint whose trailing suffix char (`.`, `e`/`E`)
+   * is excluded by the truncation index, e.g. `-1.` commits as `-1` and
+   * `-1.3e` commits as `-1.3`.
+   */
+  private trimmedNumber(): number | undefined {
+    const trimmed = this.scalarRaw.slice(0, -1)
+    if (trimmed === "") return undefined
+    const n = Number(trimmed)
+    return Number.isNaN(n) ? undefined : n
+  }
+
+  /**
+   * Materialize the snapshot for the recorded last mark. Open containers along
+   * the path are cloned (finalized children are shared), so the returned root
+   * is detached and never mutated by later chunks.
+   */
+  private buildCheckpoint(): Incomplete<T> {
+    const kind = this.cpKind
+    const activeValue = kind === "string" ? this.cpString : kind === "number" ? this.cpNumber : undefined
+    const hasActive = kind !== "none"
+
+    // root-level scalar, or a root container that was just closed
+    if (this.cpDepth === 0) {
+      if (hasActive) return activeValue as Incomplete<T>
+      return this.rootValue as Incomplete<T>
+    }
+
+    // materialize the deepest (active) frame, truncated to its mark-time size
+    let node = this.materializeTopFrame(this.frames[this.cpDepth - 1], hasActive, activeValue, this.cpTopCount)
+
+    for (let i = this.cpDepth - 2; i >= 0; i--) {
+      const parent = this.frames[i]
+      if (parent.kind === "object") {
+        const clone = this.cloneObjectFrame(parent)
+        clone[parent.currentKey ?? ""] = node
+        clone[ItemDoneStreaming] = false
+        node = clone as Incomplete<T>
+      } else {
+        const clone = parent.items.slice()
+        // the open child frame is the pending last element
+        clone.push(node)
+        ;(clone as any)[ItemDoneStreaming] = false
+        node = clone as unknown as Incomplete<T>
+      }
+    }
+
+    return node
+  }
+
+  /**
+   * Materialize the top frame of a checkpoint, ignoring collection entries
+   * added by non-marking tail events after the recorded mark.
+   */
+  private materializeTopFrame(
+    frame: BuilderFrame,
+    hasActive: boolean,
+    activeValue: unknown,
+    topCount: number,
+  ): Incomplete<T> {
+    if (frame.kind === "object") {
+      const node: Record<string, unknown> = {}
+      for (let k = 0; k < topCount && k < frame.keys.length; k++) {
+        const key = frame.keys[k]
+        node[key] = frame.values[key]
+      }
+      if (hasActive) {
+        node[frame.currentKey ?? ""] = activeValue
+      }
+      node[ItemDoneStreaming] = false
+      return node as Incomplete<T>
+    }
+
+    const node = frame.items.slice(0, topCount)
+    if (hasActive) node.push(activeValue)
+    ;(node as any)[ItemDoneStreaming] = false
+    return node as unknown as Incomplete<T>
+  }
+
   /**
    * Mark the stream complete.
-   * This will force emit values that were not emitted previously due to potentially being incomplete.
    *
-   * Example: a chunk that ends in a number will not be emitted because the next chunk may continue with a number,
-   * which would be appended to the existing value (significantly changing the meaning of the represented data)
-   * ```ts
-   * > const ij = new IncompleteJSON<number>()
-   * > ij.addChunk('1234')
-   * > ij.readValue()
-   * undefined
-   * > ij.addChunk('5')
-   * > ij.readValue()
-   * undefined
-   * > ij.done()
-   * > ij.readValue()
-   * 12345
-   * ```
+   * The final value is obtained from the same sentinel-wrapped candidate the
+   * original implementation parsed, guaranteeing identical results (including
+   * truncated-prefix `parse` semantics and the `ItemDoneStreaming` markers) for
+   * every chunking. This runs once per parser.
    */
   done() {
     if (this.isDone) return
     this.isDone = true
 
-    const rawData = this.consumed + this.charsNeededToClose
+    const rawData = this.consumedParts.join("") + this.charsNeededToClose
     try {
-      const result = this.cachedJSONParse(rawData)
-      this.truncationInfo = {
-        index: this.consumed.length,
-        append: this.charsNeededToClose,
-        result,
-      }
+      this.finalResult = this.cachedJSONParse(rawData)
     } catch {
       // pass: this JSON parse is expected to fail in some cases,
-      // for instance when IncompleteJSON.parse is called without a complete stream.
-      // the existing truncationInfo will still be good
+      // for instance when IncompleteJson.parse is called without a complete stream.
+      // the existing checkpoint result will still be good
     }
   }
 
@@ -327,26 +650,29 @@ export class IncompleteJson<T> {
    * should be taken on very large inputs to not call readValue more then needed
    */
   readValue(): Incomplete<T> {
-    if (!this.consumed || !this.truncationInfo) {
+    if (this.isDone) {
+      // NB: a successful final value can legitimately be `null` or `""`, so
+      // test for undefined rather than using nullish coalescing. When the
+      // force-complete parse fails (e.g. a trailing `.` in `-1.`), the last
+      // checkpoint snapshot is the correct fallback, exactly as in the
+      // reference implementation.
+      if (this.finalResult !== undefined) return this.finalResult
+      return this.readCheckpoint()
+    }
+
+    return this.readCheckpoint()
+  }
+
+  /** Materialize the latest recorded checkpoint once per chunk. */
+  private readCheckpoint(): Incomplete<T> {
+    if (!this.hasCheckpoint) {
       return undefined
     }
-
-    if (!("result" in this.truncationInfo)) {
-      try {
-        this.truncationInfo.result = this.cachedJSONParse(
-          this.consumed.slice(0, this.truncationInfo.index) +
-            this.truncationInfo.append,
-        )
-      } catch (e) {
-        console.error(
-          "ERROR: readValue called with bogus internal state.",
-          this,
-        )
-        throw e
-      }
+    if (this.checkpointDirty || this.checkpointResult === undefined) {
+      this.checkpointResult = this.buildCheckpoint()
+      this.checkpointDirty = false
     }
-
-    return this.truncationInfo.result
+    return this.checkpointResult
   }
 
   private rawParseCache = { key: "", value: undefined as Incomplete<T> }
