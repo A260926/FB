@@ -17,7 +17,10 @@ name = "lsm_tree"
 path = "src/lib.rs"
 
 [features]
-default = []
+# LZ4 block compression is enabled by default: the replay workload's
+# overwrite-heavy values benefit strongly from compression, which directly
+# lowers the table-file write amplification measured by snapshot_soak.
+default = ["lz4"]
 lz4 = ["dep:lz4_flex"]
 bytes_1 = ["dep:bytes"]
 metrics = []

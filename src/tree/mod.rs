@@ -647,9 +647,26 @@ impl AbstractTree for Tree {
     }
 
     fn get<K: AsRef<[u8]>>(&self, key: K, seqno: SeqNo) -> crate::Result<Option<UserValue>> {
-        Ok(self
-            .get_internal_entry(key.as_ref(), seqno)?
-            .map(|x| x.value))
+        // Pin the SuperVersion that is visible at `seqno`, exactly like the
+        // range/iterator path (`create_range`) and `BlobTree::get` do.
+        //
+        // Point reads must not jump to the latest manifest: compaction and
+        // drop_range can have unlinked the tables that held the snapshot's
+        // versions (the files stay alive through the version history's Arc
+        // handles). Reading the latest version with an old seqno could then
+        // miss the snapshot's value entirely, while a range scan pinned to
+        // the historical SuperVersion still sees it.
+        #[expect(clippy::expect_used, reason = "lock is expected to not be poisoned")]
+        let super_version = self
+            .version_history
+            .read()
+            .expect("lock is poisoned")
+            .get_version_for_snapshot(seqno);
+
+        Ok(
+            Self::get_internal_entry_from_version(&super_version, key.as_ref(), seqno)?
+                .map(|x| x.value),
+        )
     }
 
     fn insert<K: Into<UserKey>, V: Into<UserValue>>(
