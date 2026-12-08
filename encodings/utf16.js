@@ -33,31 +33,53 @@ Utf16BEEncoder.prototype.end = function () {
 
 function Utf16BEDecoder () {
   this.overflowByte = -1
+  // Reused output buffer holding UTF-16LE bytes (the BE pairs are byte-swapped
+  // into it). Allocated once per decoder and reused across writes to avoid a
+  // Buffer allocation per tiny chunk.
+  this.out = Buffer.alloc(64)
 }
 
 Utf16BEDecoder.prototype.write = function (buf) {
   if (buf.length == 0) { return "" }
 
-  var buf2 = Buffer.alloc(buf.length + 1)
-  var i = 0; var j = 0
+  var out = this.out
+  var j = 0
+  var overflowByte = this.overflowByte
+  var i = 0
 
-  if (this.overflowByte !== -1) {
-    buf2[0] = buf[0]
-    buf2[1] = this.overflowByte
-    i = 1; j = 2
+  // Make sure the reusable buffer can hold this write's output (at most two
+  // output bytes per input byte plus the one cross-chunk pair). Since each
+  // write starts a fresh output at offset 0, a larger buffer can be used
+  // directly without copying the previous write's bytes.
+  var need = buf.length * 2 + 4
+  if (need > out.length) {
+    var neo = Buffer.alloc(need)
+    out = this.out = neo
   }
 
-  for (; i < buf.length - 1; i += 2, j += 2) {
-    buf2[j] = buf[i + 1]
-    buf2[j + 1] = buf[i]
+  if (overflowByte !== -1) {
+    // Previous chunk ended with the high byte of a pair; buf[0] is the low
+    // byte. Emit the pair as UTF-16LE: [low, high].
+    out[j++] = buf[0]
+    out[j++] = overflowByte
+    i = 1
+  }
+
+  for (; i < buf.length - 1; i += 2) {
+    // Swap the BE pair (buf[i]=high, buf[i+1]=low) into LE order.
+    out[j++] = buf[i + 1]
+    out[j++] = buf[i]
   }
 
   this.overflowByte = (i == buf.length - 1) ? buf[buf.length - 1] : -1
 
-  return buf2.slice(0, j).toString("ucs2")
+  if (j === 0) { return "" }
+  return out.toString("ucs2", 0, j)
 }
 
 Utf16BEDecoder.prototype.end = function () {
+  // A trailing single byte is an incomplete pair and is dropped (no
+  // replacement character), matching the whole-buffer decode behaviour.
   this.overflowByte = -1
 }
 

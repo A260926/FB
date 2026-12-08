@@ -423,7 +423,19 @@ DBCSEncoder.prototype.findIdx = findIdx
 function DBCSDecoder (options, codec) {
   // Decoder state
   this.nodeIdx = 0
+  // Bytes of the sequence that is still incomplete at the end of the last
+  // write() (the trie path started at seqStart). Kept as a plain reused array
+  // so chunk boundaries can be joined into one contiguous parse segment
+  // without allocating per write.
   this.prevBytes = []
+
+  // Reused scratch buffers. `seg` holds [pending tail | new chunk] for the
+  // current parse; `out` holds emitted UTF-16LE code units (see outJ). Both
+  // are allocated once per decoder and reused across writes, so a stream of
+  // tiny chunks does not allocate a Buffer per write.
+  this.seg = null
+  this.out = Buffer.alloc(64)
+  this.outJ = 0
 
   // Static data
   this.decodeTables = codec.decodeTables
@@ -432,18 +444,54 @@ function DBCSDecoder (options, codec) {
   this.gb18030 = codec.gb18030
 }
 
+// Append one UTF-16 code unit to the reusable output buffer, growing (with a
+// copy of the bytes already produced) when needed.
+DBCSDecoder.prototype._emitUnit = function (cu) {
+  var out = this.out
+  var j = this.outJ
+  if (j + 2 > out.length) {
+    var size = Math.max(out.length * 2, j + 2, 64)
+    var neo = Buffer.alloc(size)
+    out.copy(neo, 0, 0, j)
+    this.out = out = neo
+  }
+  out[j++] = cu & 0xFF
+  out[j++] = cu >> 8
+  this.outJ = j
+}
+
 DBCSDecoder.prototype.write = function (buf) {
-  var newBuf = Buffer.alloc(buf.length * 2)
+  this.outJ = 0
   var nodeIdx = this.nodeIdx
-  var prevBytes = this.prevBytes; var prevOffset = this.prevBytes.length
-  var seqStart = -this.prevBytes.length // idx of the start of current parsed sequence.
+  var prevBytes = this.prevBytes
+  var prevLen = prevBytes.length
+
+  // Join the carried pending tail with the new chunk into one contiguous
+  // segment. The parse loop below indexes it directly, so a recovery rewind
+  // (i = seqStart) replays the bytes carried from previous chunks exactly
+  // like the single-buffer parse used by iconv.decode().
+  var seg = this.seg
+  var segLen = prevLen + buf.length
+  if (!seg || seg.length < segLen) {
+    seg = Buffer.alloc(Math.max(64, segLen * 2))
+    this.seg = seg
+  }
+  for (var p = 0; p < prevLen; p++) { seg[p] = prevBytes[p] }
+  for (var q = 0; q < buf.length; q++) { seg[prevLen + q] = buf[q] }
+
+  // Segment-local coordinates: the carried tail occupies [0, prevLen) and
+  // the new chunk [prevLen, segLen). The carried trie node already reflects
+  // the tail bytes, so the loop starts at the first new byte. seqStart is
+  // the start of the sequence currently being parsed (segment coordinate 0
+  // when the carried tail is that sequence's beginning).
+  var seqStart = 0
   var uCode
 
-  for (var i = 0, j = 0; i < buf.length; i++) {
-    var curByte = (i >= 0) ? buf[i] : prevBytes[i + prevOffset]
+  for (var i = prevLen; i < segLen; i++) {
+    var curByte = seg[i]
 
     // Lookup in current trie node.
-    var uCode = this.decodeTables[nodeIdx][curByte]
+    uCode = this.decodeTables[nodeIdx][curByte]
 
     if (uCode >= 0) {
       // Normal character, just use it.
@@ -452,14 +500,9 @@ DBCSDecoder.prototype.write = function (buf) {
       uCode = this.defaultCharUnicode.charCodeAt(0)
       i = seqStart // Skip one byte ('i' will be incremented by the for loop) and try to parse again.
     } else if (uCode === GB18030_CODE) {
-      if (i >= 3) {
-        var ptr = (buf[i - 3] - 0x81) * 12600 + (buf[i - 2] - 0x30) * 1260 + (buf[i - 1] - 0x81) * 10 + (curByte - 0x30)
-      } else {
-        var ptr = (prevBytes[i - 3 + prevOffset] - 0x81) * 12600 +
-                          (((i - 2 >= 0) ? buf[i - 2] : prevBytes[i - 2 + prevOffset]) - 0x30) * 1260 +
-                          (((i - 1 >= 0) ? buf[i - 1] : prevBytes[i - 1 + prevOffset]) - 0x81) * 10 +
-                          (curByte - 0x30)
-      }
+      // The four bytes of the GB18030 sequence are contiguous in seg.
+      var ptr = (seg[i - 3] - 0x81) * 12600 + (seg[i - 2] - 0x30) * 1260 +
+                        (seg[i - 1] - 0x81) * 10 + (curByte - 0x30)
       var idx = findIdx(this.gb18030.gbChars, ptr)
       uCode = this.gb18030.uChars[idx] + ptr - this.gb18030.gbChars[idx]
     } else if (uCode <= NODE_START) { // Go to next trie node.
@@ -468,41 +511,41 @@ DBCSDecoder.prototype.write = function (buf) {
     } else if (uCode <= SEQ_START) { // Output a sequence of chars.
       var seq = this.decodeTableSeq[SEQ_START - uCode]
       for (var k = 0; k < seq.length - 1; k++) {
-        uCode = seq[k]
-        newBuf[j++] = uCode & 0xFF
-        newBuf[j++] = uCode >> 8
+        this._emitUnit(seq[k])
       }
       uCode = seq[seq.length - 1]
     } else { throw new Error("iconv-lite internal error: invalid decoding table value " + uCode + " at " + nodeIdx + "/" + curByte) }
 
-    // Write the character to buffer, handling higher planes using surrogate pair.
+    // Write the character to the output buffer, handling higher planes
+    // using a surrogate pair.
     if (uCode >= 0x10000) {
       uCode -= 0x10000
-      var uCodeLead = 0xD800 | (uCode >> 10)
-      newBuf[j++] = uCodeLead & 0xFF
-      newBuf[j++] = uCodeLead >> 8
-
+      this._emitUnit(0xD800 | (uCode >> 10))
       uCode = 0xDC00 | (uCode & 0x3FF)
     }
-    newBuf[j++] = uCode & 0xFF
-    newBuf[j++] = uCode >> 8
+    this._emitUnit(uCode)
 
     // Reset trie node.
     nodeIdx = 0; seqStart = i + 1
   }
 
   this.nodeIdx = nodeIdx
-  this.prevBytes = (seqStart >= 0)
-    ? Array.prototype.slice.call(buf, seqStart)
-    : prevBytes.slice(seqStart + prevOffset).concat(Array.prototype.slice.call(buf))
 
-  return newBuf.slice(0, j).toString("ucs2")
+  // Keep the unparsed tail (from the start of the current sequence) for the
+  // next write()/end(). Copy into the reused array in place.
+  prevBytes.length = 0
+  for (var t = seqStart; t < segLen; t++) { prevBytes.push(seg[t]) }
+
+  if (this.outJ === 0) { return "" }
+  return this.out.toString("ucs2", 0, this.outJ)
 }
 
 DBCSDecoder.prototype.end = function () {
   var ret = ""
 
-  // Try to parse all remaining chars.
+  // Try to parse all remaining chars, using the same recovery loop as the
+  // single-buffer decoder: emit one replacement for the first pending byte,
+  // then re-parse the rest from the trie root.
   while (this.prevBytes.length > 0) {
     // Skip 1 character in the buffer.
     ret += this.defaultCharUnicode
