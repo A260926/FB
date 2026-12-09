@@ -1,0 +1,7 @@
+Axisymmetric (r, theta) spherical wedge with a localised spinning ring of gas,
+closed by reflective walls. With [Grid] coarsening enabled the polar direction
+is coarsened at small radii (levels set by [Setup] levels / rcoarse).
+The analysis output appends "t mass Lz Etot" to conservation.dat every 0.1.
+
+  ./demo.sh [inifile]     configure, build (Kokkos Serial) and run, then print
+                          relative drifts of the integrals and the cycle count.

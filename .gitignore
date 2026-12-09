@@ -1,0 +1,53 @@
+doc/build/*
+doc/source/_build/*
+doc/source/_static/*
+doc/source/_public/*
+doc/source/api/*
+doc/source/xml/*
+doc/env/*
+
+# compiled files
+**/__pycache__
+*.pyc
+**/idefix
+
+# generated files
+*.log
+src/version.hpp
+**/libkokkos.a
+**/KokkosCore_config.h
+build
+Makefile
+CMakeFiles
+CMakeCache.txt
+cmake_install.cmake
+Makefile.local
+git-state.txt
+Kokkos_Version_info.*
+
+
+# test artifacts
+test/**/*.o
+test/**/*.vtk
+test/**/*.h5
+test/**/*.xmf
+test/**/*.dmp
+test/**/*.idfx
+test/**/*.tmp
+test/**/Makefile
+test/**/KokkosCore*
+test/**/*.csv
+test/**/*.pyc
+test/**/*.dat
+test/**/cmake_packages*
+test/**/
+idefix-tests.junit.xml
+
+# machine specific cache and hidden files
+.*
+*.DS_Store
+
+# tmp files
+*~
+*\#
+*.tar.gz
