@@ -2,6 +2,21 @@
 History
 =======
 
+Unreleased
+----------
+* Fix adjusted confidence intervals for stepwise and FDR multiple-comparison
+  corrections (Holm, Hommel, Simes-Hochberg, Sidak, Holm-Sidak and the FDR and
+  spot-1 variants). Each row's adjusted interval is now derived from its own
+  adjusted p-value, so the interval, adjusted p-value and significance flag are
+  guaranteed to agree, including for one-sided tests and readouts mixing
+  one- and two-sided hypotheses. Non-significant rows can no longer produce an
+  interval that excludes the null hypothesis, and results are invariant to row
+  ordering. With a single hypothesis the adjusted interval now equals the
+  ordinary unadjusted interval.
+* Speed up segmented readouts by replacing the per-segment thread-pool fan-out
+  and row-wise applies with coarse vectorized groups, and by solving the binary
+  minimum detectable effect search with a vectorized bisection.
+
 4.1.0 (2026-02-26)
 ------------------
 * Modernize build infrastructure: migrate to pyproject.toml, remove setup.py/setup.cfg/Makefile

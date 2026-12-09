@@ -25,7 +25,7 @@ from spotify_confidence.analysis.confidence_utils import (
     get_all_categorical_group_columns,
     get_all_group_columns,
     get_remaining_groups,
-    groupbyApplyParallel,
+    groupbyApply,
     level2str,
     listify,
     remove_group_columns,
@@ -520,17 +520,45 @@ class ConfidenceComputer(ConfidenceComputerABC):
             ABSOLUTE: absolute,
             NUMBER_OF_COMPARISONS: n_comparisons,
         }
-        comparison_df = groupbyApplyParallel(
-            comparison_df.groupby(
-                groups_except_ordinal + [self._method_column, "level_1", "level_2"], as_index=False, sort=False
-            ),
+        # The per-segment groups used previously typically hold a single row, so
+        # iterating them is pure overhead. All operations inside the per-group
+        # functions only assume a constant method, preference and NIM within a
+        # group (p-values use row-wise null hypotheses and standard errors), so
+        # grouping on those columns is equivalent and leaves only a handful of
+        # groups. Sequential calculations are per level-pair/date and keep the
+        # original fine-grained grouping.
+        if final_expected_sample_size_column is not None:
+            computation_group_columns = groups_except_ordinal + [self._method_column, "level_1", "level_2"]
+            group_kwargs = {}
+        else:
+            # The per-group helpers assume a constant method, preference, NIM
+            # and (binary) metric within each group. The metric column is part
+            # of the key because binaryness and the alternative hypothesis are
+            # metric-level properties; segments are deliberately excluded since
+            # they only carry row-wise values and are the cardinality driver.
+            # ALTERNATIVE_HYPOTHESIS joins the key because the powered-effect
+            # and sample-size helpers gate on it being defined for every row.
+            # NIM is NaN for success metrics, so dropna=False keeps those rows.
+            computation_group_columns = [
+                col
+                for col in [
+                    self._method_column,
+                    self._metric_column,
+                    PREFERENCE,
+                    PREFERENCE_TEST,
+                    NIM,
+                    ALTERNATIVE_HYPOTHESIS,
+                ]
+                if col is not None
+            ]
+            group_kwargs = {"dropna": False}
+        comparison_df = groupbyApply(
+            comparison_df.groupby(computation_group_columns, as_index=False, sort=False, **group_kwargs),
             lambda df: _compute_comparisons(df, **kwargs),
         )
         comparison_df = comparison_df.pipe(add_adjusted_p_and_is_significant, **kwargs)
-        comparison_df = groupbyApplyParallel(
-            comparison_df.groupby(
-                groups_except_ordinal + [self._method_column, "level_1", "level_2"], as_index=False, sort=False
-            ),
+        comparison_df = groupbyApply(
+            comparison_df.groupby(computation_group_columns, as_index=False, sort=False, **group_kwargs),
             lambda df: _add_ci_and_adjust_if_absolute(df, **kwargs),
         )
 

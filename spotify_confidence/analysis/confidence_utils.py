@@ -35,6 +35,19 @@ def groupbyApplyParallel(dfGrouped, func_to_apply):
     return concat(ret_list)
 
 
+def groupbyApply(dfGrouped, func_to_apply):
+    """Serial equivalent of ``groupbyApplyParallel``.
+
+    The readout pipeline typically creates a large number of very small groups
+    (one row per segment). For those, dispatching each group through a thread
+    pool is dominated by scheduling and future handling, while the groups
+    themselves can only be processed while holding the GIL. Iterating serially
+    produces exactly the same concatenated result (group order is preserved by
+    ``sort=False`` grouping) while avoiding that overhead.
+    """
+    return concat([func_to_apply(group) for _, group in dfGrouped])
+
+
 def get_all_group_columns(categorical_columns: Iterable, additional_column: Optional[str]) -> List:
     all_columns = listify(categorical_columns) + listify(additional_column)
     return list(OrderedDict.fromkeys(all_columns))

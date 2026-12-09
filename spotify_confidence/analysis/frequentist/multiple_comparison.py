@@ -1,10 +1,11 @@
-from _warnings import warn
 from typing import Any, List, Optional
 
-from pandas import DataFrame
+import numpy as np
+from pandas import DataFrame, Series
+from scipy import stats as st
 from statsmodels.stats.multitest import multipletests
 
-from spotify_confidence.analysis.confidence_utils import groupbyApplyParallel
+from spotify_confidence.analysis.confidence_utils import groupbyApply
 from spotify_confidence.analysis.constants import (
     ADJUSTED_ALPHA,
     ADJUSTED_ALPHA_POWER_SAMPLE_SIZE,
@@ -16,10 +17,12 @@ from spotify_confidence.analysis.constants import (
     BONFERRONI,
     BONFERRONI_DO_NOT_COUNT_NON_INFERIORITY,
     BONFERRONI_ONLY_COUNT_TWOSIDED,
+    BOOTSTRAP,
     CI_LOWER,
     CI_UPPER,
     CORRECTION_METHOD,
     CORRECTION_METHODS_THAT_REQUIRE_METRIC_INFO,
+    DIFFERENCE,
     FDR_BH,
     FDR_BY,
     FDR_TSBH,
@@ -32,6 +35,7 @@ from spotify_confidence.analysis.constants import (
     IS_SIGNIFICANT,
     METHOD,
     NIM,
+    NULL_HYPOTHESIS,
     NUMBER_OF_COMPARISONS,
     ORDINAL_GROUP_COLUMN,
     P_VALUE,
@@ -50,11 +54,45 @@ from spotify_confidence.analysis.constants import (
     SPOT_1_HOMMEL,
     SPOT_1_SIDAK,
     SPOT_1_SIMES_HOCHBERG,
+    STD_ERR,
     TWO_SIDED,
+    TTEST,
     ZTEST,
     ZTESTLINREG,
 )
 from spotify_confidence.analysis.frequentist.confidence_computers import confidence_computers
+
+# Correction methods whose adjusted p-values are computed jointly with
+# statsmodels' multipletests rather than from a simple per-row Bonferroni factor.
+STEPWISE_AND_FDR_METHODS = [
+    HOLM,
+    HOMMEL,
+    SIMES_HOCHBERG,
+    SIDAK,
+    HOLM_SIDAK,
+    FDR_BH,
+    FDR_BY,
+    FDR_TSBH,
+    FDR_TSBKY,
+    SPOT_1_HOLM,
+    SPOT_1_HOMMEL,
+    SPOT_1_SIMES_HOCHBERG,
+    SPOT_1_SIDAK,
+    SPOT_1_HOLM_SIDAK,
+    SPOT_1_FDR_BH,
+    SPOT_1_FDR_BY,
+    SPOT_1_FDR_TSBH,
+    SPOT_1_FDR_TSBKY,
+]
+
+# Methods for which a single per-comparison adjusted alpha (Bonferroni style)
+# fully describes the correction.
+BONFERRONI_FAMILY_METHODS = [
+    BONFERRONI,
+    BONFERRONI_ONLY_COUNT_TWOSIDED,
+    BONFERRONI_DO_NOT_COUNT_NON_INFERIORITY,
+    SPOT_1,
+]
 
 
 def get_num_comparisons(
@@ -154,30 +192,11 @@ def add_adjusted_p_and_is_significant(df: DataFrame, **kwargs: Any) -> DataFrame
             and column is not None
             and (column != kwargs[ORDINAL_GROUP_COLUMN] or kwargs[FINAL_EXPECTED_SAMPLE_SIZE] is None)
         ]
-        df = groupbyApplyParallel(
+        df = groupbyApply(
             df.groupby(groups_except_ordinal + [kwargs[METHOD], "level_1", "level_2"], as_index=False, sort=False),
             lambda df: compute_sequential_adjusted_alpha(df, **kwargs),
         )
-    elif kwargs[CORRECTION_METHOD] in [
-        HOLM,
-        HOMMEL,
-        SIMES_HOCHBERG,
-        SIDAK,
-        HOLM_SIDAK,
-        FDR_BH,
-        FDR_BY,
-        FDR_TSBH,
-        FDR_TSBKY,
-        SPOT_1_HOLM,
-        SPOT_1_HOMMEL,
-        SPOT_1_SIMES_HOCHBERG,
-        SPOT_1_SIDAK,
-        SPOT_1_HOLM_SIDAK,
-        SPOT_1_FDR_BH,
-        SPOT_1_FDR_BY,
-        SPOT_1_FDR_TSBH,
-        SPOT_1_FDR_TSBKY,
-    ]:
+    elif kwargs[CORRECTION_METHOD] in STEPWISE_AND_FDR_METHODS:
         if kwargs[CORRECTION_METHOD].startswith("spot-"):
             correction_method = kwargs[CORRECTION_METHOD][7:]
         else:
@@ -188,14 +207,9 @@ def add_adjusted_p_and_is_significant(df: DataFrame, **kwargs: Any) -> DataFrame
         )
         df[ADJUSTED_P] = adjusted_p
         df[IS_SIGNIFICANT] = is_significant
-    elif kwargs[CORRECTION_METHOD] in [
-        BONFERRONI,
-        BONFERRONI_ONLY_COUNT_TWOSIDED,
-        BONFERRONI_DO_NOT_COUNT_NON_INFERIORITY,
-        SPOT_1,
-    ]:
+    elif kwargs[CORRECTION_METHOD] in BONFERRONI_FAMILY_METHODS:
         df[ADJUSTED_ALPHA] = df[ALPHA] / n_comparisons
-        df[ADJUSTED_P] = df[P_VALUE].map(lambda p: min(p * n_comparisons, 1))
+        df[ADJUSTED_P] = np.minimum(df[P_VALUE] * n_comparisons, 1)
         df[IS_SIGNIFICANT] = df[P_VALUE] < df[ADJUSTED_ALPHA]
     else:
         raise ValueError("Can't figure out which correction method to use :(")
@@ -216,44 +230,13 @@ def compute_sequential_adjusted_alpha(df: DataFrame, **kwargs: Any) -> DataFrame
 
 
 def add_ci(df: DataFrame, **kwargs: Any) -> DataFrame:
-    lower, upper = confidence_computers[df[kwargs[METHOD]].values[0]].ci(df, ALPHA, **kwargs)
+    method = df[kwargs[METHOD]].values[0]
+    lower, upper = confidence_computers[method].ci(df, ALPHA, **kwargs)
 
-    if kwargs[CORRECTION_METHOD] in [
-        HOLM,
-        HOMMEL,
-        SIMES_HOCHBERG,
-        SPOT_1_HOLM,
-        SPOT_1_HOMMEL,
-        SPOT_1_SIMES_HOCHBERG,
-    ] and all(df[PREFERENCE_TEST] != TWO_SIDED):
-        if all(df[kwargs[METHOD]] == "z-test"):
-            adjusted_lower, adjusted_upper = confidence_computers["z-test"].ci_for_multiple_comparison_methods(
-                df, kwargs[CORRECTION_METHOD], alpha=1 - kwargs[INTERVAL_SIZE]
-            )
-        else:
-            raise NotImplementedError(f"{kwargs[CORRECTION_METHOD]} is only supported for ZTests")
-    elif kwargs[CORRECTION_METHOD] in [
-        BONFERRONI,
-        BONFERRONI_ONLY_COUNT_TWOSIDED,
-        BONFERRONI_DO_NOT_COUNT_NON_INFERIORITY,
-        SPOT_1,
-        SPOT_1_HOLM,
-        SPOT_1_HOMMEL,
-        SPOT_1_SIMES_HOCHBERG,
-        SPOT_1_SIDAK,
-        SPOT_1_HOLM_SIDAK,
-        SPOT_1_FDR_BH,
-        SPOT_1_FDR_BY,
-        SPOT_1_FDR_TSBH,
-        SPOT_1_FDR_TSBKY,
-    ]:
-        adjusted_lower, adjusted_upper = confidence_computers[df[kwargs[METHOD]].values[0]].ci(
-            df, ADJUSTED_ALPHA, **kwargs
-        )
+    if kwargs[CORRECTION_METHOD] in BONFERRONI_FAMILY_METHODS:
+        adjusted_lower, adjusted_upper = confidence_computers[method].ci(df, ADJUSTED_ALPHA, **kwargs)
     else:
-        warn(f"Confidence intervals not supported for {kwargs[CORRECTION_METHOD]}")
-        adjusted_lower = None
-        adjusted_upper = None
+        adjusted_lower, adjusted_upper = _coherent_adjusted_ci(df, **kwargs)
 
     return (
         df.assign(**{CI_LOWER: lower})
@@ -263,18 +246,107 @@ def add_ci(df: DataFrame, **kwargs: Any) -> DataFrame:
     )
 
 
+def _rowwise_adjusted_alpha(df: DataFrame) -> np.ndarray:
+    """Per-hypothesis alpha whose test inversion matches the adjusted p-values.
+
+    For a hypothesis with raw p-value ``p`` and adjusted p-value ``p_adj``,
+    rejecting at family level ``alpha`` (``p_adj < alpha``) is equivalent to
+    rejecting the raw test at level ``alpha_eff = alpha * p / p_adj``. Building
+    the interval for each row at its own ``alpha_eff`` therefore makes the
+    adjusted interval, the adjusted p-value and the significance flag agree on
+    every row. Because every adjustment inflates p-values (``p_adj >= p``),
+    ``alpha_eff <= alpha``, and with a single hypothesis ``p_adj == p`` so the
+    interval reduces to the ordinary unadjusted one. The quantity only depends
+    on the row's own p-values, so it is invariant to row ordering.
+    """
+    alpha = df[ALPHA].to_numpy(dtype=float)
+    p_value = df[P_VALUE].to_numpy(dtype=float)
+    adjusted_p = df[ADJUSTED_P].to_numpy(dtype=float)
+
+    adjusted_alpha = np.divide(
+        alpha * p_value,
+        adjusted_p,
+        out=np.full_like(alpha, np.nan),
+        where=adjusted_p > 0,
+    )
+    # Adjusted p-values of exactly zero (floating point underflow on extremely
+    # small p-values) make the ratio undefined. The Bonferroni per-comparison
+    # level is always at least as small as any valid stepwise alpha_eff and
+    # still rejects on these rows, so it is a safe finite fallback.
+    underflow = ~np.isfinite(adjusted_alpha)
+    if underflow.any():
+        adjusted_alpha[underflow] = alpha[underflow] / max(len(df), 1)
+
+    return np.minimum(adjusted_alpha, alpha)
+
+
+def _coherent_adjusted_ci(df: DataFrame, **kwargs: Any):
+    """Adjusted intervals coherent with the adjusted p-values.
+
+    Stepwise (Holm, Hommel, Simes-Hochberg, ...) and FDR corrections do not
+    correspond to a single shared per-row alpha. Instead each row is inverted
+    at its own alpha from ``_rowwise_adjusted_alpha`` and non-significant rows
+    are clipped so that their interval can never exclude the null hypothesis,
+    guaranteeing consistency between intervals and significance calls.
+    """
+    method = df[kwargs[METHOD]].values[0]
+
+    if method == BOOTSTRAP:
+        # Bootstrap readouts carry no parametric p-values; keep the
+        # percentile intervals at the shared Bonferroni-style adjusted alpha.
+        return confidence_computers[method].ci(df, ADJUSTED_ALPHA, **kwargs)
+
+    adjusted_alpha = _rowwise_adjusted_alpha(df)
+    difference = df[DIFFERENCE].to_numpy(dtype=float)
+    std_err = df[STD_ERR].to_numpy(dtype=float)
+    null_hypothesis = df[NULL_HYPOTHESIS].to_numpy(dtype=float)
+    preference = df[PREFERENCE_TEST].values[0]
+    not_significant = ~df[IS_SIGNIFICANT].to_numpy(dtype=bool)
+
+    if method == TTEST:
+        degrees_of_freedom = confidence_computers[TTEST]._dof(df, **kwargs)
+
+        def quantile(probability: np.ndarray) -> np.ndarray:
+            return st.t.ppf(probability, degrees_of_freedom)
+    else:
+        # z-test, z-test-linreg and the (two-sided, normal) chi-squared test
+        def quantile(probability: np.ndarray) -> np.ndarray:
+            return st.norm.ppf(probability)
+
+    if preference == TWO_SIDED:
+        critical_value = quantile(1 - adjusted_alpha / 2)
+        lower = difference - critical_value * std_err
+        upper = difference + critical_value * std_err
+        lower = np.where(not_significant, np.minimum(lower, null_hypothesis), lower)
+        upper = np.where(not_significant, np.maximum(upper, null_hypothesis), upper)
+    elif preference == "larger":
+        critical_value = quantile(adjusted_alpha)
+        lower = difference + critical_value * std_err
+        upper = np.full_like(difference, np.inf)
+        lower = np.where(not_significant, np.minimum(lower, null_hypothesis), lower)
+    elif preference == "smaller":
+        # statsmodels convention: upper = mean + ppf(1 - alpha) * std_err
+        # (ppf(1 - alpha) is positive for the usual alpha values).
+        critical_value = quantile(1 - adjusted_alpha)
+        lower = np.full_like(difference, -np.inf)
+        upper = difference + critical_value * std_err
+        upper = np.where(not_significant, np.maximum(upper, null_hypothesis), upper)
+    else:
+        raise ValueError(f"Unknown test preference {preference}")
+
+    index = df.index
+    return Series(lower, index=index), Series(upper, index=index)
+
+
 def set_alpha_and_adjust_preference(df: DataFrame, **kwargs: Any) -> DataFrame:
     alpha_0 = 1 - kwargs[INTERVAL_SIZE]
-    return df.assign(
-        **{
-            ALPHA: df.apply(
-                lambda row: (
-                    2 * alpha_0 if kwargs[CORRECTION_METHOD] == SPOT_1 and row[PREFERENCE] != TWO_SIDED else alpha_0
-                ),
-                axis=1,
-            )
-        }
-    ).assign(**{ADJUSTED_ALPHA_POWER_SAMPLE_SIZE: lambda df: df[ALPHA] / kwargs[NUMBER_OF_COMPARISONS]})
+    if kwargs[CORRECTION_METHOD] == SPOT_1:
+        alpha = np.where(df[PREFERENCE] != TWO_SIDED, 2 * alpha_0, alpha_0)
+    else:
+        alpha = alpha_0
+    return df.assign(**{ALPHA: alpha}).assign(
+        **{ADJUSTED_ALPHA_POWER_SAMPLE_SIZE: lambda df: df[ALPHA] / kwargs[NUMBER_OF_COMPARISONS]}
+    )
 
 
 def get_preference(df: DataFrame, correction_method: str):

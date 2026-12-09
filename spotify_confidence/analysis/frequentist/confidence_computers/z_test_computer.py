@@ -2,7 +2,6 @@ from typing import Any, Optional, Tuple, Union
 
 import numpy as np
 from pandas import DataFrame, Series
-from scipy import optimize
 from scipy import stats as st
 
 try:
@@ -15,18 +14,13 @@ from statsmodels.stats.weightstats import _zconfint_generic, _zstat_generic
 from spotify_confidence.analysis.confidence_utils import power_calculation
 from spotify_confidence.analysis.constants import (
     ADJUSTED_ALPHA,
-    ADJUSTED_LOWER,
-    ADJUSTED_UPPER,
     ALPHA,
     CI_LOWER,
     CI_UPPER,
     DENOMINATOR,
     DIFFERENCE,
     FINAL_EXPECTED_SAMPLE_SIZE,
-    HOLM,
-    HOMMEL,
     INTERVAL_SIZE,
-    IS_SIGNIFICANT,
     NIM,
     NULL_HYPOTHESIS,
     NUMBER_OF_COMPARISONS,
@@ -38,10 +32,6 @@ from spotify_confidence.analysis.constants import (
     PREFERENCE_TEST,
     SFX1,
     SFX2,
-    SIMES_HOCHBERG,
-    SPOT_1_HOLM,
-    SPOT_1_HOMMEL,
-    SPOT_1_SIMES_HOCHBERG,
     STD_ERR,
     TWO_SIDED,
     VARIANCE,
@@ -174,72 +164,6 @@ def compute_sequential_adjusted_alpha(df: DataFrame, **kwargs: Any):
     )
 
 
-def ci_for_multiple_comparison_methods(
-    df: DataFrame,
-    correction_method: str,
-    alpha: float,
-    w: float = 1.0,
-) -> Tuple[Union[Series, float], Union[Series, float]]:
-    if TWO_SIDED in df[PREFERENCE_TEST]:
-        raise ValueError(
-            "CIs can only be produced for one-sided tests when other multiple test corrections "
-            "methods than bonferroni are applied"
-        )
-    m_scal = len(df)
-    num_significant = sum(df[IS_SIGNIFICANT])
-    r = m_scal - num_significant
-
-    def _aw(W: float, alpha: float, m_scal: float, r: int):
-        return alpha * (1 - (1 - W) * (m_scal - r) / m_scal)
-
-    def _bw(W: float, alpha: float, m_scal: float, r: int):
-        return 1 - (1 - alpha) / np.power((1 - (1 - W) * (1 - np.power((1 - alpha), (1 / m_scal)))), (m_scal - r))
-
-    if correction_method in [HOLM, SPOT_1_HOLM]:
-        adjusted_alpha_rej_equal_m = 1 - alpha / m_scal
-        adjusted_alpha_rej_less_m = 1 - (1 - w) * (alpha / m_scal)
-        adjusted_alpha_accept = 1 - _aw(w, alpha, m_scal, r) / r if r != 0 else 0
-    elif correction_method in [HOMMEL, SIMES_HOCHBERG, SPOT_1_HOMMEL, SPOT_1_SIMES_HOCHBERG]:
-        adjusted_alpha_rej_equal_m = np.power((1 - alpha), (1 / m_scal))
-        adjusted_alpha_rej_less_m = 1 - (1 - w) * (1 - np.power((1 - alpha), (1 / m_scal)))
-        adjusted_alpha_accept = 1 - _bw(w, alpha, m_scal, r) / r if r != 0 else 0
-    else:
-        raise ValueError(
-            "CIs not supported for correction method. "
-            f"Supported methods: {HOMMEL}, {HOLM}, {SIMES_HOCHBERG},"
-            f"{SPOT_1_HOLM}, {SPOT_1_HOMMEL} and {SPOT_1_SIMES_HOCHBERG}"
-        )
-
-    def _compute_ci_for_row(row: Series) -> Series:
-        if row[IS_SIGNIFICANT] and num_significant == m_scal:
-            alpha_adj = adjusted_alpha_rej_equal_m
-        elif row[IS_SIGNIFICANT] and num_significant < m_scal:
-            alpha_adj = adjusted_alpha_rej_less_m
-        else:
-            alpha_adj = adjusted_alpha_accept
-
-        ci_sign = -1 if row[PREFERENCE_TEST] == "larger" else 1
-        bound1 = row[DIFFERENCE] + ci_sign * st.norm.ppf(alpha_adj) * row[STD_ERR]
-        if ci_sign == -1:
-            bound2 = max(row[NULL_HYPOTHESIS], bound1)
-        else:
-            bound2 = min(row[NULL_HYPOTHESIS], bound1)
-
-        bound = bound2 if row[IS_SIGNIFICANT] else bound1
-
-        lower = bound if row[PREFERENCE_TEST] == "larger" else -np.inf
-        upper = bound if row[PREFERENCE_TEST] == "smaller" else np.inf
-
-        row[ADJUSTED_LOWER] = lower
-        row[ADJUSTED_UPPER] = upper
-
-        return row
-
-    ci_df = df.apply(_compute_ci_for_row, axis=1)[[ADJUSTED_LOWER, ADJUSTED_UPPER]]
-
-    return ci_df[ADJUSTED_LOWER], ci_df[ADJUSTED_UPPER]
-
-
 def ci_width(
     z_alpha, binary, non_inferiority, hypothetical_effect, control_avg, control_var, control_count, treatment_count
 ) -> Union[Series, float]:
@@ -261,19 +185,7 @@ def powered_effect(
     var_column: float,
 ) -> Series:
     if binary and not non_inferiority:
-        effect = df.apply(
-            lambda row: _search_MDE_binary_local_search(
-                control_avg=row[avg_column],
-                control_var=row[var_column],
-                non_inferiority=False,
-                kappa=row["kappa"],
-                proportion_of_total=row["proportion_of_total"],
-                current_number_of_units=row["current_number_of_units"],
-                z_alpha=z_alpha,
-                z_power=z_power,
-            )[0],
-            axis=1,
-        )
+        effect = _search_MDE_binary_vectorized(df, z_alpha, z_power, avg_column, var_column)
     else:
         treatment_var = _get_hypothetical_treatment_var(
             binary_metric=binary,
@@ -288,6 +200,58 @@ def powered_effect(
         )
 
     return effect
+
+
+def _binary_required_n2(effect, control_avg, control_var, kappa, z_alpha, z_power):
+    """Continuous (pre-ceiling) treatment arm size required for ``effect``."""
+    treatment_var = _get_hypothetical_treatment_var(
+        binary_metric=True,
+        non_inferiority=False,
+        control_avg=control_avg,
+        control_var=control_var,
+        hypothetical_effect=effect,
+    )
+    return np.power((z_alpha + z_power), 2) * (control_var / kappa + treatment_var) / np.power(effect, 2)
+
+
+def _search_MDE_binary_vectorized(
+    df: DataFrame, z_alpha: float, z_power: float, avg_column: str, var_column: str
+) -> Series:
+    """Vectorized replacement for the per-row bounded local search.
+
+    The required treatment arm size ``n2(x)`` is strictly decreasing in the
+    candidate effect ``x`` on ``(0, 1 - control_avg]`` (its derivative is
+    negative over the whole interval), so the effect that powers the current
+    sample size is the unique root of ``n2(x) = target``. Bisection over all
+    rows simultaneously therefore returns the same solution as the scalar
+    optimizer while avoiding hundreds of scalar optimizer calls per row.
+    """
+    control_avg = df[avg_column].to_numpy(dtype=float)
+    control_var = df[var_column].to_numpy(dtype=float)
+    kappa = df["kappa"].to_numpy(dtype=float)
+    proportion_of_total = df["proportion_of_total"].to_numpy(dtype=float)
+    current_number_of_units = df["current_number_of_units"].to_numpy(dtype=float)
+
+    target_n2 = current_number_of_units * proportion_of_total / (1 + kappa)
+
+    lower = np.full_like(control_avg, 1e-8)
+    upper = 1 - control_avg
+    # Corner case carried over from the scalar implementation: a degenerate
+    # interval (control average at 1) leaves no feasible positive effect and
+    # resolves straight to zero without entering the iteration.
+    degenerate = upper <= lower
+    lower = np.where(degenerate, upper, lower)
+    active = ~degenerate
+
+    for _ in range(60):
+        mid = (lower + upper) / 2
+        with np.errstate(divide="ignore", invalid="ignore"):
+            n2 = _binary_required_n2(np.where(active, mid, 1.0), control_avg, control_var, kappa, z_alpha, z_power)
+        too_large = n2 > target_n2
+        lower = np.where(active & too_large, mid, lower)
+        upper = np.where(active & ~too_large, mid, upper)
+
+    return Series((lower + upper) / 2, index=df.index)
 
 
 def required_sample_size(
@@ -322,137 +286,6 @@ def required_sample_size(
     return required_sample_size
 
 
-def _search_MDE_binary_local_search(
-    control_avg: float,
-    control_var: float,
-    non_inferiority: bool,
-    kappa: float,
-    proportion_of_total: float,
-    current_number_of_units: float,
-    z_alpha: Optional[float] = None,
-    z_power: Optional[float] = None,
-):
-    def f(x):
-        return _find_current_powered_effect(
-            hypothetical_effect=x,
-            control_avg=control_avg,
-            control_var=control_var,
-            binary=True,
-            non_inferiority=non_inferiority,
-            kappa=kappa,
-            proportion_of_total=proportion_of_total,
-            current_number_of_units=current_number_of_units,
-            z_alpha=z_alpha,
-            z_power=z_power,
-        )
-
-    max_val = 1 - control_avg
-    min_val = min(10e-9, max_val)
-
-    if min_val == max_val:
-        # corner case that crashes the optimizer
-        return min_val, f(min_val)
-
-    max_iter = 100  # max number of iterations before falling back to slow grid search
-
-    # we stop immediately if a solution was found that is "good enough". A threshold of
-    # 1 indicates that
-    # the approximated number of units (based on the current effect candidate) is off by
-    # at most 1.0
-    goodness_threshold = 1.0
-
-    curr_iter = 0
-    best_x = None
-    best_fun = float("inf")
-
-    bounds_queue = [(min_val, max_val)]
-
-    while curr_iter < max_iter and best_fun > goodness_threshold:
-        # take next value from queue
-        interval = bounds_queue.pop(0)
-
-        # conduct a bounded local search, using a very small tol value improved
-        # performance during tests
-        # result = optimize.minimize_scalar(f, bounds=(interval[0], interval[1]),
-        # method='bounded', tol=10e-14)
-        result = optimize.minimize_scalar(
-            f, bounds=(interval[0], interval[1]), method="bounded", options={"xatol": 10e-14, "maxiter": 50}
-        )
-
-        if result.fun < best_fun:
-            best_x = result.x
-            best_fun = result.fun
-
-        curr_iter += 1
-
-        # add new bounds to the queue
-        interval_split = (interval[0] + interval[1]) / 2
-        bounds_queue.append((interval[0], interval_split))
-        bounds_queue.append((interval_split, interval[1]))
-
-    if best_fun <= goodness_threshold:
-        return best_x, best_fun
-    else:  # check if grid search finds a better solution
-        alt_result_x, alt_result_fun = _search_MDE_binary(
-            control_avg,
-            control_var,
-            non_inferiority,
-            kappa,
-            proportion_of_total,
-            current_number_of_units,
-            z_alpha,
-            z_power,
-            return_cost_val=True,
-        )
-
-        return (alt_result_x, alt_result_fun) if alt_result_fun < best_fun else (best_x, best_fun)
-
-
-def _search_MDE_binary(
-    control_avg: float,
-    control_var: float,
-    non_inferiority: bool,
-    kappa: float,
-    proportion_of_total: float,
-    current_number_of_units: float,
-    z_alpha: Optional[float] = None,
-    z_power: Optional[float] = None,
-    return_cost_val=False,
-):
-    candidate_effects = np.linspace(10e-9, 1 - control_avg, num=2000)
-    for i in range(2):
-        test = []
-        for effect in candidate_effects:
-            test.append(
-                _find_current_powered_effect(
-                    hypothetical_effect=effect,
-                    control_avg=control_avg,
-                    control_var=control_var,
-                    binary=True,
-                    non_inferiority=non_inferiority,
-                    kappa=kappa,
-                    proportion_of_total=proportion_of_total,
-                    current_number_of_units=current_number_of_units,
-                    z_alpha=z_alpha,
-                    z_power=z_power,
-                )
-            )
-
-        test = np.array(test)
-        index = [idx for idx, element in enumerate(test) if element == test.min()]
-        if len(index) != 1:
-            index = [index[int(np.ceil(len(index) / 2))]]
-        if i == 0:
-            if index[0] == 9999:
-                return np.inf
-            lower_effect_bound = 10e-9 if index[0] == 0 else candidate_effects[index[0] - 1]
-            candidate_effects = np.linspace(lower_effect_bound, candidate_effects[index[0]], num=10000)
-
-    index = [idx for idx, element in enumerate(test) if element == test.min()]
-
-    return candidate_effects[index[0]], test[index[0]] if return_cost_val else candidate_effects[index[0]]
-
-
 def _treatment_group_sample_size(
     z_alpha: Optional[Union[int, float]],
     z_power: Optional[Union[int, float]],
@@ -464,37 +297,6 @@ def _treatment_group_sample_size(
     if z_alpha is None or z_power is None:
         raise ValueError("z_alpha and z_power must not be None")
     return np.ceil(np.power((z_alpha + z_power) / abs(hypothetical_effect), 2) * (control_var / kappa + treatment_var))
-
-
-def _find_current_powered_effect(
-    hypothetical_effect: float,
-    control_avg: float,
-    control_var: float,
-    binary: bool,
-    non_inferiority: bool,
-    kappa: float,
-    proportion_of_total: float,
-    current_number_of_units: float,
-    z_power: Optional[float] = None,
-    z_alpha: Optional[float] = None,
-) -> float:
-    treatment_var = _get_hypothetical_treatment_var(
-        binary_metric=binary,
-        non_inferiority=non_inferiority,
-        control_avg=control_avg,
-        control_var=control_var,
-        hypothetical_effect=hypothetical_effect,
-    )
-    n2 = _treatment_group_sample_size(
-        z_alpha,
-        z_power,
-        hypothetical_effect,
-        control_var,
-        treatment_var,
-        kappa,
-    )
-
-    return np.power(current_number_of_units - ((n2 + n2 * kappa) / proportion_of_total), 2)
 
 
 def _get_hypothetical_treatment_var(
