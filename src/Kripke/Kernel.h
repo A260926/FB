@@ -12,6 +12,7 @@
 #include <Kripke/ArchLayout.h>
 #include <Kripke/Core/DataStore.h>
 #include <utility>
+#include <vector>
 
 namespace Kripke {
 
@@ -120,13 +121,26 @@ namespace Kripke {
     double population(Kripke::Core::DataStore &data_store);
 
     struct BalanceEdit {
-      double source;
-      double collision[3];
-      double leakage;
+      double source = 0.0;
+      double collision[3] = {0.0, 0.0, 0.0};
+      double leakage = 0.0;
     };
 
+    /**
+     * Add the boundary-leakage edit computed from the completed plane
+     * buffers to each per-subdomain accumulator, then sum the local edits
+     * and reduce the five totals across MPI ranks.
+     */
     void balance(Kripke::Core::DataStore &data_store,
-                 double const *sigt_material, BalanceEdit &edit);
+                 std::vector<BalanceEdit> &sdom_balance,
+                 BalanceEdit &edit);
+
+    /**
+     * Build the per-zone material collision-weight fields used by the
+     * balance accumulation inside the sweep.
+     */
+    void prepareBalanceWeights(Kripke::Core::DataStore &data_store,
+                               double const *sigt_material);
 
 
     void scattering(Kripke::Core::DataStore &data_store);
@@ -135,7 +149,17 @@ namespace Kripke {
     void source(Kripke::Core::DataStore &data_store);
 
 
-    void sweepSubdomain(Kripke::Core::DataStore &data_store, Kripke::SdomId sdom_id);
+    /**
+     * Sweep one subdomain.  When @p balance is non-null the sweep kernel
+     * also accumulates the particle-balance edit (source, collision by
+     * material with volume fractions, and boundary leakage) directly from
+     * the cell and face values it already computes; @p balance_sigt is the
+     * per-material total cross-section array.  When @p balance is null the
+     * sweep runs the unchanged transport kernel with no edit work.
+     */
+    void sweepSubdomain(Kripke::Core::DataStore &data_store, Kripke::SdomId sdom_id,
+                        BalanceEdit *balance = nullptr,
+                        double const *balance_sigt = nullptr);
 
 
     template<typename FieldType>

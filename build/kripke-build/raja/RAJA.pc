@@ -1,0 +1,8 @@
+libdir=/usr/local/lib
+includedir=/usr/local/include
+
+Name: KRIPKE
+Description: RAJA Portability Layer
+Version: 2026.07.1
+Libs: -rdynamic ${libdir}/libRAJA.a   -lc++
+Cflags:  -O3 -DNDEBUG -I${includedir}

@@ -1,0 +1,43 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/CMakeFiles/kripke_ep"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/CMakeFiles/kripke_ep.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/CMakeFiles/kripke_ep-complete.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/kripke_ep-prefix/src/kripke_ep-stamp/kripke_ep-build.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/kripke_ep-prefix/src/kripke_ep-stamp/kripke_ep-configure.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/kripke_ep-prefix/src/kripke_ep-stamp/kripke_ep-download.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/kripke_ep-prefix/src/kripke_ep-stamp/kripke_ep-install.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/kripke_ep-prefix/src/kripke_ep-stamp/kripke_ep-mkdir.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/kripke_ep-prefix/src/kripke_ep-stamp/kripke_ep-patch.rule"
+		},
+		{
+			"file" : "/Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/kripke_ep-prefix/src/kripke_ep-stamp/kripke_ep-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"kripke_ep"
+		],
+		"name" : "kripke_ep"
+	}
+}

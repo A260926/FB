@@ -17,9 +17,15 @@ namespace Kripke {
 
   class DataStore;
 
+  namespace Kernel {
+    struct BalanceEdit;
+  }
+
   void SweepSolver (Kripke::Core::DataStore &data_store,
                     std::vector<SdomId> subdomain_list,
-                    bool block_jacobi);
+                    bool block_jacobi,
+                    Kripke::Kernel::BalanceEdit *balance_sdom = nullptr,
+                    double const *balance_sigt = nullptr);
 
 
 

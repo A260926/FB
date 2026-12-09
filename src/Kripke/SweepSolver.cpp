@@ -20,7 +20,8 @@ using namespace Kripke;
 /**
   Perform full parallel sweep algorithm on subset of subdomains.
 */
-void Kripke::SweepSolver (Kripke::Core::DataStore &data_store, std::vector<SdomId> subdomain_list, bool block_jacobi)
+void Kripke::SweepSolver (Kripke::Core::DataStore &data_store, std::vector<SdomId> subdomain_list, bool block_jacobi,
+                          Kripke::Kernel::BalanceEdit *balance_sdom, double const *balance_sigt)
 {
   KRIPKE_TIMER(data_store, SweepSolver);
 
@@ -72,7 +73,10 @@ void Kripke::SweepSolver (Kripke::Core::DataStore &data_store, std::vector<SdomI
       }
 
       // Perform subdomain sweep
-      Kripke::Kernel::sweepSubdomain(data_store, Kripke::SdomId{sdom_id});
+      Kripke::Kernel::BalanceEdit *sdom_balance =
+          balance_sdom != nullptr ? &balance_sdom[*sdom_id] : nullptr;
+      Kripke::Kernel::sweepSubdomain(data_store, Kripke::SdomId{sdom_id},
+                                     sdom_balance, balance_sigt);
 
       // Mark as complete (and do any communication)
       comm->markComplete(sdom_id);

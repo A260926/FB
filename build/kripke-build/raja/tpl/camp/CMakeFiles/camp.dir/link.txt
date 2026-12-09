@@ -1,0 +1,2 @@
+/usr/bin/ar qc /Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/lib/libcamp.a CMakeFiles/camp.dir/src/errors.cpp.o
+/usr/bin/ranlib /Volumes/UserFBWorkspace/questions/FSBCEC5460B4A3U70541R121035CBB8050/attempts/20261209T184221902482Z/repo/build/lib/libcamp.a

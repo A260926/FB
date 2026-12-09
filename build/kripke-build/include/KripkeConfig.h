@@ -1,0 +1,53 @@
+#ifndef KRIPKE_CONFIG_H__
+#define KRIPKE_CONFIG_H__
+
+#define KRIPKE_VERSION "1.2.8"
+
+#define KRIPKE_CXX_COMPILER "/usr/bin/c++"
+#define KRIPKE_CXX_FLAGS " "
+#define KRIPKE_LINK_FLAGS " "
+
+/* #undef KRIPKE_USE_MPI */
+/* #undef KRIPKE_USE_OPENMP */
+/* #undef KRIPKE_USE_CUDA */
+/* #undef KRIPKE_USE_CHAI */
+/* #undef KRIPKE_USE_UMPIRE */
+/* #undef KRIPKE_USE_GPU_AWARE_MPI */
+/* #undef KRIPKE_USE_HIP */
+/* #undef KRIPKE_USE_DIRECT_UMPIRE_PLANE_STORAGE */
+
+#ifdef KRIPKE_USE_GPU_AWARE_MPI
+#if !defined(KRIPKE_USE_CHAI) && !defined(KRIPKE_USE_UMPIRE)
+#error "KRIPKE_USE_GPU_AWARE_MPI requires KRIPKE_USE_CHAI or KRIPKE_USE_UMPIRE"
+#endif
+
+#if !defined(KRIPKE_USE_CUDA) && !defined(KRIPKE_USE_HIP)
+#error "KRIPKE_USE_GPU_AWARE_MPI requires KRIPKE_USE_CUDA or KRIPKE_USE_HIP"
+#endif
+#endif
+
+#ifdef KRIPKE_USE_DIRECT_UMPIRE_PLANE_STORAGE
+#ifndef KRIPKE_USE_GPU_AWARE_MPI
+#error "KRIPKE_USE_DIRECT_UMPIRE_PLANE_STORAGE requires KRIPKE_USE_GPU_AWARE_MPI"
+#endif
+
+#if !defined(KRIPKE_USE_CHAI) && !defined(KRIPKE_USE_UMPIRE)
+#error "KRIPKE_USE_DIRECT_UMPIRE_PLANE_STORAGE requires KRIPKE_USE_CHAI or KRIPKE_USE_UMPIRE"
+#endif
+
+#if !defined(KRIPKE_USE_CUDA) && !defined(KRIPKE_USE_HIP)
+#error "KRIPKE_USE_DIRECT_UMPIRE_PLANE_STORAGE requires KRIPKE_USE_CUDA or KRIPKE_USE_HIP"
+#endif
+#endif
+
+/* #undef KRIPKE_USE_CALIPER */
+
+#define KRIPKE_ARCH "Sequential"
+
+#define KRIPKE_ARCHV_DEFAULT ArchV_Sequential
+#define KRIPKE_LAYOUTV_DEFAULT LayoutV_DGZ
+
+/* #undef KRIPKE_NVCC_COMPILER */
+/* #undef KRIPKE_NVCC_FLAGS */
+
+#endif

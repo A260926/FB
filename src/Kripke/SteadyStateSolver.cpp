@@ -6,11 +6,10 @@
 //
 
 #include <Kripke/SteadyStateSolver.h>
+
 #include <Kripke.h>
 #include <Kripke/Core/Comm.h>
 #include <Kripke/Kernel.h>
-#include <Kripke/ParallelComm.h>
-#include <Kripke/Core/PartitionSpace.h>
 #include <Kripke/Timing.h>
 #include <Kripke/SweepSolver.h>
 #include <vector>
@@ -42,6 +41,14 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
 
   // Intialize unknowns
   Kripke::Kernel::kConst(data_store.getVariable<Kripke::Field_Flux>("psi"), 0.0);
+
+  size_t num_local_sdom = pspace.getNumSubdomains(SPACE_PQR);
+
+  // Precompute the per-material zone weights needed by the balance edit so
+  // the sweep accumulation stays a few FMAs per cell.
+  if(balance_sigt != nullptr){
+    Kripke::Kernel::prepareBalanceWeights(data_store, balance_sigt);
+  }
 
   // Loop over iterations
   double part_last = 0.0;
@@ -82,12 +89,21 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
 
 
 
-
-
-
     /*
      * Sweep (psi = Hinv*rhs)
      */
+
+    // Per-subdomain particle-balance accumulators; the sweep kernels fill
+    // them directly when the balance edit is enabled.
+    std::vector<Kripke::Kernel::BalanceEdit> sdom_balance;
+    Kripke::Kernel::BalanceEdit *balance_ptr = nullptr;
+    double const *balance_sigt_ptr = nullptr;
+    if(balance_sigt != nullptr){
+      sdom_balance.resize(num_local_sdom);
+      balance_ptr = sdom_balance.data();
+      balance_sigt_ptr = balance_sigt;
+    }
+
     {
       // Create a list of all groups
       int num_subdomains = pspace.getNumSubdomains(SPACE_PQR);
@@ -97,7 +113,8 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
       }
 
       // Sweep everything
-      Kripke::SweepSolver(data_store, sdom_list, block_jacobi);
+      Kripke::SweepSolver(data_store, sdom_list, block_jacobi,
+                          balance_ptr, balance_sigt_ptr);
     }
 
 
@@ -113,7 +130,7 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
 
     if(balance_sigt != nullptr){
       Kripke::Kernel::BalanceEdit edit;
-      Kripke::Kernel::balance(data_store, balance_sigt, edit);
+      Kripke::Kernel::balance(data_store, sdom_balance, edit);
       double coll = edit.collision[0] + edit.collision[1] + edit.collision[2];
       double resid = (edit.source - coll - edit.leakage) / edit.source;
       if(comm.rank() == 0){
@@ -138,7 +155,3 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
 
   return(0);
 }
-
-
-
-
