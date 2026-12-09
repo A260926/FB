@@ -155,6 +155,16 @@ static inline spx_word16_t DIV32_16_Q15(spx_word32_t a, spx_word32_t b)
 
 #define NOISE_SHIFT 7
 
+/* Floor added to the SNR denominator / gain-floor normalization. It only
+   guards against a zero denominator. In the fixed-point build it stays the
+   original integer 1 (the low-level quantization problem is handled by the
+   input level staging below); in the floating-point build the FFT wrapper
+   scales by 1/N while samples keep their raw int16 scale, so the old
+   hard-coded 1.0 floor sat at a level that was only negligible around
+   -30 dBFS and biased the SNR (and therefore the achieved suppression
+   depth) for quiet inputs. A tiny floor removes that level dependence. */
+#define SPX_POWER_EPS 1
+
 #else
 
 #define DIV32_16_Q8(a,b) ((a)/(b))
@@ -171,7 +181,24 @@ static inline spx_word16_t DIV32_16_Q15(spx_word32_t a, spx_word32_t b)
 #define EXPIN_SCALING_1 1.f
 #define EXPOUT_SCALING_1 1.f
 
+#define SPX_POWER_EPS 1e-12f
+
 #endif
+
+/* Number of consecutive digital-silence frames (all samples at +/-1 LSB or
+   less) that must be observed before a gap is treated as a mute / zero-fill
+   event and the noise-tracking state is fast-re-initialized on return. */
+#define SPX_SILENCE_GAP_FRAMES 8
+
+/* Fixed-point input level staging: quiet inputs are shifted up by an exact
+   power of two so the Q-domain denoiser always sees a level in the same
+   well-conditioned range as normal -30 dBFS speech/noise. The shift is chosen
+   so the slow peak envelope sits at binary exponent SPX_NORM_TARGET_K (peak
+   around 2^11..2^12), is never negative (loud inputs are left untouched,
+   where the fixed path is already level-consistent), and is capped. The
+   output is shifted back by the same (previous-block) shift after WOLA. */
+#define SPX_NORM_TARGET_K 11
+#define SPX_NORM_MAX_SHIFT 10
 
 /** Speex pre-processor state. */
 struct SpeexPreprocessState_ {
@@ -241,6 +268,14 @@ struct SpeexPreprocessState_ {
    int    nb_adapt;          /**< Number of frames used for adaptation so far */
    int    was_speech;
    int    min_count;         /**< Number of frames processed so far */
+   int    zero_run;          /**< Consecutive near-digital-silence frames */
+   int    silence_recover;   /**< One-shot flag: re-seed after a zero gap */
+   int    recover_frames;    /**< Remaining fast re-adaptation frames after gap */
+#ifdef FIXED_POINT
+   spx_word32_t norm_peak;   /**< Slow peak envelope used by level staging */
+   int    norm_gain_shift;   /**< Power-of-two makeup applied to current input */
+   int    norm_out_shift;    /**< Makeup undone on the returned (previous) block */
+#endif
    void  *fft_lookup;        /**< Lookup table for the FFT */
 #ifdef FIXED_POINT
    int    frame_shift;
@@ -328,7 +363,7 @@ static void compute_gain_floor(int noise_suppress, int effective_echo_suppress, 
       for (i=0;i<len;i++)
          gain_floor[i] = MULT16_16_Q15(noise_gain,
                                        spx_sqrt(SHL32(EXTEND32(DIV32_16_Q15(PSHR32(noise[i],NOISE_SHIFT) + MULT16_32_Q15(gain_ratio,echo[i]),
-                                             (1+PSHR32(noise[i],NOISE_SHIFT) + echo[i]) )),15)));
+                                             (SPX_POWER_EPS+PSHR32(noise[i],NOISE_SHIFT) + echo[i]) )),15)));
    } else {
       spx_word16_t echo_gain, gain_ratio;
       echo_gain = EXTRACT16(MIN32(Q15_ONE,SHR32(spx_exp(MULT16_16(QCONST16(0.11513,11),effective_echo_suppress)),1)));
@@ -338,7 +373,7 @@ static void compute_gain_floor(int noise_suppress, int effective_echo_suppress, 
       for (i=0;i<len;i++)
          gain_floor[i] = MULT16_16_Q15(echo_gain,
                                        spx_sqrt(SHL32(EXTEND32(DIV32_16_Q15(MULT16_32_Q15(gain_ratio,PSHR32(noise[i],NOISE_SHIFT)) + echo[i],
-                                             (1+PSHR32(noise[i],NOISE_SHIFT) + echo[i]) )),15)));
+                                             (SPX_POWER_EPS+PSHR32(noise[i],NOISE_SHIFT) + echo[i]) )),15)));
    }
 }
 
@@ -384,7 +419,7 @@ static void compute_gain_floor(int noise_suppress, int effective_echo_suppress, 
 
    /* Compute the gain floor based on different floors for the background noise and residual echo */
    for (i=0;i<len;i++)
-      gain_floor[i] = FRAC_SCALING*sqrt(noise_floor*PSHR32(noise[i],NOISE_SHIFT) + echo_floor*echo[i])/sqrt(1+PSHR32(noise[i],NOISE_SHIFT) + echo[i]);
+      gain_floor[i] = FRAC_SCALING*sqrt(noise_floor*PSHR32(noise[i],NOISE_SHIFT) + echo_floor*echo[i])/sqrt(SPX_POWER_EPS+PSHR32(noise[i],NOISE_SHIFT) + echo[i]);
 }
 
 #endif
@@ -523,6 +558,14 @@ EXPORT SpeexPreprocessState *speex_preprocess_state_init(int frame_size, int sam
 
    st->nb_adapt=0;
    st->min_count=0;
+   st->zero_run=0;
+   st->silence_recover=0;
+   st->recover_frames=0;
+#ifdef FIXED_POINT
+   st->norm_peak=0;
+   st->norm_gain_shift=0;
+   st->norm_out_shift=0;
+#endif
    return st;
 }
 
@@ -731,13 +774,100 @@ EXPORT int speex_preprocess_run(SpeexPreprocessState *st, spx_int16_t *x)
    spx_word16_t Pframe;
    spx_word16_t beta, beta_1;
    spx_word16_t effective_echo_suppress;
+#ifdef FIXED_POINT
+   int norm_comp_shift = 0;
+#endif
 
    st->nb_adapt++;
    if (st->nb_adapt>20000)
       st->nb_adapt = 20000;
    st->min_count++;
+   if (st->recover_frames > 0)
+      st->recover_frames--;
 
-   beta = MAX16(QCONST16(.03,15),DIV32_16(Q15_ONE,st->nb_adapt));
+   /* Track runs of digital-silence frames (mute key held, or zero-filled
+      frames injected by the front end while there is no signal). The
+      minimum-spectrum tracker and the noise estimate collapse to (near)
+      zero during such a gap; on return the Cohen minimum statistics need
+      several windows (and the noise update is gated by update_prob) to
+      re-learn, which previously left the noise un-suppressed for several
+      seconds. Arm a one-shot fast re-seed on the first frame after a long
+      enough zero run. The check is a cheap peak scan over the frame. */
+   {
+      int xmax = 0;
+      for (i=0;i<st->frame_size;i++)
+      {
+         int a = ABS16(x[i]);
+         if (a > xmax)
+            xmax = a;
+      }
+      if (xmax <= 1)
+      {
+         if (st->zero_run < 100000)
+            st->zero_run++;
+      } else {
+         if (st->zero_run >= SPX_SILENCE_GAP_FRAMES)
+         {
+            st->silence_recover = 1;
+            /* Gated fast re-adaptation window of about 2 s (in frames): long
+               enough for the noise estimate and the minimum-statistics
+               tracker to re-converge after a zero gap. */
+            st->recover_frames = 2*st->sampling_rate/st->frame_size;
+            if (st->recover_frames < 40)
+               st->recover_frames = 40;
+         }
+         st->zero_run = 0;
+      }
+#ifdef FIXED_POINT
+      /* The output returned by this call is the processed previous input
+         block (WOLA delay), which was staged with norm_out_shift on the
+         previous call; remember it for the compensation after overlap-add. */
+      norm_comp_shift = st->norm_out_shift;
+      if (xmax > 1)
+      {
+         spx_word32_t pk = (spx_word32_t)xmax;
+         /* Slow peak envelope: instant attack, ~1/128 per-frame decay. */
+         if (pk > st->norm_peak)
+            st->norm_peak = pk;
+         else
+            st->norm_peak = MAX32(pk, st->norm_peak - (st->norm_peak >> 7));
+         {
+            int k = spx_ilog2((spx_uint32_t)st->norm_peak);
+            int g = st->norm_gain_shift;
+            /* Schmitt hysteresis around the target staged exponent: move the
+               makeup shift by at most one step per frame and only when the
+               staged level leaves a +/-1-exponent band. This settles to one
+               stable shift for a constant-level input (so the adaptive
+               noise/tracker state is never repeatedly rescaled) while still
+               tracking genuine long-term level changes. Loud inputs keep
+               g=0: the fixed path is already level-consistent there. */
+            int staged_exp = k + g;
+            if (staged_exp < SPX_NORM_TARGET_K - 1 && g < SPX_NORM_MAX_SHIFT)
+               g++;
+            else if (staged_exp > SPX_NORM_TARGET_K + 1 && g > 0)
+               g--;
+            st->norm_gain_shift = g;
+            if (g > 0)
+            {
+               /* The shift is chosen so staged peaks stay well inside the
+                  16-bit range (see SPX_NORM_TARGET_K). */
+               for (i=0;i<st->frame_size;i++)
+                  x[i] = SHL16(x[i], g);
+            }
+         }
+      }
+#endif
+   }
+
+   if (st->recover_frames > 0)
+   {
+      /* Smooth but fast noise tracking during the post-silence recovery
+         window so the SNR/gain state returns to normal within a few frames
+         and the noise estimate stays stable (low variance). */
+      beta = QCONST16(0.15f,15);
+   } else {
+      beta = MAX16(QCONST16(.03,15),DIV32_16(Q15_ONE,st->nb_adapt));
+   }
    beta_1 = Q15_ONE-beta;
    M = st->nbands;
    /* Deal with residual echo if provided */
@@ -762,6 +892,47 @@ EXPORT int speex_preprocess_run(SpeexPreprocessState *st, spx_int16_t *x)
    preprocess_analysis(st, x);
 
    update_noise_prob(st);
+
+   /* Fast recovery after a long digital-silence gap: re-seed the noise
+      estimate and the minimum-statistics tracker from the current spectrum
+      so the SNR/gain computation is valid on the very first returning frame
+      instead of waiting for the min-window cycles to re-learn. The noise
+      update below then continues the normal slow adaptation from this seed.
+      zeta is seeded at a noise-only a-priori SNR so the frame speech
+      probability starts at its normal noise-floor operating point. */
+   if (st->silence_recover)
+   {
+      st->silence_recover = 0;
+      st->min_count = 0;
+      for (i=0;i<N;i++)
+      {
+         spx_word32_t p = st->ps[i];
+         st->S[i] = p;
+         /* Do not anchor the minimum statistics to this first returning
+            frame: its analysis window still contains the last zero block
+            (half the window is silence), so its power is artificially low.
+            A large seed lets the MIN tracking converge to the real spectrum
+            over the next frames and keeps the noise-update gate open. */
+         st->Smin[i] = VERY_LARGE32;
+         st->Stmp[i] = VERY_LARGE32;
+         st->noise[i] = SHL32(p, NOISE_SHIFT);
+         st->zeta[i] = QCONST16(0.25f, SNR_SHIFT);
+         st->update_prob[i] = 0;
+      }
+      for (i=N;i<N+M;i++)
+         st->old_ps[i] = st->ps[i];
+   }
+
+   /* During the fast recovery window keep the noise-update gate open for
+      every frequency so the fast beta above can re-track the returning
+      spectrum instead of being held back by the minimum-statistics flags
+      (which need several tracking windows to re-learn after a long zero
+      gap). */
+   if (st->recover_frames > 0)
+   {
+      for (i=0;i<N;i++)
+         st->update_prob[i] = 0;
+   }
 
    /* Noise estimation always updated for the 10 first frames */
    /*if (st->nb_adapt<10)
@@ -790,7 +961,7 @@ EXPORT int speex_preprocess_run(SpeexPreprocessState *st, spx_int16_t *x)
       spx_word16_t gamma;
 
       /* Total noise estimate including residual echo and reverberation */
-      spx_word32_t tot_noise = ADD32(ADD32(ADD32(EXTEND32(1), PSHR32(st->noise[i],NOISE_SHIFT)) , st->echo_noise[i]) , st->reverb_estimate[i]);
+      spx_word32_t tot_noise = ADD32(ADD32(ADD32(SPX_POWER_EPS, PSHR32(st->noise[i],NOISE_SHIFT)) , st->echo_noise[i]) , st->reverb_estimate[i]);
 
       /* A posteriori SNR = ps/noise - 1*/
       st->post[i] = SUB16(DIV32_16_Q8(ps[i],tot_noise), QCONST16(1.f,SNR_SHIFT));
@@ -987,6 +1158,15 @@ EXPORT int speex_preprocess_run(SpeexPreprocessState *st, spx_int16_t *x)
    /* Update outbuf */
    for (i=0;i<N3;i++)
       st->outbuf[i] = st->frame[st->frame_size+i];
+
+#ifdef FIXED_POINT
+   /* Undo the level-staging shift on the returned block. norm_comp_shift is
+      the shift applied to the previous input block (the one this WOLA output
+      carries), so the compensation matches the staging exactly. */
+   for (i=0;i<st->frame_size;i++)
+      x[i] = PSHR16(x[i], norm_comp_shift);
+   st->norm_out_shift = st->norm_gain_shift;
+#endif
 
    /* FIXME: This VAD is a kludge */
    st->speech_prob = Pframe;
