@@ -1523,6 +1523,17 @@ you doing?! (Let me know, I'd be curious!) Second, you can adjust these by #defi
 #define DRWAV_MAX_BITS_PER_SAMPLE   64
 #endif
 
+/*
+Defensive ceiling on the size of the single contiguous allocation used to hold all parsed
+metadata. Well-formed files never approach this. A corrupt file that declares gigantic
+metadata chunks (for example a LIST/INFO sub-chunk claiming gigabytes in a few-hundred-byte
+file) is handled by discarding the metadata instead of issuing an enormous allocation request.
+This only affects metadata extraction; the audio decoder is unaffected.
+*/
+#ifndef DRWAV_MAX_METADATA_ALLOCATION_BYTES
+#define DRWAV_MAX_METADATA_ALLOCATION_BYTES  ((size_t)512 * 1024 * 1024)
+#endif
+
 static const drwav_uint8 drwavGUID_W64_RIFF[16] = {0x72,0x69,0x66,0x66, 0x2E,0x91, 0xCF,0x11, 0xA5,0xD6, 0x28,0xDB,0x04,0xC1,0x00,0x00};    /* 66666972-912E-11CF-A5D6-28DB04C10000 */
 static const drwav_uint8 drwavGUID_W64_WAVE[16] = {0x77,0x61,0x76,0x65, 0xF3,0xAC, 0xD3,0x11, 0x8C,0xD1, 0x00,0xC0,0x4F,0x8E,0xDB,0x8A};    /* 65766177-ACF3-11D3-8CD1-00C04F8EDB8A */
 /*static const drwav_uint8 drwavGUID_W64_JUNK[16] = {0x6A,0x75,0x6E,0x6B, 0xF3,0xAC, 0xD3,0x11, 0x8C,0xD1, 0x00,0xC0,0x4F,0x8E,0xDB,0x8A};*/    /* 6B6E756A-ACF3-11D3-8CD1-00C04F8EDB8A */
@@ -1961,6 +1972,7 @@ DRWAV_PRIVATE unsigned int drwav_calculate_padding_size(drwav_container containe
 
 DRWAV_PRIVATE drwav_uint64 drwav_read_pcm_frames_s16__msadpcm(drwav* pWav, drwav_uint64 samplesToRead, drwav_int16* pBufferOut);
 DRWAV_PRIVATE drwav_uint64 drwav_read_pcm_frames_s16__ima(drwav* pWav, drwav_uint64 samplesToRead, drwav_int16* pBufferOut);
+DRWAV_PRIVATE drwav_bool32 drwav_seek_to_first_pcm_frame(drwav* pWav);
 DRWAV_PRIVATE drwav_bool32 drwav_init_write__internal(drwav* pWav, const drwav_data_format* pFormat, drwav_uint64 totalSampleCount);
 
 DRWAV_PRIVATE drwav_result drwav__read_chunk_header(drwav_read_proc onRead, void* pUserData, drwav_container container, drwav_uint64* pRunningBytesReadOut, drwav_chunk_header* pHeaderOut)
@@ -3108,7 +3120,9 @@ DRWAV_PRIVATE drwav_uint64 drwav__metadata_process_chunk(drwav__metadata_parser*
             if (subchunkBytesRead < subchunkDataSize) {
                 drwav_uint64 bytesToSeek = subchunkDataSize - subchunkBytesRead;
 
-                if (!pParser->onSeek(pParser->pReadSeekUserData, (int)bytesToSeek, DRWAV_SEEK_CUR)) {
+                /* Use the chunked seek helper because subchunk sizes are 32-bit but a corrupt
+                   file can declare values whose difference does not fit in an int. */
+                if (!drwav__seek_forward(pParser->onSeek, bytesToSeek, pParser->pReadSeekUserData)) {
                     break;
                 }
                 bytesRead += bytesToSeek;
@@ -3187,6 +3201,76 @@ DRWAV_PRIVATE drwav_bool32 drwav_preinit(drwav* pWav, drwav_read_proc onRead, dr
     return DRWAV_TRUE;
 }
 
+/*
+Returns a conservative upper bound on the number of PCM frames that dataChunkSize bytes of
+audio can represent for pWav's format.
+
+For fixed-bit-rate formats this is the byte count divided by the bytes per frame. For the ADPCM
+formats it mirrors the block-layout accounting used during initialization (block headers plus
+two nibbles per byte), and it deliberately over-counts a truncated final block by a few frames.
+Callers that know the exact source size refine compressed counts with a decoder discard pass.
+Returns 0 when the parameters are unusable. All arithmetic is overflow-safe.
+*/
+DRWAV_PRIVATE drwav_uint64 drwav__frame_count_ceiling(drwav* pWav, drwav_uint64 dataChunkSize)
+{
+    drwav_uint32 bytesPerFrame;
+    drwav_uint64 blockCount;
+    drwav_uint64 headerBytesPerBlock;
+    drwav_uint64 totalHeaderBytes;
+    drwav_uint64 payloadBytes;
+    drwav_uint64 frames;
+
+    if (pWav == NULL || pWav->channels == 0) {
+        return 0;
+    }
+
+    if (!drwav__is_compressed_format_tag(pWav->translatedFormatTag)) {
+        bytesPerFrame = drwav_get_bytes_per_pcm_frame(pWav);
+        if (bytesPerFrame == 0) {
+            return 0;
+        }
+        return dataChunkSize / bytesPerFrame;
+    }
+
+    if (pWav->fmt.blockAlign == 0) {
+        return 0;
+    }
+
+    blockCount = dataChunkSize / (drwav_uint64)pWav->fmt.blockAlign;
+    if ((blockCount * (drwav_uint64)pWav->fmt.blockAlign) < dataChunkSize) {
+        blockCount += 1;   /* Account for a trailing partial block. */
+    }
+
+    if (pWav->translatedFormatTag == DR_WAVE_FORMAT_ADPCM) {
+        headerBytesPerBlock = 6u * (drwav_uint64)pWav->channels;
+    } else {
+        /* DR_WAVE_FORMAT_DVI_ADPCM (IMA). */
+        headerBytesPerBlock = 4u * (drwav_uint64)pWav->channels;
+    }
+
+    if (headerBytesPerBlock == 0 || blockCount > (DRWAV_SIZE_MAX / headerBytesPerBlock)) {
+        totalHeaderBytes = dataChunkSize;   /* Saturate: no positive frame count can be derived. */
+    } else {
+        totalHeaderBytes = blockCount * headerBytesPerBlock;
+    }
+
+    if (totalHeaderBytes >= dataChunkSize) {
+        return 0;   /* Not even the block headers fit. */
+    }
+
+    payloadBytes = dataChunkSize - totalHeaderBytes;
+
+    /* Equivalent to ((payloadBytes * 2) / channels) but without the multiplication overflowing. */
+    frames = (payloadBytes / (drwav_uint64)pWav->channels) * 2u
+           + ((payloadBytes % (drwav_uint64)pWav->channels) * 2u / (drwav_uint64)pWav->channels);
+
+    if (pWav->translatedFormatTag == DR_WAVE_FORMAT_DVI_ADPCM) {
+        frames += blockCount;   /* Each block header carries the initial predictor frame. */
+    }
+
+    return frames;
+}
+
 DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc onChunk, void* pChunkUserData, drwav_uint32 flags)
 {
     /* This function assumes drwav_preinit() has been called beforehand. */
@@ -3208,6 +3292,16 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
     drwav_int64 fileSize = 0;
     drwav_bool32 hasKnownFileSize = DRWAV_FALSE;
     drwav_bool32 isDataChunkSizeUnknown = DRWAV_FALSE;
+
+    /*
+    The absolute stream position at which the outermost container (RIFF/RIFX/RF64/Wave64/AIFF)
+    declares itself to end. This is used to stop chunk enumeration when a corrupt or truncated
+    upload appends chunks whose sizes are nonsense (for example a trailing LIST chunk claiming
+    gigabytes). A value of 0 with hasContainerEnd == FALSE means the container size is unknown
+    (streaming writers use 0/0xFFFFFFFF) and chunk enumeration falls back to read/seek errors.
+    */
+    drwav_uint64 containerEndPos = 0;
+    drwav_bool32 hasContainerEnd = DRWAV_FALSE;
 
     cursor = 0;
     sequential = (flags & DRWAV_SEQUENTIAL) != 0;
@@ -3296,6 +3390,17 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
             return DRWAV_FALSE; /* Should never hit this. */
         }
 
+        if (pWav->container == drwav_container_riff || pWav->container == drwav_container_rifx) {
+            drwav_uint32 riffContainerSize = drwav_bytes_to_u32_ex(chunkSizeBytes, pWav->container);
+
+            /* A zero or 0xFFFFFFFF size means the writer didn't know the container length
+               (streaming style); in that case keep the historical read/seek-error driven walk. */
+            if (riffContainerSize != 0 && riffContainerSize != 0xFFFFFFFFu) {
+                containerEndPos = (drwav_uint64)8 + riffContainerSize;
+                hasContainerEnd = DRWAV_TRUE;
+            }
+        }
+
         if (drwav__on_read(pWav->onRead, pWav->pUserData, wave, sizeof(wave), &cursor) != sizeof(wave)) {
             return DRWAV_FALSE;
         }
@@ -3315,6 +3420,11 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
             return DRWAV_FALSE;
         }
 
+        /* In Wave64 the top-level size includes the 24-byte GUID+size header, so it is the
+           absolute end position of the container. */
+        containerEndPos = drwav_bytes_to_u64(chunkSizeBytes);
+        hasContainerEnd = DRWAV_TRUE;
+
         if (drwav__on_read(pWav->onRead, pWav->pUserData, wave, sizeof(wave), &cursor) != sizeof(wave)) {
             return DRWAV_FALSE;
         }
@@ -3332,6 +3442,14 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
 
         if (drwav_bytes_to_u32_be(chunkSizeBytes) < 18) {
             return DRWAV_FALSE;
+        }
+
+        {
+            drwav_uint32 formContainerSize = drwav_bytes_to_u32_be(chunkSizeBytes);
+            if (formContainerSize != 0 && formContainerSize != 0xFFFFFFFFu) {
+                containerEndPos = (drwav_uint64)8 + formContainerSize;
+                hasContainerEnd = DRWAV_TRUE;
+            }
         }
 
         if (drwav__on_read(pWav->onRead, pWav->pUserData, aiff, sizeof(aiff), &cursor) != sizeof(aiff)) {
@@ -3366,12 +3484,19 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
 
         bytesRemainingInChunk = header.sizeInBytes + header.paddingSize;
 
-        /* We don't care about the size of the RIFF chunk - skip it. */
-        if (!drwav__seek_forward(pWav->onSeek, 8, pWav->pUserData)) {
+        /* The first ds64 field is the 64-bit size of the RIFF container (same meaning as the
+           32-bit RIFF size field: bytes following the size field), so use it as the container end. */
+        if (drwav__on_read(pWav->onRead, pWav->pUserData, sizeBytes, 8, &cursor) != 8) {
             return DRWAV_FALSE;
         }
         bytesRemainingInChunk -= 8;
-        cursor += 8;
+        {
+            drwav_uint64 rf64ContainerSize = drwav_bytes_to_u64(sizeBytes);
+            if (rf64ContainerSize != 0 && rf64ContainerSize != (drwav_uint64)0xFFFFFFFFFFFFFFFFULL) {
+                containerEndPos = (drwav_uint64)8 + rf64ContainerSize;
+                hasContainerEnd = DRWAV_TRUE;
+            }
+        }
 
 
         /* Next 8 bytes is the size of the "data" chunk. */
@@ -3423,12 +3548,42 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
         drwav_chunk_header header;
         drwav_uint64 chunkSize;
 
+        /*
+        Stop once the cursor reaches the declared end of the outermost container. A corrupt or
+        truncated upload can append chunks (commonly a trailing LIST/INFO) whose size fields are
+        nonsense and whose declared extents far exceed the file; without this bound the parser
+        would walk into them and use their sizes for allocations and seeks.
+        */
+        if (hasContainerEnd && cursor >= containerEndPos) {
+            break;
+        }
+
         result = drwav__read_chunk_header(pWav->onRead, pWav->pUserData, pWav->container, &cursor, &header);
         if (result != DRWAV_SUCCESS) {
             break;
         }
 
         chunkSize = header.sizeInBytes;
+
+        /*
+        If the outermost container declares an end and this chunk's declared extent runs past
+        it, the chunk header is corrupt (a mutated/garbage FourCC followed by an absurd size is
+        common in randomly damaged uploads). Stop enumerating rather than feeding that size to
+        the metadata allocator or the seek logic. The "data" chunk is exempt because its size is
+        corrected afterwards from the real source extent / truncation probe.
+        */
+        if (hasContainerEnd) {
+            drwav_uint64 declaredChunkEnd = cursor + chunkSize + (drwav_uint64)header.paddingSize;
+            drwav_bool32 isDataChunkHeader =
+                ((pWav->container == drwav_container_riff || pWav->container == drwav_container_rifx || pWav->container == drwav_container_rf64) &&
+                 drwav_fourcc_equal(header.id.fourcc, "data")) ||
+                ((pWav->container == drwav_container_w64) &&
+                 drwav_guid_equal(header.id.guid, drwavGUID_W64_DATA));
+
+            if (!isDataChunkHeader && declaredChunkEnd > containerEndPos) {
+                break;
+            }
+        }
 
 
         /*
@@ -3793,7 +3948,13 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
         /* Getting here means it's not a chunk that we care about internally, but might need to be handled as metadata by the caller. */
         if (isProcessingMetadata) {
             if (hasKnownFileSize && header.sizeInBytes > (drwav_uint64)fileSize) {
-                return DRWAV_FALSE;
+                /*
+                A top-level chunk claiming more bytes than the whole file is corrupt. Stop
+                enumerating chunks instead of failing the entire open: the mandatory fmt/data
+                chunks (and any earlier metadata) have already been processed. This keeps the
+                memory/file readers consistent with streams that cannot report their size.
+                */
+                break;
             }
 
             drwav__metadata_process_chunk(&metadataParser, &header, drwav_metadata_type_all_including_unknown);
@@ -3873,6 +4034,9 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
     We only do this if we've actually got metadata to parse.
     */
     if (isProcessingMetadata && metadataParser.metadataCount > 0) {
+        size_t metadataCapacity = drwav__metadata_memory_capacity(&metadataParser);
+
+        if (metadataCapacity != 0 && metadataCapacity <= DRWAV_MAX_METADATA_ALLOCATION_BYTES) {
         if (drwav__seek_from_start(pWav->onSeek, metadataStartPos, pWav->pUserData) == DRWAV_FALSE) {
             return DRWAV_FALSE;
         }
@@ -3911,6 +4075,20 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
         /* Only return metadata objects that were fully parsed. */
         pWav->pMetadata     = metadataParser.pMetadata;
         pWav->metadataCount = (drwav_uint32)metadataParser.metadataCursor;
+        } else {
+            /*
+            The counted metadata requires an implausibly large allocation (or the size
+            calculation overflowed). This is characteristic of a corrupt file with oversized
+            chunk/sub-chunk size fields (for example a few-hundred-byte file claiming gigabytes
+            of LIST/INFO data). Discard all metadata rather than issuing that allocation; the
+            audio decoder continues to initialize normally.
+            */
+            metadataParser.metadataCount  = 0;
+            metadataParser.metadataCursor = 0;
+            metadataParser.extraCapacity  = 0;
+            metadataParser.pData          = NULL;
+            metadataParser.pMetadata      = NULL;
+        }
     }
 
     if (!sequential && !drwav__seek_from_start(pWav->onSeek, pWav->dataChunkDataPos, pWav->pUserData)) {
@@ -4011,6 +4189,179 @@ DRWAV_PRIVATE drwav_bool32 drwav_init__internal(drwav* pWav, drwav_chunk_proc on
     if (drwav_get_bytes_per_pcm_frame(pWav) == 0) {
         drwav_free(pWav->pMetadata, &pWav->allocationCallbacks);
         return DRWAV_FALSE;
+    }
+
+    /*
+    Corrupt-length hardening. A "fact"/ds64 count is not trustworthy by itself: malformed
+    uploads have been seen with counts such as 0xFFFFFFF0 and 2^40 in files of a few hundred
+    bytes, and the one-shot readers allocate totalPCMFrameCount * channels * sample size from
+    it. Clamp to the layout/byte-derived ceiling so no allocation can scale with a lie, and for
+    sources whose size is known refine compressed counts with a discard decoder pass so the
+    reported length equals the frames actually recoverable (including a truncated final block).
+    */
+    {
+        drwav_bool32 isCompressed =
+            (translatedFormatTag == DR_WAVE_FORMAT_ADPCM ||
+             translatedFormatTag == DR_WAVE_FORMAT_DVI_ADPCM);
+        drwav_uint64 ceiling = drwav__frame_count_ceiling(pWav, dataChunkSize);
+        drwav_uint64 claimedFrameCount = pWav->totalPCMFrameCount;
+        drwav_bool32 runCompressedProbe = DRWAV_FALSE;
+
+        if (sequential || pWav->totalPCMFrameCount == 0) {
+            /* Sequential readers may be non-seekable; only apply the ceiling safety clamp. */
+            if (pWav->totalPCMFrameCount > ceiling) {
+                pWav->totalPCMFrameCount = ceiling;
+            }
+        } else if (hasKnownFileSize && isCompressed) {
+            /*
+            Memory buffers and stdio files know their total size. Run the real decoder with a
+            NULL output buffer (repeating across damaged blocks) to obtain the exact readable
+            frame count. Do not pre-clamp with the formula ceiling: a truncation that leaves only
+            a block header still yields its predictor frame, which the header-accounting ceiling
+            can exclude. Well-formed files stop at their trusted count and are unaffected; the
+            decoder state/position is reset afterwards.
+            */
+            runCompressedProbe = DRWAV_TRUE;
+        } else {
+            /* Fixed-bit-rate formats (any source) and size-unknown compressed streams. */
+            drwav_bool32 probeImpossibleCompressedDecl =
+                (!hasKnownFileSize && isCompressed && claimedFrameCount > ceiling);
+
+            /*
+            Clamp to the layout ceiling unless we are about to resolve an impossible compressed
+            declaration with the decoder probe: the ADPCM decoder is not strictly bounded by the
+            declared data chunk size and can recover frames from trailing/inserted bytes, so the
+            formula ceiling must not truncate the recoverable sample stream.
+            */
+            if (!probeImpossibleCompressedDecl && pWav->totalPCMFrameCount > ceiling) {
+                pWav->totalPCMFrameCount = ceiling;
+            }
+
+            if (!hasKnownFileSize && dataChunkSize > 0) {
+                /*
+                Size-unknown seekable stream (the ingest stream that cannot report its length).
+                Cheap truncation probe: seek to the last declared byte of the data chunk and try
+                to read it. On a well-formed file this costs one seek and a single byte and the
+                declared extent is complete. A failed seek/short read, or an absurdly large
+                declared extent that is not worth probing, means the header sizes cannot be
+                trusted and we recover the real extent below.
+                */
+                drwav_uint8 tailByte;
+                drwav_bool32 tailPresent = DRWAV_FALSE;
+                drwav_bool32 tailProbePossible =
+                    (dataChunkSize <= (drwav_uint64)DRWAV_SIZE_MAX - pWav->dataChunkDataPos) &&
+                    (dataChunkSize <= (drwav_uint64)(1ULL << 40));
+
+                if (tailProbePossible) {
+                    drwav_uint64 dataEndPos = pWav->dataChunkDataPos + dataChunkSize;
+                    if (drwav__seek_from_start(pWav->onSeek, dataEndPos - 1, pWav->pUserData) &&
+                        pWav->onRead(pWav->pUserData, &tailByte, sizeof(tailByte)) == sizeof(tailByte)) {
+                        tailPresent = DRWAV_TRUE;
+                    }
+                }
+
+                if (tailPresent) {
+                    /* The declared data extent is backed by bytes; restore the audio start. */
+                    if (!drwav__seek_from_start(pWav->onSeek, pWav->dataChunkDataPos, pWav->pUserData)) {
+                        drwav_free(pWav->pMetadata, &pWav->allocationCallbacks);
+                        return DRWAV_FALSE;
+                    }
+                } else if (isCompressed) {
+                    /* Truncated/implausible compressed data: the discard decoder pass counts it. */
+                    runCompressedProbe = DRWAV_TRUE;
+                } else {
+                    /*
+                    Truncated fixed-bit-rate data: drain to end of source to learn the real byte
+                    extent, then derive the exact frame count and keep the read accounting in
+                    sync. This only happens for a genuinely truncated or wildly mis-declared upload.
+                    */
+                    drwav_uint64 actualBytes = 0;
+                    drwav_uint32 bytesPerFrameActual;
+
+                    if (drwav__seek_from_start(pWav->onSeek, pWav->dataChunkDataPos, pWav->pUserData)) {
+                        drwav_uint8 temp[4096];
+                        for (;;) {
+                            size_t bytesRead = pWav->onRead(pWav->pUserData, temp, sizeof(temp));
+                            actualBytes += (drwav_uint64)bytesRead;
+                            if (bytesRead < sizeof(temp)) {
+                                break;
+                            }
+                        }
+                    }
+
+                    dataChunkSize = actualBytes;
+                    pWav->dataChunkDataSize = actualBytes;
+                    pWav->bytesRemaining      = actualBytes;
+
+                    bytesPerFrameActual = drwav_get_bytes_per_pcm_frame(pWav);
+                    if (bytesPerFrameActual != 0) {
+                        pWav->totalPCMFrameCount = actualBytes / bytesPerFrameActual;
+                    }
+
+                    if (!drwav__seek_from_start(pWav->onSeek, pWav->dataChunkDataPos, pWav->pUserData)) {
+                        drwav_free(pWav->pMetadata, &pWav->allocationCallbacks);
+                        return DRWAV_FALSE;
+                    }
+                }
+            }
+
+            /*
+            Impossible compressed declaration with a present tail (e.g. mutated/inserted bytes
+            around the data chunk): run the decoder probe with the original declared count as the
+            non-allocating decode bound so the exact recoverable frame count is reported and the
+            stream decodes the same samples as the memory/file readers.
+            */
+            if (probeImpossibleCompressedDecl && !runCompressedProbe) {
+                pWav->totalPCMFrameCount = claimedFrameCount;
+                runCompressedProbe = DRWAV_TRUE;
+            }
+        }
+
+        if (runCompressedProbe) {
+            drwav_uint64 probedFrames = 0;
+            unsigned probeIterations = 0;
+
+            if (!drwav_seek_to_first_pcm_frame(pWav)) {
+                drwav_free(pWav->pMetadata, &pWav->allocationCallbacks);
+                return DRWAV_FALSE;
+            }
+
+            /*
+            The decoder can return early when it hits a corrupt block and the chunked reader
+            simply calls again to skip it. Repeat the discard pass the same way so the counted
+            total matches the frames repeated chunked reads recover, rather than stopping at the
+            first damaged block.
+            */
+            for (;;) {
+                drwav_uint64 got;
+
+                if (translatedFormatTag == DR_WAVE_FORMAT_ADPCM) {
+                    got = drwav_read_pcm_frames_s16__msadpcm(pWav, pWav->totalPCMFrameCount, NULL);
+                } else {
+                    got = drwav_read_pcm_frames_s16__ima(pWav, pWav->totalPCMFrameCount, NULL);
+                }
+
+                probedFrames += got;
+                if (got == 0) {
+                    break;
+                }
+                if (pWav->readCursorInPCMFrames >= pWav->totalPCMFrameCount) {
+                    break;
+                }
+                if (++probeIterations > 1000000u) {
+                    break;   /* Defensive: never spin on a pathological callback. */
+                }
+            }
+
+            if (!drwav_seek_to_first_pcm_frame(pWav)) {
+                drwav_free(pWav->pMetadata, &pWav->allocationCallbacks);
+                return DRWAV_FALSE;
+            }
+
+            if (probedFrames < pWav->totalPCMFrameCount) {
+                pWav->totalPCMFrameCount = probedFrames;
+            }
+        }
     }
 
     return DRWAV_TRUE;
@@ -8192,13 +8543,33 @@ DRWAV_PRIVATE drwav_int16* drwav__read_pcm_frames_and_close_s16(drwav* pWav, uns
         return NULL;    /* Failed to allocate memory. */
     }
 
-    framesRead = drwav_read_pcm_frames_s16(pWav, (size_t)pWav->totalPCMFrameCount, pSampleData);
-    if (framesRead != pWav->totalPCMFrameCount) {
-        drwav__free_from_callbacks(pSampleData, &pWav->allocationCallbacks);
-        drwav_uninit(pWav);
-        return NULL;    /* There was an error reading the samples. */
+    /*
+    Read in a loop, exactly like the chunked reader: a decoder may return early at a damaged
+    block and a subsequent call continues with the next block. The buffer was sized for the
+    bounded total count, so every accumulated write stays inside it.
+    */
+    framesRead = 0;
+    while (framesRead < pWav->totalPCMFrameCount) {
+        drwav_uint64 got = drwav_read_pcm_frames_s16(
+            pWav, (size_t)(pWav->totalPCMFrameCount - framesRead),
+            pSampleData + framesRead * pWav->channels);
+        if (got == 0) {
+            break;
+        }
+        framesRead += got;
     }
 
+    if (framesRead == 0) {
+        drwav__free_from_callbacks(pSampleData, &pWav->allocationCallbacks);
+        drwav_uninit(pWav);
+        return NULL;    /* No samples could be read. */
+    }
+
+    /*
+    A truncated or corrupt upload can yield fewer frames than the reported count. Report the
+    number of frames actually read so the one-shot result matches the chunked reader. When the
+    full count is read (all well-formed files) this is identical to the previous behavior.
+    */
     drwav_uninit(pWav);
 
     if (sampleRate) {
@@ -8208,7 +8579,7 @@ DRWAV_PRIVATE drwav_int16* drwav__read_pcm_frames_and_close_s16(drwav* pWav, uns
         *channels = pWav->channels;
     }
     if (totalFrameCount) {
-        *totalFrameCount = pWav->totalPCMFrameCount;
+        *totalFrameCount = framesRead;
     }
 
     return pSampleData;
@@ -8240,13 +8611,24 @@ DRWAV_PRIVATE float* drwav__read_pcm_frames_and_close_f32(drwav* pWav, unsigned 
         return NULL;    /* Failed to allocate memory. */
     }
 
-    framesRead = drwav_read_pcm_frames_f32(pWav, (size_t)pWav->totalPCMFrameCount, pSampleData);
-    if (framesRead != pWav->totalPCMFrameCount) {
-        drwav__free_from_callbacks(pSampleData, &pWav->allocationCallbacks);
-        drwav_uninit(pWav);
-        return NULL;    /* There was an error reading the samples. */
+    framesRead = 0;
+    while (framesRead < pWav->totalPCMFrameCount) {
+        drwav_uint64 got = drwav_read_pcm_frames_f32(
+            pWav, (size_t)(pWav->totalPCMFrameCount - framesRead),
+            pSampleData + framesRead * pWav->channels);
+        if (got == 0) {
+            break;
+        }
+        framesRead += got;
     }
 
+    if (framesRead == 0) {
+        drwav__free_from_callbacks(pSampleData, &pWav->allocationCallbacks);
+        drwav_uninit(pWav);
+        return NULL;    /* No samples could be read. */
+    }
+
+    /* Tolerate a truncated upload: return the decoded prefix and its actual frame count. */
     drwav_uninit(pWav);
 
     if (sampleRate) {
@@ -8256,7 +8638,7 @@ DRWAV_PRIVATE float* drwav__read_pcm_frames_and_close_f32(drwav* pWav, unsigned 
         *channels = pWav->channels;
     }
     if (totalFrameCount) {
-        *totalFrameCount = pWav->totalPCMFrameCount;
+        *totalFrameCount = framesRead;
     }
 
     return pSampleData;
@@ -8288,13 +8670,24 @@ DRWAV_PRIVATE drwav_int32* drwav__read_pcm_frames_and_close_s32(drwav* pWav, uns
         return NULL;    /* Failed to allocate memory. */
     }
 
-    framesRead = drwav_read_pcm_frames_s32(pWav, (size_t)pWav->totalPCMFrameCount, pSampleData);
-    if (framesRead != pWav->totalPCMFrameCount) {
-        drwav__free_from_callbacks(pSampleData, &pWav->allocationCallbacks);
-        drwav_uninit(pWav);
-        return NULL;    /* There was an error reading the samples. */
+    framesRead = 0;
+    while (framesRead < pWav->totalPCMFrameCount) {
+        drwav_uint64 got = drwav_read_pcm_frames_s32(
+            pWav, (size_t)(pWav->totalPCMFrameCount - framesRead),
+            pSampleData + framesRead * pWav->channels);
+        if (got == 0) {
+            break;
+        }
+        framesRead += got;
     }
 
+    if (framesRead == 0) {
+        drwav__free_from_callbacks(pSampleData, &pWav->allocationCallbacks);
+        drwav_uninit(pWav);
+        return NULL;    /* No samples could be read. */
+    }
+
+    /* Tolerate a truncated upload: return the decoded prefix and its actual frame count. */
     drwav_uninit(pWav);
 
     if (sampleRate) {
@@ -8304,7 +8697,7 @@ DRWAV_PRIVATE drwav_int32* drwav__read_pcm_frames_and_close_s32(drwav* pWav, uns
         *channels = pWav->channels;
     }
     if (totalFrameCount) {
-        *totalFrameCount = pWav->totalPCMFrameCount;
+        *totalFrameCount = framesRead;
     }
 
     return pSampleData;
