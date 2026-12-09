@@ -7772,7 +7772,7 @@ void test_ParserSplitMsg(void)
     natsConnection  *nc = NULL;
     natsOptions     *opts = NULL;
     natsStatus      s;
-    char            buf[2*MAX_CONTROL_LINE_SIZE];
+    char            buf[2*PARSER_SCRATCH_SIZE];
     uint64_t        expectedCount;
     uint64_t        expectedSize;
     int             msgSize, start, i;
@@ -7801,7 +7801,7 @@ void test_ParserSplitMsg(void)
              && (nc->ps->ma.sid == 1)
              && (nc->ps->ma.subject->len == 1)
              && (strncmp(nc->ps->ma.subject->data, "a", 1) == 0)
-             && (nc->ps->msgBuf != NULL));
+             && (nc->ps->argBuf != NULL));
 
     // parsing: 'oo\r\n'
     PARSER_START_TEST;
@@ -7810,7 +7810,6 @@ void test_ParserSplitMsg(void)
              && (nc->stats.inMsgs == expectedCount)
              && (nc->stats.inBytes == expectedSize)
              && (nc->ps->argBuf == NULL)
-             && (nc->ps->msgBuf == NULL)
              && (nc->ps->state == OP_START));
 
     // parsing: 'MSG a 1 3\r\nfo'
@@ -7821,8 +7820,7 @@ void test_ParserSplitMsg(void)
              && (nc->ps->ma.sid == 1)
              && (nc->ps->ma.subject->len == 1)
              && (strncmp(nc->ps->ma.subject->data, "a", 1) == 0)
-             && (nc->ps->argBuf != NULL)
-             && (nc->ps->msgBuf != NULL));
+             && (nc->ps->argBuf != NULL));
 
     expectedCount++;
     expectedSize += 3;
@@ -7834,7 +7832,6 @@ void test_ParserSplitMsg(void)
              && (nc->stats.inMsgs == expectedCount)
              && (nc->stats.inBytes == expectedSize)
              && (nc->ps->argBuf == NULL)
-             && (nc->ps->msgBuf == NULL)
              && (nc->ps->state == OP_START));
 
     snprintf(buf, sizeof(buf), "%s", "MSG a 1 6\r\nfoobar\r\n");
@@ -7847,8 +7844,7 @@ void test_ParserSplitMsg(void)
              && (nc->ps->ma.sid == 1)
              && (nc->ps->ma.subject->len == 1)
              && (strncmp(nc->ps->ma.subject->data, "a", 1) == 0)
-             && (nc->ps->argBuf != NULL)
-             && (nc->ps->msgBuf != NULL));
+             && (nc->ps->argBuf != NULL));
 
     // parsing: 'ob'
     PARSER_START_TEST;
@@ -7865,7 +7861,6 @@ void test_ParserSplitMsg(void)
              && (nc->stats.inMsgs == expectedCount)
              && (nc->stats.inBytes == expectedSize)
              && (nc->ps->argBuf == NULL)
-             && (nc->ps->msgBuf == NULL)
              && (nc->ps->state == OP_START));
 
     // Let's have a msg that is bigger than the parser's scratch size.
@@ -7890,8 +7885,7 @@ void test_ParserSplitMsg(void)
              && (strncmp(nc->ps->ma.subject->data, "a", 1) == 0)
              && (nc->ps->ma.reply->len == 1)
              && (strncmp(nc->ps->ma.reply->data, "b", 1) == 0)
-             && (nc->ps->argBuf != NULL)
-             && (nc->ps->msgBuf != NULL));
+             && (nc->ps->argBuf != NULL));
 
     expectedCount++;
     expectedSize += (uint64_t)msgSize;
@@ -7901,18 +7895,18 @@ void test_ParserSplitMsg(void)
     s = natsParser_Parse(nc, buf + start, (int)strlen(buf) - start - 2);
     testCond((s == NATS_OK)
              && (nc->ps->argBuf != NULL)
-             && (nc->ps->msgBuf != NULL)
              && (nc->ps->state == MSG_PAYLOAD));
 
     // Verify content
     PARSER_START_TEST;
-    s = ((strncmp(nc->ps->msgBuf->data, "foo", 3) == 0) ? NATS_OK : NATS_ERR);
     if (s == NATS_OK)
     {
         int k;
+        char *payload = nc->ps->argBuf->data + nc->ps->payloadOff;
 
+        s = ((strncmp(payload, "foo", 3) == 0) ? NATS_OK : NATS_ERR);
         for (k=3; (s == NATS_OK) && (k<nc->ps->ma.size); k++)
-            s = (nc->ps->msgBuf->data[k] == (char)('a' + ((k-3) % 26)) ? NATS_OK : NATS_ERR);
+            s = (payload[k] == (char)('a' + ((k-3) % 26)) ? NATS_OK : NATS_ERR);
     }
     testCond(s == NATS_OK)
 
@@ -7922,7 +7916,6 @@ void test_ParserSplitMsg(void)
              && (nc->stats.inMsgs == expectedCount)
              && (nc->stats.inBytes == expectedSize)
              && (nc->ps->argBuf == NULL)
-             && (nc->ps->msgBuf == NULL)
              && (nc->ps->state == OP_START));
 
     natsConnection_Destroy(nc);
@@ -7959,7 +7952,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "wrong number of arguments") != NULL));
@@ -7972,7 +7964,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "wrong number of arguments") != NULL));
@@ -7985,7 +7976,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "Bad or Missing Sid") != NULL));
@@ -7998,7 +7988,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "Bad or Missing Size") != NULL));
@@ -8009,7 +7998,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "Bad or Missing Size") != NULL));
@@ -8120,7 +8108,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "wrong number of arguments") != NULL));
@@ -8133,7 +8120,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "wrong number of arguments") != NULL));
@@ -8146,7 +8132,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "Bad or Missing Sid") != NULL));
@@ -8159,7 +8144,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "Bad or Missing Header Size") != NULL));
@@ -8172,7 +8156,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (strstr(le, "Bad or Missing Header Size") != NULL));
@@ -8185,7 +8168,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (le != NULL)
@@ -8199,7 +8181,6 @@ void test_ProcessMsgArgs(void)
     s = natsConnection_ReadLastError(nc, le, sizeof(le));
     testCond((s == NATS_PROTOCOL_ERROR)
                 && (nc->ps->argBuf == NULL)
-                && (nc->ps->msgBuf == NULL)
                 && (nc->ps->ma.subject == NULL)
                 && (nc->ps->ma.reply == NULL)
                 && (le != NULL)

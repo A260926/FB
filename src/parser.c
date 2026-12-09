@@ -1,4 +1,4 @@
-// Copyright 2015-2020 The NATS Authors
+// Copyright 2015-2026 The NATS Authors
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,62 +18,6 @@
 #include "conn.h"
 #include "util.h"
 #include "mem.h"
-
-// cloneMsgArg is used when the split buffer scenario has the pubArg in the existing read buffer, but
-// we need to hold onto it into the next read.
-static natsStatus
-_cloneMsgArg(natsConnection *nc)
-{
-    natsStatus  s;
-    int         subjLen = natsBuf_Len(nc->ps->ma.subject);
-
-    s = natsBuf_InitWithBackend(&(nc->ps->argBufRec),
-                                nc->ps->scratch,
-                                0,
-                                sizeof(nc->ps->scratch));
-    if (s == NATS_OK)
-    {
-        nc->ps->argBuf = &(nc->ps->argBufRec);
-
-        s = natsBuf_Append(nc->ps->argBuf,
-                           natsBuf_Data(nc->ps->ma.subject),
-                           natsBuf_Len(nc->ps->ma.subject));
-        if (s == NATS_OK)
-        {
-            natsBuf_Destroy(nc->ps->ma.subject);
-            nc->ps->ma.subject = NULL;
-
-            s = natsBuf_InitWithBackend(&(nc->ps->ma.subjectRec),
-                                        nc->ps->scratch,
-                                        subjLen,
-                                        subjLen);
-            if (s == NATS_OK)
-                nc->ps->ma.subject = &(nc->ps->ma.subjectRec);
-        }
-    }
-    if ((s == NATS_OK) && (nc->ps->ma.reply != NULL))
-    {
-        s = natsBuf_Append(nc->ps->argBuf,
-                           natsBuf_Data(nc->ps->ma.reply),
-                           natsBuf_Len(nc->ps->ma.reply));
-        if (s == NATS_OK)
-        {
-            int replyLen = natsBuf_Len(nc->ps->ma.reply);
-
-            natsBuf_Destroy(nc->ps->ma.reply);
-            nc->ps->ma.reply = NULL;
-
-            s = natsBuf_InitWithBackend(&(nc->ps->ma.replyRec),
-                                        nc->ps->scratch + subjLen,
-                                        replyLen,
-                                        replyLen);
-            if (s == NATS_OK)
-                nc->ps->ma.reply = &(nc->ps->ma.replyRec);
-        }
-    }
-
-    return s;
-}
 
 struct slice
 {
@@ -95,6 +39,11 @@ _processMsgArgs(natsConnection *nc, char *buf, int bufLen)
     int             minArgs    = 3;
     int             maxArgs    = 4;
     bool            hasHeaders = (nc->ps->hdr >= 0 ? true : false);
+    int64_t         sid        = -1;
+    int64_t         hdrSize    = -1;
+    int64_t         msgSize    = -1;
+
+    errTxt[0] = '\0';
 
     // If headers, the content should be:
     // <subject> <sid> [reply] <hdr size> <overall size>
@@ -157,7 +106,7 @@ _processMsgArgs(natsConnection *nc, char *buf, int bufLen)
         {
             nc->ps->ma.subject = &(nc->ps->ma.subjectRec);
 
-            nc->ps->ma.sid   = nats_ParseInt64(slices[1].start, slices[1].len);
+            sid = nats_ParseInt64(slices[1].start, slices[1].len);
 
             if (index == minArgs)
             {
@@ -170,20 +119,17 @@ _processMsgArgs(natsConnection *nc, char *buf, int bufLen)
                                             slices[2].len,
                                             slices[2].len);
                 if (s == NATS_OK)
-                {
                     nc->ps->ma.reply = &(nc->ps->ma.replyRec);
-                }
             }
         }
         if (s == NATS_OK)
         {
             if (hasHeaders)
-            {
-                nc->ps->ma.hdr = (int) nats_ParseInt64(slices[hdrSizeIndex].start,
-                                                       slices[hdrSizeIndex].len);
-            }
-            nc->ps->ma.size = (int) nats_ParseInt64(slices[maSizeIndex].start,
-                                                    slices[maSizeIndex].len);
+                hdrSize = nats_ParseInt64(slices[hdrSizeIndex].start,
+                                          slices[hdrSizeIndex].len);
+
+            msgSize = nats_ParseInt64(slices[maSizeIndex].start,
+                                      slices[maSizeIndex].len);
         }
     }
     else
@@ -191,23 +137,30 @@ _processMsgArgs(natsConnection *nc, char *buf, int bufLen)
         snprintf(errTxt, sizeof(errTxt), "%s", "processMsgArgs Parse Error: wrong number of arguments");
         s = NATS_PROTOCOL_ERROR;
     }
-    if (nc->ps->ma.sid < 0)
+    if ((s == NATS_OK) && (sid < 0))
     {
         snprintf(errTxt, sizeof(errTxt), "processMsgArgs Bad or Missing Sid: '%.*s'",
                  bufLen, buf);
         s = NATS_PROTOCOL_ERROR;
     }
-    if (nc->ps->ma.size < 0)
+    if ((s == NATS_OK) && ((msgSize < 0) || (msgSize > MAX_MSG_PAYLOAD_SIZE)))
     {
         snprintf(errTxt, sizeof(errTxt), "processMsgArgs Bad or Missing Size: '%.*s'",
                  bufLen, buf);
         s = NATS_PROTOCOL_ERROR;
     }
-    if (hasHeaders && ((nc->ps->ma.hdr < 0) || (nc->ps->ma.hdr > nc->ps->ma.size)))
+    if ((s == NATS_OK) && hasHeaders && ((hdrSize < 0) || (hdrSize > msgSize)))
     {
         snprintf(errTxt, sizeof(errTxt), "processMsgArgs Bad or Missing Header Size: '%.*s'",
                  bufLen, buf);
         s = NATS_PROTOCOL_ERROR;
+    }
+
+    if (s == NATS_OK)
+    {
+        nc->ps->ma.sid  = sid;
+        nc->ps->ma.size = (int) msgSize;
+        nc->ps->ma.hdr  = hasHeaders ? (int) hdrSize : -1;
     }
 
     if (s != NATS_OK)
@@ -221,23 +174,169 @@ _processMsgArgs(natsConnection *nc, char *buf, int bufLen)
     return s;
 }
 
-// appendArgRun copies into the argument buffer the bytes of the current
-// protocol line that are available in 'buf', starting at '*pi'. On return,
-// '*pi' is the index of the last byte copied.
+// _releaseArgBuf frees any heap storage used by the line/payload accumulation
+// buffer and detaches it. Between frames the parser holds no heap allocation;
+// the next split frame reuses the inline scratch back-end.
+static void
+_releaseArgBuf(natsParser *ps)
+{
+    if (ps->argBuf == NULL)
+        return;
+
+    natsBuf_Destroy(ps->argBuf);
+    ps->argBuf = NULL;
+}
+
+// _grow makes room for at least 'needed' bytes. Growth is geometric (x1.6),
+// so the number of allocations depends on the line size, not on the number of
+// reads, and the final capacity stays below 1.6x the accumulated content.
 static natsStatus
-_appendArgRun(natsParser *ps, char *buf, int bufLen, int *pi)
+_grow(natsBuffer *buf, int needed)
+{
+    int64_t newSize;
+
+    if (needed <= buf->capacity)
+        return NATS_OK;
+
+    newSize = ((int64_t) buf->capacity * 8) / 5; // x1.6
+    if (newSize < (int64_t) needed + 64)
+        newSize = (int64_t) needed + 64;
+
+    if (newSize >= 0x7FFFFFFF)
+        return nats_setDefaultError(NATS_NO_MEMORY);
+
+    return natsBuf_Expand(buf, (int) newSize);
+}
+
+// _append appends dataLen bytes to buf, growing geometrically when needed.
+// Unlike natsBuf_Append(), this never grows on every small append.
+static natsStatus
+_append(natsBuffer *buf, const char *data, int dataLen)
 {
     natsStatus  s;
-    int         i   = *pi;
-    char        *nl = memchr(buf + i, '\n', (size_t) (bufLen - i));
-    int         end = (nl == NULL ? bufLen : (int) (nl - buf));
 
-    if ((nl != NULL) && (end > i) && (buf[end-1] == '\r'))
-        end--;
+    if (dataLen <= 0)
+        return NATS_OK;
 
-    s = natsBuf_Append(ps->argBuf, buf + i, end - i);
+    s = _grow(buf, buf->len + dataLen);
     if (s == NATS_OK)
-        *pi = end - 1;
+    {
+        memcpy(buf->pos, data, dataLen);
+        buf->pos += dataLen;
+        buf->len += dataLen;
+    }
+
+    return s;
+}
+
+// _appendLineRun copies the bytes of the current control line available in
+// 'buf', starting at '*pi', into the accumulation buffer. A trailing '\r'
+// immediately before the '\n' is stripped, mirroring the one-shot parsing
+// path. On return '*pi' is the index of the last byte consumed, so the outer
+// loop's increment lands on the '\n' (or exhausts the buffer).
+static natsStatus
+_appendLineRun(natsParser *ps, char *buf, int bufLen, int *pi)
+{
+    natsStatus  s;
+    int         i         = *pi;
+    char        *nl       = memchr(buf + i, '\n', (size_t) (bufLen - i));
+    int         end       = (nl == NULL ? bufLen : (int) (nl - buf));
+    int         appendEnd = end;
+
+    if ((end > i) && (buf[end-1] == '\r'))
+        appendEnd--;
+
+    s = _append(ps->argBuf, buf + i, appendEnd - i);
+    if (s == NATS_OK)
+        *pi = appendEnd - 1;
+
+    return s;
+}
+
+// _recordViews stores the subject/reply location as offsets inside argBuf so
+// that the views can be rebuilt after the accumulation buffer is grown.
+static void
+_recordViews(natsParser *ps)
+{
+    char *base = natsBuf_Data(ps->argBuf);
+
+    ps->subjOff  = (int) (natsBuf_Data(ps->ma.subject) - base);
+    ps->subjLen  = natsBuf_Len(ps->ma.subject);
+
+    if (ps->ma.reply != NULL)
+    {
+        ps->replyOff = (int) (natsBuf_Data(ps->ma.reply) - base);
+        ps->replyLen = natsBuf_Len(ps->ma.reply);
+    }
+    else
+    {
+        ps->replyOff = 0;
+        ps->replyLen = 0;
+    }
+}
+
+// _syncMsgViews rebuilds the subject/reply buffer views from the recorded
+// offsets. This must be called after the accumulation buffer may have grown
+// and before the upper layer reads ma.subject/ma.reply.
+static void
+_syncMsgViews(natsParser *ps)
+{
+    char *base;
+
+    if (ps->argBuf == NULL)
+        return;
+
+    base = natsBuf_Data(ps->argBuf);
+
+    if (ps->subjLen > 0)
+    {
+        natsBuf_Destroy(&(ps->ma.subjectRec));
+        natsBuf_InitWithBackend(&(ps->ma.subjectRec),
+                                base + ps->subjOff,
+                                ps->subjLen, ps->subjLen);
+        ps->ma.subject = &(ps->ma.subjectRec);
+    }
+    else
+    {
+        ps->ma.subject = NULL;
+    }
+
+    if (ps->replyLen > 0)
+    {
+        natsBuf_Destroy(&(ps->ma.replyRec));
+        natsBuf_InitWithBackend(&(ps->ma.replyRec),
+                                base + ps->replyOff,
+                                ps->replyLen, ps->replyLen);
+        ps->ma.reply = &(ps->ma.replyRec);
+    }
+    else
+    {
+        ps->ma.reply = NULL;
+    }
+}
+
+// _deliverMsg hands a complete, exactly-sized payload to the upper layer and
+// moves to MSG_END, where the trailing CRLF is consumed.
+static natsStatus
+_deliverMsg(natsConnection *nc, char *payload, int payloadLen)
+{
+    natsStatus s;
+
+    // The accumulation buffer may have been grown since the MSG arguments
+    // were parsed, so rebuild the views before they are read.
+    _syncMsgViews(nc->ps);
+
+    s = natsConn_processMsg(nc, payload, payloadLen);
+    if (s == NATS_OK)
+    {
+        natsBuf_Destroy(nc->ps->ma.subject);
+        nc->ps->ma.subject = NULL;
+        natsBuf_Destroy(nc->ps->ma.reply);
+        nc->ps->ma.reply   = NULL;
+        _releaseArgBuf(nc->ps);
+        nc->ps->payloadOff = 0;
+        nc->ps->state      = MSG_END;
+    }
 
     return s;
 }
@@ -249,6 +348,7 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
     natsStatus  s = NATS_OK;
     int         i;
     char        b;
+    bool        promoted = false;
 
     for (i = 0; (s == NATS_OK) && (i < bufLen); i++)
     {
@@ -353,6 +453,7 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
                     default:
                         nc->ps->state      = MSG_ARG;
                         nc->ps->afterSpace = i;
+                        nc->ps->lineStart  = i;
                         break;
                 }
                 break;
@@ -376,28 +477,42 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
                         }
                         else
                         {
-                            start = buf + nc->ps->afterSpace;
-                            len   = (i - nc->ps->drop) - nc->ps->afterSpace;
+                            start = buf + nc->ps->lineStart;
+                            len   = (i - nc->ps->drop) - nc->ps->lineStart;
                         }
 
                         s = _processMsgArgs(nc, start, len);
                         if (s == NATS_OK)
                         {
-                            nc->ps->drop        = 0;
-                            nc->ps->afterSpace  = i+1;
-                            nc->ps->state       = MSG_PAYLOAD;
+                            nc->ps->drop       = 0;
+                            nc->ps->afterSpace = i+1;
+                            nc->ps->state      = MSG_PAYLOAD;
 
-                            // jump ahead with the index. If this overruns
-                            // what is left we fall out and process split
-                            // buffer.
-                            i = nc->ps->afterSpace + nc->ps->ma.size - 1;
+                            if (nc->ps->argBuf != NULL)
+                            {
+                                // The line was split across reads; payload
+                                // bytes accumulate right after the line.
+                                _recordViews(nc->ps);
+                                nc->ps->payloadOff = natsBuf_Len(nc->ps->argBuf);
+                            }
+                            else
+                            {
+                                int64_t jump = (int64_t) (i+1) + nc->ps->ma.size - 1;
+
+                                // Zero-copy fast path: jump over the payload
+                                // only if it is fully contained in this read.
+                                // Otherwise fall through and let the
+                                // end-of-parse handling promote the frame.
+                                if ((nc->ps->ma.size == 0) || (jump < bufLen))
+                                    i = (int) jump;
+                            }
                         }
                         break;
                     }
                     default:
                     {
                         if (nc->ps->argBuf != NULL)
-                            s = _appendArgRun(nc->ps, buf, bufLen, &i);
+                            s = _appendLineRun(nc->ps, buf, bufLen, &i);
                         break;
                     }
                 }
@@ -405,60 +520,38 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
             }
             case MSG_PAYLOAD:
             {
-                bool done = false;
-
-                if (nc->ps->msgBuf != NULL)
+                if (nc->ps->argBuf != NULL)
                 {
-                    if (natsBuf_Len(nc->ps->msgBuf) >= nc->ps->ma.size)
+                    int buffered = natsBuf_Len(nc->ps->argBuf) - nc->ps->payloadOff;
+
+                    // Completion is detected on re-entry, like the original
+                    // parser, so frame delivery order is independent of how
+                    // the payload is split across reads.
+                    if (buffered >= nc->ps->ma.size)
                     {
-                        s = natsConn_processMsg(nc,
-                                                natsBuf_Data(nc->ps->msgBuf),
-                                                natsBuf_Len(nc->ps->msgBuf));
-                        done = true;
+                        s = _deliverMsg(nc,
+                                        natsBuf_Data(nc->ps->argBuf) + nc->ps->payloadOff,
+                                        nc->ps->ma.size);
                     }
                     else
                     {
-                        // copy as much as we can to the buffer and skip ahead.
-                        int toCopy = nc->ps->ma.size - natsBuf_Len(nc->ps->msgBuf);
+                        int need   = nc->ps->ma.size - buffered;
                         int avail  = bufLen - i;
-
-                        if (avail < toCopy)
-                            toCopy = avail;
+                        int toCopy = (need < avail ? need : avail);
 
                         if (toCopy > 0)
                         {
-                            s = natsBuf_Append(nc->ps->msgBuf, buf+i, toCopy);
-                            if (s == NATS_OK)
-                                i += toCopy - 1;
-                        }
-                        else
-                        {
-                            s = natsBuf_AppendByte(nc->ps->msgBuf, b);
+                            s = _append(nc->ps->argBuf, buf + i, toCopy);
+                            i += toCopy - 1;
                         }
                     }
                 }
                 else if (i-nc->ps->afterSpace >= nc->ps->ma.size)
                 {
-                    char    *start  = NULL;
-                    int     len     = 0;
-
-                    start = buf + nc->ps->afterSpace;
-                    len   = (i - nc->ps->afterSpace);
-
-                    s = natsConn_processMsg(nc, start, len);
-
-                    done = true;
+                    s = _deliverMsg(nc,
+                                    buf + nc->ps->afterSpace,
+                                    i - nc->ps->afterSpace);
                 }
-
-                if (done)
-                {
-                    natsBuf_Destroy(nc->ps->argBuf);
-                    nc->ps->argBuf = NULL;
-                    natsBuf_Destroy(nc->ps->msgBuf);
-                    nc->ps->msgBuf = NULL;
-                    nc->ps->state = MSG_END;
-                }
-
                 break;
             }
             case MSG_END:
@@ -575,6 +668,7 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
                     default:
                         nc->ps->state       = MINUS_ERR_ARG;
                         nc->ps->afterSpace  = i;
+                        nc->ps->lineStart   = i;
                         break;
                 }
                 break;
@@ -598,28 +692,22 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
                         }
                         else
                         {
-                            start = buf + nc->ps->afterSpace;
-                            len   = (i - nc->ps->drop) - nc->ps->afterSpace;
+                            start = buf + nc->ps->lineStart;
+                            len   = (i - nc->ps->drop) - nc->ps->lineStart;
                         }
 
                         natsConn_processErr(nc, start, len);
 
-                        nc->ps->drop        = 0;
-                        nc->ps->afterSpace  = i+1;
-                        nc->ps->state       = OP_START;
-
-                        if (nc->ps->argBuf != NULL)
-                        {
-                            natsBuf_Destroy(nc->ps->argBuf);
-                            nc->ps->argBuf = NULL;
-                        }
-
+                        nc->ps->drop       = 0;
+                        nc->ps->afterSpace = i+1;
+                        _releaseArgBuf(nc->ps);
+                        nc->ps->state      = OP_START;
                         break;
                     }
                     default:
                     {
                         if (nc->ps->argBuf != NULL)
-                            s = _appendArgRun(nc->ps, buf, bufLen, &i);
+                            s = _appendLineRun(nc->ps, buf, bufLen, &i);
                         break;
                     }
                 }
@@ -782,8 +870,9 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
                     case '\t':
                         continue;
                     default:
-                        nc->ps->state = INFO_ARG;
+                        nc->ps->state      = INFO_ARG;
                         nc->ps->afterSpace = i;
+                        nc->ps->lineStart  = i;
                         break;
                 }
                 break;
@@ -807,25 +896,20 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
                         }
                         else
                         {
-                            start = buf + nc->ps->afterSpace;
-                            len   = (i - nc->ps->drop) - nc->ps->afterSpace;
+                            start = buf + nc->ps->lineStart;
+                            len   = (i - nc->ps->drop) - nc->ps->lineStart;
                         }
                         natsConn_processAsyncINFO(nc, start, len);
-                        nc->ps->drop        = 0;
-                        nc->ps->afterSpace  = i+1;
-                        nc->ps->state       = OP_START;
-
-                        if (nc->ps->argBuf != NULL)
-                        {
-                            natsBuf_Destroy(nc->ps->argBuf);
-                            nc->ps->argBuf = NULL;
-                        }
+                        nc->ps->drop       = 0;
+                        nc->ps->afterSpace = i+1;
+                        _releaseArgBuf(nc->ps);
+                        nc->ps->state      = OP_START;
                         break;
                     }
                     default:
                     {
                         if (nc->ps->argBuf != NULL)
-                            s = _appendArgRun(nc->ps, buf, bufLen, &i);
+                            s = _appendLineRun(nc->ps, buf, bufLen, &i);
                         break;
                     }
                 }
@@ -836,7 +920,8 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
         }
     }
 
-    // Check for split buffer scenarios
+    // Split control line: promote the partial line into the accumulation
+    // buffer (inline scratch while it fits, geometric heap growth otherwise).
     if ((s == NATS_OK)
         && ((nc->ps->state == MSG_ARG)
                 || (nc->ps->state == MINUS_ERR_ARG)
@@ -850,67 +935,86 @@ natsParser_Parse(natsConnection *nc, char* buf, int bufLen)
         if (s == NATS_OK)
         {
             nc->ps->argBuf = &(nc->ps->argBufRec);
-            s = natsBuf_Append(nc->ps->argBuf,
-                               buf + nc->ps->afterSpace,
-                               (i - nc->ps->drop) - nc->ps->afterSpace);
+            s = _append(nc->ps->argBuf,
+                        buf + nc->ps->lineStart,
+                        (i - nc->ps->drop) - nc->ps->lineStart);
         }
     }
-    // Check for split msg
-    if ((s == NATS_OK)
-        && (nc->ps->state == MSG_PAYLOAD) && (nc->ps->msgBuf == NULL))
-    {
-        // We need to clone the msgArg if it is still referencing the
-        // read buffer and we are not able to process the msg.
-        if (nc->ps->argBuf == NULL)
-            s = _cloneMsgArg(nc);
 
+    // Split MSG payload whose argument line is fully contained in this read:
+    // preserve the line in the accumulation buffer and rebuild the MSG
+    // argument views, then copy the payload bytes already available.
+    if ((s == NATS_OK)
+        && (nc->ps->state == MSG_PAYLOAD) && (nc->ps->argBuf == NULL))
+    {
+        int lineEnd = nc->ps->afterSpace - 1; // index of the '\n'
+
+        if ((lineEnd > nc->ps->lineStart) && (buf[lineEnd-1] == '\r'))
+            lineEnd--;
+
+        s = natsBuf_InitWithBackend(&(nc->ps->argBufRec),
+                                    nc->ps->scratch,
+                                    0,
+                                    sizeof(nc->ps->scratch));
         if (s == NATS_OK)
         {
-            int remainingInScratch;
-            int toCopy;
+            nc->ps->argBuf = &(nc->ps->argBufRec);
 
-#ifdef _WIN32
-// Suppresses the warning that nc->ps->argBuf may be NULL.
-// If nc->ps->argBuf is NULL above, then _cloneMsgArg() will set it. If 's'
-// is NATS_OK here, then nc->ps->argBuf can't be NULL.
-#pragma warning(suppress: 6011)
-#endif
+            s = _append(nc->ps->argBuf,
+                        buf + nc->ps->lineStart,
+                        lineEnd - nc->ps->lineStart);
+        }
+        if (s == NATS_OK)
+        {
+            // The old views point into the read buffer, which may be reused
+            // by the next read; re-parse the preserved line instead.
+            natsBuf_Destroy(nc->ps->ma.subject);
+            nc->ps->ma.subject = NULL;
+            natsBuf_Destroy(nc->ps->ma.reply);
+            nc->ps->ma.reply   = NULL;
 
-            // If we will overflow the scratch buffer, just create a
-            // new buffer to hold the split message.
-            remainingInScratch = sizeof(nc->ps->scratch) - natsBuf_Len(nc->ps->argBuf);
-            toCopy = bufLen - nc->ps->afterSpace;
+            s = _processMsgArgs(nc,
+                                natsBuf_Data(nc->ps->argBuf),
+                                natsBuf_Len(nc->ps->argBuf));
+        }
+        if (s == NATS_OK)
+        {
+            _recordViews(nc->ps);
+            nc->ps->payloadOff = natsBuf_Len(nc->ps->argBuf);
+            promoted = true;
+        }
+    }
+    if (promoted)
+    {
+        int buffered = natsBuf_Len(nc->ps->argBuf) - nc->ps->payloadOff;
+        int need     = nc->ps->ma.size - buffered;
+        int avail    = bufLen - nc->ps->afterSpace;
+        int toCopy   = (need < avail ? need : avail);
 
-            if (nc->ps->ma.size > remainingInScratch)
-            {
-                s = natsBuf_Create(&(nc->ps->msgBuf), nc->ps->ma.size);
-            }
-            else
-            {
-                s = natsBuf_InitWithBackend(&(nc->ps->msgBufRec),
-                                            nc->ps->scratch + natsBuf_Len(nc->ps->argBuf),
-                                            0, remainingInScratch);
-                if (s == NATS_OK)
-                    nc->ps->msgBuf = &(nc->ps->msgBufRec);
-            }
-            if (s == NATS_OK)
-                s = natsBuf_Append(nc->ps->msgBuf,
-                                   buf + nc->ps->afterSpace,
-                                   toCopy);
+        if (toCopy > 0)
+            s = _append(nc->ps->argBuf,
+                        buf + nc->ps->afterSpace,
+                        toCopy);
+
+        if ((s == NATS_OK)
+                && ((natsBuf_Len(nc->ps->argBuf) - nc->ps->payloadOff)
+                    == nc->ps->ma.size))
+        {
+            s = _deliverMsg(nc,
+                            natsBuf_Data(nc->ps->argBuf) + nc->ps->payloadOff,
+                            nc->ps->ma.size);
         }
     }
 
     if (s != NATS_OK)
     {
         // Let's clear all our pointers...
-        natsBuf_Destroy(nc->ps->argBuf);
-        nc->ps->argBuf = NULL;
-        natsBuf_Destroy(nc->ps->msgBuf);
-        nc->ps->msgBuf = NULL;
+        _releaseArgBuf(nc->ps);
         natsBuf_Destroy(nc->ps->ma.subject);
         nc->ps->ma.subject = NULL;
         natsBuf_Destroy(nc->ps->ma.reply);
         nc->ps->ma.reply = NULL;
+        nc->ps->payloadOff = 0;
     }
 
     return s;
@@ -928,6 +1032,13 @@ parseErr:
              buf + i);
 
     natsMutex_Unlock(nc->mu);
+
+    _releaseArgBuf(nc->ps);
+    natsBuf_Destroy(nc->ps->ma.subject);
+    nc->ps->ma.subject = NULL;
+    natsBuf_Destroy(nc->ps->ma.reply);
+    nc->ps->ma.reply = NULL;
+    nc->ps->payloadOff = 0;
 
     return s;
 }
@@ -954,7 +1065,6 @@ natsParser_Destroy(natsParser *parser)
     natsBuf_Cleanup(&(parser->ma.subjectRec));
     natsBuf_Cleanup(&(parser->ma.replyRec));
     natsBuf_Cleanup(&(parser->argBufRec));
-    natsBuf_Cleanup(&(parser->msgBufRec));
 
     NATS_FREE(parser);
 }

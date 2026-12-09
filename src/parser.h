@@ -1,4 +1,4 @@
-// Copyright 2015-2020 The NATS Authors
+// Copyright 2015-2026 The NATS Authors
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
@@ -68,20 +68,40 @@ typedef struct __natsMsgArg
 
 } natsMsgArg;
 
-#define MAX_CONTROL_LINE_SIZE   (4096)
+// Maximum size, in bytes, of a MSG/HMSG payload (header included). Frames
+// declaring a larger size are rejected as protocol errors instead of being
+// buffered, which both bounds the parser memory and prevents malformed frames
+// from desynchronizing the stream.
+#define MAX_MSG_PAYLOAD_SIZE    (64 * 1024 * 1024)
+
+// The parser accumulates partial control lines (INFO/-ERR/MSG arguments) and
+// split message payloads in a single growable byte buffer. It starts with a
+// small inline back-end so that ordinary traffic performs no heap allocation
+// at all; a control line larger than the back-end (for instance a huge INFO)
+// causes at most a handful of geometrically growing allocations per frame.
+#define PARSER_SCRATCH_SIZE     (4096)
 
 typedef struct __natsParser
 {
     natsOp      state;
     int         afterSpace;
+    // Index, in the current read buffer, where the argument of the current
+    // control line (MSG/-ERR/INFO) starts.
+    int         lineStart;
     int         drop;
     int         hdr;
     natsMsgArg  ma;
     natsBuffer  argBufRec;
     natsBuffer  *argBuf;
-    natsBuffer  msgBufRec;
-    natsBuffer  *msgBuf;
-    char        scratch[MAX_CONTROL_LINE_SIZE];
+    // Subject/reply location inside argBuf, kept as offsets so that the
+    // views stay valid after the accumulation buffer is grown.
+    int         subjOff;
+    int         subjLen;
+    int         replyOff;
+    int         replyLen;
+    // Offset, inside argBuf, at which the current message payload starts.
+    int         payloadOff;
+    char        scratch[PARSER_SCRATCH_SIZE];
 
 } natsParser;
 
