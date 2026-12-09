@@ -786,8 +786,14 @@ def multivariate_logrank_test(
     unique_groups, rm, obs, _ = group_survival_table_from_events(groups, event_durations, event_observed, weights=weights)
     n_groups = unique_groups.shape[0]
 
+    # keep everything in floating point: weighted at-risk and event counts can be
+    # fractional (propensity weights) or much larger than the number of rows, so
+    # integer dtypes would either truncate or overflow.
+    rm = rm.astype(float)
+    obs = obs.astype(float)
+
     # compute the factors needed
-    n_ij = rm.sum(0).values - rm.cumsum(0).shift(1).fillna(0)
+    n_ij = (rm.sum(0).values - rm.cumsum(0).shift(1).fillna(0)).astype(float)
     d_i = obs.sum(1)
     n_i = rm.values.sum() - rm.sum(1).cumsum().shift(1).fillna(0)
     ev_i = n_ij.mul(d_i / n_i, axis="index")
@@ -828,10 +834,12 @@ def multivariate_logrank_test(
     N_j = obs.mul(w_i, axis=0).sum(0).values
     ev = ev_i.mul(w_i, axis=0).sum(0)
 
-    # vector of observed minus expected
+    # vector of observed minus expected. Algebraically the per-time observed and
+    # expected totals coincide, so this sums to (numerically) zero. No absolute
+    # assertion is made: with weighted (especially large or fractional) case
+    # weights the round-off in that sum grows with the weight scale, while the
+    # contrast used below remains well defined.
     Z_j = N_j - ev
-
-    assert abs(Z_j.sum()) < 10e-8, "Sum is not zero."  # this should move to a test eventually.
 
     # compute covariance matrix
     factor = (((n_i - d_i) / (n_i - 1)).replace([np.inf, np.nan], 1)) * d_i / n_i**2

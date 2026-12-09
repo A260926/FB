@@ -1,5 +1,13 @@
 ## Changelog
 
+#### Unreleased
+ - Weighted `KaplanMeierFitter` and `NelsonAalenFitter` estimates are now invariant to multiplying every weight by a positive constant: the survival curve, cumulative hazard and whether the terminal value reaches zero no longer depend on the weight scale, and the variance scales by the inverse of that constant.
+ - Fix incorrect/negative/NaN weighted Greenwood and Nelson-Aalen variances caused by truncating weighted at-risk counts to integers.
+ - `NelsonAalenFitter` (including the default smoothing) now accepts fractional weights without raising; the smoothed jumps and variances use generalized harmonic numbers (digamma/trigamma) instead of integer array indexing and no longer allocate an array up to the total weight.
+ - The terminal survival value collapses to exactly zero when the whole weighted risk set experiences the final event, and the final Nelson-Aalen hazard increment is exactly one.
+ - Rewrite `survival_table_from_events` aggregation on NumPy (histogram for integer-valued times, a single reused stable sort otherwise), substantially reducing peak memory on large and count-aggregated data.
+ - `multivariate_logrank_test`/`logrank_test` keep weighted counts in floating point and no longer raise `AssertionError: Sum is not zero.` for large or fractional weights.
+
 #### 0.30.3 - 2026-03-05
  - Revoke the 0.30.2 release and republish as 0.30.3.
  - Require Python >= 3.11 in package metadata.

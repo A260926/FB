@@ -9,6 +9,9 @@ from lifelines.exceptions import StatisticalWarning
 from lifelines.utils import (
     _preprocess_inputs,
     _additive_estimate,
+    _harmonic_number,
+    _second_order_harmonic_number,
+    _population_minus_deaths,
     epanechnikov_kernel,
     inv_normal_cdf,
     check_nans_or_infs,
@@ -176,24 +179,42 @@ class NelsonAalenFitter(UnivariateFitter):
         return df
 
     def _variance_f_smooth(self, population, deaths):
-        cum_ = np.cumsum(1.0 / np.arange(1, np.max(population) + 1) ** 2)
-        return pd.Series(
-            cum_[population - 1] - np.where(population - deaths - 1 >= 0, cum_[population - deaths - 1], 0),
-            index=population.index,
+        # sum of 1/k^2 over the subjects that experienced the event:
+        # H2_(population) - H2_(population - deaths), generalized to real
+        # (fractional) weighted counts via the trigamma function.
+        pop = population.to_numpy(dtype=float)
+        remaining = np.maximum(_population_minus_deaths(population, deaths).to_numpy(dtype=float), 0.0)
+        variance = _second_order_harmonic_number(pop) - np.where(
+            remaining > 0, _second_order_harmonic_number(remaining), 0.0
         )
+        return pd.Series(np.where(pop > 0, variance, 0.0), index=population.index)
 
     def _variance_f_discrete(self, population, deaths):
-        return (1 - deaths / population) * (deaths / population) * (1.0 / population)
+        # d/p * (1 - d/p) / p, rewritten as d*(p-d)/p**3 using the snapped
+        # residual. This is algebraically identical but stays non-negative by
+        # construction and is exactly zero when the whole weighted risk set
+        # experiences the event at this time point.
+        residual = _population_minus_deaths(population, deaths)
+        variance = deaths * residual / population**3
+        return variance.replace([np.inf, np.nan], 0)
 
     def _additive_f_smooth(self, population, deaths):
-        cum_ = np.cumsum(1.0 / np.arange(1, np.max(population) + 1))
-        return pd.Series(
-            cum_[population - 1] - np.where(population - deaths - 1 >= 0, cum_[population - deaths - 1], 0),
-            index=population.index,
-        )
+        # sum of 1/k over the subjects that experienced the event, generalized
+        # to real weighted counts via the digamma function.
+        pop = population.to_numpy(dtype=float)
+        remaining = np.maximum(_population_minus_deaths(population, deaths).to_numpy(dtype=float), 0.0)
+        jump = _harmonic_number(pop) - np.where(remaining > 0, _harmonic_number(remaining), 0.0)
+        return pd.Series(np.where(pop > 0, jump, 0.0), index=population.index)
 
     def _additive_f_discrete(self, population, deaths):
-        return (deaths / population).replace([np.inf], 0)
+        residual = _population_minus_deaths(population, deaths)
+        jump = deaths / population
+        # if the entire weighted at-risk population experiences the event at
+        # this time point, the hazard increment is exactly 1 (guards against
+        # round-off in the ratio when counts are only nearly equal).
+        fully_depleted = (residual == 0) & (deaths > 0)
+        jump = jump.where(~fully_depleted, 1.0)
+        return jump.replace([np.inf, np.nan], 0)
 
     def smoothed_hazard_(self, bandwidth):
         """

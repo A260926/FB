@@ -14,6 +14,7 @@ import numpy as np
 from scipy.integrate import quad, trapezoid
 from scipy.linalg import solve
 from scipy import stats
+from scipy.special import digamma, polygamma
 
 import pandas as pd
 
@@ -437,6 +438,84 @@ def group_survival_table_from_events(
     )
 
 
+def _weighted_sum_by_time(times, values):
+    """Sum ``values`` grouped by equal entries of ``times``.
+
+    Equivalent to ``pd.Series(values).groupby(times).sum()`` but avoids the
+    heavier pandas groupby machinery, keeping the peak memory proportional to
+    the input size rather than allocating several intermediate DataFrames.
+
+    For integer-valued times, a histogram accumulation (``np.bincount``) is
+    used: its working memory scales with the number of distinct times, which
+    matters for very large inputs with low cardinality (like count-aggregated
+    registry data). Continuous times fall back to a single stable sort and
+    ``np.add.reduceat``.
+
+    Returns the sorted unique times and the aligned per-time sums (with the
+    same dtype family as ``values``).
+    """
+    if times.size and times.min() == times.max():
+        # a single distinct time (the common no-late-entry birth case): no
+        # sort or histogram allocation is needed, just one reduction.
+        return times[:1], values.sum(keepdims=True)
+
+    if times.dtype.kind in "iu" and times.size:
+        span = int(times.max()) - int(times.min()) + 1
+        # histogram accumulation only pays off when the integer range is not
+        # vastly larger than the number of observations (otherwise the bin
+        # array would dwarf a sort-based aggregation).
+        if span <= 4 * times.size:
+            offset = 0
+            index = times
+            if int(times.min()) < 0:
+                offset = int(times.min())
+                index = times - offset
+            if values.dtype.kind in "iu":
+                # bincount accumulates in float64; integer case-weight totals are
+                # exact there well beyond any realistic population size, and the
+                # result is rounded back to the integer dtype.
+                sums = np.rint(np.bincount(index, weights=values, minlength=span)).astype(values.dtype)
+            else:
+                sums = np.bincount(index, weights=values, minlength=span)
+            # use the actually observed time keys (not every bin) so that a time
+            # present with a zero total weight is retained, matching pandas groupby.
+            keys = np.unique(index)
+            return (keys + offset).astype(times.dtype, copy=False), sums[keys]
+
+    order = np.argsort(times, kind="mergesort")
+    return _sorted_weighted_sum(times, values, order)
+
+
+def _sorted_weighted_sum(times, values, order):
+    """Like :func:`_weighted_sum_by_time` but with a precomputed sort order.
+
+    Lets several quantities sharing the same time axis reuse a single sort.
+    """
+    if order.size == 0:
+        return times.copy(), values.copy()
+    sorted_times = times[order]
+    sorted_values = values[order]
+    block_starts = np.flatnonzero(np.concatenate(([True], sorted_times[1:] != sorted_times[:-1])))
+    return sorted_times[block_starts], np.add.reduceat(sorted_values, block_starts)
+
+
+def _harmonic_number(x):
+    """Generalized (first-order) harmonic number :math:`H_x = sum_{k=1}^{x} 1/k`.
+
+    Defined for non-negative real arguments via the digamma function, so it
+    works with fractional weighted at-risk counts without materializing an
+    array up to the (potentially very large) total weight.
+    """
+    return digamma(x + 1.0) + np.euler_gamma
+
+
+def _second_order_harmonic_number(x):
+    """Generalized second-order harmonic number :math:`H_x^{(2)} = sum_{k=1}^{x} 1/k^2`."""
+    # trigamma(x) = psi_1(x) = sum_{k=0}^{inf} 1/(k+x)^2, hence
+    # sum_{k=1}^{x} 1/k^2 = pi^2/6 - trigamma(x+1) for integer x.
+    return np.pi**2 / 6.0 - polygamma(1, x + 1.0)
+
+
 def survival_table_from_events(
     death_times,
     event_observed,
@@ -508,35 +587,83 @@ def survival_table_from_events(
     """
     removed, observed, censored, entrance, at_risk = columns
     death_times = np.asarray(death_times)
+    n = death_times.shape[0]
     if birth_times is None:
-        birth_times = min(0, death_times.min()) * np.ones(death_times.shape[0])
+        # historically the default birth times were float64, which also forces
+        # the event table index to float64; preserve that dtype behavior.
+        birth_times = min(0, death_times.min()) * np.ones(n)
     else:
         birth_times = np.asarray(birth_times)
         if np.any(birth_times > death_times):
             raise ValueError("birth time must be less than time of death.")
 
     if weights is None:
-        weights = 1
+        # unit weights: accumulate in integers to preserve the historical
+        # integer dtype and exact values of the table.
+        weight_array = np.ones(n, dtype=np.int64)
+        fractional_weights = False
+    else:
+        weight_array = np.asarray(weights)
+        if weight_array.ndim == 0:
+            # a scalar weight applies to every subject
+            weight_array = np.full(n, weight_array.item())
+        # historical value-based rule (see git history): float weights that are
+        # all integral values still produce an integer event table.
+        fractional_weights = bool((weight_array.astype(np.int64) != weight_array).any())
 
-    # deal with deaths and censorships
-    df = pd.DataFrame(death_times, columns=["event_at"])
-    df[removed] = np.asarray(weights)
-    df[observed] = np.asarray(weights) * (np.asarray(event_observed).astype(bool))
-    death_table = df.groupby("event_at").sum()
-    death_table[censored] = (death_table[removed] - death_table[observed]).astype(int)
+    accum_dtype = np.float64 if fractional_weights else np.int64
+    weight_values = weight_array.astype(accum_dtype, copy=False)
+
+    # deal with deaths and censorships: observed is the weight of subjects
+    # experiencing the event, removed is the weight of everyone leaving.
+    observed_mask = np.asarray(event_observed).astype(bool, copy=False)
+    if observed_mask.all():
+        # no censorship: every removed weight is an observed event, avoid
+        # materializing a second full-size weighted array.
+        observed_values = weight_values
+    else:
+        observed_values = weight_values * observed_mask
+    if death_times.dtype.kind in "iu":
+        # low-cardinality integer times: accumulate via histograms, no sort
+        event_times, removed_col = _weighted_sum_by_time(death_times, weight_values)
+        if observed_values is weight_values:
+            observed_col = removed_col
+        else:
+            _, observed_col = _weighted_sum_by_time(death_times, observed_values)
+    else:
+        # continuous times: one stable sort is reused by both sums
+        death_order = np.argsort(death_times, kind="mergesort")
+        event_times, removed_col = _sorted_weighted_sum(death_times, weight_values, death_order)
+        if observed_values is weight_values:
+            observed_col = removed_col
+        else:
+            _, observed_col = _sorted_weighted_sum(death_times, observed_values, death_order)
 
     # deal with late births
-    births = pd.DataFrame(birth_times, columns=["event_at"])
-    births[entrance] = np.asarray(weights)
-    births_table = births.groupby("event_at").sum()
-    event_table = death_table.join(births_table, how="outer", sort=True).fillna(0)  # http://wesmckinney.com/blog/?p=414
-    event_table[at_risk] = event_table[entrance].cumsum() - event_table[removed].cumsum().shift(1).fillna(0)
+    birth_event_times, entrance_col = _weighted_sum_by_time(birth_times, weight_values)
+
+    # outer-join the two time indexes
+    all_times = np.union1d(event_times, birth_event_times)
+    removed = np.zeros(all_times.shape[0], dtype=accum_dtype)
+    observed = np.zeros(all_times.shape[0], dtype=accum_dtype)
+    entrance = np.zeros(all_times.shape[0], dtype=accum_dtype)
+    removed[np.searchsorted(all_times, event_times)] = removed_col
+    observed[np.searchsorted(all_times, event_times)] = observed_col
+    entrance[np.searchsorted(all_times, birth_event_times)] = entrance_col
+
+    censored = removed - observed
+    at_risk = np.cumsum(entrance) - np.concatenate(([0], np.cumsum(removed)[:-1]))
+
+    event_table = pd.DataFrame(
+        {columns[0]: removed, columns[1]: observed, columns[2]: censored, columns[3]: entrance, columns[4]: at_risk},
+        index=pd.Index(all_times, name="event_at"),
+    )
 
     # group by intervals
     if (collapse) or (intervals is not None):
         event_table = _group_event_table_by_intervals(event_table, intervals)
 
-    if (np.asarray(weights).astype(int) != weights).any():
+    if fractional_weights:
         return event_table.astype(float)
     return event_table.astype(int)
 
@@ -854,6 +981,42 @@ def ridge_regression(X, Y, c1=0.0, c2=0.0, offset=None, ix=None):
     return R[:, -1], R[:, :-1]
 
 
+def _at_risk_population(events) -> pd.Series:
+    """Population at risk immediately before each time point's events.
+
+    This mirrors ``events["at_risk"] - events["entrance"]`` (the first period's
+    entrants are counted prior to any deaths, later entrants only after their
+    entrance time has passed), but the balance is updated with a single running
+    accumulator instead of subtracting two independent cumulative sums.
+
+    Subtracting two separately accumulated totals leaves a floating-point
+    residual when the whole weighted population eventually leaves the study,
+    which made the terminal survival value depend on the scale of the weights.
+    """
+    entrance = events["entrance"].to_numpy(dtype=float)
+    removed = events["removed"].to_numpy(dtype=float)
+    population = np.empty(entrance.shape[0], dtype=float)
+    if population.shape[0] == 0:
+        return pd.Series(population, index=events.index)
+    population[0] = entrance[0]
+    if population.shape[0] > 1:
+        population[1:] = np.cumsum(entrance - removed)[:-1]
+    return pd.Series(population, index=events.index)
+
+
+def _population_minus_deaths(population, deaths):
+    """Weighted population remaining after an event time, as ``population - deaths``.
+
+    When the remaining weight is only kept alive by floating-point round-off (the
+    whole weighted population has left or died at this time point), the residual is
+    snapped to exactly zero. The tolerance is relative, so the result is invariant
+    under multiplying every weight by a positive constant.
+    """
+    residual = population - deaths
+    tolerance = 1e-12 * np.maximum(np.abs(population), np.abs(deaths))
+    return residual.where(~(residual.abs() <= tolerance), 0.0)
+
+
 def _additive_estimate(events, timeline, _additive_f, _additive_var, reverse):
     """
     Called to compute the Kaplan Meier and Nelson-Aalen estimates.
@@ -871,14 +1034,12 @@ def _additive_estimate(events, timeline, _additive_f, _additive_var, reverse):
     else:
         deaths = events["observed"]
 
-        entrances = events["entrance"].copy()
-        entrances.iloc[0] = 0
         # Why subtract entrants like this? see https://github.com/CamDavidsonPilon/lifelines/issues/497
         # specifically, we kill people, compute the ratio, and then "add" the entrants.
         # This can cause a problem if there are late entrants that enter but population=0, as
         # then we have log(0 - 0). We later ffill to fix this.
         # The only exception to this rule is the first period, where entrants happen _prior_ to deaths.
-        population = events["at_risk"] - entrances
+        population = _at_risk_population(events)
 
         estimate_ = np.cumsum(_additive_f(population, deaths))
 

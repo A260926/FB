@@ -10,6 +10,7 @@ from lifelines.exceptions import StatError, StatisticalWarning
 from lifelines.utils import (
     _preprocess_inputs,
     _additive_estimate,
+    _population_minus_deaths,
     _to_1d_array,
     inv_normal_cdf,
     median_survival_times,
@@ -532,12 +533,16 @@ class KaplanMeierFitter(NonParametricUnivariateFitter):
 
     def _additive_f(self, population, deaths):
         np.seterr(invalid="ignore", divide="ignore")
-        return np.log(population - deaths) - np.log(population)
+        remaining = _population_minus_deaths(population, deaths)
+        # remaining is snapped to exactly zero when the whole weighted risk set
+        # experiences the event at this time point, so the terminal product
+        # collapses to exp(-inf) = 0 deterministically, at every weight scale.
+        return np.log(remaining) - np.log(population)
 
     def _additive_var(self, population, deaths):
-        np.seterr(divide="ignore")
-        population = population.astype("uint64")
-        return (deaths / (population * (population - deaths))).replace([np.inf], 0)
+        np.seterr(divide="ignore", invalid="ignore")
+        remaining = _population_minus_deaths(population, deaths)
+        return (deaths / (population * remaining)).replace([np.inf, np.nan], 0)
 
     def plot_cumulative_hazard(self, **kwargs):
         raise NotImplementedError(
