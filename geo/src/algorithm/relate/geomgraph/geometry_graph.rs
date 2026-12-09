@@ -7,7 +7,9 @@ use super::{
 };
 
 use crate::HasDimensions;
-use crate::{Coord, GeoFloat, GeometryCow, Line, LineString, Point, Polygon};
+use crate::algorithm::indexed::IntervalTreeMultiPolygon;
+use crate::coordinate_position::CoordinatePosition;
+use crate::{Coord, GeoFloat, GeometryCow, Line, LineString, MultiPolygon, Point, Polygon};
 
 use crate::relate::geomgraph::RobustLineIntersector;
 use rstar::{RTree, RTreeNum};
@@ -35,8 +37,16 @@ where
     F: GeoFloat,
 {
     arg_index: usize,
-    parent_geometry: GeometryCow<'a, F>,
+    /// Shared so the per-call clone produced by
+    /// [`PreparedGeometry::geometry_graph`](crate::PreparedGeometry::geometry_graph) does not
+    /// duplicate the source geometry's coordinate storage.
+    parent_geometry: Arc<GeometryCow<'a, F>>,
     tree: Arc<RTree<Segment<F>>>,
+    /// Y-interval index used to answer isolated-node/edge point-location queries against an
+    /// areal parent in (close to) logarithmic time instead of a full scan of every ring segment.
+    /// Shared across `clone_for_arg_index` clones; `None` for non-areal parents, where the
+    /// canonical [`CoordinatePosition`] scan is used.
+    point_index: Option<Arc<IntervalTreeMultiPolygon<F>>>,
     use_boundary_determination_rule: bool,
     planar_graph: PlanarGraph<F>,
 }
@@ -87,8 +97,11 @@ where
             .clone_for_arg_index(self.arg_index, arg_index);
         Self {
             arg_index,
+            // Arc clone: the (potentially huge) source geometry is shared, not copied.
             parent_geometry: self.parent_geometry.clone(),
             tree: self.tree.clone(),
+            // The point locator is immutable and shared across per-call graph clones.
+            point_index: self.point_index.clone(),
             use_boundary_determination_rule: self.use_boundary_determination_rule,
             planar_graph,
         }
@@ -120,14 +133,19 @@ where
     F: GeoFloat + RTreeNum,
 {
     pub(crate) fn new(arg_index: usize, parent_geometry: GeometryCow<'a, F>) -> Self {
+        let point_index = build_point_index(&parent_geometry);
         let mut graph = GeometryGraph {
             arg_index,
-            parent_geometry,
+            parent_geometry: Arc::new(parent_geometry),
+            point_index,
             use_boundary_determination_rule: true,
             tree: Arc::new(RTree::new()),
             planar_graph: PlanarGraph::new(),
         };
-        graph.add_geometry(&graph.parent_geometry.clone());
+        // Clone the shared handle (cheap `Arc` bump) so the immutable borrow of the parent
+        // geometry does not overlap with the mutable borrow of `graph` inside `add_geometry`.
+        let parent_geometry = graph.parent_geometry.clone();
+        graph.add_geometry(&parent_geometry);
         graph.tree = Arc::new(graph.build_tree());
         // TODO: don't pass in line intersector here - in theory we'll want pluggable line intersectors
         // and the type (Robust) shouldn't be hard coded here.
@@ -137,6 +155,20 @@ where
 
     pub(crate) fn geometry(&self) -> &GeometryCow<'_, F> {
         &self.parent_geometry
+    }
+
+    /// Locate `coord` relative to this graph's parent geometry.
+    ///
+    /// Areal parents are answered through the shared y-interval index (whose per-ring winding
+    /// semantics are defined to match [`CoordinatePosition`] for `Polygon`/`MultiPolygon`);
+    /// all other geometry kinds fall back to the canonical linear scan. This is used by the
+    /// isolated-node/edge labelling in [`RelateOperation`](crate::relate::RelateOperation), where
+    /// the target is usually the large prepared district.
+    pub(crate) fn coordinate_position(&self, coord: &Coord<F>) -> CoordPos {
+        match &self.point_index {
+            Some(index) => index.containment(*coord),
+            None => self.parent_geometry.coordinate_position(coord),
+        }
     }
 
     /// Determine whether a component (node or edge) that appears multiple times in elements
@@ -428,5 +460,27 @@ where
         } else {
             self.insert_point(self.arg_index, coord, position)
         }
+    }
+}
+
+/// Build the fast point-location index for an areal parent geometry.
+///
+/// Returns `None` for non-areal geometries (points and lines), whose canonical scan is already
+/// cheap relative to the graph work. A lone [`Polygon`] is wrapped in a single-component
+/// [`MultiPolygon`] for the index build; the index keeps only its segment data, so the temporary
+/// wrapper is dropped immediately.
+fn build_point_index<F>(geometry: &GeometryCow<'_, F>) -> Option<Arc<IntervalTreeMultiPolygon<F>>>
+where
+    F: GeoFloat,
+{
+    match geometry {
+        GeometryCow::Polygon(polygon) => {
+            let multi_polygon = MultiPolygon::new(vec![polygon.as_ref().clone()]);
+            Some(Arc::new(IntervalTreeMultiPolygon::new(&multi_polygon)))
+        }
+        GeometryCow::MultiPolygon(multi_polygon) => Some(Arc::new(IntervalTreeMultiPolygon::new(
+            multi_polygon.as_ref(),
+        ))),
+        _ => None,
     }
 }

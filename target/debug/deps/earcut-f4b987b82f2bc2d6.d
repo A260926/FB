@@ -1,0 +1,7 @@
+/Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/target/debug/deps/earcut-f4b987b82f2bc2d6.d: /Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/lib.rs /Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/int.rs /Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/utils3d.rs
+
+/Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/target/debug/deps/libearcut-f4b987b82f2bc2d6.rmeta: /Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/lib.rs /Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/int.rs /Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/utils3d.rs
+
+/Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/lib.rs:
+/Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/int.rs:
+/Volumes/UserFBWorkspace/questions/FSFA2303675E49U70562/attempts/20261209T193951634071Z/repo/vendor/earcut-0.4.12/src/utils3d.rs:

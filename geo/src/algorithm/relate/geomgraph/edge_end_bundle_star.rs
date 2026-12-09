@@ -10,13 +10,18 @@ use crate::{Coord, GeoFloat, GeometryCow};
 /// They are maintained in CCW order (starting with the positive x-axis) around the node
 /// for efficient lookup and topology building.
 ///
+/// The bundles are stored in a small `Vec` (a node has only a handful of incident edge ends) and
+/// grouped by their [`EdgeEndKey`] ordering; the CCW order is established deterministically when
+/// the star is converted into a [`LabeledEdgeEndBundleStar`]. This avoids the large per-node
+/// `BTreeMap` leaf allocation that a map-backed star incurred on every relate call.
+///
 /// This is based on [JTS's `EdgeEndBundleStar` as of 1.18.1](https://github.com/locationtech/jts/blob/jts-1.18.1/modules/core/src/main/java/org/locationtech/jts/operation/relate/EdgeEndBundleStar.java)
 #[derive(Clone, Debug)]
 pub(crate) struct EdgeEndBundleStar<F>
 where
     F: GeoFloat,
 {
-    edge_map: std::collections::BTreeMap<EdgeEndKey<F>, EdgeEndBundle<F>>,
+    bundles: Vec<EdgeEndBundle<F>>,
     point_in_area_location: Option<[CoordPos; 2]>,
 }
 
@@ -61,16 +66,17 @@ impl<F: GeoFloat> LabeledEdgeEndBundleStar<F> {
                     let position: CoordPos = if *is_dimensionally_collapsed {
                         CoordPos::Outside
                     } else {
-                        // PERF: In JTS this is memoized, but that gets a little tricky with rust's
-                        // borrow checker. Let's wait to see if it's a hotspot.
-                        let geometry = match geom_index {
-                            0 => graph_a.geometry(),
-                            1 => graph_b.geometry(),
+                        // Locate the bundle coordinate against the owning graph. Areal graphs use
+                        // the shared y-interval index (identical semantics to the canonical scan);
+                        // non-areal targets are always `Outside` here.
+                        let target_graph = match geom_index {
+                            0 => graph_a,
+                            1 => graph_b,
                             _ => unreachable!("invalid geom_index"),
                         };
                         use crate::HasDimensions;
-                        if geometry.dimensions() == Dimensions::TwoDimensional {
-                            geometry.coordinate_position(&coord)
+                        if target_graph.geometry().dimensions() == Dimensions::TwoDimensional {
+                            target_graph.coordinate_position(&coord)
                         } else {
                             // if geometry is *not* an area, Coord is always Outside
                             CoordPos::Outside
@@ -164,25 +170,34 @@ where
 {
     pub(crate) fn new() -> Self {
         EdgeEndBundleStar {
-            edge_map: std::collections::BTreeMap::new(),
+            bundles: Vec::new(),
             point_in_area_location: None,
         }
     }
 
     pub(crate) fn insert(&mut self, edge_end: EdgeEnd<F>) {
-        let bundle = self
-            .edge_map
-            .entry(edge_end.key().clone())
-            .or_insert_with(|| EdgeEndBundle::new(*edge_end.coordinate()));
+        // Match the previous `BTreeMap<EdgeEndKey, _>` grouping: keys whose direction ordering
+        // is equal share a bundle.
+        let key = edge_end.key().clone();
+        if let Some(bundle) = self
+            .bundles
+            .iter_mut()
+            .find(|b| b.key().compare_direction(&key) == std::cmp::Ordering::Equal)
+        {
+            bundle.insert(edge_end);
+            return;
+        }
+        let mut bundle = EdgeEndBundle::new(*edge_end.coordinate(), key);
         bundle.insert(edge_end);
+        self.bundles.push(bundle);
     }
 
     fn edge_end_bundles_iter(&self) -> impl Iterator<Item = &EdgeEndBundle<F>> {
-        self.edge_map.values()
+        self.bundles.iter()
     }
 
     fn edge_end_bundles_iter_mut(&mut self) -> impl Iterator<Item = &mut EdgeEndBundle<F>> {
-        self.edge_map.values_mut()
+        self.bundles.iter_mut()
     }
 
     /// Compute labeling for the star's EdgeEndBundles, and use them to compute an overall label
@@ -203,14 +218,17 @@ where
     /// If/When we implement overlay operations we might consider extracting the superclass
     /// behavior.
     pub(crate) fn into_labeled(
-        self,
+        mut self,
         graph_a: &GeometryGraph<F>,
         graph_b: &GeometryGraph<F>,
     ) -> LabeledEdgeEndBundleStar<F> {
         debug!("edge_end_bundle_star: {self:?}");
+        // Restore the CCW angle order that the BTreeMap key ordering provided.
+        self.bundles
+            .sort_by(|a, b| a.key().compare_direction(b.key()));
         let labeled_edges = self
-            .edge_map
-            .into_values()
+            .bundles
+            .into_iter()
             .map(|edge_end_bundle| edge_end_bundle.into_labeled())
             .collect();
         LabeledEdgeEndBundleStar::new(labeled_edges, graph_a, graph_b)

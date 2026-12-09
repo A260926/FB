@@ -1,4 +1,6 @@
-use super::{CoordPos, Direction, Edge, EdgeEnd, GeometryGraph, IntersectionMatrix, Label};
+use super::{
+    CoordPos, Direction, Edge, EdgeEnd, EdgeEndKey, GeometryGraph, IntersectionMatrix, Label,
+};
 use crate::{Coord, GeoFloat};
 
 /// A collection of [`EdgeEnds`](EdgeEnd) which obey the following invariant:
@@ -11,6 +13,8 @@ where
     F: GeoFloat,
 {
     coordinate: Coord<F>,
+    /// Direction key used to order bundles around the node (CCW angle order).
+    key: EdgeEndKey<F>,
     edge_ends: Vec<EdgeEnd<F>>,
 }
 
@@ -18,11 +22,16 @@ impl<F> EdgeEndBundle<F>
 where
     F: GeoFloat,
 {
-    pub(crate) fn new(coordinate: Coord<F>) -> Self {
+    pub(crate) fn new(coordinate: Coord<F>, key: EdgeEndKey<F>) -> Self {
         Self {
             coordinate,
+            key,
             edge_ends: vec![],
         }
+    }
+
+    pub(crate) fn key(&self) -> &EdgeEndKey<F> {
+        &self.key
     }
 
     fn edge_ends_iter(&self) -> impl Iterator<Item = &EdgeEnd<F>> {

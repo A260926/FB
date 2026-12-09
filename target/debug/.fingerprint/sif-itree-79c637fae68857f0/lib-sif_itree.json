@@ -1,0 +1,1 @@
+{"rustc":4729267665118638530,"features":"[]","declared_features":"[\"rayon\", \"serde\"]","target":2329561659577142596,"profile":76744474993600644,"path":9073718765104106431,"deps":[],"local":[{"CheckDepInfo":{"dep_info":"debug/.fingerprint/sif-itree-79c637fae68857f0/dep-lib-sif_itree","checksum":false}}],"rustflags":[],"config":9396254390672932401,"compile_kind":0}

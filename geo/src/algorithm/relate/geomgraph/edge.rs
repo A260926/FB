@@ -3,14 +3,19 @@ use super::{LineIntersection, LineIntersector, RobustLineIntersector};
 use crate::{Coord, GeoFloat, Line};
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// An `Edge` represents a one dimensional line in a geometry.
 ///
 /// This is based on [JTS's `Edge` as of 1.18.1](https://github.com/locationtech/jts/blob/jts-1.18.1/modules/core/src/main/java/org/locationtech/jts/geomgraph/Edge.java)
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) struct Edge<F: GeoFloat> {
-    /// `coordinates` of the line geometry
-    coords: Vec<Coord<F>>,
+    /// `coordinates` of the line geometry.
+    ///
+    /// Shared (via [`Arc`]) so that cloning a [`GeometryGraph`](super::GeometryGraph) for a new
+    /// relate call does not duplicate the (often very large) coordinate arrays of a prepared
+    /// geometry. Coordinates are immutable for the lifetime of an edge.
+    coords: Arc<[Coord<F>]>,
 
     /// an edge is "isolated" if no other edge touches it
     is_isolated: bool,
@@ -33,7 +38,7 @@ impl<F: GeoFloat> Edge<F> {
         // Once set, `edge.coords` never changes length.
         coords.shrink_to_fit();
         Edge {
-            coords,
+            coords: coords.into(),
             label,
             is_isolated: true,
             edge_intersections: BTreeSet::new(),
