@@ -4,8 +4,9 @@ use std::ops::Range;
 
 use crate::{Bitstream, DecodeFailed};
 
-/// The canonical tree cannot be used to decode elements. Instead, it behaves like a builder for
-/// instances of the actual tree that can decode elements efficiently.
+/// The canonical tree cannot be used directly to decode elements. Instead, it
+/// behaves like a builder for instances of the actual tree that can decode
+/// elements efficiently.
 #[derive(Debug)]
 pub struct CanonicalTree {
     // > Each tree element can have a path length of [0, 16], where a zero path length indicates
@@ -16,9 +17,11 @@ pub struct CanonicalTree {
 }
 
 pub struct Tree {
-    path_lengths: Vec<u8>,
+    /// Replicated canonical decode table. Each entry packs the decoded symbol
+    /// in the upper bits and its code length in the low 8 bits:
+    /// `entry = (symbol << 8) | code_length`.
+    table: Vec<u32>,
     largest_length: NonZeroU8,
-    huffman_tree: Vec<u16>,
 }
 
 impl CanonicalTree {
@@ -43,13 +46,21 @@ impl CanonicalTree {
         //
         // The path lengths contains the bit indices or zero if its not present, so find the
         // highest path length to determine how big our tree needs to be.
-        let largest_length =
-            match NonZeroU8::new(*self.path_lengths.iter().max().expect("empty path lengths")) {
-                Some(x) => x,
-                // N.B: If all the path lengths are zero, then the tree is empty (which is allowed).
-                None => return Ok(None),
-            };
-        let mut huffman_tree = vec![0; 1 << largest_length.get()];
+        let largest_length = match NonZeroU8::new(
+            *self
+                .path_lengths
+                .iter()
+                .max()
+                .ok_or(DecodeFailed::InvalidPathLengths)?,
+        ) {
+            Some(x) => x,
+            // N.B: If all the path lengths are zero, then the tree is empty (which is allowed).
+            None => return Ok(None),
+        };
+        if largest_length.get() > 16 {
+            return Err(DecodeFailed::InvalidPathLengths);
+        }
+        let mut table = vec![0u32; 1usize << largest_length.get()];
 
         // > a zero path length indicates that the element has a zero frequency and is not
         // > present in the tree. Tree elements are output in sequential order starting with the
@@ -66,11 +77,12 @@ impl CanonicalTree {
                 // As soon as a code's path length matches with our bit index write the code as
                 // many times as the bit index itself represents.
                 if self.path_lengths[code] == bit {
-                    huffman_tree
+                    let entry = ((code as u32) << 8) | u32::from(bit);
+                    table
                         .get_mut(pos..pos + amount)
                         .ok_or(DecodeFailed::InvalidPathLengths)?
                         .iter_mut()
-                        .for_each(|x| *x = code as u16);
+                        .for_each(|x| *x = entry);
 
                     pos += amount;
                 }
@@ -78,14 +90,13 @@ impl CanonicalTree {
         }
 
         // If we didn't fill the entire table, the path lengths were wrong.
-        if pos != huffman_tree.len() {
-            Err(DecodeFailed::InvalidPathLengths)?;
+        if pos != table.len() {
+            return Err(DecodeFailed::InvalidPathLengths);
         }
 
         Ok(Some(Tree {
-            path_lengths: self.path_lengths.clone(),
+            table,
             largest_length,
-            huffman_tree,
         }))
     }
 
@@ -116,7 +127,7 @@ impl CanonicalTree {
         let pretree = {
             let mut path_lengths = Vec::with_capacity(20);
             for _ in 0..20 {
-                path_lengths.push(bitstream.read_bits(4)? as u8)
+                path_lengths.push(bitstream.read_bits(4)? as u8);
             }
 
             Tree::from_path_lengths(path_lengths)?
@@ -140,39 +151,47 @@ impl CanonicalTree {
                 // > Codes 17, 18, and 19 are used to represent consecutive elements that have the
                 // > same path length.
                 17 => {
-                    let zeros = bitstream.read_bits(4)?;
-                    self.path_lengths
-                        .get_mut(i..i + zeros as usize + 4)
-                        .ok_or(DecodeFailed::InvalidPretreeRle)?
-                        .iter_mut()
-                        .for_each(|x| *x = 0);
-                    i += zeros as usize + 4;
+                    let zeros = bitstream.read_bits(4)? as usize;
+                    let end = i
+                        .checked_add(zeros + 4)
+                        .ok_or(DecodeFailed::InvalidPretreeRle)?;
+                    if end > range.end || end > self.path_lengths.len() {
+                        return Err(DecodeFailed::InvalidPretreeRle);
+                    }
+                    self.path_lengths[i..end].iter_mut().for_each(|x| *x = 0);
+                    i = end;
                 }
                 18 => {
-                    let zeros = bitstream.read_bits(5)?;
-                    self.path_lengths
-                        .get_mut(i..i + zeros as usize + 20)
-                        .ok_or(DecodeFailed::InvalidPretreeRle)?
-                        .iter_mut()
-                        .for_each(|x| *x = 0);
-                    i += zeros as usize + 20;
+                    let zeros = bitstream.read_bits(5)? as usize;
+                    let end = i
+                        .checked_add(zeros + 20)
+                        .ok_or(DecodeFailed::InvalidPretreeRle)?;
+                    if end > range.end || end > self.path_lengths.len() {
+                        return Err(DecodeFailed::InvalidPretreeRle);
+                    }
+                    self.path_lengths[i..end].iter_mut().for_each(|x| *x = 0);
+                    i = end;
                 }
                 19 => {
-                    let same = bitstream.read_bits(1)?;
+                    let same = bitstream.read_bits(1)? as usize;
                     // "Decode new code" is used to parse the next code from the bitstream, which
                     // has a value range of [0, 16].
                     let code = pretree.decode_element(bitstream)?;
                     if code > 16 {
-                        return Err(DecodeFailed::InvalidPretreeElement(code))?;
+                        return Err(DecodeFailed::InvalidPretreeElement(code));
                     }
 
                     let value = (17 + self.path_lengths[i] - code as u8) % 17;
-                    self.path_lengths
-                        .get_mut(i..i + same as usize + 4)
-                        .ok_or(DecodeFailed::InvalidPretreeRle)?
+                    let end = i
+                        .checked_add(same + 4)
+                        .ok_or(DecodeFailed::InvalidPretreeRle)?;
+                    if end > range.end || end > self.path_lengths.len() {
+                        return Err(DecodeFailed::InvalidPretreeRle);
+                    }
+                    self.path_lengths[i..end]
                         .iter_mut()
                         .for_each(|x| *x = value);
-                    i += same as usize + 4;
+                    i = end;
                 }
                 _ => return Err(DecodeFailed::InvalidPretreeElement(code)),
             };
@@ -188,12 +207,18 @@ impl Tree {
         CanonicalTree { path_lengths }.create_instance()
     }
 
+    #[inline(always)]
     pub fn decode_element(&self, bitstream: &mut Bitstream) -> Result<u16, DecodeFailed> {
-        // Perform the inverse translation, peeking as many bits as our tree is…
-        let code = self.huffman_tree[bitstream.peek_bits(self.largest_length.get()) as usize];
+        // The peek is masked to `largest_length` bits and the table has exactly
+        // `1 << largest_length` entries, so the index is always in range for a
+        // tree that passed construction validation.
+        let peeked = bitstream.peek_bits(self.largest_length.get()) as usize;
+        let entry = self.table[peeked];
+        let code = (entry >> 8) as u16;
+        let length = (entry & 0xff) as u8;
 
         // …and advancing the stream for as many bits this code actually takes (read to seek).
-        bitstream.read_bits(self.path_lengths[code as usize])?;
+        bitstream.read_bits(length)?;
 
         Ok(code)
     }
@@ -202,7 +227,7 @@ impl Tree {
 impl fmt::Debug for Tree {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Tree")
-            .field("path_lengths", &self.path_lengths.len())
+            .field("entries", &self.table.len())
             .field("largest_length", &self.largest_length)
             .finish()
     }
@@ -221,7 +246,7 @@ mod tests {
         let mut i = 0;
         for (value, count) in value_count.into_iter() {
             (0..count).for_each(|_| {
-                assert_eq!(tree.huffman_tree[i], value);
+                assert_eq!(tree.table[i] >> 8, value as u32);
                 i += 1;
             })
         }
@@ -253,7 +278,7 @@ mod tests {
         let mut i = 0;
         for (value, count) in value_count.into_iter() {
             (0..count).for_each(|_| {
-                assert_eq!(tree.huffman_tree[i], value);
+                assert_eq!(tree.table[i] >> 8, value as u32);
                 i += 1;
             })
         }
@@ -270,5 +295,70 @@ mod tests {
         assert_eq!(tree.decode_element(&mut bitstream), Ok(5));
         assert_eq!(tree.decode_element(&mut bitstream), Ok(6));
         assert_eq!(tree.decode_element(&mut bitstream), Ok(2));
+    }
+
+    #[test]
+    fn rejects_rle_overrun() {
+        // Build a pretree whose symbols 0 and 17 both have path length 1 (a
+        // valid complete one-bit canonical tree: table[0]=0, table[1]=17).
+        // Then emit 250 delta codes (symbol 0, single 0 bits) to advance the
+        // range cursor to 250, followed by pretree code 17 (bit 1) and a 4-bit
+        // zero count of 15, requesting a 19-element run that overruns the
+        // 0..256 update range even though it stays inside the backing vector.
+        struct Writer {
+            bytes: Vec<u8>,
+            cur: u16,
+            n: u8,
+        }
+        impl Writer {
+            fn put(&mut self, value: u32, width: u8) {
+                for k in (0..width).rev() {
+                    let bit = ((value >> k) & 1) as u16;
+                    self.cur = (self.cur << 1) | bit;
+                    self.n += 1;
+                    if self.n == 16 {
+                        self.bytes.extend_from_slice(&self.cur.to_le_bytes());
+                        self.cur = 0;
+                        self.n = 0;
+                    }
+                }
+            }
+            fn finish(mut self) -> Vec<u8> {
+                if self.n > 0 {
+                    self.cur <<= 16 - self.n as u32;
+                    self.bytes.extend_from_slice(&self.cur.to_le_bytes());
+                }
+                self.bytes
+            }
+        }
+        let mut w = Writer {
+            bytes: Vec::new(),
+            cur: 0,
+            n: 0,
+        };
+        for i in 0..20u32 {
+            w.put(if i == 0 || i == 17 { 1 } else { 0 }, 4);
+        }
+        for _ in 0..250 {
+            w.put(0, 1); // pretree symbol 0 (delta)
+        }
+        w.put(1, 1); // pretree symbol 17 (zero RLE)
+        w.put(15, 4); // zeros count => run length 19
+        let bytes = w.finish();
+
+        let mut tree = CanonicalTree::new(512);
+        let mut bs = Bitstream::new(&bytes);
+        let err = tree.update_range_with_pretree(&mut bs, 0..256);
+        assert!(
+            matches!(err, Err(DecodeFailed::InvalidPretreeRle)),
+            "got {err:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_path_lengths() {
+        assert!(Tree::from_path_lengths(vec![16; 20]).is_err());
+        assert!(Tree::from_path_lengths(vec![0; 20]).is_err());
+        assert!(Tree::from_path_lengths(vec![17; 8]).is_err());
     }
 }

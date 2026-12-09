@@ -1,26 +1,24 @@
 use crate::{Bitstream, DecodeFailed, DecoderState, Tree};
 
-// if position_slot < 4 {
-//     0
-// } else if position_slot >= 36 {
-//     17
-// } else {
-//     (position_slot - 2) / 2
-// }
-const FOOTER_BITS: [u8; 289] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
-    13, 14, 14, 15, 15, 16, 16, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-];
+// Number of position slots supported by the largest window (32 MiB, 2^25).
+// Slot 0..=2 are the repeated-offset registers R0..R2; slots 3..=289 address
+// explicit offsets. The footer-width and base-position tables both have one
+// entry per explicit slot.
+const MAX_POSITION_SLOT: u32 = 289;
+
+/// Number of extra (footer) bits decoded for a given position slot.
+///
+/// Mirrors the LZX position table: slots 3 and 4? No — slots 0..=3 need no
+/// footer bits (slot 3 encodes the static offset 1), pairs of slots share a
+/// width starting at 1 bit for slots 4/5, and from slot 36 on the width is
+/// capped at 17 bits.
+fn footer_bits(position_slot: u32) -> u8 {
+    match position_slot {
+        0..=3 => 0,
+        4..=35 => ((position_slot - 2) / 2) as u8,
+        _ => 17,
+    }
+}
 
 // if position_slot == 0 {
 //     0
@@ -131,6 +129,7 @@ fn read_main_and_length_trees(
     Ok(())
 }
 
+#[inline(always)]
 fn decode_element(
     bitstream: &mut Bitstream,
     r: &mut [u32; 3],
@@ -138,7 +137,7 @@ fn decode_element(
         aligned_offset_tree,
         main_tree,
         length_tree,
-    }: DecodeInfo,
+    }: DecodeInfo<'_>,
 ) -> Result<Decoded, DecodeFailed> {
     // Decoding Matches and Literals (Aligned and Verbatim Blocks)
     let main_element = main_tree.decode_element(bitstream)?;
@@ -162,9 +161,11 @@ fn decode_element(
             length_header + 2 // no length footer
                               // Decoding a match length (if a match length < 257).
         };
-        assert_ne!(match_length, 0);
 
-        let position_slot = (main_element - 256) >> 3;
+        let position_slot = ((main_element - 256) >> 3) as u32;
+        if position_slot > MAX_POSITION_SLOT {
+            return Err(DecodeFailed::InvalidPositionSlot(position_slot));
+        }
 
         // Check for repeated offsets (positions 0, 1, 2).
         let match_offset;
@@ -178,23 +179,21 @@ fn decode_element(
             r.swap(0, 2);
         } else {
             // Not a repeated offset.
-            let offset_bits = FOOTER_BITS[position_slot as usize];
+            let offset_bits = footer_bits(position_slot);
 
             let formatted_offset = if let Some(aligned_offset_tree) = aligned_offset_tree.as_ref() {
-                let verbatim_bits;
-                let aligned_bits;
-
-                // This means there are some aligned bits.
-                if offset_bits >= 3 {
-                    verbatim_bits = bitstream.read_bits(offset_bits - 3)? << 3;
-                    aligned_bits = aligned_offset_tree.decode_element(bitstream)?;
+                // This means there are some aligned bits when the footer is wide enough.
+                let (verbatim_bits, aligned_bits) = if offset_bits >= 3 {
+                    (
+                        bitstream.read_bits(offset_bits - 3)? << 3,
+                        u32::from(aligned_offset_tree.decode_element(bitstream)?),
+                    )
                 } else {
-                    // 0, 1, or 2 verbatim bits
-                    verbatim_bits = bitstream.read_bits(offset_bits)?;
-                    aligned_bits = 0;
-                }
+                    // 0, 1, or 2 verbatim bits.
+                    (bitstream.read_bits(offset_bits)?, 0u32)
+                };
 
-                BASE_POSITION[position_slot as usize] + verbatim_bits + aligned_bits as u32
+                BASE_POSITION[position_slot as usize] + verbatim_bits + aligned_bits
             } else {
                 // Block_type is a verbatim_block.
                 let verbatim_bits = bitstream.read_bits(offset_bits)?;
@@ -210,43 +209,10 @@ fn decode_element(
             r[0] = match_offset;
         }
 
-        // Check for extra length.
-        // > If the match length is 257 or larger, the encoded match length token
-        // > (or match length, as specified in section 2.6) value is 257, and an
-        // > encoded Extra Length field follows the other match encoding components,
-        // > as specified in section 2.6.7, in the bitstream.
-
-        // TODO for some reason, if we do this, parsing .xnb files with window size
-        //      64KB, it breaks and stops decompressing correctly, but no idea why.
-        /*
-        let match_length = if match_length == 257 {
-            // Decode the extra length.
-            let extra_len = if bitstream.read_bit() != 0 {
-                if bitstream.read_bit() != 0 {
-                    if bitstream.read_bit() != 0 {
-                        // > Prefix 0b111; Number of bits to decode 15;
-                        bitstream.read_bits(15)
-                    } else {
-                        // > Prefix 0b110; Number of bits to decode 12;
-                        bitstream.read_bits(12) + 1024 + 256
-                    }
-                } else {
-                    // > Prefix 0b10; Number of bits to decode 10;
-                    bitstream.read_bits(10) + 256
-                }
-            } else {
-                // > Prefix 0b0; Number of bits to decode 8;
-                bitstream.read_bits(8)
-            };
-
-            // Get the match length (if match length >= 257).
-            // In all cases,
-            // > Base value to add to decoded value 257 + …
-            257 + extra_len
-        } else {
-            match_length as u16
-        };
-        */
+        // The match length grammar always yields at least 2 and at most 257.
+        if match_length == 0 {
+            return Err(DecodeFailed::InvalidPathLengths);
+        }
 
         // Get match length and offset. Perform copy and paste work.
         Decoded::Match {
@@ -322,6 +288,7 @@ impl Block {
         })
     }
 
+    #[inline(always)]
     pub(crate) fn decode_element(
         &self,
         bitstream: &mut Bitstream,

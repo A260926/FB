@@ -48,9 +48,6 @@ pub(crate) struct DecoderState {
 struct PostProcessState {
     /// The pointer in the file at which to stop performing E8 translation.
     e8_translation_size: i32,
-
-    /// A buffer that can be used to hold postprocessed chunks.
-    data_chunk: Box<[u8]>,
 }
 
 /// The main interface to perform LZXD decompression.
@@ -92,6 +89,9 @@ pub struct Lzxd {
     /// Information and data related to E8 postprocessing. This is populated after
     /// the first chunk is read.
     postprocess: Option<PostProcessState>,
+
+    /// Contiguous buffer holding the decompressed bytes of the current chunk.
+    output_buf: Box<[u8]>,
 }
 
 /// Specific cause for decompression failure.
@@ -128,6 +128,20 @@ pub enum DecodeFailed {
     ///
     /// [`MAX_CHUNK_SIZE`]: constant.MAX_CHUNK_SIZE.html
     ChunkTooLong,
+
+    /// A match offset was invalid: zero, farther back than the window, or
+    /// referencing bytes that have not been produced yet.
+    InvalidMatchOffset {
+        /// The decoded offset (1-based distance back).
+        offset: usize,
+        /// Capacity of the configured window.
+        window: usize,
+        /// Number of output bytes produced before the match.
+        produced: usize,
+    },
+
+    /// A position slot decoded beyond the tables supported by the window.
+    InvalidPositionSlot(u32),
 }
 
 impl fmt::Display for DecodeFailed {
@@ -140,9 +154,9 @@ impl fmt::Display for DecodeFailed {
                 "read more items than available in the block in a single step"
             ),
             UnexpectedEof => write!(f, "reached end of chunk without fully decoding it"),
-            InvalidBlock(kind) => write!(f, "block type {} is invalid", kind),
-            InvalidBlockSize(size) => write!(f, "block size {} is invalid", size),
-            InvalidPretreeElement(elem) => write!(f, "found invalid pretree element {}", elem),
+            InvalidBlock(kind) => write!(f, "block type {kind} is invalid"),
+            InvalidBlockSize(size) => write!(f, "block size {size} is invalid"),
+            InvalidPretreeElement(elem) => write!(f, "found invalid pretree element {elem}"),
             InvalidPretreeRle => write!(f, "found invalid pretree rle element"),
             InvalidPathLengths => write!(f, "encountered invalid path lengths"),
             EmptyTree => write!(f, "encountered empty decode tree"),
@@ -152,6 +166,15 @@ impl fmt::Display for DecodeFailed {
                 "tried reading a chunk longer than {} bytes",
                 MAX_CHUNK_SIZE
             ),
+            InvalidMatchOffset {
+                offset,
+                window,
+                produced,
+            } => write!(
+                f,
+                "invalid match offset {offset}: window={window}, produced={produced}"
+            ),
+            InvalidPositionSlot(slot) => write!(f, "position slot {slot} is out of range"),
         }
     }
 }
@@ -207,6 +230,7 @@ impl Lzxd {
             first_chunk_read: false,
             chunk_offset: 0,
             postprocess: None,
+            output_buf: vec![0; MAX_CHUNK_SIZE].into_boxed_slice(),
             // Start with some dummy value.
             current_block: Block {
                 remaining: 0,
@@ -228,7 +252,6 @@ impl Lzxd {
             let e8_translation = bitstream.read_bit()? != 0;
             self.postprocess = if e8_translation {
                 Some(PostProcessState {
-                    data_chunk: vec![0; MAX_CHUNK_SIZE].into_boxed_slice(),
                     e8_translation_size: bitstream.read_bits(32)? as i32,
                 })
             } else {
@@ -240,11 +263,7 @@ impl Lzxd {
     }
 
     /// Attempts to perform post-decompression E8 fixups on an output data buffer.
-    fn postprocess(
-        translation_size: i32,
-        chunk_offset: usize,
-        idata: &mut [u8],
-    ) -> Result<&[u8], DecodeFailed> {
+    fn postprocess(translation_size: i32, chunk_offset: usize, idata: &mut [u8]) {
         let mut processed = 0usize;
 
         // Find the next E8 match, or finish once there are no more E8 matches.
@@ -280,8 +299,6 @@ impl Lzxd {
 
             processed = pos + 5;
         }
-
-        Ok(idata)
     }
 
     /// Decompresses the next compressed `chunk` from the LZXD data stream.
@@ -290,36 +307,29 @@ impl Lzxd {
         chunk: &[u8],
         output_len: usize,
     ) -> Result<&[u8], DecompressError> {
-        // > A chunk represents exactly 32 KB of uncompressed data until the last chunk in the
-        // > stream, which can represent less than 32 KB.
-        //
-        // > The LZXD engine encodes a compressed, chunk-size prefix field preceding each
-        // > compressed chunk in the compressed byte stream. The compressed, chunk-size prefix
-        // > field is a byte aligned, little-endian, 16-bit field.
-        //
-        // However, this doesn't seem to be part of LZXD itself? At least when testing with
-        // `.xnb` files, every chunk comes with a compressed chunk size unless it has the flag
-        // set to 0xff where it also includes the uncompressed chunk size.
-        //
-        // TODO maybe the docs could clarify whether this length is compressed or not
+        // A chunk represents at most MAX_CHUNK_SIZE uncompressed bytes; the caller
+        // supplies the exact uncompressed length of this frame.
+        if output_len > MAX_CHUNK_SIZE {
+            return Err(DecodeFailed::ChunkTooLong.into());
+        }
 
         let mut bitstream = Bitstream::new(chunk);
 
         self.try_read_first_chunk(&mut bitstream)?;
 
-        let mut decoded_len = 0;
-        while decoded_len != output_len {
+        let mut decoded_len = 0usize;
+        while decoded_len < output_len {
             if self.current_block.remaining == 0 {
                 // Re-align the bitstream to word
                 // Related: https://github.com/GNOME/gcab/blob/master/libgcab/decomp.c#L883.
                 // Related: https://github.com/kyz/libmspack/blob/master/libmspack/mspack/lzxd.c#L469
                 if matches!(self.current_block.kind, BlockKind::Uncompressed { .. })
-                    && self.current_block.size % 2 != 0
+                    && (self.current_block.size & 1) != 0
+                    && bitstream.read_byte().is_none()
                 {
-                    bitstream.read_byte();
+                    return Err(DecodeFailed::UnexpectedEof.into());
                 }
                 self.current_block = Block::read(&mut bitstream, &mut self.state)?;
-                assert_ne!(self.current_block.remaining, 0);
             }
 
             let decoded = self
@@ -332,50 +342,76 @@ impl Lzxd {
                     1
                 }
                 Decoded::Match { offset, length } => {
-                    self.window.copy_from_self(offset, length);
+                    // Number of output bytes already produced in this stream
+                    // (previous chunks plus the current one).
+                    let history = self
+                        .chunk_offset
+                        .checked_add(decoded_len)
+                        .ok_or(DecodeFailed::OverreadBlock)?;
+                    self.window.copy_match(offset, length, history)?;
                     length
                 }
                 Decoded::Read(length) => {
                     // Read up to end of chunk, to allow for larger blocks.
                     let length = usize::min(bitstream.remaining_bytes(), length);
+                    if length == 0 {
+                        // An uncompressed block promised more raw bytes than the
+                        // chunk contains; the old code hit an assertion here.
+                        return Err(DecodeFailed::UnexpectedEof.into());
+                    }
                     // Will re-align if needed, just as decompressed reads mandate.
                     self.window.copy_from_bitstream(&mut bitstream, length)?;
                     length
                 }
             };
 
-            assert_ne!(advance, 0);
-            decoded_len += advance;
-            if let Some(value) = self.current_block.remaining.checked_sub(advance as u32) {
-                self.current_block.remaining = value;
-            } else {
+            if advance == 0 {
                 return Err(DecodeFailed::OverreadBlock.into());
             }
+            decoded_len = decoded_len
+                .checked_add(advance)
+                .ok_or(DecodeFailed::OverreadBlock)?;
+            if decoded_len > output_len {
+                return Err(DecodeFailed::OverreadBlock.into());
+            }
+            self.current_block.remaining = self
+                .current_block
+                .remaining
+                .checked_sub(advance as u32)
+                .ok_or(DecodeFailed::OverreadBlock)?;
         }
 
         let chunk_offset = self.chunk_offset;
-        self.chunk_offset += decoded_len;
+        self.chunk_offset = self
+            .chunk_offset
+            .checked_add(decoded_len)
+            .ok_or(DecodeFailed::OverreadBlock)?;
 
-        let view = self.window.past_view(decoded_len)?;
-        if let Some(postprocess) = self.postprocess.as_mut() {
-            // E8 fixups are disabled after 1GB of input data,
-            // or if the chunk size is too small.
-            if chunk_offset >= 0x4000_0000 || decoded_len <= 10 {
-                Ok(view)
-            } else {
-                let postprocess_buf = &mut postprocess.data_chunk[..decoded_len];
-                postprocess_buf.copy_from_slice(view);
-
-                // E8 fixups are enabled. Postprocess the output buffer.
-                let view = Self::postprocess(
-                    postprocess.e8_translation_size,
-                    chunk_offset,
-                    postprocess_buf,
-                )?;
-                Ok(view)
+        if self.postprocess.is_some() {
+            // E8 fixups run on a private copy: the sliding window must keep the
+            // un-translated bytes because later matches can reference them.
+            self.window
+                .copy_tail(decoded_len, &mut self.output_buf[..decoded_len]);
+            if chunk_offset < 0x4000_0000 && decoded_len > 10 {
+                if let Some(postprocess) = self.postprocess.as_mut() {
+                    Self::postprocess(
+                        postprocess.e8_translation_size,
+                        chunk_offset,
+                        &mut self.output_buf[..decoded_len],
+                    );
+                }
             }
-        } else {
+            return Ok(&self.output_buf[..decoded_len]);
+        }
+
+        // Without postprocessing, return a zero-copy contiguous view of the
+        // chunk whenever the circular tail is not split by the wrap.
+        if let Some(view) = self.window.tail_view(decoded_len) {
             Ok(view)
+        } else {
+            self.window
+                .copy_tail(decoded_len, &mut self.output_buf[..decoded_len]);
+            Ok(&self.output_buf[..decoded_len])
         }
     }
 
@@ -448,5 +484,29 @@ mod tests {
               dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\
               dddddddddddddd\xE8\xE9\xFF\xFF\xFF\xE8\xE4\xFF\xFF\xFFdddddddddddd"
         );
+    }
+
+    #[test]
+    fn truncated_uncompressed_returns_error_not_panic() {
+        // Uncompressed block (kind 3) declaring 64 bytes but providing only
+        // the 16-byte header/Rs and a couple of raw bytes.
+        let data = [
+            0x00, 0x30, 0x00, 0x04, // E8=0 + block header bits (kind 3, size 64)
+            1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, // R0..R2
+            b'x', b'y',
+        ];
+        let mut lzxd = Lzxd::new(WindowSize::KB32);
+        let res = lzxd.decompress_next(&data, 64);
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn one_byte_chunk_returns_error_not_panic() {
+        let mut lzxd = Lzxd::new(WindowSize::KB32);
+        assert!(lzxd.decompress_next(&[0x00], 32768).is_err());
+        // A fresh decoder still needs the first-chunk E8 flag, so an empty
+        // chunk is a truncated stream rather than a successful empty output.
+        let mut fresh = Lzxd::new(WindowSize::KB32);
+        assert!(fresh.decompress_next(&[], 0).is_err());
     }
 }

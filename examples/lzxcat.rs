@@ -51,7 +51,25 @@ fn main() {
 
     let mut lzxd = Lzxd::new(ws);
     let mut rest = &data[1..];
-    let mut out = Vec::new();
+
+    // Pre-size the output buffer from the frame headers so collecting the
+    // decompressed frames does not repeatedly grow and copy the vector.
+    let mut total_output = 0usize;
+    {
+        let mut scan = data[1..].as_ref();
+        while scan.len() >= 4 {
+            let clen = u16::from_le_bytes([scan[0], scan[1]]) as usize;
+            let ulen = u16::from_le_bytes([scan[2], scan[3]]) as usize;
+            total_output = total_output.saturating_add(ulen);
+            scan = &scan[4..];
+            if scan.len() < clen {
+                break;
+            }
+            scan = &scan[clen..];
+        }
+    }
+
+    let mut out = Vec::with_capacity(total_output);
     let mut frames = 0usize;
     let start = Instant::now();
     while !rest.is_empty() {
