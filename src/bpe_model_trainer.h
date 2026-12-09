@@ -15,13 +15,13 @@
 #ifndef BPE_MODEL_TRAINER_H_
 #define BPE_MODEL_TRAINER_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string>
 #include <vector>
 
 #include "sentencepiece_model.pb.h"
-#include "third_party/absl/container/btree_set.h"
 #include "third_party/absl/container/flat_hash_map.h"
 #include "trainer_interface.h"
 
@@ -45,13 +45,27 @@ class Trainer : public TrainerInterface {
     const Symbol *left;              // left symbol in bigram
     const Symbol *right;             // right symbol in bigram
     string_util::UnicodeText chars;  // all flattend chracter sequence
+    std::string utf8;                // UTF-8 encoding of |chars|, cached
     bool is_unk;                     // true if this symbol is unknown.
     uint64_t fp;                     // fingerprint of this symbol.
     uint64_t freq;                   // frequency of this symbol.
 
-    // Position list. Use set so that we can keep the order of occurrence.
+    // Position list. The encoded positions are kept unsorted while the
+    // symbol is updated; ComputeFreq() compacts out stale entries and the
+    // merge loop sorts the list before iterating so that positions are
+    // processed in the same ascending (sid, left, right) order as the
+    // original ordered-set implementation.
     // See EncodePos/DecodePos.
-    absl::btree_set<uint64_t> positions;
+    std::vector<uint64_t> positions;
+
+    // Index of this symbol in |active_symbols_|, or
+    // std::numeric_limits<size_t>::max() when not active. Maintained with
+    // swap-remove.
+    size_t active_index = std::numeric_limits<size_t>::max();
+
+    // Index of this bigram symbol in |bigram_symbols_|. Maintained with
+    // swap-remove when the symbol is erased from |symbols_cache_|.
+    size_t bigram_index = std::numeric_limits<size_t>::max();
 
     bool IsBigram() const { return left != nullptr && right != nullptr; }
     std::string ToString() const;
@@ -113,11 +127,27 @@ class Trainer : public TrainerInterface {
   // symbols_cache_.
   void UpdateActiveSymbols();
 
+  // Adds |symbol| to the active set if it is not active yet.
+  void AddActiveSymbol(Symbol *symbol);
+
+  // Removes |symbol| from the active set (swap-remove, O(1)).
+  void RemoveActiveSymbol(Symbol *symbol);
+
+  // Removes |symbol| from the contiguous live-bigram list (swap-remove).
+  void EraseBigramSymbol(Symbol *symbol);
+
   // All unique symbols. Key is a fingerprint of Symbol.
   absl::flat_hash_map<uint64_t, Symbol *> symbols_cache_;
 
-  // Set of symbols from which we find the best symbol in each iteration.
-  absl::btree_set<Symbol *> active_symbols_;
+  // Contiguous list of the live bigram symbols stored in symbols_cache_.
+  // Used for cache-friendly periodic frequency/top-K scans.
+  std::vector<Symbol *> bigram_symbols_;
+
+  // Symbols scanned each iteration to find the best symbol. Stored as a
+  // vector with per-symbol index for O(1) insertion/removal; the scan
+  // selects the best with an explicit total ordering, so vector order is
+  // irrelevant.
+  std::vector<Symbol *> active_symbols_;
 
   // Stores symbols allocated in heap so that we can delete them at onece.
   std::vector<Symbol *> allocated_;

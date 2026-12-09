@@ -15,6 +15,7 @@
 #include "bpe_model_trainer.h"
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -29,7 +30,7 @@ namespace sentencepiece {
 namespace bpe {
 
 std::string Trainer::Symbol::ToString() const {
-  return string_util::UnicodeTextToUTF8(chars);
+  return utf8;
 }
 
 Trainer::Symbol *Trainer::GetCharSymbol(char32 c) {
@@ -44,6 +45,7 @@ Trainer::Symbol *Trainer::GetCharSymbol(char32 c) {
   s->is_unk = (kUNKChar == c);
   s->fp = c;
   s->chars.push_back(c);
+  s->utf8 = string_util::UnicodeTextToUTF8(s->chars);
   s->freq = freq;
   port::InsertOrDie(&symbols_cache_, s->fp, s);
   return s;
@@ -64,8 +66,9 @@ Trainer::Symbol *Trainer::GetPairSymbol(const Symbol *left,
   CHECK(!left->chars.empty());
   CHECK(!right->chars.empty());
   string_util::UnicodeText ut;
-  for (const char32 c : left->chars) ut.push_back(c);
-  for (const char32 c : right->chars) ut.push_back(c);
+  ut.reserve(left->chars.size() + right->chars.size());
+  ut.insert(ut.end(), left->chars.begin(), left->chars.end());
+  ut.insert(ut.end(), right->chars.begin(), right->chars.end());
 
   // Do not make an invalid piece.
   if (!IsValidSentencePiece(ut)) {
@@ -77,7 +80,10 @@ Trainer::Symbol *Trainer::GetPairSymbol(const Symbol *left,
   s->fp = fp;
   s->left = left;
   s->right = right;
-  s->chars = ut;
+  s->chars = std::move(ut);
+  s->utf8 = string_util::UnicodeTextToUTF8(s->chars);
+  s->bigram_index = bigram_symbols_.size();
+  bigram_symbols_.push_back(s);
   port::InsertOrDie(&symbols_cache_, s->fp, s);
   return s;
 }
@@ -87,18 +93,24 @@ void Trainer::ComputeFreq(Symbol *symbol) const {
     return;
   }
   CHECK_EQ(0, symbol->freq);
-  for (auto it = symbol->positions.begin(); it != symbol->positions.end();) {
-    const Position pos = DecodePos(*it);
+  // Compact the position vector in place, dropping entries whose bigram
+  // slots have since been merged away. The surviving entries keep their
+  // relative (insertion) order; the merge loop sorts them by encoded
+  // position before iterating, matching the old ordered-set traversal.
+  std::vector<uint64_t> &positions = symbol->positions;
+  size_t write = 0;
+  for (size_t read = 0; read < positions.size(); ++read) {
+    const Position pos = DecodePos(positions[read]);
     // symbols_[sid][left] and symbols_[sid]right] must store
     // the same symbols in symbol->left and symbols->right.
     if (symbol->left != symbols_[pos.sid][pos.left] ||
         symbol->right != symbols_[pos.sid][pos.right]) {
-      it = symbol->positions.erase(it);
-    } else {
-      symbol->freq += sentences_[pos.sid].second;
-      ++it;
+      continue;
     }
+    positions[write++] = positions[read];
+    symbol->freq += sentences_[pos.sid].second;
   }
+  positions.resize(write);
 }
 
 int Trainer::GetNextIndex(int sid, int index) const {
@@ -117,12 +129,48 @@ int Trainer::GetPrevIndex(int sid, int index) const {
   return -1;
 }
 
+void Trainer::AddActiveSymbol(Symbol *symbol) {
+  if (symbol->active_index != std::numeric_limits<size_t>::max()) {
+    return;
+  }
+  symbol->active_index = active_symbols_.size();
+  active_symbols_.push_back(symbol);
+}
+
+void Trainer::RemoveActiveSymbol(Symbol *symbol) {
+  const size_t index = symbol->active_index;
+  if (index == std::numeric_limits<size_t>::max()) {
+    return;
+  }
+  Symbol *last = active_symbols_.back();
+  active_symbols_[index] = last;
+  last->active_index = index;
+  active_symbols_.pop_back();
+  symbol->active_index = std::numeric_limits<size_t>::max();
+}
+
+void Trainer::EraseBigramSymbol(Symbol *symbol) {
+  const size_t index = symbol->bigram_index;
+  if (index == std::numeric_limits<size_t>::max()) {
+    return;
+  }
+  Symbol *last = bigram_symbols_.back();
+  bigram_symbols_[index] = last;
+  last->bigram_index = index;
+  bigram_symbols_.pop_back();
+  symbol->bigram_index = std::numeric_limits<size_t>::max();
+}
+
 void Trainer::AddNewPair(int sid, int left, int right) {
   if (left == -1 || right == -1) return;
   auto *symbol = GetPairSymbol(symbols_[sid][left], symbols_[sid][right]);
   if (symbol != nullptr) {
-    active_symbols_.insert(symbol);
-    symbol->positions.insert(EncodePos(sid, left, right));
+    AddActiveSymbol(symbol);
+    // Every encoded (sid, left, right) position is inserted into exactly
+    // the symbol representing that live adjacent pair, so no de-duplication
+    // is needed here (the old ordered set's insert was a no-op for the
+    // same reason).
+    symbol->positions.push_back(EncodePos(sid, left, right));
   }
 }
 
@@ -135,13 +183,13 @@ void Trainer::ResetFreq(int sid, int left, int right, const Symbol *best) {
 }
 
 void Trainer::UpdateActiveSymbols() {
+  // The contiguous |bigram_symbols_| list is exactly the set of live
+  // bigram symbols in |symbols_cache_|; scanning it is cache-friendly.
   std::vector<Symbol *> symbols;
-  for (auto &it : symbols_cache_) {
-    Symbol *symbol = it.second;
-    if (symbol->IsBigram()) {
-      ComputeFreq(symbol);
-      symbols.push_back(symbol);
-    }
+  symbols.reserve(bigram_symbols_.size());
+  for (Symbol *symbol : bigram_symbols_) {
+    ComputeFreq(symbol);
+    symbols.push_back(symbol);
   }
 
   // At least kMinActiveSymbolsSize symbols must be in |active_symbols_|.
@@ -152,15 +200,27 @@ void Trainer::UpdateActiveSymbols() {
   const int size =
       std::min<int>(std::max<int>(kMinActiveSymbolsSize,
                                   symbols_cache_.size() * kTopFrequentRatio),
-                    symbols.size());
+                    static_cast<int>(symbols.size()));
 
   std::partial_sort(symbols.begin(), symbols.begin() + size, symbols.end(),
                     [](Symbol *s1, Symbol *s2) { return s1->freq > s2->freq; });
   LOG(INFO) << "Updating active symbols. max_freq=" << symbols[0]->freq
             << " min_freq=" << symbols[size - 1]->freq;
 
+  // Rebuilds the active vector from the same top-|size| prefix selected by
+  // partial_sort. Reset the index of every bigram first so symbols that
+  // dropped out of the top set can be re-added later if a new adjacency
+  // references them.
+  for (Symbol *symbol : symbols) {
+    symbol->active_index = std::numeric_limits<size_t>::max();
+  }
   active_symbols_.clear();
-  active_symbols_.insert(symbols.begin(), symbols.begin() + size);
+  active_symbols_.reserve(static_cast<size_t>(size));
+  for (int i = 0; i < size; ++i) {
+    Symbol *symbol = symbols[i];
+    symbol->active_index = active_symbols_.size();
+    active_symbols_.push_back(symbol);
+  }
 }
 
 util::Status Trainer::Train() {
@@ -172,6 +232,7 @@ util::Status Trainer::Train() {
   symbols_.clear();
   allocated_.clear();
   symbols_cache_.clear();
+  bigram_symbols_.clear();
   active_symbols_.clear();
 
   // Load all sentences
@@ -233,17 +294,22 @@ util::Status Trainer::Train() {
 
     // Scanning active symbols, finds the best_symbol with highest freq.
     Symbol *best_symbol = nullptr;
-    for (auto &it : active_symbols_) {
-      Symbol *symbol = it;
+    for (Symbol *symbol : active_symbols_) {
       ComputeFreq(symbol);
       // If the frequency is the same, take shorter symbol.
       // if the length is the same, use lexicographical comparison
+      // For identical piece text (e.g. the same string built via different
+      // merge paths), the original ordered active set broke the tie by
+      // ascending Symbol pointer; keep that as the final tie-breaker so
+      // the selected object is deterministic regardless of vector order.
       if (best_symbol == nullptr ||
           (symbol->freq > best_symbol->freq ||
            (symbol->freq == best_symbol->freq &&
             (symbol->chars.size() < best_symbol->chars.size() ||
              (symbol->chars.size() == best_symbol->chars.size() &&
-              symbol->ToString() < best_symbol->ToString()))))) {
+              (symbol->utf8 < best_symbol->utf8 ||
+               (symbol->utf8 == best_symbol->utf8 &&
+                symbol < best_symbol))))))) {
         best_symbol = symbol;
       }
     }
@@ -253,15 +319,16 @@ util::Status Trainer::Train() {
       break;
     }
 
-    if (!dup.insert(best_symbol->ToString()).second) {
+    if (!dup.insert(best_symbol->utf8).second) {
       // Removes best_symbol so it is not selected again.
       symbols_cache_.erase(best_symbol->fp);
-      active_symbols_.erase(best_symbol);
+      EraseBigramSymbol(best_symbol);
+      RemoveActiveSymbol(best_symbol);
       continue;
     }
 
     // Stores the best_symbol in the final output.
-    final_pieces_.emplace_back(best_symbol->ToString(),
+    final_pieces_.emplace_back(best_symbol->utf8,
                                -static_cast<float>(final_pieces_.size()));
 
     if (final_pieces_.size() % 20 == 0) {
@@ -274,7 +341,10 @@ util::Status Trainer::Train() {
 
     // Add new bigrams which are created after symbol replacement.
     // We do not need to scan all characters, but scan the neighbors in
-    // best_symbol.
+    // best_symbol. Positions are sorted by encoded value so that overlapping
+    // occurrences are processed left-to-right exactly as with the original
+    // ordered set.
+    std::sort(best_symbol->positions.begin(), best_symbol->positions.end());
     for (const uint64_t &encoded_pos : best_symbol->positions) {
       const Position pos = DecodePos(encoded_pos);
 
@@ -305,7 +375,8 @@ util::Status Trainer::Train() {
 
     // Removes best_symbol so it is not selected again.
     symbols_cache_.erase(best_symbol->fp);
-    active_symbols_.erase(best_symbol);
+    EraseBigramSymbol(best_symbol);
+    RemoveActiveSymbol(best_symbol);
   }  // end of main loop
 
   // Adds required_chars_
