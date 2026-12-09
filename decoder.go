@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 )
 
 type publication struct {
@@ -180,7 +179,9 @@ ReadLoop:
 		}
 	}
 	if len(dec.dataBuf) > 0 {
-		pub.data = unsafe.String(unsafe.SliceData(dec.dataBuf), len(dec.dataBuf))
+		// Copy the accumulated bytes: dataBuf is reset and reused for the next
+		// event, so the published event must own its own backing storage.
+		pub.data = string(dec.dataBuf)
 	}
 	pub.lastEventID = dec.lastEventID
 	pub.headers = dec.headers

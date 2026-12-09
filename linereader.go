@@ -4,22 +4,28 @@ import (
 	"io"
 )
 
-const lineReaderMinRead = 512
+const lineReaderReadSize = 4096
 
 // lineReader splits an event stream into lines. As required by the SSE
 // specification, any of "\r\n", "\r" or "\n" terminates a line. Lines are
 // returned without their terminator.
+//
+// Only the single, currently unterminated line is retained between reads, so
+// memory use is bounded by the longest line rather than by the length of the
+// stream. Every returned line is a copy that is independent of the internal
+// buffers, so it stays valid after subsequent reads.
 type lineReader struct {
-	r      io.Reader
-	buf    []byte
-	start  int   // offset in buf of the first byte of the line being assembled
-	scan   int   // offset up to which buf has already been searched for a terminator
-	skipLF bool  // the previous line ended with CR, so an LF right after it is part of that terminator
-	err    error // sticky error from r
+	r    io.Reader
+	buf  []byte // scratch space for the latest Read from r
+	line []byte // the unterminated line assembled so far
+	pos  int    // offset in buf of the first byte not yet consumed
+	end  int    // offset in buf one past the last valid byte
+	err  error  // sticky error from r
+	crLF bool   // the previous line ended with CR, so a following LF is part of that terminator
 }
 
 func newLineReader(r io.Reader) *lineReader {
-	return &lineReader{r: r, buf: make([]byte, 0, 4096)}
+	return &lineReader{r: r, buf: make([]byte, lineReaderReadSize)}
 }
 
 // ReadLine returns the next complete line. A trailing fragment that is not
@@ -27,48 +33,73 @@ func newLineReader(r io.Reader) *lineReader {
 // error is returned instead.
 func (lr *lineReader) ReadLine() (string, error) {
 	for {
-		if lr.skipLF && lr.scan < len(lr.buf) {
-			// The CR that ended the previous line may have been the last byte of an
-			// earlier read, so its LF can only be recognised once more input arrives.
-			lr.skipLF = false
-			if lr.buf[lr.scan] == '\n' {
-				lr.scan++
-				lr.start = lr.scan
+		if lr.crLF {
+			// The CR that ended the previous line may have been the last buffered
+			// byte, so its LF can only be recognised once more input arrives.
+			if lr.pos >= lr.end {
+				if !lr.fill() {
+					return "", lr.err
+				}
+				continue
+			}
+			lr.crLF = false
+			if lr.buf[lr.pos] == '\n' {
+				lr.pos++
 			}
 		}
-		for i := lr.scan; i < len(lr.buf); i++ {
+		for i := lr.pos; i < lr.end; i++ {
 			c := lr.buf[i]
 			if c != '\r' && c != '\n' {
 				continue
 			}
-			line := string(lr.buf[lr.start:i])
-			lr.start, lr.scan = i+1, i+1
-			lr.skipLF = c == '\r'
+			line := lr.emit(i)
+			lr.pos = i + 1
+			lr.crLF = c == '\r'
 			return line, nil
 		}
-		lr.scan = len(lr.buf)
-		if lr.err != nil {
+		// No terminator in the buffered bytes: keep the fragment and read more.
+		lr.line = append(lr.line, lr.buf[lr.pos:lr.end]...)
+		lr.pos = lr.end
+		if !lr.fill() {
+			// The unterminated trailing fragment is discarded, along with its buffer.
+			lr.line = lr.line[:0]
 			return "", lr.err
 		}
-		lr.fill()
 	}
 }
 
-func (lr *lineReader) fill() {
-	if cap(lr.buf)-len(lr.buf) < lineReaderMinRead {
-		if lr.start == len(lr.buf) {
-			// Everything buffered has been handed out; reuse the buffer from the beginning.
-			lr.buf = lr.buf[:0]
-			lr.start = 0
-		} else {
-			grown := make([]byte, len(lr.buf), 2*cap(lr.buf)+lineReaderMinRead)
-			copy(grown, lr.buf)
-			lr.buf = grown
-		}
+// emit materializes the line whose bytes run up to, but not including, the
+// terminator at buf[i].
+func (lr *lineReader) emit(i int) string {
+	if len(lr.line) == 0 {
+		// The whole line sat inside the read buffer; copy it so it outlives the next fill.
+		return string(lr.buf[lr.pos:i])
 	}
-	n, err := lr.r.Read(lr.buf[len(lr.buf):cap(lr.buf)])
-	lr.buf = lr.buf[:len(lr.buf)+n]
-	if err != nil {
-		lr.err = err
+	lr.line = append(lr.line, lr.buf[lr.pos:i]...)
+	line := string(lr.line)
+	lr.line = lr.line[:0]
+	return line
+}
+
+// fill reads the next chunk into the scratch buffer, overwriting whatever was
+// there (all previously buffered bytes have been consumed or moved into line).
+// It reports whether any new bytes were produced.
+func (lr *lineReader) fill() bool {
+	if lr.err != nil {
+		return false
+	}
+	for {
+		n, err := lr.r.Read(lr.buf)
+		lr.pos, lr.end = 0, n
+		if err != nil {
+			lr.err = err
+		}
+		if n > 0 {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		// A Reader may return (0, nil); per the io.Reader contract, try again.
 	}
 }
