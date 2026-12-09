@@ -103,3 +103,16 @@ constant input -- it carries no information of its own. `Run` detects such
 columns, fits the model on the remaining ones and reports a coefficient of
 exactly `0` for the redundant ones, so the result is the same as if the column
 had never been added.
+
+Units and scaling
+-----------------
+
+The fit is invariant to the units the data is recorded in. Every feature
+column is normalized before the regression is solved, so rescaling any
+variable (or the observations) -- whether the whole dataset or one column at a
+time -- leaves the fitted values and R² unchanged, and only rescales the
+corresponding coefficient: multiplying a feature by `s` divides its
+coefficient by `s`, and multiplying the observations by `s` multiplies every
+coefficient by `s`. Feature crosses follow the same rule through the products
+of their input scales.
+

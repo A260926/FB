@@ -3,11 +3,8 @@ package regression
 import (
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
-
-	"gonum.org/v1/gonum/mat"
 )
 
 var (
@@ -155,62 +152,27 @@ func (r *Regression) Run() error {
 		return ErrTooManyVars
 	}
 
-	// Create some blank variable space
-	observed := mat.NewDense(observations, 1, nil)
-	variables := mat.NewDense(observations, numOfvars+1, nil)
-
+	// Lay out the augmented design matrix [1, X | y] in one flat row-major
+	// buffer. The solver normalizes each feature column before factorizing,
+	// so changing the units of any feature (or of the observations) only
+	// rescales the matching coefficient: the fitted values and R² come out
+	// identical regardless of the units the data is recorded in.
+	numFeatures := numOfvars + 1 // intercept column plus the variables
+	stride := numFeatures + 1    // one extra column for the observations
+	a := make([]float64, observations*stride)
 	for i := 0; i < observations; i++ {
-		observed.Set(i, 0, r.data[i].Observed)
-		for j := 0; j < numOfvars+1; j++ {
-			if j == 0 {
-				variables.Set(i, 0, 1)
-			} else {
-				variables.Set(i, j, r.data[i].Variables[j-1])
-			}
+		row := i * stride
+		a[row] = 1
+		for j := 0; j < numOfvars; j++ {
+			a[row+1+j] = r.data[i].Variables[j]
 		}
+		a[row+numFeatures] = r.data[i].Observed
 	}
 
-	// Now run the regression
-	_, n := variables.Dims() // cols
-
-	// Columns that are linear combinations of earlier columns (duplicated
-	// features, totals of other features, crosses of constant inputs, ...)
-	// make R singular. Solve on the independent columns only and report a
-	// zero coefficient for the redundant ones.
-	keep := independentColumns(variables)
-	solveOn := variables
-	if len(keep) < n {
-		solveOn = selectColumns(variables, keep)
-	}
-	k := len(keep)
-
-	qr := new(mat.QR)
-	qr.Factorize(solveOn)
-	q := new(mat.Dense)
-	reg := new(mat.Dense)
-	qr.QTo(q)
-	qr.RTo(reg)
-
-	qtr := q.T()
-	qty := new(mat.Dense)
-	qty.Mul(qtr, observed)
-
-	solved := make([]float64, k)
-	for i := k - 1; i >= 0; i-- {
-		solved[i] = qty.At(i, 0)
-		for j := i + 1; j < k; j++ {
-			solved[i] -= solved[j] * reg.At(i, j)
-		}
-		solved[i] /= reg.At(i, i)
-	}
-
-	c := make([]float64, n)
-	for i, col := range keep {
-		c[col] = solved[i]
-	}
+	c := leastSquares(a, observations, numFeatures)
 
 	// Output the regression results
-	r.coeff = make(map[int]float64, numOfvars)
+	r.coeff = make(map[int]float64, numFeatures)
 	for i, val := range c {
 		r.coeff[i] = val
 		if i == 0 {
@@ -246,20 +208,21 @@ func (r *Regression) GetCoeffs() []float64 {
 	return coeffs
 }
 
-func (r *Regression) calcPredicted() string {
-	observations := len(r.data)
-	var predicted float64
-	var output string
-	for i := 0; i < observations; i++ {
-		r.data[i].Predicted, _ = r.Predict(r.data[i].Variables)
-		r.data[i].Error = r.data[i].Predicted - r.data[i].Observed
-
-		output += fmt.Sprintf("%v. observed = %v, Predicted = %v, Error = %v", i, r.data[i].Observed, predicted, r.data[i].Error)
+func (r *Regression) calcPredicted() {
+	for i := range r.data {
+		// The cross features are already part of the stored variables, so
+		// predict straight from them instead of re-running the crosses.
+		vars := r.data[i].Variables
+		p := r.Coeff(0)
+		for j := range vars {
+			p += r.Coeff(j+1) * vars[j]
+		}
+		r.data[i].Predicted = p
+		r.data[i].Error = p - r.data[i].Observed
 	}
-	return output
 }
 
-func (r *Regression) calcVariance() string {
+func (r *Regression) calcVariance() {
 	observations := len(r.data)
 	var obtotal, prtotal, obvar, prvar float64
 	for i := 0; i < observations; i++ {
@@ -270,35 +233,37 @@ func (r *Regression) calcVariance() string {
 	praverage := prtotal / float64(observations)
 
 	for i := 0; i < observations; i++ {
-		obvar += math.Pow(r.data[i].Observed-obaverage, 2)
-		prvar += math.Pow(r.data[i].Predicted-praverage, 2)
+		obdev := r.data[i].Observed - obaverage
+		prdev := r.data[i].Predicted - praverage
+		obvar += obdev * obdev
+		prvar += prdev * prdev
 	}
 	r.Varianceobserved = obvar / float64(observations)
 	r.VariancePredicted = prvar / float64(observations)
-	return fmt.Sprintf("N = %v\nVariance observed = %v\nVariance Predicted = %v\n", observations, r.Varianceobserved, r.VariancePredicted)
 }
 
-func (r *Regression) calcR2() string {
+func (r *Regression) calcR2() {
 	r.R2 = r.VariancePredicted / r.Varianceobserved
-	return fmt.Sprintf("R2 = %.2f", r.R2)
 }
 
 func (r *Regression) calcResiduals() string {
-	str := fmt.Sprintf("Residuals:\nobserved|\tPredicted|\tResidual\n")
+	var b strings.Builder
+	b.WriteString("Residuals:\nobserved|\tPredicted|\tResidual\n")
 	for _, d := range r.data {
-		str += fmt.Sprintf("%.2f|\t%.2f|\t%.2f\n", d.Observed, d.Predicted, d.Observed-d.Predicted)
+		fmt.Fprintf(&b, "%.2f|\t%.2f|\t%.2f\n", d.Observed, d.Predicted, d.Observed-d.Predicted)
 	}
-	str += "\n"
-	return str
+	b.WriteString("\n")
+	return b.String()
 }
 
 // String satisfies the stringer interface to display a dataPoint as a string.
 func (d *dataPoint) String() string {
-	str := fmt.Sprintf("%.2f", d.Observed)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%.2f", d.Observed)
 	for _, v := range d.Variables {
-		str += fmt.Sprintf("|\t%.2f", v)
+		fmt.Fprintf(&b, "|\t%.2f", v)
 	}
-	return str
+	return b.String()
 }
 
 // String satisfies the stringer interface to display a regression as a string.
@@ -306,18 +271,19 @@ func (r *Regression) String() string {
 	if !r.initialised {
 		return ErrNotEnoughData.Error()
 	}
-	str := fmt.Sprintf("%v", r.GetObserved())
+	var b strings.Builder
+	fmt.Fprintf(&b, "%v", r.GetObserved())
 	for i := 0; i < len(r.names.vars); i++ {
-		str += fmt.Sprintf("|\t%v", r.GetVar(i))
+		fmt.Fprintf(&b, "|\t%v", r.GetVar(i))
 	}
-	str += "\n"
+	b.WriteString("\n")
 	for _, d := range r.data {
-		str += fmt.Sprintf("%v\n", d)
+		fmt.Fprintf(&b, "%v\n", d)
 	}
 	fmt.Println(r.calcResiduals())
-	str += fmt.Sprintf("\nN = %v\nVariance observed = %v\nVariance Predicted = %v", len(r.data), r.Varianceobserved, r.VariancePredicted)
-	str += fmt.Sprintf("\nR2 = %v\n", r.R2)
-	return str
+	fmt.Fprintf(&b, "\nN = %v\nVariance observed = %v\nVariance Predicted = %v", len(r.data), r.Varianceobserved, r.VariancePredicted)
+	fmt.Fprintf(&b, "\nR2 = %v\n", r.R2)
+	return b.String()
 }
 
 // MakeDataPoints makes a `[]*dataPoint` from a `[][]float64`. The expected fomat for the input is a row-major [][]float64.

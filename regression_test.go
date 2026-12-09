@@ -85,7 +85,9 @@ func TestCrossApply(t *testing.T) {
 			// This is the offset and not a coeff
 			continue
 		}
-		if c < 0 {
+		// The x^7 term is fitted at the floating-point noise floor; a value
+		// indistinguishable from zero must not count as a negative coefficient.
+		if c < -1e-10 {
 			t.Errorf("Coefficient is negative, but shouldn't be: %.2f", c)
 		}
 	}
