@@ -10,13 +10,35 @@ use crate::decoding::errors::DecodeSequenceError;
 use crate::fse::FSEDecoder;
 use alloc::vec::Vec;
 
+/// Minimum number of output bytes a single sequence always produces: the
+/// match length code table starts at 3 (`lookup_ml_code(0) == 3`).
+const MIN_MATCH_LENGTH: u64 = 3;
+
 /// Decode the provided source as a series of sequences into the supplied `target`.
+///
+/// `max_block_decoded_len` is the maximum number of output bytes the enclosing
+/// block may produce (the smaller of the frame window and the format's 128 KiB
+/// block maximum). It is used to reject an implausibly large declared sequence
+/// count *before* allocating the sequence list.
 pub fn decode_sequences(
     section: &SequencesHeader,
     source: &[u8],
     scratch: &mut FSEScratch,
     target: &mut Vec<Sequence>,
+    max_block_decoded_len: usize,
 ) -> Result<(), DecodeSequenceError> {
+    // Every sequence emits at least MIN_MATCH_LENGTH bytes through its match
+    // copy, so a header claiming more sequences than the block output budget
+    // can contain is corrupt/hostile. Check this before `target.reserve` so
+    // the declared count cannot drive a large allocation.
+    let max_sequences = (max_block_decoded_len as u64) / MIN_MATCH_LENGTH;
+    if u64::from(section.num_sequences) > max_sequences {
+        return Err(DecodeSequenceError::TooManySequences {
+            num_sequences: section.num_sequences,
+            max_sequences: max_sequences as usize,
+        });
+    }
+
     let bytes_read = maybe_update_fse_tables(section, source, scratch)?;
 
     vprintln!("Updating tables used {} bytes", bytes_read);
@@ -87,8 +109,8 @@ fn decode_sequences_with_rle(
             of_dec.decode_symbol()
         };
 
-        let (ll_value, ll_num_bits) = lookup_ll_code(ll_code);
-        let (ml_value, ml_num_bits) = lookup_ml_code(ml_code);
+        let (ll_value, ll_num_bits) = lookup_ll_code(ll_code)?;
+        let (ml_value, ml_num_bits) = lookup_ml_code(ml_code)?;
 
         //println!("Sequence: {}", i);
         //println!("of stat: {}", of_dec.state);
@@ -252,8 +274,8 @@ fn decode_sequence_without_rle(
     let ml_code = ml_dec.decode_symbol();
     let of_code = of_dec.decode_symbol();
 
-    let (ll_value, ll_num_bits) = lookup_ll_code(ll_code);
-    let (ml_value, ml_num_bits) = lookup_ml_code(ml_code);
+    let (ll_value, ll_num_bits) = lookup_ll_code(ll_code)?;
+    let (ml_value, ml_num_bits) = lookup_ml_code(ml_code)?;
 
     if of_code > MAX_OFFSET_CODE {
         return Err(DecodeSequenceError::UnsupportedOffset {
@@ -279,30 +301,30 @@ fn decode_sequence_without_rle(
 /// by the Zstandard reference document. Returns a tuple of (value, number of bits).
 ///
 /// <https://github.com/facebook/zstd/blob/dev/doc/zstd_compression_format.md#appendix-a---decoding-tables-for-predefined-codes>
-fn lookup_ll_code(code: u8) -> (u32, u8) {
+fn lookup_ll_code(code: u8) -> Result<(u32, u8), DecodeSequenceError> {
     match code {
-        0..=15 => (u32::from(code), 0),
-        16 => (16, 1),
-        17 => (18, 1),
-        18 => (20, 1),
-        19 => (22, 1),
-        20 => (24, 2),
-        21 => (28, 2),
-        22 => (32, 3),
-        23 => (40, 3),
-        24 => (48, 4),
-        25 => (64, 6),
-        26 => (128, 7),
-        27 => (256, 8),
-        28 => (512, 9),
-        29 => (1024, 10),
-        30 => (2048, 11),
-        31 => (4096, 12),
-        32 => (8192, 13),
-        33 => (16384, 14),
-        34 => (32768, 15),
-        35 => (65536, 16),
-        _ => unreachable!("Illegal literal length code was: {}", code),
+        0..=15 => Ok((u32::from(code), 0)),
+        16 => Ok((16, 1)),
+        17 => Ok((18, 1)),
+        18 => Ok((20, 1)),
+        19 => Ok((22, 1)),
+        20 => Ok((24, 2)),
+        21 => Ok((28, 2)),
+        22 => Ok((32, 3)),
+        23 => Ok((40, 3)),
+        24 => Ok((48, 4)),
+        25 => Ok((64, 6)),
+        26 => Ok((128, 7)),
+        27 => Ok((256, 8)),
+        28 => Ok((512, 9)),
+        29 => Ok((1024, 10)),
+        30 => Ok((2048, 11)),
+        31 => Ok((4096, 12)),
+        32 => Ok((8192, 13)),
+        33 => Ok((16384, 14)),
+        34 => Ok((32768, 15)),
+        35 => Ok((65536, 16)),
+        _ => Err(DecodeSequenceError::IllegalLiteralLengthCode { code }),
     }
 }
 
@@ -310,31 +332,31 @@ fn lookup_ll_code(code: u8) -> (u32, u8) {
 /// by the Zstandard reference document. Returns a tuple of (value, number of bits).
 ///
 /// <https://github.com/facebook/zstd/blob/dev/doc/zstd_compression_format.md#appendix-a---decoding-tables-for-predefined-codes>
-fn lookup_ml_code(code: u8) -> (u32, u8) {
+fn lookup_ml_code(code: u8) -> Result<(u32, u8), DecodeSequenceError> {
     match code {
-        0..=31 => (u32::from(code) + 3, 0),
-        32 => (35, 1),
-        33 => (37, 1),
-        34 => (39, 1),
-        35 => (41, 1),
-        36 => (43, 2),
-        37 => (47, 2),
-        38 => (51, 3),
-        39 => (59, 3),
-        40 => (67, 4),
-        41 => (83, 4),
-        42 => (99, 5),
-        43 => (131, 7),
-        44 => (259, 8),
-        45 => (515, 9),
-        46 => (1027, 10),
-        47 => (2051, 11),
-        48 => (4099, 12),
-        49 => (8195, 13),
-        50 => (16387, 14),
-        51 => (32771, 15),
-        52 => (65539, 16),
-        _ => unreachable!("Illegal match length code was: {}", code),
+        0..=31 => Ok((u32::from(code) + 3, 0)),
+        32 => Ok((35, 1)),
+        33 => Ok((37, 1)),
+        34 => Ok((39, 1)),
+        35 => Ok((41, 1)),
+        36 => Ok((43, 2)),
+        37 => Ok((47, 2)),
+        38 => Ok((51, 3)),
+        39 => Ok((59, 3)),
+        40 => Ok((67, 4)),
+        41 => Ok((83, 4)),
+        42 => Ok((99, 5)),
+        43 => Ok((131, 7)),
+        44 => Ok((259, 8)),
+        45 => Ok((515, 9)),
+        46 => Ok((1027, 10)),
+        47 => Ok((2051, 11)),
+        48 => Ok((4099, 12)),
+        49 => Ok((8195, 13)),
+        50 => Ok((16387, 14)),
+        51 => Ok((32771, 15)),
+        52 => Ok((65539, 16)),
+        _ => Err(DecodeSequenceError::IllegalMatchLengthCode { code }),
     }
 }
 

@@ -14,6 +14,7 @@ use crate::decoding::errors::{
 use crate::decoding::scratch::DecoderScratch;
 use crate::decoding::sequence_execution::execute_sequences;
 use crate::io::Read;
+use alloc::vec::Vec;
 
 pub struct BlockDecoder {
     header_buffer: [u8; 3],
@@ -87,7 +88,12 @@ impl BlockDecoder {
             }
 
             BlockType::Reserved => {
-                panic!("How did you even get this. The decoder should error out if it detects a reserved-type block");
+                // `read_block_header` rejects reserved types before a header is
+                // handed here, but keep this as an error rather than a panic so
+                // any direct caller can never trigger an abort on malformed input.
+                return Err(DecodeBlockContentError::DecompressBlockError(
+                    DecompressBlockError::ReservedBlock,
+                ));
             }
 
             BlockType::Compressed => {
@@ -106,6 +112,45 @@ impl BlockDecoder {
         Ok(())
     }
 
+    /// Read exactly `len` block-body bytes from `source` into `buf`, growing
+    /// `buf` only as bytes arrive.
+    ///
+    /// Reading into a pre-sized `Vec` (`resize(len)` + `read_exact`) would
+    /// allocate the full declared block length before discovering that a
+    /// truncated or hostile frame does not actually provide that many bytes.
+    /// Here the reusable buffer grows incrementally in fixed chunks, so the
+    /// allocation at the point of an EOF/read error tracks the bytes actually
+    /// present rather than the declared length. On success the buffer content
+    /// is byte-identical to a direct `read_exact` into a sized buffer.
+    fn read_block_body<R: Read>(
+        source: &mut R,
+        buf: &mut Vec<u8>,
+        len: usize,
+    ) -> Result<(), crate::io::Error> {
+        buf.clear();
+        let mut chunk = [0u8; 4096];
+        let mut remaining = len;
+        while remaining > 0 {
+            let want = remaining.min(chunk.len());
+            match source.read(&mut chunk[..want]) {
+                Ok(0) => {
+                    return Err(crate::io::Error::from(
+                        crate::io::ErrorKind::UnexpectedEof,
+                    ));
+                }
+                Ok(n) => {
+                    buf.extend_from_slice(&chunk[..n]);
+                    remaining -= n;
+                }
+                Err(ref e) if e.kind() == crate::io::ErrorKind::Interrupted => {
+                    // Retry like `Read::read_exact` does.
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
     fn decompress_block(
         &mut self,
         header: &BlockHeader,
@@ -116,11 +161,15 @@ impl BlockDecoder {
         // The compressed size is also bounded by Block_Maximum_Size
         // (RFC 8878 3.1.1.2.4). Check before materializing the body.
         Self::check_decompressed_size(header.content_size as usize, max_block_decoded_len)?;
-        workspace
-            .block_content_buffer
-            .resize(header.content_size as usize, 0);
-
-        source.read_exact(workspace.block_content_buffer.as_mut_slice())?;
+        // Read the body incrementally into the reusable buffer instead of
+        // resizing to the full declared length first: a truncated block that
+        // claims a large body then hits EOF must not force a proportional
+        // allocation before the read error is returned.
+        Self::read_block_body(
+            &mut source,
+            &mut workspace.block_content_buffer,
+            header.content_size as usize,
+        )?;
         let raw = workspace.block_content_buffer.as_slice();
 
         let mut section = LiteralsSection::new();
@@ -196,6 +245,7 @@ impl BlockDecoder {
                 raw,
                 &mut workspace.fse,
                 &mut workspace.sequences,
+                max_block_decoded_len,
             )?;
             vprintln!("Executing sequences");
             execute_sequences(workspace, max_block_decoded_len)?;

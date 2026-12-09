@@ -263,6 +263,7 @@ pub enum DecompressBlockError {
         max: usize,
         at_least: usize,
     },
+    ReservedBlock,
     DecompressLiteralsError(DecompressLiteralsError),
     LiteralsSectionParseError(LiteralsSectionParseError),
     SequencesHeaderParseError(SequencesHeaderParseError),
@@ -301,6 +302,9 @@ impl core::fmt::Display for DecompressBlockError {
             }
             DecompressBlockError::DecompressedSizeTooLarge { max, at_least } => {
                 write!(f, "Malformed block wanted to generate {at_least} bytes of decompressed content, maximun is: {max}")
+            }
+            DecompressBlockError::ReservedBlock => {
+                write!(f, "Reserved block type encountered while decoding block content")
             }
             DecompressBlockError::DecompressLiteralsError(e) => write!(f, "{e:?}"),
             DecompressBlockError::LiteralsSectionParseError(e) => write!(f, "{e:?}"),
@@ -527,11 +531,9 @@ impl core::fmt::Display for FrameDecoderError {
             FrameDecoderError::DictionaryDecodeError(e) => {
                 write!(f, "{e:?}")
             }
-            FrameDecoderError::FailedToReadBlockHeader(e) => {
-                write!(f, "Failed to parse/decode block body: {e}")
-            }
+            FrameDecoderError::FailedToReadBlockHeader(e) => write!(f, "Failed to read/parse block header: {e}"),
             FrameDecoderError::FailedToReadBlockBody(e) => {
-                write!(f, "Failed to parse block header: {e}")
+                write!(f, "Failed to decode block body: {e}")
             }
             FrameDecoderError::FailedToReadChecksum(e) => {
                 write!(f, "Failed to read checksum: {e}")
@@ -692,6 +694,10 @@ pub enum ExecuteSequencesError {
     NotEnoughBytesForSequence { wanted: usize, have: usize },
     TooManyBytesGenerated { max: usize, decoded: usize },
     ZeroOffset,
+    /// The executed sequences did not produce exactly the number of bytes the
+    /// sequence lengths claimed. This is an internal consistency failure on
+    /// malformed input and is reported as an error instead of panicking.
+    OutputCountMismatch { expected: u64, actual: usize },
 }
 
 impl core::fmt::Display for ExecuteSequencesError {
@@ -715,6 +721,10 @@ impl core::fmt::Display for ExecuteSequencesError {
             ExecuteSequencesError::ZeroOffset => {
                 write!(f, "Illegal offset: 0 found")
             }
+            ExecuteSequencesError::OutputCountMismatch { expected, actual } => write!(
+                f,
+                "Sequence lengths claimed {expected} output bytes but the decode buffer grew by {actual}"
+            ),
         }
     }
 }
@@ -750,6 +760,18 @@ pub enum DecodeSequenceError {
     MissingByteForRleLlTable,
     MissingByteForRleOfTable,
     MissingByteForRleMlTable,
+    /// The header declares more sequences than the block's output budget can
+    /// accommodate (every sequence emits at least `MIN_MATCH_LENGTH` bytes).
+    /// Rejected before the sequence list is allocated so a huge declared count
+    /// cannot drive a proportional allocation.
+    TooManySequences {
+        num_sequences: u32,
+        max_sequences: usize,
+    },
+    /// A decoded literal-length symbol code is outside the predefined table.
+    IllegalLiteralLengthCode { code: u8 },
+    /// A decoded match-length symbol code is outside the predefined table.
+    IllegalMatchLengthCode { code: u8 },
 }
 
 #[cfg(feature = "std")]
@@ -803,6 +825,23 @@ impl core::fmt::Display for DecodeSequenceError {
             DecodeSequenceError::MissingByteForRleMlTable => {
                 write!(f, "Need a byte to read for RLE ml table")
             }
+            DecodeSequenceError::TooManySequences {
+                num_sequences,
+                max_sequences,
+            } => write!(
+                f,
+                "Sequence header declares {num_sequences} sequences, but a block may contain at most {max_sequences} (each sequence produces at least 3 output bytes)"
+            ),
+            DecodeSequenceError::IllegalLiteralLengthCode { code } => write!(
+                f,
+                "Illegal literal length code was decoded: {code}. Valid codes are 0..={}",
+                crate::blocks::sequence_section::MAX_LITERAL_LENGTH_CODE
+            ),
+            DecodeSequenceError::IllegalMatchLengthCode { code } => write!(
+                f,
+                "Illegal match length code was decoded: {code}. Valid codes are 0..={}",
+                crate::blocks::sequence_section::MAX_MATCH_LENGTH_CODE
+            ),
         }
     }
 }

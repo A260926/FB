@@ -46,7 +46,12 @@ impl DecodeBuffer {
     pub fn reset(&mut self, window_size: usize) {
         self.window_size = window_size;
         self.buffer.clear();
-        self.buffer.reserve(self.window_size);
+        // Do not eagerly reserve `window_size` here: the window is declared by
+        // the frame header and can be attacker-controlled, and a reused decoder
+        // resetting onto a hostile small frame would otherwise allocate the
+        // whole declared window before any content is decoded. The ring grows
+        // on demand (amortized) exactly as it does for a freshly constructed
+        // DecodeBuffer; capacity from a previous frame is retained by clear().
         self.dict_content.clear();
         self.total_output_counter = 0;
         #[cfg(feature = "hash")]
@@ -65,10 +70,30 @@ impl DecodeBuffer {
 
     pub fn extend_from_reader<R: Read>(
         &mut self,
-        read: R,
+        mut read: R,
         fill_length: usize,
     ) -> Result<(), crate::io::Error> {
-        self.buffer.extend_from_reader(read, fill_length)
+        // Grow the ring incrementally in fixed chunks instead of reserving the
+        // full declared `fill_length` up front: a truncated Raw block that
+        // claims a large size but delivers few bytes must not allocate that
+        // whole length before the EOF error surfaces.
+        let mut chunk = [0u8; 4096];
+        let mut remaining = fill_length;
+        while remaining > 0 {
+            let want = remaining.min(chunk.len());
+            match read.read(&mut chunk[..want]) {
+                Ok(0) => {
+                    return Err(crate::io::Error::from(crate::io::ErrorKind::UnexpectedEof));
+                }
+                Ok(n) => {
+                    self.buffer.extend(&chunk[..n]);
+                    remaining -= n;
+                }
+                Err(ref e) if e.kind() == crate::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
     }
 
     pub fn push(&mut self, data: &[u8]) {

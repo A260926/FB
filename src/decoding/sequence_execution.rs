@@ -8,7 +8,12 @@ pub fn execute_sequences(
 ) -> Result<(), ExecuteSequencesError> {
     let mut literals_copy_counter = 0;
     let old_buffer_size = scratch.buffer.len();
-    let mut seq_sum = 0;
+    let mut seq_sum: u64 = 0;
+    // Bytes this block has committed to the decode buffer so far. Checked
+    // against `max_block_decoded_len` *before* each buffer growth so a
+    // length-amplifying sequence cannot materialize a huge output buffer
+    // before the cap error is returned.
+    let mut generated: u64 = 0;
 
     for idx in 0..scratch.sequences.len() {
         let seq = scratch.sequences[idx];
@@ -24,6 +29,13 @@ pub fn execute_sequences(
             let literals = &scratch.literals_buffer[literals_copy_counter..high];
             literals_copy_counter += seq.ll as usize;
 
+            generated = generated.saturating_add(u64::from(seq.ll));
+            if generated > max_block_decoded_len as u64 {
+                return Err(ExecuteSequencesError::TooManyBytesGenerated {
+                    max: max_block_decoded_len,
+                    decoded: generated as usize,
+                });
+            }
             scratch.buffer.push(literals);
         }
 
@@ -32,33 +44,44 @@ pub fn execute_sequences(
             return Err(ExecuteSequencesError::ZeroOffset);
         }
         if seq.ml > 0 {
+            generated = generated.saturating_add(u64::from(seq.ml));
+            if generated > max_block_decoded_len as u64 {
+                return Err(ExecuteSequencesError::TooManyBytesGenerated {
+                    max: max_block_decoded_len,
+                    decoded: generated as usize,
+                });
+            }
             scratch
                 .buffer
                 .repeat(actual_offset as usize, seq.ml as usize)?;
         }
 
-        seq_sum += seq.ml;
-        seq_sum += seq.ll;
+        seq_sum += u64::from(seq.ml);
+        seq_sum += u64::from(seq.ll);
     }
     if literals_copy_counter < scratch.literals_buffer.len() {
         let rest_literals = &scratch.literals_buffer[literals_copy_counter..];
-        scratch.buffer.push(rest_literals);
-        seq_sum += rest_literals.len() as u32;
-        if seq_sum as usize > max_block_decoded_len {
+        seq_sum += rest_literals.len() as u64;
+
+        generated = generated.saturating_add(rest_literals.len() as u64);
+        if generated > max_block_decoded_len as u64 {
             return Err(ExecuteSequencesError::TooManyBytesGenerated {
                 max: max_block_decoded_len,
-                decoded: seq_sum as usize,
+                decoded: generated as usize,
             });
         }
+        scratch.buffer.push(rest_literals);
     }
 
     let diff = scratch.buffer.len() - old_buffer_size;
-    assert!(
-        seq_sum as usize == diff,
-        "Seq_sum: {} is different from the difference in buffersize: {}",
-        seq_sum,
-        diff
-    );
+    if seq_sum as usize != diff {
+        // Previously this was an `assert!`, which panicked on malformed input
+        // whenever the bookkeeping disagreed. Report it as a decode error.
+        return Err(ExecuteSequencesError::OutputCountMismatch {
+            expected: seq_sum,
+            actual: diff,
+        });
+    }
     Ok(())
 }
 

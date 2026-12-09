@@ -109,7 +109,18 @@ fn decompress_literals(
             }
             decoder.init_state(&mut br);
 
+            let expected_literals = section.regenerated_size as usize;
             while br.bits_remaining() > -(scratch.table.max_num_bits as isize) {
+                // The header declares exactly `regenerated_size` literals and
+                // that value is bounded by the block maximum. Stop decoding as
+                // soon as the count is reached so a corrupt bitstream cannot
+                // grow this buffer without limit before the count check below.
+                if target.len() >= expected_literals {
+                    return Err(DecompressLiteralsError::DecodedLiteralCountMismatch {
+                        decoded: target.len(),
+                        expected: expected_literals,
+                    });
+                }
                 target.push(decoder.decode_symbol());
                 decoder.next_state(&mut br);
             }
@@ -140,7 +151,14 @@ fn decompress_literals(
             return Err(DecompressLiteralsError::ExtraPadding { skipped_bits });
         }
         decoder.init_state(&mut br);
+        let expected_literals = section.regenerated_size as usize;
         while br.bits_remaining() > -(scratch.table.max_num_bits as isize) {
+            if target.len() >= expected_literals {
+                return Err(DecompressLiteralsError::DecodedLiteralCountMismatch {
+                    decoded: target.len(),
+                    expected: expected_literals,
+                });
+            }
             target.push(decoder.decode_symbol());
             decoder.next_state(&mut br);
         }
