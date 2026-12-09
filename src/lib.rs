@@ -88,8 +88,10 @@
 
 mod cmp;
 mod compare;
+mod engine;
 mod manifest;
 mod part;
+mod sigma_data;
 mod version;
 
 #[cfg(test)]

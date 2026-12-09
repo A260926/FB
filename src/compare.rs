@@ -1,6 +1,6 @@
 //! Version compare module, with useful static comparison methods.
 
-use crate::version::Version;
+use crate::engine;
 use crate::Cmp;
 
 /// Compare two version number strings to each other.
@@ -26,14 +26,13 @@ use crate::Cmp;
 /// assert_eq!(compare("1", "0.1"), Ok(Cmp::Gt));
 /// ```
 #[allow(clippy::result_unit_err)]
+#[inline]
 pub fn compare<A, B>(a: A, b: B) -> Result<Cmp, ()>
 where
     A: AsRef<str>,
     B: AsRef<str>,
 {
-    let a = Version::from(a.as_ref()).ok_or(())?;
-    let b = Version::from(b.as_ref()).ok_or(())?;
-    Ok(a.compare(b))
+    engine::compare_strings(a.as_ref(), b.as_ref())
 }
 
 /// Compare two version number strings to each other and test against the given comparison
@@ -53,14 +52,20 @@ where
 /// assert!(compare_to("1", "0.1", Cmp::Ge).unwrap());
 /// ```
 #[allow(clippy::result_unit_err)]
+#[inline]
 pub fn compare_to<A, B>(a: A, b: B, operator: Cmp) -> Result<bool, ()>
 where
     A: AsRef<str>,
     B: AsRef<str>,
 {
-    let a = Version::from(a.as_ref()).ok_or(())?;
-    let b = Version::from(b.as_ref()).ok_or(())?;
-    Ok(a.compare_to(b, operator))
+    let comparison = engine::compare_strings(a.as_ref(), b.as_ref())?;
+    Ok(match comparison {
+        Cmp::Eq => matches!(operator, Cmp::Eq | Cmp::Le | Cmp::Ge),
+        Cmp::Lt => matches!(operator, Cmp::Ne | Cmp::Lt | Cmp::Le),
+        Cmp::Gt => matches!(operator, Cmp::Ne | Cmp::Gt | Cmp::Ge),
+        // The comparison engine only returns Eq, Lt or Gt.
+        Cmp::Ne | Cmp::Le | Cmp::Ge => unreachable!(),
+    })
 }
 
 #[cfg_attr(tarpaulin, skip)]

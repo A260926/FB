@@ -7,8 +7,6 @@
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::fmt;
-use std::iter::Peekable;
-use std::slice::Iter;
 
 use crate::{Cmp, Manifest, Part};
 
@@ -238,15 +236,21 @@ impl<'a> Version<'a> {
     /// assert_eq!(b.compare(&a), Cmp::Gt);
     /// assert_eq!(a.compare(&a), Cmp::Eq);
     /// ```
+    #[inline(always)]
     pub fn compare<V>(&self, other: V) -> Cmp
     where
         V: Borrow<Version<'a>>,
     {
-        compare_iter(
-            self.parts.iter().peekable(),
-            other.borrow().parts.iter().peekable(),
-            self.manifest,
-        )
+        let other_version = other.borrow();
+        if self
+            .manifest
+            .map(|manifest| manifest.gnu_ordering)
+            .unwrap_or(false)
+        {
+            crate::engine::compare_slices_gnu(&self.parts, &other_version.parts)
+        } else {
+            crate::engine::compare_slices(&self.parts, &other_version.parts)
+        }
     }
 
     /// Compare this version to the given `other` version,
@@ -393,119 +397,6 @@ fn split_version_str<'a>(
 
     // Return the list of parts
     Some(parts)
-}
-
-/// Compare two version numbers based on the iterators of their version parts.
-///
-/// This method returns one of the following comparison operators:
-///
-/// * `Lt`
-/// * `Eq`
-/// * `Gt`
-///
-/// Other comparison operators can be used when comparing, but aren't returned by this method.
-fn compare_iter<'a>(
-    mut iter: Peekable<Iter<Part<'a>>>,
-    mut other_iter: Peekable<Iter<Part<'a>>>,
-    manifest: Option<&Manifest>,
-) -> Cmp {
-    // Iterate over the iterator, without consuming it
-    for part in &mut iter {
-        match (part, other_iter.next()) {
-            // If we only have a zero on the lhs, continue
-            (Part::Number(lhs), None) if lhs == &0 => {
-                continue;
-            }
-
-            // If we only have text on the lhs, it is less
-            (Part::Text(_), None) => return Cmp::Lt,
-
-            // If we have anything else on the lhs, it is greater
-            (_, None) => return Cmp::Gt,
-
-            // Compare numbers
-            (Part::Number(lhs), Some(Part::Number(rhs))) => match Cmp::from(lhs.cmp(rhs)) {
-                Cmp::Eq => {}
-                cmp => return cmp,
-            },
-
-            // Compare text
-            (Part::Text(lhs), Some(Part::Text(rhs))) => {
-                // Normalize case and compare text: "RC1" will be less than "RC2"
-                match Cmp::from(lhs.to_lowercase().cmp(&rhs.to_lowercase())) {
-                    Cmp::Eq => {}
-                    cmp => return cmp,
-                }
-            }
-
-            // For GNU ordering we have a special number/text comparison
-            (lhs @ Part::Number(_), Some(rhs @ Part::Text(_)))
-            | (lhs @ Part::Text(_), Some(rhs @ Part::Number(_)))
-                if manifest.map(|m| m.gnu_ordering).unwrap_or(false) =>
-            {
-                match compare_gnu_number_text(lhs, rhs) {
-                    Some(Cmp::Eq) | None => {}
-                    Some(cmp) => return cmp,
-                }
-            }
-
-            // TODO: decide what to do for other type combinations
-            _ => {}
-        }
-    }
-
-    // Check whether we should iterate over the other iterator, if it has any items left
-    match other_iter.peek() {
-        // Compare based on the other iterator
-        Some(_) => compare_iter(other_iter, iter, manifest).flip(),
-
-        // Nothing more to iterate over, the versions should be equal
-        None => Cmp::Eq,
-    }
-}
-
-/// Special logic for comparing a number and text with GNU ordering.
-///
-/// Numbers should be ordered like this:
-///
-/// - 3
-/// - 04
-/// - 4
-// TODO: this is not efficient, find a better method
-fn compare_gnu_number_text(lhs: &Part, rhs: &Part) -> Option<Cmp> {
-    // Both values must be parsable as numbers
-    let lhs_num = match lhs {
-        Part::Number(n) => *n,
-        Part::Text(n) => n.parse().ok()?,
-    };
-    let rhs_num = match rhs {
-        Part::Number(n) => *n,
-        Part::Text(n) => n.parse().ok()?,
-    };
-
-    // Return ordering if numeric values are different
-    match lhs_num.cmp(&rhs_num).into() {
-        Cmp::Eq => {}
-        cmp => return Some(cmp),
-    }
-
-    // Either value must have a leading zero
-    if !matches!(lhs, Part::Text(t) if t.starts_with('0'))
-        && !matches!(rhs, Part::Text(t) if t.starts_with('0'))
-    {
-        return None;
-    }
-
-    let lhs = match lhs {
-        Part::Number(n) => format!("{}", n),
-        Part::Text(n) => n.to_string(),
-    };
-    let rhs = match rhs {
-        Part::Number(n) => format!("{}", n),
-        Part::Text(n) => n.to_string(),
-    };
-
-    Some(lhs.cmp(&rhs).into())
 }
 
 #[cfg_attr(tarpaulin, skip)]
