@@ -220,41 +220,50 @@ class Domain {
 
    void AllocateGradients(Int_t numElem, Int_t allElem)
    {
-      // Position gradients
-      m_delx_xi   = Allocate<Real_t>(numElem) ;
-      m_delx_eta  = Allocate<Real_t>(numElem) ;
-      m_delx_zeta = Allocate<Real_t>(numElem) ;
-
-      // Velocity gradients
-      m_delv_xi   = Allocate<Real_t>(allElem) ;
-      m_delv_eta  = Allocate<Real_t>(allElem);
-      m_delv_zeta = Allocate<Real_t>(allElem) ;
+      // Gradient scratch arrays are persistent (allocated once in the
+      // constructor) so this is a lifecycle no-op.  Sizes were validated
+      // against numElem/allElem when the storage was created.
+      (void)numElem ; (void)allElem ;
    }
 
    void DeallocateGradients()
    {
-      Release(&m_delx_zeta);
-      Release(&m_delx_eta) ;
-      Release(&m_delx_xi)  ;
-
-      Release(&m_delv_zeta);
-      Release(&m_delv_eta) ;
-      Release(&m_delv_xi)  ;
+      // Persistent storage: nothing to release per cycle.
    }
 
    void AllocateStrains(Int_t numElem)
    {
-      m_dxx = Allocate<Real_t>(numElem) ;
-      m_dyy = Allocate<Real_t>(numElem) ;
-      m_dzz = Allocate<Real_t>(numElem) ;
+      // Strain scratch arrays are persistent (allocated once in the
+      // constructor) so this is a lifecycle no-op.
+      (void)numElem ;
    }
 
    void DeallocateStrains()
    {
-      Release(&m_dzz) ;
-      Release(&m_dyy) ;
-      Release(&m_dxx) ;
+      // Persistent storage: nothing to release per cycle.
    }
+
+   // Persistent per-cycle scratch storage, allocated once at construction.
+   // In the serial build every scratch array is used in a distinct phase of
+   // a cycle, so one preallocated set of element-sized arrays is reused every
+   // cycle instead of being malloc/freed on every cycle.
+   void SetupScratchStorage(Index_t numElem, Index_t allElem);
+   void ReleaseScratchStorage();
+
+   // Nodal-force phase scratch (element sized)
+   Real_t* scrSigxx()       { return m_scr_sigxx ; }
+   Real_t* scrSigyy()       { return m_scr_sigyy ; }
+   Real_t* scrSigzz()       { return m_scr_sigzz ; }
+   Real_t* scrDeterm()      { return m_scr_determ ; }
+
+   // Material/EOS phase scratch.  Fifteen element-sized arrays: the fourteen
+   // work arrays used by EvalEOSForElems plus the pHalfStep array used by
+   // CalcEnergyForElems.
+   Real_t* eosScratch(Int_t k) { return m_scr_eos[k] ; }
+
+   // Bounded relative-volume copy used by ApplyMaterialPropertiesForElems
+   Real_t* scrVnewc()       { return m_scr_vnewc ; }
+
    
    //
    // ACCESSORS
@@ -499,17 +508,26 @@ class Domain {
 
    std::vector<Int_t>    m_elemBC ;  /* symmetry/free-surface flags for each elem face */
 
-   Real_t             *m_dxx ;  /* principal strains -- temporary */
+   Real_t             *m_dxx ;  /* principal strains -- persistent scratch */
    Real_t             *m_dyy ;
    Real_t             *m_dzz ;
 
-   Real_t             *m_delv_xi ;    /* velocity gradient -- temporary */
+   Real_t             *m_delv_xi ;    /* velocity gradient -- persistent scratch */
    Real_t             *m_delv_eta ;
    Real_t             *m_delv_zeta ;
 
-   Real_t             *m_delx_xi ;    /* coordinate gradient -- temporary */
+   Real_t             *m_delx_xi ;    /* coordinate gradient -- persistent scratch */
    Real_t             *m_delx_eta ;
    Real_t             *m_delx_zeta ;
+
+   // Persistent per-cycle scratch (allocated once, reused every cycle)
+   Real_t             *m_scr_sigxx ;
+   Real_t             *m_scr_sigyy ;
+   Real_t             *m_scr_sigzz ;
+   Real_t             *m_scr_determ ;
+   Real_t             *m_scr_vnewc ;
+   enum { EOS_SCRATCH_N = 15 } ;
+   Real_t             *m_scr_eos[EOS_SCRATCH_N] ;
    
    std::vector<Real_t> m_e ;   /* energy */
 

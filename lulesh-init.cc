@@ -44,13 +44,29 @@ Domain::Domain(Int_t numRanks, Index_t colLoc,
    m_nodeElemStart(0),
    m_nodeElemCornerList(0),
    m_regElemSize(0),
-   m_regElemlist(0)
+   m_regElemlist(0),
+   m_dxx(0),
+   m_dyy(0),
+   m_dzz(0),
+   m_delv_xi(0),
+   m_delv_eta(0),
+   m_delv_zeta(0),
+   m_delx_xi(0),
+   m_delx_eta(0),
+   m_delx_zeta(0),
+   m_scr_sigxx(0),
+   m_scr_sigyy(0),
+   m_scr_sigzz(0),
+   m_scr_determ(0),
+   m_scr_vnewc(0)
 #if USE_MPI
    , 
    commDataSend(0),
    commDataRecv(0)
 #endif
 {
+
+   for (Int_t k = 0; k < EOS_SCRATCH_N; ++k) { m_scr_eos[k] = 0 ; }
 
    Index_t edgeElems = nx ;
    Index_t edgeNodes = edgeElems+1 ;
@@ -116,6 +132,16 @@ Domain::Domain(Int_t numRanks, Index_t colLoc,
    }
 
    BuildMesh(nx, edgeNodes, edgeElems);
+
+   // Allocate all per-cycle scratch storage once.  No time-stepping routine
+   // performs heap allocation after this point.
+   {
+      Int_t allElem = numElem() +
+            2*sizeX()*sizeY() + /* plane ghosts */
+            2*sizeX()*sizeZ() + /* row ghosts */
+            2*sizeY()*sizeZ() ; /* col ghosts */
+      SetupScratchStorage(numElem(), allElem);
+   }
 
 #if _OPENMP
    SetupThreadSupportStructures();
@@ -197,6 +223,8 @@ Domain::Domain(Int_t numRanks, Index_t colLoc,
 ////////////////////////////////////////////////////////////////////////////////
 Domain::~Domain()
 {
+   ReleaseScratchStorage();
+
    delete [] m_regNumList;
    delete [] m_nodeElemStart;
    delete [] m_nodeElemCornerList;
@@ -205,12 +233,80 @@ Domain::~Domain()
      delete [] m_regElemlist[i];
    }
    delete [] m_regElemlist;
-   
+
 #if USE_MPI
    delete [] commDataSend;
    delete [] commDataRecv;
 #endif
 } // End destructor
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Allocate every per-cycle scratch array exactly once.  During time stepping
+// these arrays are reused, so the steady-state heap allocation count per
+// cycle is zero regardless of region count or cost.
+void
+Domain::SetupScratchStorage(Index_t numElem, Index_t allElem)
+{
+   // Principal strain scratch (CalcLagrangeElements)
+   m_dxx = Allocate<Real_t>(numElem) ;
+   m_dyy = Allocate<Real_t>(numElem) ;
+   m_dzz = Allocate<Real_t>(numElem) ;
+
+   // Position gradients (numElem) and velocity gradients (allElem, sized for
+   // ghost elements in the MPI build)
+   m_delx_xi   = Allocate<Real_t>(numElem) ;
+   m_delx_eta  = Allocate<Real_t>(numElem) ;
+   m_delx_zeta = Allocate<Real_t>(numElem) ;
+
+   m_delv_xi   = Allocate<Real_t>(allElem) ;
+   m_delv_eta  = Allocate<Real_t>(allElem) ;
+   m_delv_zeta = Allocate<Real_t>(allElem) ;
+
+   // Nodal-force phase scratch
+   m_scr_sigxx  = Allocate<Real_t>(numElem) ;
+   m_scr_sigyy  = Allocate<Real_t>(numElem) ;
+   m_scr_sigzz  = Allocate<Real_t>(numElem) ;
+   m_scr_determ = Allocate<Real_t>(numElem) ;
+
+   // Bounded relative-volume copy
+   m_scr_vnewc  = Allocate<Real_t>(numElem) ;
+
+   // EOS work arrays (fourteen region work arrays + pHalfStep).  The region
+   // index sets partition the elements, so element-sized storage covers the
+   // largest possible region (the single-region case).
+   for (Int_t k = 0 ; k < EOS_SCRATCH_N ; ++k) {
+      m_scr_eos[k] = Allocate<Real_t>(numElem) ;
+   }
+}
+
+void
+Domain::ReleaseScratchStorage()
+{
+   Release(&m_dxx) ;
+   Release(&m_dyy) ;
+   Release(&m_dzz) ;
+
+   Release(&m_delx_zeta) ;
+   Release(&m_delx_eta) ;
+   Release(&m_delx_xi) ;
+
+   Release(&m_delv_zeta) ;
+   Release(&m_delv_eta) ;
+   Release(&m_delv_xi) ;
+
+   Release(&m_scr_determ) ;
+   Release(&m_scr_sigzz) ;
+   Release(&m_scr_sigyy) ;
+   Release(&m_scr_sigxx) ;
+
+   Release(&m_scr_vnewc) ;
+
+   for (Int_t k = 0 ; k < EOS_SCRATCH_N ; ++k) {
+      Release(&m_scr_eos[k]) ;
+   }
+}
+
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -425,32 +521,36 @@ Domain::CreateRegionIndexSets(Int_t nr, Int_t balance)
    //If we have more than one region distribute the elements.
    else {
       Int_t regionNum;
-      Int_t regionVar;
+      double regionVar;
       Int_t lastReg = -1;
       Int_t binSize;
       Index_t elements;
       Index_t runto = 0;
-      Int_t costDenominator = 0;
-      Int_t* regBinEnd = new Int_t[numReg()];
-      //Determine the relative weights of all the regions.  This is based off the -b flag.  Balance is the value passed into b.  
+      // Region weights and their cumulative sum are kept in double.  The old
+      // code accumulated pow((i+1), balance) in an Int_t, which overflows for
+      // large region counts and balance values (a float-to-int cast outside
+      // the int range is undefined behavior and was flagged by UBSan).
+      double costDenominator = 0.0;
+      double* regBinEnd = new double[numReg()];
+      //Determine the relative weights of all the regions.  This is based off the -b flag.  Balance is the value passed into b.
       for (Index_t i=0 ; i<numReg() ; ++i) {
          regElemSize(i) = 0;
-	 costDenominator += pow((i+1), balance);  //Total sum of all regions weights
+	 costDenominator += pow(double(i+1), double(balance));  //Total sum of all regions weights
 	 regBinEnd[i] = costDenominator;  //Chance of hitting a given region is (regBinEnd[i] - regBinEdn[i-1])/costDenominator
       }
       //Until all elements are assigned
       while (nextIndex < numElem()) {
-	 //pick the region
-	 regionVar = rand() % costDenominator;
+	 //pick the region: uniform sample in [0, costDenominator)
+	 regionVar = (double(rand()) / (double(RAND_MAX) + 1.0)) * costDenominator;
 	 Index_t i = 0;
          while(regionVar >= regBinEnd[i])
 	    i++;
-         //rotate the regions based on MPI rank.  Rotation is Rank % NumRegions this makes each domain have a different region with 
+         //rotate the regions based on MPI rank.  Rotation is Rank % NumRegions this makes each domain have a different region with
          //the highest representation
 	 regionNum = ((i + myRank) % numReg()) + 1;
 	 // make sure we don't pick the same region twice in a row
          while(regionNum == lastReg) {
-	    regionVar = rand() % costDenominator;
+	    regionVar = (double(rand()) / (double(RAND_MAX) + 1.0)) * costDenominator;
 	    i = 0;
             while(regionVar >= regBinEnd[i])
 	       i++;
