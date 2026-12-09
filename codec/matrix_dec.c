@@ -107,8 +107,8 @@ void unmix20( int32_t * u, int32_t * v, uint8_t * out, uint32_t stride, int32_t 
 			l = u[j] + v[j] - ((mixres * v[j]) >> mixbits);
 			r = l - v[j];
 
-			l <<= 4;
-			r <<= 4;
+			l = (int32_t)((uint32_t) l << 4);
+			r = (int32_t)((uint32_t) r << 4);
 
 			op[HBYTE] = (uint8_t)((l >> 16) & 0xffu);
 			op[MBYTE] = (uint8_t)((l >>  8) & 0xffu);
@@ -129,13 +129,13 @@ void unmix20( int32_t * u, int32_t * v, uint8_t * out, uint32_t stride, int32_t 
 		{
 			int32_t		val;
 
-			val = u[j] << 4;
+			val = (int32_t)((uint32_t) u[j] << 4);
 			op[HBYTE] = (uint8_t)((val >> 16) & 0xffu);
 			op[MBYTE] = (uint8_t)((val >>  8) & 0xffu);
 			op[LBYTE] = (uint8_t)((val >>  0) & 0xffu);
 			op += 3;
 
-			val = v[j] << 4;
+			val = (int32_t)((uint32_t) v[j] << 4);
 			op[HBYTE] = (uint8_t)((val >> 16) & 0xffu);
 			op[MBYTE] = (uint8_t)((val >>  8) & 0xffu);
 			op[LBYTE] = (uint8_t)((val >>  0) & 0xffu);
@@ -166,8 +166,8 @@ void unmix24( int32_t * u, int32_t * v, uint8_t * out, uint32_t stride, int32_t 
 				l = u[j] + v[j] - ((mixres * v[j]) >> mixbits);
 				r = l - v[j];
 
-				l = (l << shift) | (uint32_t) shiftUV[k + 0];
-				r = (r << shift) | (uint32_t) shiftUV[k + 1];
+				l = (int32_t)(((uint32_t) l << shift) | (uint32_t) shiftUV[k + 0]);
+				r = (int32_t)(((uint32_t) r << shift) | (uint32_t) shiftUV[k + 1]);
 
 				op[HBYTE] = (uint8_t)((l >> 16) & 0xffu);
 				op[MBYTE] = (uint8_t)((l >>  8) & 0xffu);
@@ -211,8 +211,8 @@ void unmix24( int32_t * u, int32_t * v, uint8_t * out, uint32_t stride, int32_t 
 				l = u[j];
 				r = v[j];
 
-				l = (l << shift) | (uint32_t) shiftUV[k + 0];
-				r = (r << shift) | (uint32_t) shiftUV[k + 1];
+				l = (int32_t)(((uint32_t) l << shift) | (uint32_t) shiftUV[k + 0]);
+				r = (int32_t)(((uint32_t) r << shift) | (uint32_t) shiftUV[k + 1]);
 
 				op[HBYTE] = (uint8_t)((l >> 16) & 0xffu);
 				op[MBYTE] = (uint8_t)((l >>  8) & 0xffu);
@@ -277,8 +277,8 @@ void unmix32( int32_t * u, int32_t * v, int32_t * out, uint32_t stride, int32_t 
 			l = lt + rt - ((mixres * rt) >> mixbits);
 			r = l - rt;
 
-			op[0] = (l << shift) | (uint32_t) shiftUV[k + 0];
-			op[1] = (r << shift) | (uint32_t) shiftUV[k + 1];
+			op[0] = (int32_t)(((uint32_t) l << shift) | (uint32_t) shiftUV[k + 0]);
+			op[1] = (int32_t)(((uint32_t) r << shift) | (uint32_t) shiftUV[k + 1]);
 			op += stride;
 		} 
 	}
@@ -299,8 +299,8 @@ void unmix32( int32_t * u, int32_t * v, int32_t * out, uint32_t stride, int32_t 
 			/* interleaving with shift */
 			for ( j = 0, k = 0; j < numSamples; j++, k += 2 )
 			{
-				op[0] = (u[j] << shift) | (uint32_t) shiftUV[k + 0];
-				op[1] = (v[j] << shift) | (uint32_t) shiftUV[k + 1];
+				op[0] = (int32_t)(((uint32_t) u[j] << shift) | (uint32_t) shiftUV[k + 0]);
+				op[1] = (int32_t)(((uint32_t) v[j] << shift) | (uint32_t) shiftUV[k + 1]);
 				op += stride;
 			}
 		}
@@ -337,7 +337,7 @@ void copyPredictorTo24Shift( int32_t * in, uint16_t * shift, uint8_t * out, uint
 	{
 		int32_t		val = in[j];
 
-		val = (val << shiftVal) | (uint32_t) shift[j];
+		val = (int32_t)(((uint32_t) val << shiftVal) | (uint32_t) shift[j]);
 
 		op[HBYTE] = (uint8_t)((val >> 16) & 0xffu);
 		op[MBYTE] = (uint8_t)((val >>  8) & 0xffu);
@@ -359,7 +359,7 @@ void copyPredictorTo20( int32_t * in, uint8_t * out, uint32_t stride, int32_t nu
 
 		op[HBYTE] = (uint8_t)((val >> 12) & 0xffu);
 		op[MBYTE] = (uint8_t)((val >>  4) & 0xffu);
-		op[LBYTE] = (uint8_t)((val <<  4) & 0xffu);
+		op[LBYTE] = (uint8_t)(((uint32_t) val << 4) & 0xffu);
 		op += (stride * 3);
 	}
 }
@@ -384,7 +384,7 @@ void copyPredictorTo32Shift( int32_t * in, uint16_t * shift, int32_t * out, uint
 	// this is only a subroutine to abstract the "iPod can only output 16-bit data" problem
 	for ( j = 0; j < numSamples; j++ )
 	{
-		op[0] = (in[j] << shiftVal) | (uint32_t) shift[j];
+		op[0] = (int32_t)(((uint32_t) in[j] << shiftVal) | (uint32_t) shift[j]);
 		op += stride;
 	}
 }

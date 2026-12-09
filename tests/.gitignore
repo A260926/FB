@@ -1,0 +1,7 @@
+# build / test artifacts
+build/
+alac_harness
+alac_harness_asan
+*.dSYM
+*.o
+*.a

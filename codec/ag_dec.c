@@ -88,11 +88,13 @@ void set_ag_params(AGParamRecPtr params, uint32_t m, uint32_t p, uint32_t k, uin
 
 
 // note: implementing this with some kind of "count leading zeros" assembly is a big performance win
-static inline int32_t lead( int32_t m )
+static inline int32_t lead( uint32_t m )
 {
+#if defined(__GNUC__) || defined(__clang__)
+	return m ? (int32_t) __builtin_clz( m ) : 32;
+#else
 	long j;
 	unsigned long c = (1ul << 31);
-
 	for(j=0; j < 32; j++)
 	{
 		if((c & m) != 0)
@@ -100,6 +102,7 @@ static inline int32_t lead( int32_t m )
 		c >>= 1;
 	}
 	return (j);
+#endif
 }
 
 #define arithmin(a, b) ((a) < (b) ? (a) : (b))
@@ -109,7 +112,7 @@ static inline int32_t ALWAYS_INLINE lg3a( int32_t x)
     int32_t result;
 
     x += 3;
-    result = lead(x);
+    result = lead( (uint32_t) x );
 
     return 31 - result;
 }
@@ -125,6 +128,65 @@ static inline uint32_t ALWAYS_INLINE read32bit( uint8_t * buffer )
 
 }
 
+/* Bytes past the packet end are never dereferenced. 'remaining' is the number
+   of bytes from the load position to the packet end, computed with saturation
+   by the caller so a corrupt symbol that ran past the end cannot underflow it.
+   Uses the original byte-load codegen, guarded by one predicted test. */
+static inline uint32_t ALWAYS_INLINE
+safe_load32( const uint8_t * buffer, uint32_t remaining )
+{
+	if ( __builtin_expect( remaining >= 4, 1 ) )
+		return read32bit( (uint8_t *) buffer );
+	uint32_t value = 0;
+	if ( remaining > 0 ) value |= (uint32_t) buffer[0] << 24;
+	if ( remaining > 1 ) value |= (uint32_t) buffer[1] << 16;
+	if ( remaining > 2 ) value |= (uint32_t) buffer[2] << 8;
+	if ( remaining > 3 ) value |= (uint32_t) buffer[3];
+	return value;
+}
+
+static inline uint8_t ALWAYS_INLINE
+safe_load8( const uint8_t * buffer, uint32_t remaining )
+{
+	return remaining ? buffer[0] : 0;
+}
+
+/* saturating number of bytes left at the given absolute bit position */
+static inline uint32_t ALWAYS_INLINE
+bytes_remaining( uint32_t bitPos, uint32_t maxPos )
+{
+	uint32_t bytePos = bitPos >> 3;
+	uint32_t totalBytes = maxPos >> 3;
+	return bytePos < totalBytes ? totalBytes - bytePos : 0;
+}
+
+/*
+	Fast-zone predicate computed directly from bit positions: true while the
+	32-bit load at bitPos is fully inside the packet. One AND, one ADD and one
+	compare per symbol (no shifts), so it stays off the critical dependency
+	chain of the entropy loop. Correct even if bitPos has run past maxPos.
+*/
+static inline int ALWAYS_INLINE
+can_load32( uint32_t bitPos, uint32_t maxPos )
+{
+	return ( (bitPos & ~7u) + 32u ) <= maxPos;
+}
+
+/*
+	Hot-path 32-bit big-endian load. The fast zone is a plain byte load with a
+	single predicted guard; only the final <4-byte tail of a packet takes the
+	scalar path that zero-fills missing bytes, so truncated packets never
+	dereference past the buffer end.
+*/
+static inline uint32_t ALWAYS_INLINE
+hot_load32( const uint8_t * in, uint32_t bitPos, uint32_t maxPos )
+{
+	const uint8_t * buffer = in + (bitPos >> 3);
+	if ( __builtin_expect( can_load32( bitPos, maxPos ), 1 ) )
+		return read32bit( (uint8_t *) buffer );
+	return safe_load32( buffer, bytes_remaining( bitPos, maxPos ) );
+}
+
 #if PRAGMA_MARK
 #pragma mark -
 #endif
@@ -133,22 +195,23 @@ static inline uint32_t ALWAYS_INLINE read32bit( uint8_t * buffer )
 
 
 static inline uint32_t ALWAYS_INLINE
-getstreambits( uint8_t *in, int32_t bitoffset, int32_t numbits )
+getstreambits( uint8_t *in, uint32_t maxPos, int32_t bitoffset, int32_t numbits )
 {
 	uint32_t	load1, load2;
 	uint32_t	byteoffset = bitoffset / 8;
 	uint32_t	result;
-	
+	uint32_t	bytesFromEnd = bytes_remaining( bitoffset, maxPos );
+
 	//Assert( numbits <= 32 );
 
-	load1 = read32bit( in + byteoffset );
+	load1 = safe_load32( in + byteoffset, bytesFromEnd );
 
 	if ( (numbits + (bitoffset & 0x7)) > 32)
 	{
 		int32_t load2shift;
 
 		result = load1 << (bitoffset & 0x7);
-		load2 = (uint32_t) in[byteoffset+4];
+		load2 = (uint32_t) safe_load8( in + byteoffset + 4, bytesFromEnd >= 4 ? bytesFromEnd - 4 : 0 );
 		load2shift = (8-(numbits + (bitoffset & 0x7)-32));
 		load2 >>= load2shift;
 		result >>= (32-numbits);
@@ -168,14 +231,14 @@ getstreambits( uint8_t *in, int32_t bitoffset, int32_t numbits )
 }
 
 
-static inline int32_t dyn_get(unsigned char *in, uint32_t *bitPos, uint32_t m, uint32_t k)
+static inline int32_t dyn_get(unsigned char *in, uint32_t maxPos, uint32_t *bitPos, uint32_t m, uint32_t k)
 {
     uint32_t	tempbits = *bitPos;
     uint32_t		result;
     uint32_t		pre = 0, v;
     uint32_t		streamlong;
 
-	streamlong = read32bit( in + (tempbits >> 3) );
+	streamlong = hot_load32( in, tempbits, maxPos );
     streamlong <<= (tempbits & 7);
 
     /* find the number of bits in the prefix */ 
@@ -217,14 +280,14 @@ static inline int32_t dyn_get(unsigned char *in, uint32_t *bitPos, uint32_t m, u
 }
 
 
-static inline int32_t dyn_get_32bit( uint8_t * in, uint32_t * bitPos, int32_t m, int32_t k, int32_t maxbits )
+static inline int32_t dyn_get_32bit( uint8_t * in, uint32_t maxPos, uint32_t * bitPos, int32_t m, int32_t k, int32_t maxbits )
 {
 	uint32_t	tempbits = *bitPos;
 	uint32_t		v;
 	uint32_t		streamlong;
 	uint32_t		result;
-	
-	streamlong = read32bit( in + (tempbits >> 3) );
+
+	streamlong = hot_load32( in, tempbits, maxPos );
 	streamlong <<= (tempbits & 7);
 
 	/* find the number of bits in the prefix */ 
@@ -235,7 +298,7 @@ static inline int32_t dyn_get_32bit( uint8_t * in, uint32_t * bitPos, int32_t m,
 	
 	if(result >= MAX_PREFIX_32)
 	{
-		result = getstreambits(in, tempbits+MAX_PREFIX_32, maxbits);
+		result = getstreambits(in, maxPos, tempbits+MAX_PREFIX_32, maxbits);
 		tempbits += MAX_PREFIX_32 + maxbits;
 	}
 	else
@@ -284,10 +347,13 @@ int32_t dyn_decomp( AGParamRecPtr params, BitBuffer * bitstream, int32_t * pc, i
 
 	RequireAction( (bitstream != nil) && (pc != nil) && (outNumBits != nil), return kALAC_ParamError; );
 	*outNumBits = 0;
+	RequireAction( maxSize >= 1 && maxSize <= 32, return kALAC_ParamError; );
+	RequireAction( params->kb >= 1 && params->kb <= 31, return kALAC_ParamError; );
+	RequireAction( !BitBufferHasOverflow( bitstream ), return kALAC_ParamError; );
 
 	in = bitstream->cur;
 	startPos = bitstream->bitIndex;
-	maxPos = bitstream->byteSize * 8;
+	maxPos = (uint32_t)( bitstream->end - bitstream->cur ) * 8;
 	bitPos = startPos;
 
     mb = params->mb0;
@@ -307,7 +373,7 @@ int32_t dyn_decomp( AGParamRecPtr params, BitBuffer * bitstream, int32_t * pc, i
         k = arithmin(k, kb_local);
         m = (1<<k)-1;
         
-		n = dyn_get_32bit( in, &bitPos, m, k, maxSize );
+		n = dyn_get_32bit( in, maxPos, &bitPos, m, k, maxSize );
 
         // least significant bit is sign bit
         {
@@ -334,9 +400,10 @@ int32_t dyn_decomp( AGParamRecPtr params, BitBuffer * bitstream, int32_t * pc, i
         {
             zmode = 1;
             k = lead(mb) - BITOFF+((mb+MOFF)>>MDENSHIFT);
+            RequireAction( k >= 1 && k <= 31, status = kALAC_ParamError; goto Exit; );
             mz = ((1<<k)-1) & wb_local;
 
-            n = dyn_get(in, &bitPos, mz, k);
+            n = dyn_get(in, maxPos, &bitPos, mz, k);
 
             RequireAction(c+n <= numSamples, status = kALAC_ParamError; goto Exit; );
 
@@ -356,7 +423,7 @@ int32_t dyn_decomp( AGParamRecPtr params, BitBuffer * bitstream, int32_t * pc, i
 Exit:
 	*outNumBits = (bitPos - startPos);
 	BitBufferAdvance( bitstream, *outNumBits );
-	RequireAction( bitstream->cur <= bitstream->end, status = kALAC_ParamError; );
+	RequireAction( !BitBufferHasOverflow( bitstream ), status = kALAC_ParamError; );
 
     return status;
 }

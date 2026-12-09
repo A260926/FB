@@ -170,7 +170,15 @@ int32_t main (int32_t argc, char * argv[])
                 fprintf(stderr," Cannot decode more than two channels to WAVE\n");
                 exit (1);            
             }
-            DecodeALAC(inputFile, outputFile, inputFormat, outputFormat, inputDataSize, outputFileType);
+            int32_t decodeResult = DecodeALAC(inputFile, outputFile, inputFormat, outputFormat, inputDataSize, outputFileType);
+            if (decodeResult != 0)
+            {
+                if (inputFile) fclose(inputFile);
+                if (outputFile) fclose(outputFile);
+                /* a rejected packet must not leave a partial audio artifact */
+                remove(outputFileName);
+                return 1;
+            }
         }
 	}
 	
@@ -609,12 +617,20 @@ int32_t DecodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription t
     
     // While we don't have a use for this here, if you were using arbitrary channel layouts, you'd need to run the following check:
     
-    theDecoder->Init(theMagicCookie, theMagicCookieSize);
+    int32_t initStatus = theDecoder->Init(theMagicCookie, theMagicCookieSize);
     free(theMagicCookie);
-    
-    BitBufferInit(&theInputBuffer, theReadBuffer, theInputPacketBytes);
+
+    if (initStatus != ALAC_noErr)
+    {
+        fprintf(stderr," Invalid or unsupported ALAC magic cookie\n");
+        delete theDecoder;
+        free(theReadBuffer);
+        free(theWriteBuffer);
+        return 1;
+    }
+
+    BitBufferInit(&theInputBuffer, theReadBuffer, 0);
     inputDataPos = ftell(inputFile);
-    
     if (outputFileType != 'WAVE')
     {
         // we only write out the caff header, the 'desc' chunk and the 'data' chunk
@@ -662,16 +678,29 @@ int32_t DecodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription t
 #if VERBOSE
         printf ("Read %i bytes\n", theInputPacketBytes);
 #endif
-        theDecoder->Decode(&theInputBuffer, theWriteBuffer, theInputFormat.mFramesPerPacket, theInputFormat.mChannelsPerFrame, &numFrames);
+        // Size the bit buffer to the exact packet length. Packets are slices of
+        // mapped files with no readable padding, so the decoder must never touch
+        // a byte past the packet's last byte.
+        BitBufferInit(&theInputBuffer, theReadBuffer, (uint32_t) theInputPacketBytes);
+
+        int32_t decodeStatus = theDecoder->Decode(&theInputBuffer, theWriteBuffer, theInputFormat.mFramesPerPacket, theInputFormat.mChannelsPerFrame, &numFrames);
+        if (decodeStatus != ALAC_noErr)
+        {
+            fprintf(stderr," ALAC decode failed (error %d); corrupt or truncated packet\n", (int) decodeStatus);
+            delete theDecoder;
+            free(theReadBuffer);
+            free(theWriteBuffer);
+            return 1;
+        }
         numBytes = numFrames * theOutputFormat.mBytesPerFrame;
-#if VERBOSE        
+#if VERBOSE
         printf ("Writing %i bytes\n", numBytes);
 #endif
         fwrite(theWriteBuffer, 1, numBytes, outputFile);
         numDataBytes += numBytes;
         fseek(inputFile, packetTablePos, SEEK_SET);
         numBytes = fread(theReadBuffer, 1, kMaxBERSize, inputFile);
-        
+
         theInputPacketBytes = ReadBERInteger(theReadBuffer, &numBytes);
 #if VERBOSE
         printf ("theInputPacketBytes == %i bytes\n", theInputPacketBytes);
@@ -679,7 +708,6 @@ int32_t DecodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription t
         packetTablePos += numBytes;
         fseek(inputFile, inputDataPos, SEEK_SET);
         inputDataPos += theInputPacketBytes;
-        BitBufferReset(&theInputBuffer);
     }
     if (outputFileType != 'WAVE')
     {
