@@ -71,10 +71,11 @@ type Decoder struct {
 	emitRecursive bool
 	objectAsKVS   bool
 
-	depth   int
-	scratch *scratch
-	metaCh  chan *MetaValue
-	err     error
+	depth     int
+	scratch   *scratch
+	metaCh    chan *MetaValue
+	err       error
+	keyIntern map[string]string // interned object keys, shared across documents
 }
 
 // NewDecoder creates new Decoder to read JSON values at the provided
@@ -86,12 +87,25 @@ func NewDecoder(r io.Reader, emitDepth int) *Decoder {
 		emitDepth: emitDepth,
 		scratch:   &scratch{data: make([]byte, 1024)},
 		metaCh:    make(chan *MetaValue, 128),
+		keyIntern: make(map[string]string, 32),
 	}
 	if emitDepth < 0 {
 		d.emitDepth = 0
 		d.emitRecursive = true
 	}
 	return d
+}
+
+// intern returns the canonical, retained copy of an object key, so
+// repeated keys across the stream only allocate on their first
+// occurrence. The map lookup itself does not allocate.
+func (d *Decoder) intern(b []byte) string {
+	if s, ok := d.keyIntern[string(b)]; ok {
+		return s
+	}
+	s := string(b)
+	d.keyIntern[s] = s
+	return s
 }
 
 // ObjectAsKVS - by default JSON returns map[string]interface{} this
@@ -238,6 +252,15 @@ func (d *Decoder) any() (interface{}, ValueType, error) {
 
 // string called by `any` or `object`(for map keys) after reading `"`
 func (d *Decoder) string() (string, error) {
+	if err := d.parseString(); err != nil {
+		return "", err
+	}
+	return string(d.scratch.bytes()), nil
+}
+
+// parseString decodes a string literal into scratch after the opening
+// quote has been read, stopping on the closing quote
+func (d *Decoder) parseString() error {
 	d.scratch.reset()
 
 	var c = d.next()
@@ -246,17 +269,17 @@ scan:
 	for {
 		switch {
 		case c == '"':
-			return string(d.scratch.bytes()), nil
+			return nil
 		case c == '\\':
 			c = d.next()
 			goto scan_esc
 		case c < 0x20:
-			return "", d.mkError(ErrSyntax, "in string literal")
+			return d.mkError(ErrSyntax, "in string literal")
 		// Coerce to well-formed UTF-8.
 		default:
 			d.scratch.add(c)
 			if d.remaining() == 0 {
-				return "", d.mkError(ErrSyntax, "in string literal")
+				return d.mkError(ErrSyntax, "in string literal")
 			}
 			c = d.next()
 		}
@@ -279,7 +302,7 @@ scan_esc:
 	case 't':
 		d.scratch.add('\t')
 	default:
-		return "", d.mkError(ErrSyntax, "in string escape code")
+		return d.mkError(ErrSyntax, "in string escape code")
 	}
 	c = d.next()
 	goto scan
@@ -287,7 +310,7 @@ scan_esc:
 scan_u:
 	r := d.u4()
 	if r < 0 {
-		return "", d.mkError(ErrSyntax, "in unicode escape sequence")
+		return d.mkError(ErrSyntax, "in unicode escape sequence")
 	}
 
 	// check for proceeding surrogate pair
@@ -303,13 +326,22 @@ scan_u:
 
 	r2 := d.u4()
 	if r2 < 0 {
-		return "", d.mkError(ErrSyntax, "in unicode escape sequence")
+		return d.mkError(ErrSyntax, "in unicode escape sequence")
 	}
 
 	// write surrogate pair
 	d.scratch.addRune(utf16.DecodeRune(r, r2))
 	c = d.next()
 	goto scan
+}
+
+// readKey decodes an object key into scratch and returns its interned
+// form, avoiding the string allocation for keys already seen
+func (d *Decoder) readKey() (string, error) {
+	if err := d.parseString(); err != nil {
+		return "", err
+	}
+	return d.intern(d.scratch.bytes()), nil
 }
 
 // u4 reads four bytes following a \u escape
@@ -464,9 +496,10 @@ func (d *Decoder) object() (map[string]interface{}, error) {
 		obj map[string]interface{}
 	)
 
-	// skip allocating map if it will not be emitted
+	// skip allocating map if it will not be emitted; size for the
+	// typical gateway record to avoid growth reallocations
 	if d.depth > d.emitDepth {
-		obj = make(map[string]interface{})
+		obj = make(map[string]interface{}, 12)
 	}
 
 	// if the object has no keys
@@ -483,7 +516,7 @@ scan:
 			err = d.mkError(ErrSyntax, "looking for beginning of object key string")
 			break
 		}
-		if k, err = d.string(); err != nil {
+		if k, err = d.readKey(); err != nil {
 			break
 		}
 
@@ -549,9 +582,10 @@ func (d *Decoder) objectOrdered() (KVS, error) {
 		obj KVS
 	)
 
-	// skip allocating map if it will not be emitted
+	// skip allocating slice if it will not be emitted; size for the
+	// typical gateway record to avoid growth reallocations
 	if d.depth > d.emitDepth {
-		obj = make(KVS, 0)
+		obj = make(KVS, 0, 12)
 	}
 
 	// if the object has no keys
@@ -568,7 +602,7 @@ scan:
 			err = d.mkError(ErrSyntax, "looking for beginning of object key string")
 			break
 		}
-		if k, err = d.string(); err != nil {
+		if k, err = d.readKey(); err != nil {
 			break
 		}
 

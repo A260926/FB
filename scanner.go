@@ -1,7 +1,6 @@
 package jstream
 
 import (
-	"bytes"
 	"io"
 )
 
@@ -15,22 +14,29 @@ const (
 type scanner struct {
 	r         io.Reader
 	pos       int64  // position in reader
-	ipos      int64  // internal buffer position
-	ifill     int64  // internal buffer fill
 	end       int64  // reader position at EOF, maxInt until known
-	buf       []byte // internal buffer; buf[0] holds the lookback byte
+	buf       []byte // sliding window: buf[0] is the lookback byte, buffered data follows
+	ifill     int    // number of buffered bytes following the lookback slot
+	ipos      int    // index in buf of the current byte
 	readerErr error  // underlying reader error, if any
 
-	// line bookkeeping for bytes already dropped from buf
-	lines   int   // newlines dropped
-	lineEnd int64 // reader position just past the last dropped newline
+	// line bookkeeping for the current byte. line is 1-based and
+	// lineStart is the reader offset of the first byte on the line.
+	// The prev* fields restore state when back() re-crosses a newline;
+	// only a single byte of lookback is guaranteed.
+	line          int64
+	lineStart     int64
+	prevLine      int64
+	prevLineStart int64
 }
 
 func newScanner(r io.Reader) *scanner {
 	return &scanner{
-		r:   r,
-		end: maxInt,
-		buf: make([]byte, 1, chunk+1),
+		r:         r,
+		end:       maxInt,
+		buf:       make([]byte, chunk+1),
+		line:      1,
+		lineStart: 0,
 	}
 }
 
@@ -55,8 +61,16 @@ func (s *scanner) next() byte {
 	if s.ipos >= s.ifill && !s.fill() {
 		return nullByte
 	}
+	left := s.buf[s.ipos]
 	s.ipos++
 	s.pos++
+	if left == '\n' {
+		s.prevLine = s.line
+		s.prevLineStart = s.lineStart
+		s.line++
+		// the new current byte starts the line; its reader offset is pos-1
+		s.lineStart = s.pos - 1
+	}
 	return s.buf[s.ipos]
 }
 
@@ -69,47 +83,56 @@ func (s *scanner) back() {
 	}
 	s.ipos--
 	s.pos--
+	if s.buf[s.ipos] == '\n' {
+		s.line = s.prevLine
+		s.lineStart = s.prevLineStart
+	}
 }
 
 // ensure reports whether at least n unread bytes follow the current
 // position, reading ahead from the underlying reader if needed
 func (s *scanner) ensure(n int64) bool {
-	for s.ifill-s.ipos < n {
-		p := s.read()
-		if p == nil {
+	for int64(s.ifill-s.ipos) < n {
+		// compact the current byte and unread suffix to the front,
+		// reusing the fixed backing array
+		copy(s.buf, s.buf[s.ipos:s.ifill+1])
+		s.ifill -= s.ipos
+		s.ipos = 0
+
+		nn, _ := s.readInto(s.buf[s.ifill+1:])
+		if nn < 0 {
 			return false
 		}
-		s.buf = append(s.buf[s.ipos:s.ifill+1:s.ifill+1], p...)
-		s.ifill -= s.ipos
-		s.ifill += int64(len(p))
-		s.ipos = 0
+		s.ifill += nn
 	}
 	return true
 }
 
-// fill replaces the consumed contents of the internal buffer with the
-// next chunk from the underlying reader, keeping the current byte as
-// lookback. It returns false once the reader is exhausted.
+// fill reads the next bytes into buf[1:], retaining the current byte
+// as the buf[0] lookback. The current byte is captured before the read
+// because the read overwrites its slot; scanner state is only updated
+// on success, so a reader-exhausted fill leaves a valid back()
+// position. It reuses the fixed backing array and never allocates.
 func (s *scanner) fill() bool {
-	p := s.read()
-	if p == nil {
+	cur := s.buf[s.ipos]
+	nn, _ := s.readInto(s.buf[1:])
+	if nn < 0 {
 		return false
 	}
-	s.drop()
-	s.buf = append(s.buf[s.ipos:s.ipos+1:s.ipos+1], p...)
+	s.buf[0] = cur
+	s.ifill = nn
 	s.ipos = 0
-	s.ifill = int64(len(p))
 	return true
 }
 
-// read returns the next non-empty chunk from the underlying reader, or
-// nil after recording the end position if the reader is exhausted
-func (s *scanner) read() []byte {
-	p := make([]byte, chunk)
+// readInto reads the next non-empty chunk into p, returning the number
+// of bytes read, or -1 after recording the end position if the reader
+// is exhausted
+func (s *scanner) readInto(p []byte) (int, error) {
 	for {
 		n, err := s.r.Read(p)
 		if n > 0 {
-			return p[:n]
+			return n, nil
 		}
 		switch err {
 		case nil: // no data and no error, retry
@@ -119,32 +142,11 @@ func (s *scanner) read() []byte {
 			s.readerErr = err
 		}
 		s.end = s.pos
-		return nil
-	}
-}
-
-// drop accounts for newlines in the consumed part of the internal
-// buffer (up to and including the current byte) before it is discarded
-func (s *scanner) drop() {
-	seg := s.buf[1 : s.ipos+1]
-	if n := bytes.Count(seg, newline); n > 0 {
-		s.lines += n
-		s.lineEnd = s.pos - s.ipos + int64(bytes.LastIndexByte(seg, '\n')) + 1
+		return -1, err
 	}
 }
 
 // linePos returns the 1-based line and column of the current byte
 func (s *scanner) linePos() (int, int) {
-	var seg []byte
-	if s.ipos > 1 {
-		seg = s.buf[1:s.ipos]
-	}
-	line, start := s.lines, s.lineEnd
-	if n := bytes.Count(seg, newline); n > 0 {
-		line += n
-		start = s.pos - s.ipos + int64(bytes.LastIndexByte(seg, '\n')) + 1
-	}
-	return line + 1, int(s.pos - start)
+	return int(s.line), int(s.pos - s.lineStart)
 }
-
-var newline = []byte{'\n'}
