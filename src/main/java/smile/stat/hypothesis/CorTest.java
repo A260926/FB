@@ -56,6 +56,12 @@ public record CorTest(String method, double cor, double t, double df, double pva
 
     /**
      * Pearson correlation coefficient test.
+     * <p>
+     * Observations with a missing value (NaN) in either array are excluded
+     * as complete pairs, i.e. the same result is obtained as deleting those
+     * rows before the test. If fewer than two complete observations remain
+     * or a variable has no variation, the coefficient and p-value are
+     * undefined and reported as NaN.
      *
      * @param x the sample values.
      * @param y the sample values.
@@ -64,31 +70,73 @@ public record CorTest(String method, double cor, double t, double df, double pva
     public static CorTest pearson(double[] x, double[] y) {
         final double TINY = 1.0e-16;
 
-        int n = x.length;
+        if (x.length != y.length) {
+            throw new IllegalArgumentException("Input vectors have different size");
+        }
+
+        double[][] complete = completePairs(x, y);
+        double[] cx = complete[0];
+        double[] cy = complete[1];
+        int n = cx.length;
+        if (n < 2) {
+            return new CorTest("Pearson", Double.NaN, Double.NaN, Math.max(n - 2, 0), Double.NaN);
+        }
+
         double syy = 0.0, sxy = 0.0, sxx = 0.0, ay = 0.0, ax = 0.0;
 
         for (int j = 0; j < n; j++) {
-            ax += x[j];
-            ay += y[j];
+            ax += cx[j];
+            ay += cy[j];
         }
 
         ax /= n;
         ay /= n;
 
         for (int j = 0; j < n; j++) {
-            double xt = x[j] - ax;
-            double yt = y[j] - ay;
+            double xt = cx[j] - ax;
+            double yt = cy[j] - ay;
             sxx += xt * xt;
             syy += yt * yt;
             sxy += xt * yt;
         }
 
-        double r = sxy / (Math.sqrt(sxx * syy) + TINY);
         int df = n - 2;
+        if (!(sxx > 0.0) || !(syy > 0.0)) {
+            // No variation in (at least) one variable: undefined.
+            return new CorTest("Pearson", Double.NaN, Double.NaN, df, Double.NaN);
+        }
+
+        double r = sxy / (Math.sqrt(sxx * syy) + TINY);
         double t = r * Math.sqrt(df / ((1.0 - r + TINY) * (1.0 + r + TINY)));
         double pvalue = Beta.regularizedIncompleteBetaFunction(0.5 * df, 0.5, df / (df + t * t));
 
         return new CorTest("Pearson", r, t, df, pvalue);
+    }
+
+    /**
+     * Returns the observations that are complete in both arrays, i.e. the
+     * rows for which neither value is NaN. The inputs are not modified.
+     */
+    private static double[][] completePairs(double[] x, double[] y) {
+        int n = x.length;
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            if (!Double.isNaN(x[i]) && !Double.isNaN(y[i])) {
+                m++;
+            }
+        }
+
+        double[] cx = new double[m];
+        double[] cy = new double[m];
+        int j = 0;
+        for (int i = 0; i < n; i++) {
+            if (!Double.isNaN(x[i]) && !Double.isNaN(y[i])) {
+                cx[j] = x[i];
+                cy[j] = y[i];
+                j++;
+            }
+        }
+        return new double[][] {cx, cy};
     }
 
     /**
@@ -138,6 +186,11 @@ public record CorTest(String method, double cor, double t, double df, double pva
      * the ranks of each observation on the two variables are calculated.
      * <p>
      * The p-value is calculated by approximation, which is good for {@code n > 10}.
+     * <p>
+     * Observations with a missing value (NaN) in either array are excluded
+     * as complete pairs, i.e. the same result is obtained as deleting those
+     * rows before the test. If fewer than two complete observations remain,
+     * the coefficient and p-value are undefined and reported as NaN.
      *
      * @param x the sample values.
      * @param y the sample values.
@@ -148,12 +201,12 @@ public record CorTest(String method, double cor, double t, double df, double pva
             throw new IllegalArgumentException("Input vectors have different size");
         }
 
-        int n = x.length;
-        double[] wksp1 = new double[n];
-        double[] wksp2 = new double[n];
-        for (int j = 0; j < n; j++) {
-            wksp1[j] = x[j];
-            wksp2[j] = y[j];
+        double[][] complete = completePairs(x, y);
+        double[] wksp1 = complete[0];
+        double[] wksp2 = complete[1];
+        int n = wksp1.length;
+        if (n < 2) {
+            return new CorTest("Spearman", Double.NaN, Double.NaN, Math.max(n - 2, 0), Double.NaN);
         }
 
         QuickSort.sort(wksp1, wksp2);
@@ -169,15 +222,22 @@ public record CorTest(String method, double cor, double t, double df, double pva
         // for large n, n * n * n overflows int before widening. promote first.
         double en3n = (double) n * n * n - n;
         double fac = (1.0 - sf / en3n) * (1.0 - sg / en3n);
+        if (!(fac > 0.0)) {
+            // A constant variable makes the rank correlation undefined.
+            return new CorTest("Spearman", Double.NaN, Double.NaN, n - 2, Double.NaN);
+        }
+
         double rs = (1.0 - (6.0 / en3n) * (d + (sf + sg) / 12.0)) / Math.sqrt(fac);
         fac = (rs + 1.0) * (1.0 - rs);
-
-        double pvalue = 0.0;
-        double t = rs * Math.sqrt((n - 2.0) / fac);
         int df = n - 2;
-        if (fac > 0.0) {
-            pvalue = Beta.regularizedIncompleteBetaFunction(0.5 * df, 0.5, df / (df + t * t));
+        if (!(fac > 0.0)) {
+            // |rs| == 1: the t statistic and its normal approximation are
+            // undefined, so do not report a spurious p-value.
+            return new CorTest("Spearman", rs, Double.NaN, df, Double.NaN);
         }
+
+        double t = rs * Math.sqrt((n - 2.0) / fac);
+        double pvalue = Beta.regularizedIncompleteBetaFunction(0.5 * df, 0.5, df / (df + t * t));
 
         return new CorTest("Spearman", rs, t, df, pvalue);
     }
@@ -186,8 +246,23 @@ public record CorTest(String method, double cor, double t, double df, double pva
      * Kendall rank correlation test. The Kendall Tau Rank Correlation
      * Coefficient is used to measure the degree of correspondence
      * between sets of rankings where the measures are not equidistant.
-     * It is used with non-parametric data. The p-value is calculated by
-     * approximation, which is good for {@code n > 10}.
+     * It is used with non-parametric data.
+     * <p>
+     * Ties are handled with the standard normalization of the test
+     * statistic: {@code tau} keeps the tie-corrected definition
+     * {@code S / sqrt(n1 * n2)}, where {@code n1} and {@code n2} count the
+     * pairs not tied on x and on y, while the null variance is computed from
+     * the exact tie-adjusted variance of {@code S}, so that the two-sided
+     * p-value is based on the asymptotic normal distribution of the test
+     * statistic. The approximation is good for {@code n > 10}.
+     * <p>
+     * Observations with a missing value (NaN) in either array are excluded
+     * as complete pairs, i.e. the same result is obtained as deleting those
+     * rows before the test. If fewer than two complete observations remain,
+     * the coefficient and p-value are undefined and reported as NaN.
+     * <p>
+     * Kendall's S and the tie sums are accumulated in {@code O(n log n)}
+     * with a Fenwick tree instead of over all {@code O(n^2)} pairs.
      *
      * @param x the sample values.
      * @param y the sample values.
@@ -198,47 +273,225 @@ public record CorTest(String method, double cor, double t, double df, double pva
             throw new IllegalArgumentException("Input vectors have different size");
         }
 
-        // pair counters reach n(n-1)/2, overflowing int for large n. use long.
-        long is = 0, n2 = 0, n1 = 0;
-        int n = x.length;
-        double aa, a2, a1;
-        for (int j = 0; j < n - 1; j++) {
-            for (int k = j + 1; k < n; k++) {
-                a1 = x[j] - x[k];
-                a2 = y[j] - y[k];
-                aa = a1 * a2;
-                if (aa != 0.0) {
-                    ++n1;
-                    ++n2;
-                    if (aa > 0)
-                        ++is;
-                    else
-                        --is;
+        PairData data = PairData.of(x, y);
+        if (data.n < 2) {
+            return new CorTest("Kendall", Double.NaN, Double.NaN, 0, Double.NaN);
+        }
 
-                } else {
-                    if (a1 != 0.0) ++n1;
-                    if (a2 != 0.0) ++n2;
+        return new CorTest("Kendall", data.tau(), data.z(), 0, data.pvalue());
+    }
+
+    /**
+     * Complete (listwise) observations of an input pair and the exact
+     * quantities needed by Kendall's test. Besides Kendall's S, it records
+     * the sums of the tie-group statistics on each variable so that the
+     * coefficient and the null variance of {@code S} can be corrected
+     * for ties.
+     */
+    private static final class PairData {
+        /** Number of usable observations. */
+        final int n;
+        /** Kendall's S statistic. */
+        final long s;
+        /** Sums of t(t-1), t(t-1)(t-2) and t(t-1)(2t+5) over x tie groups. */
+        final double x2, x3, x5;
+        /** Sums of t(t-1), t(t-1)(t-2) and t(t-1)(2t+5) over y tie groups. */
+        final double y2, y3, y5;
+
+        private PairData(int n, long s, double x2, double x3, double x5,
+                         double y2, double y3, double y5) {
+            this.n = n;
+            this.s = s;
+            this.x2 = x2;
+            this.x3 = x3;
+            this.x5 = x5;
+            this.y2 = y2;
+            this.y3 = y3;
+            this.y5 = y5;
+        }
+
+        /**
+         * Extracts the complete observations and computes Kendall's S and
+         * the tie sums. Observations with a missing value in either variable
+         * are dropped (listwise deletion).
+         */
+        static PairData of(double[] x, double[] y) {
+            int n = x.length;
+            int m = 0;
+            for (int i = 0; i < n; i++) {
+                if (isUsable(x[i]) && isUsable(y[i])) {
+                    m++;
                 }
+            }
+
+            double[] cx = new double[m];
+            double[] cy = new double[m];
+            int j = 0;
+            for (int i = 0; i < n; i++) {
+                if (isUsable(x[i]) && isUsable(y[i])) {
+                    cx[j] = x[i];
+                    cy[j] = y[i];
+                    j++;
+                }
+            }
+
+            if (m == 0) {
+                // No usable observation: report undefined results rather
+                // than a spurious coefficient and p-value.
+                return new PairData(0, 0, Double.NaN, Double.NaN, Double.NaN,
+                        Double.NaN, Double.NaN, Double.NaN);
+            }
+            return compute(cx, cy);
+        }
+
+        /** NaNs do not identify a usable observation. */
+        private static boolean isUsable(double v) {
+            return !Double.isNaN(v);
+        }
+
+        private static PairData compute(double[] x, double[] y) {
+            int n = x.length;
+            int[] index = new int[n];
+            for (int i = 0; i < n; i++) {
+                index[i] = i;
+            }
+            QuickSort.sort(x, index);
+
+            // Tie group sums for x.
+            double x2 = 0.0, x3 = 0.0, x5 = 0.0;
+            int start = 0;
+            while (start < n) {
+                int end = start + 1;
+                while (end < n && x[end] == x[start]) {
+                    end++;
+                }
+                int t = end - start;
+                x2 += (double) t * (t - 1);
+                x3 += (double) t * (t - 1) * (t - 2);
+                x5 += (double) t * (t - 1) * (2.0 * t + 5.0);
+                start = end;
+            }
+
+            // Rank y densely (equal values share a rank), together with its
+            // original index, and obtain the tie group sums of y.
+            double[] ey = new double[n];
+            int[] yindex = new int[n];
+            for (int i = 0; i < n; i++) {
+                ey[i] = y[index[i]];
+                yindex[i] = index[i];
+            }
+            QuickSort.sort(ey, yindex);
+
+            int[] yrank = new int[n];
+            double y2 = 0.0, y3 = 0.0, y5 = 0.0;
+            int distinctY = 0;
+            start = 0;
+            while (start < n) {
+                int end = start + 1;
+                while (end < n && ey[end] == ey[start]) {
+                    end++;
+                }
+                int t = end - start;
+                y2 += (double) t * (t - 1);
+                y3 += (double) t * (t - 1) * (t - 2);
+                y5 += (double) t * (t - 1) * (2.0 * t + 5.0);
+                for (int i = start; i < end; i++) {
+                    yrank[yindex[i]] = distinctY;
+                }
+                distinctY++;
+                start = end;
+            }
+
+            // Sweep x from the largest value down, one tie group at a time.
+            // The Fenwick tree holds the observations whose x is strictly
+            // larger than the current group, so pairs tied on x are never
+            // counted. For the current observation, a larger y is concordant,
+            // a smaller y is discordant, and an equal y is a tie.
+            long s = 0;
+            Fenwick fenwick = new Fenwick(distinctY);
+            int p = n;
+            while (p > 0) {
+                int gstart = p - 1;
+                while (gstart > 0 && x[gstart - 1] == x[p - 1]) {
+                    gstart--;
+                }
+
+                long inserted = n - p;
+                for (int i = gstart; i < p; i++) {
+                    int r = yrank[index[i]];
+                    long below = fenwick.prefix(r);
+                    long above = inserted - fenwick.prefix(r + 1);
+                    s += above - below;
+                }
+                for (int i = gstart; i < p; i++) {
+                    fenwick.add(yrank[index[i]], 1);
+                }
+                p = gstart;
+            }
+
+            return new PairData(n, s, x2, x3, x5, y2, y3, y5);
+        }
+
+        /** Kendall's tau-b coefficient. */
+        double tau() {
+            long n0 = (long) n * (n - 1) / 2;
+            // A pair tied on a variable is one counted by t(t-1)/2, so the
+            // number of non-tied pairs is n0 - tieSum / 2.
+            double n1 = n0 - 0.5 * x2;
+            double n2 = n0 - 0.5 * y2;
+            return s / (Math.sqrt(n1) * Math.sqrt(n2));
+        }
+
+        /** Null variance of Kendall's S, corrected for ties. */
+        double variance() {
+            double v = (double) n * (n - 1) * (2.0 * n + 5.0) - x5 - y5;
+            v /= 18.0;
+            if (n > 2) {
+                v += x3 * y3 / (9.0 * n * (n - 1.0) * (n - 2.0));
+            }
+            v += x2 * y2 / (2.0 * n * (n - 1.0));
+            // A non-positive variance means the test is degenerate (e.g.
+            // no variation on a variable); the normal approximation is
+            // undefined, so report NaN instead of an arbitrary value.
+            return v > 0.0 ? v : Double.NaN;
+        }
+
+        /** Normal score of S. */
+        double z() {
+            return s / Math.sqrt(variance());
+        }
+
+        /** Two-sided p-value. */
+        double pvalue() {
+            double z = Math.abs(z());
+            double p = Erf.erfc(z / Math.sqrt(2.0));
+            // erfc can round a hair above 1 near z == 0; a probability must
+            // stay within [0, 1].
+            return p > 1.0 ? 1.0 : p;
+        }
+    }
+
+    /** Fenwick (binary indexed) tree over a dense rank space. */
+    private static final class Fenwick {
+        final int[] tree;
+
+        Fenwick(int size) {
+            tree = new int[size + 1];
+        }
+
+        void add(int i, int delta) {
+            for (i++; i < tree.length; i += i & -i) {
+                tree[i] += delta;
             }
         }
 
-        double tau = is / (Math.sqrt(n1) * Math.sqrt(n2));
-
-        // Kendall test is non-parametric as it does not rely on any
-        // assumptions on the distributions of X or Y or the distribution
-        // of (X,Y).
-
-        // Under the null hypothesis of independence of X and Y, the sampling
-        // distribution of tau has an expected value of zero. The precise
-        // distribution cannot be characterized in terms of common distributions,
-        // but may be calculated exactly for small samples. For larger samples,
-        // it is common to use an approximation to the normal distribution,
-        // with mean zero and variance sqrt(2(2n+5)/9n(n-1)).
-        double var = (4.0 * n + 10.0) / (9.0 * n * (n - 1.0));
-        double z = tau / Math.sqrt(var);
-        double pvalue = Erf.erfcc(Math.abs(z) / 1.4142136);
-
-        // Set the degree of freedom to 0 as the test is non-parametric.
-        return new CorTest("Kendall", tau, z, 0, pvalue);
+        /** Number of entries with rank less than i. */
+        long prefix(int i) {
+            long sum = 0;
+            for (; i > 0; i -= i & -i) {
+                sum += tree[i];
+            }
+            return sum;
+        }
     }
 }
