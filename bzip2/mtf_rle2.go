@@ -40,6 +40,11 @@ func (mtf *moveToFront) Init(dict []uint8, blkSize int) {
 	copy(mtf.dictBuf[:], dict)
 	mtf.dictLen = len(dict)
 	mtf.blkSize = blkSize
+	// Size the value buffer once for the largest possible block, so decoding
+	// never pays for repeated slice growth on either the first or later blocks.
+	if cap(mtf.vals) < blkSize {
+		mtf.vals = make([]byte, 0, blkSize)
+	}
 }
 
 func (mtf *moveToFront) Encode(vals []byte) (syms []uint16) {
@@ -86,7 +91,7 @@ func (mtf *moveToFront) Encode(vals []byte) (syms []uint16) {
 }
 
 func (mtf *moveToFront) Decode(syms []uint16) (vals []byte) {
-	dict := mtf.dictBuf[:]
+	dict := mtf.dictBuf[:mtf.dictLen]
 	vals = mtf.vals[:0]
 
 	var lastCnt uint
@@ -100,7 +105,7 @@ func (mtf *moveToFront) Decode(syms []uint16) (vals []byte) {
 		}
 		if lastCnt > 0 {
 			cnt := int((1<<lastCnt)|lastRun) - 1
-			if len(vals)+cnt > mtf.blkSize || lastCnt > 24 {
+			if lastCnt > 24 || len(vals)+cnt > mtf.blkSize || cnt < 0 {
 				panicf(errors.Corrupted, "run-length decoding exceeded block size")
 			}
 			for i := cnt; i > 0; i-- {
@@ -109,7 +114,12 @@ func (mtf *moveToFront) Decode(syms []uint16) (vals []byte) {
 			lastCnt, lastRun = 0, 0
 		}
 
-		// Normal move-to-front transform.
+		// Normal move-to-front transform. A data symbol indexes the
+		// alphabet, so anything outside it is a corrupted stream rather
+		// than an out-of-bounds access.
+		if int(sym-1) >= mtf.dictLen {
+			panicf(errors.Corrupted, "move-to-front symbol out of range: %d", sym)
+		}
 		val := dict[sym-1] // Forward lookup val in dict
 		copy(dict[1:], dict[:sym-1])
 		dict[0] = val
@@ -121,7 +131,7 @@ func (mtf *moveToFront) Decode(syms []uint16) (vals []byte) {
 	}
 	if lastCnt > 0 {
 		cnt := int((1<<lastCnt)|lastRun) - 1
-		if len(vals)+cnt > mtf.blkSize || lastCnt > 24 {
+		if lastCnt > 24 || len(vals)+cnt > mtf.blkSize || cnt < 0 {
 			panicf(errors.Corrupted, "run-length decoding exceeded block size")
 		}
 		for i := cnt; i > 0; i-- {

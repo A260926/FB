@@ -16,21 +16,22 @@ type Reader struct {
 	InputOffset  int64 // Total number of bytes read from underlying io.Reader
 	OutputOffset int64 // Total number of bytes emitted from Read
 
-	rd       prefixReader
-	err      error
-	level    int    // The current compression level
-	rdHdrFtr int    // Number of times we read the stream header and footer
-	blkCRC   uint32 // CRC-32 IEEE of each block (as stored)
-	endCRC   uint32 // Checksum of all blocks using bzip2's custom method
+	rd        prefixReader
+	err       error
+	level     int    // The current compression level
+	rdHdrFtr  int    // Number of times we read the stream header and footer
+	haveBlock bool   // Whether blkCRC/crc refer to a block awaiting checksum verification
+	blkCRC    uint32 // CRC-32 IEEE of each block (as stored)
+	endCRC    uint32 // Checksum of all blocks using bzip2's custom method
 
-	crc crc
-	mtf moveToFront
-	bwt burrowsWheelerTransform
-	out []byte // Fully expanded output of the current block
-	pos int    // Number of bytes in out already returned
+	crc   crc
+	mtf   moveToFront
+	bwt   burrowsWheelerTransform
+	rle   runLengthEncoding // Streaming state of the RLE1 stage for the current block
+	rleOn bool              // Whether the current block still has RLE1 data to emit
 
 	// These fields are allocated with Reader and re-used later.
-	treeSels []uint8
+	treeSels [maxNumSelectors]uint8
 	codes2D  [maxNumTrees][maxNumSyms]prefix.PrefixCode
 	codes1D  [maxNumTrees]prefix.PrefixCodes
 	trees1D  [maxNumTrees]prefix.Decoder
@@ -56,29 +57,43 @@ func (zr *Reader) Reset(r io.Reader) error {
 		mtf: zr.mtf,
 		bwt: zr.bwt,
 
-		treeSels: zr.treeSels,
-		trees1D:  zr.trees1D,
-		syms:     zr.syms,
+		trees1D: zr.trees1D,
+		syms:    zr.syms,
 	}
 	zr.rd.Init(r)
 	return nil
 }
 
 func (zr *Reader) Read(buf []byte) (int, error) {
-	for {
-		cnt := copy(buf, zr.out[zr.pos:])
-		zr.pos += cnt
-		if cnt > 0 {
+	if zr.err != nil {
+		return 0, zr.err
+	}
+	var n int
+	for len(buf) > 0 {
+		// Drain the RLE1 stage of the current block before decoding the
+		// next one, so blocks are expanded incrementally instead of being
+		// fully materialized up front.
+		if zr.rleOn {
+			cnt, err := zr.rle.Read(buf)
+			n += cnt
 			zr.crc.update(buf[:cnt])
 			zr.OutputOffset += int64(cnt)
-			return cnt, nil
-		}
-		if zr.err != nil || len(buf) == 0 {
-			return 0, zr.err
+			buf = buf[cnt:]
+			switch err {
+			case nil:
+				return n, nil
+			case rleDone:
+				zr.rleOn = false
+				continue
+			default:
+				zr.fail(err)
+				return n, zr.err
+			}
 		}
 
 		// Read the next chunk.
 		zr.rd.Offset = zr.InputOffset
+		var blk []byte
 		func() {
 			defer errors.Recover(&zr.err)
 			if zr.rdHdrFtr%2 == 0 {
@@ -89,29 +104,12 @@ func (zr *Reader) Read(buf []byte) (int, error) {
 					}
 					errors.Panic(err)
 				}
-
-				// Read stream header.
-				if zr.rd.ReadBitsBE64(16) != hdrMagic {
-					panicf(errors.Corrupted, "invalid stream magic")
-				}
-				if ver := zr.rd.ReadBitsBE64(8); ver != 'h' {
-					if ver == '0' {
-						panicf(errors.Deprecated, "bzip1 format is not supported")
-					}
-					panicf(errors.Corrupted, "invalid version: %q", ver)
-				}
-				lvl := int(zr.rd.ReadBitsBE64(8)) - '0'
-				if lvl < BestSpeed || lvl > BestCompression {
-					panicf(errors.Corrupted, "invalid block size: %d", lvl*blockSize)
-				}
-				zr.level = lvl
-				zr.rdHdrFtr++
+				zr.readStreamHeader(zr.rdHdrFtr >= 2)
 			} else if internal.GoFuzz {
 				zr.updateChecksum(-1, zr.crc.val) // Update with value
 				zr.blkCRC = zr.crc.val            // Suppress CRC failures
 			}
-			buf := zr.decodeBlock()
-			zr.out, zr.pos = expandRuns(buf), 0
+			blk = zr.decodeBlock()
 		}()
 		var err error
 		if zr.InputOffset, err = zr.rd.Flush(); zr.err == nil {
@@ -119,37 +117,89 @@ func (zr *Reader) Read(buf []byte) (int, error) {
 		}
 		if zr.err != nil {
 			zr.err = errWrap(zr.err, errors.Corrupted)
-			return 0, zr.err
+			return n, zr.err
 		}
+		if blk == nil {
+			// Reached a stream footer; another stream may follow.
+			continue
+		}
+		zr.rle.Init(blk)
+		zr.rleOn = true
 	}
+	return n, nil
+}
+
+// fail records a persistent, wrapped error so that all subsequent reads fail.
+func (zr *Reader) fail(err error) {
+	if zr.err == nil {
+		zr.err = errWrap(err, errors.Corrupted)
+	}
+	zr.rleOn = false
+}
+
+// readStreamHeader consumes the 4-byte "BZh<level>" header. The bit reader is
+// byte aligned at a stream boundary. afterStream reports that a complete stream
+// already precedes these bytes, in which case bytes that cannot be the start of
+// another valid stream are treated as trailing garbage (clean EOF), exactly as
+// the reference decoder does. A byte that is present but invalid means garbage;
+// a byte that is missing means a truncated stream and always errors.
+func (zr *Reader) readStreamHeader(afterStream bool) {
+	// readByte gates each header byte on availability so that a short trailer
+	// is distinguishable from a present-but-invalid field.
+	readByte := func() uint64 {
+		if err := zr.rd.PullBits(8); err != nil {
+			errors.Panic(err)
+		}
+		return zr.rd.ReadBitsBE64(8)
+	}
+
+	// Magic "BZ".
+	if b0 := readByte(); b0 != 'B' {
+		if afterStream {
+			errors.Panic(io.EOF)
+		}
+		panicf(errors.Corrupted, "invalid bzip2 stream magic")
+	}
+	if b1 := readByte(); b1 != 'Z' {
+		if afterStream {
+			errors.Panic(io.EOF)
+		}
+		panicf(errors.Corrupted, "invalid bzip2 stream magic")
+	}
+	// Version. A present but unsupported version after a stream is garbage.
+	switch ver := readByte(); ver {
+	case 'h':
+	case '0':
+		if afterStream {
+			errors.Panic(io.EOF)
+		}
+		panicf(errors.Deprecated, "bzip1 format is not supported")
+	default:
+		if afterStream {
+			errors.Panic(io.EOF)
+		}
+		panicf(errors.Corrupted, "invalid bzip2 stream version: %q", ver)
+	}
+	// Level. If this byte is missing the "BZh" stream is truncated; if it is
+	// present but out of range it is garbage after a completed stream.
+	lvl := int(readByte()) - '0'
+	if lvl < BestSpeed || lvl > BestCompression {
+		if afterStream {
+			errors.Panic(io.EOF)
+		}
+		panicf(errors.Corrupted, "invalid bzip2 block size: %d", lvl*blockSize)
+	}
+	zr.level = lvl
+	zr.rdHdrFtr++
 }
 
 func (zr *Reader) Close() error {
 	if zr.err == io.EOF || zr.err == errClosed {
-		zr.out, zr.pos = nil, 0 // Make sure future reads fail
+		zr.rleOn = false // Make sure future reads fail
 		zr.err = errClosed
 		return nil
 	}
 	return zr.err // Return the persistent error
-}
-
-// expandRuns undoes the first run-length stage for a whole block, so that a
-// broken run is reported before any byte of the block is handed out.
-func expandRuns(buf []byte) []byte {
-	var rle runLengthEncoding
-	rle.Init(buf)
-	var out []byte
-	var chunk [4096]byte
-	for {
-		n, err := rle.Read(chunk[:])
-		out = append(out, chunk[:n]...)
-		if err == rleDone {
-			return out
-		}
-		if err != nil {
-			errors.Panic(err)
-		}
-	}
 }
 
 func (zr *Reader) decodeBlock() []byte {
@@ -160,10 +210,18 @@ func (zr *Reader) decodeBlock() []byte {
 				zr.updateChecksum(zr.rd.BitsRead()-32, zr.endCRC)
 				endCRC = zr.endCRC // Suppress CRC failures
 			}
+			// The check at the top of a block only covers the *previous*
+			// block, so the last block of a stream must be checked here.
+			// The combined endCRC is derived from the stored per-block CRCs
+			// and thus cannot catch a tampered payload on its own.
+			if zr.haveBlock && zr.blkCRC != zr.crc.val {
+				panicf(errors.Corrupted, "mismatching block checksum")
+			}
 			if zr.endCRC != endCRC {
 				panicf(errors.Corrupted, "mismatching stream checksum")
 			}
 			zr.endCRC = 0
+			zr.haveBlock = false
 			zr.rd.ReadPads()
 			zr.rdHdrFtr++
 			return nil
@@ -177,6 +235,7 @@ func (zr *Reader) decodeBlock() []byte {
 	}
 	zr.crc.val = 0
 	zr.blkCRC = uint32(zr.rd.ReadBitsBE64(32))
+	zr.haveBlock = true
 	zr.endCRC = (zr.endCRC<<1 | zr.endCRC>>31) ^ zr.blkCRC
 	if internal.GoFuzz {
 		zr.updateChecksum(zr.rd.BitsRead()-32, 0) // Record offset only
@@ -203,14 +262,17 @@ func (zr *Reader) decodeBlock() []byte {
 		}
 	}
 
-	// Start every block from clean buffers.
-	zr.syms = nil
-	zr.mtf.vals = nil
-	zr.bwt.perm = nil
-	zr.bwt.buf = nil
+	// Reuse the per-Reader scratch buffers across blocks; each stage reslices
+	// to length zero before appending, so stale contents never escape. Size
+	// the symbol buffer for the largest possible block once, avoiding
+	// repeated geometric growth on the first block of every new Reader.
+	if cap(zr.syms) < zr.level*blockSize {
+		zr.syms = make([]uint16, 0, zr.level*blockSize)
+	}
+	syms := zr.syms[:0]
 
 	// Step 1: Prefix encoding.
-	syms := zr.decodePrefix(len(dict))
+	syms = zr.decodePrefix(dict, syms)
 
 	// Step 2: Move-to-front transform and run-length encoding.
 	zr.mtf.Init(dict, zr.level*blockSize)
@@ -220,13 +282,13 @@ func (zr *Reader) decodeBlock() []byte {
 	if ptr >= len(buf) {
 		panicf(errors.Corrupted, "origin pointer (0x%06x) exceeds block size: %d", ptr, len(buf))
 	}
-	zr.bwt.Decode(buf, ptr)
+	buf = zr.bwt.Decode(buf, ptr)
 
 	return buf
 }
 
-func (zr *Reader) decodePrefix(numSyms int) (syms []uint16) {
-	numSyms += 2 // Remove 0 symbol, add RUNA, RUNB, and EOF symbols
+func (zr *Reader) decodePrefix(dict []uint8, syms []uint16) []uint16 {
+	numSyms := len(dict) + 2 // Remove 0 symbol, add RUNA, RUNB, and EOF symbols
 	if numSyms < 3 {
 		panicf(errors.Corrupted, "not enough prefix symbols: %d", numSyms)
 	}
@@ -238,8 +300,8 @@ func (zr *Reader) decodePrefix(numSyms int) (syms []uint16) {
 		panicf(errors.Corrupted, "invalid number of prefix trees: %d", numTrees)
 	}
 	numSels := int(zr.rd.ReadBitsBE64(15))
-	if cap(zr.treeSels) < numSels {
-		zr.treeSels = make([]uint8, numSels)
+	if numSels < 1 || numSels > maxNumSelectors {
+		panicf(errors.Corrupted, "invalid number of prefix tree selectors: %d", numSels)
 	}
 	treeSels := zr.treeSels[:numSels]
 	for i := range treeSels {
@@ -247,10 +309,14 @@ func (zr *Reader) decodePrefix(numSyms int) (syms []uint16) {
 		if !ok {
 			sym = zr.rd.ReadSymbol(&decSel)
 		}
+		// A selector indexes one of the declared trees, so reject anything
+		// out of range before the move-to-front transform, like bzip2 does.
+		if int(sym) >= numTrees {
+			panicf(errors.Corrupted, "invalid prefix tree selector: %d", sym)
+		}
 		treeSels[i] = uint8(sym)
 	}
 	mtf.Decode(treeSels)
-	zr.treeSels = treeSels
 
 	// Initialize prefix codes.
 	for i := range zr.codes2D[:numTrees] {
@@ -261,23 +327,30 @@ func (zr *Reader) decodePrefix(numSyms int) (syms []uint16) {
 	// Read prefix encoded symbols of compressed data.
 	var tree *prefix.Decoder
 	var blkLen, selIdx int
-	syms = zr.syms[:0]
 	for {
 		if blkLen == 0 {
 			blkLen = numBlockSyms
 			if selIdx >= len(treeSels) {
 				panicf(errors.Corrupted, "not enough prefix tree selectors")
 			}
-			if int(treeSels[selIdx]) > maxNumTrees {
-				panicf(errors.Corrupted, "invalid prefix tree selector: %d", treeSels[selIdx])
+			// The MTF transform preserves the value range, but verify again
+			// before indexing the decoder table.
+			sel := int(treeSels[selIdx])
+			if sel >= numTrees {
+				panicf(errors.Corrupted, "invalid prefix tree selector: %d", sel)
 			}
-			tree = &zr.trees1D[treeSels[selIdx]]
+			tree = &zr.trees1D[sel]
 			selIdx++
 		}
 		blkLen--
 		sym := zr.rd.ReadSymbol(tree)
 		if int(sym) == numSyms-1 {
 			break // EOF marker
+		}
+		if int(sym) >= numSyms {
+			// A pattern not covered by an incomplete prefix tree decodes to
+			// the invalid marker, which is one past the real alphabet.
+			panicf(errors.Corrupted, "prefix symbol out of range: %d", sym)
 		}
 		if len(syms) >= zr.level*blockSize {
 			panicf(errors.Corrupted, "number of prefix symbols exceeds block size")

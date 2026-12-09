@@ -69,6 +69,59 @@ func (pd *Decoder) Init(codes PrefixCodes) {
 		panic("detected incomplete or overlapping codes")
 	}
 
+	pd.build(codes, false, 0)
+}
+
+// InitIncomplete initializes Decoder from codes that do not necessarily form
+// a complete prefix tree (under-subscribed or over-subscribed). Any bit
+// pattern not covered by a real code decodes to invalidSym, which the caller
+// is expected to reject. This mirrors reference decoders (e.g. bzip2) that
+// only discover an invalid Huffman table when an unused pattern is actually
+// encountered in the stream, without enumerating every possible pattern up
+// front (which is exponential in the maximum code length).
+//
+// The codes must have unique, monotonically increasing Sym values and valid
+// Len values. Their Val fields are recomputed using canonical assignment.
+func (pd *Decoder) InitIncomplete(codes PrefixCodes, invalidSym uint32) {
+	if len(codes) == 0 {
+		*pd = Decoder{chunks: pd.chunks[:0], links: pd.links[:0], NumSyms: 0}
+		return
+	}
+	// Recompute canonical code values; incomplete trees make no promise that
+	// every pattern is covered, so the completeness check is skipped here.
+	assignCanonical(codes)
+	pd.build(codes, true, invalidSym)
+}
+
+// assignCanonical assigns Val to each code using canonical Huffman rules,
+// tolerating incomplete trees (Kraft sum not equal to 1).
+func assignCanonical(codes PrefixCodes) {
+	var bitCnts [valueBits + 1]uint
+	minBits, maxBits := uint32(valueBits), uint32(0)
+	for _, c := range codes {
+		if minBits > c.Len {
+			minBits = c.Len
+		}
+		if maxBits < c.Len {
+			maxBits = c.Len
+		}
+		bitCnts[c.Len]++
+	}
+
+	var nextCodes [valueBits + 1]uint
+	var code uint
+	for i := minBits; i <= maxBits; i++ {
+		code <<= 1
+		nextCodes[i] = code
+		code += bitCnts[i]
+	}
+	for i, c := range codes {
+		codes[i].Val = internal.ReverseUint32N(uint32(nextCodes[c.Len]), uint(c.Len))
+		nextCodes[c.Len]++
+	}
+}
+
+func (pd *Decoder) build(codes PrefixCodes, incomplete bool, invalidSym uint32) {
 	var minBits, maxBits uint32 = valueBits, 0
 	for _, c := range codes {
 		if minBits > c.Len {
@@ -79,17 +132,24 @@ func (pd *Decoder) Init(codes PrefixCodes) {
 		}
 	}
 
-	// Allocate chunks table as needed.
+	// Allocate chunks table as needed. The first level always uses the full
+	// maxChunkBits width so that a reused Decoder allocates its table once and
+	// keeps it across blocks with shorter codes; short codes simply occupy the
+	// table entries they cover and leave the rest for links or markers.
 	const maxChunkBits = 9 // This can be tuned for better performance
 	pd.NumSyms = uint32(len(codes))
 	pd.MinBits = minBits
-	pd.chunkBits = maxBits
-	if pd.chunkBits > maxChunkBits {
-		pd.chunkBits = maxChunkBits
-	}
+	pd.chunkBits = maxChunkBits
 	numChunks := 1 << pd.chunkBits
 	pd.chunks = allocUint32s(pd.chunks, numChunks)
 	pd.chunkMask = uint32(numChunks - 1)
+
+	// uninit marks table entries no code has claimed yet. Real code lengths
+	// never reach countMask, so it cannot collide with a valid entry.
+	const uninit = countMask
+	for i := range pd.chunks {
+		pd.chunks[i] = uninit
+	}
 
 	// Allocate links tables as needed.
 	pd.links = pd.links[:0]
@@ -99,11 +159,8 @@ func (pd *Decoder) Init(codes PrefixCodes) {
 		pd.linkMask = uint32(numLinks - 1)
 
 		var linkIdx uint32
-		for i := range pd.chunks {
-			pd.chunks[i] = 0 // Logic below relies on zero value as uninitialized
-		}
 		for _, c := range codes {
-			if c.Len > pd.chunkBits && pd.chunks[c.Val&pd.chunkMask] == 0 {
+			if c.Len > pd.chunkBits && pd.chunks[c.Val&pd.chunkMask]&countMask == uninit {
 				pd.chunks[c.Val&pd.chunkMask] = (linkIdx << countBits) | (pd.chunkBits + 1)
 				linkIdx++
 			}
@@ -113,6 +170,31 @@ func (pd *Decoder) Init(codes PrefixCodes) {
 		linksFlat := allocUint32s(pd.links[0], numLinks*int(linkIdx))
 		for i, j := 0, 0; i < len(pd.links); i, j = i+1, j+numLinks {
 			pd.links[i] = linksFlat[j : j+numLinks]
+		}
+		for _, links := range pd.links {
+			for i := range links {
+				links[i] = uninit
+			}
+		}
+	}
+
+	if incomplete {
+		// Prefill unclaimed entries with the invalid marker so that bit
+		// patterns no real code covers decode to invalidSym. Real codes
+		// installed below overwrite the entries they own.
+		chunkMarker := invalidSym<<countBits | pd.chunkBits
+		for i := range pd.chunks {
+			if pd.chunks[i]&countMask == uninit {
+				pd.chunks[i] = chunkMarker
+			}
+		}
+		linkMarker := invalidSym<<countBits | maxBits
+		for _, links := range pd.links {
+			for i := range links {
+				if links[i]&countMask == uninit {
+					links[i] = linkMarker
+				}
+			}
 		}
 	}
 

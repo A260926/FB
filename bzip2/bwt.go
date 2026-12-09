@@ -6,7 +6,6 @@ package bzip2
 
 import (
 	"github.com/dsnet/compress/bzip2/internal/sais"
-	"github.com/dsnet/compress/internal/errors"
 )
 
 // The Burrows-Wheeler Transform implementation used here is based on the
@@ -71,10 +70,15 @@ func (bwt *burrowsWheelerTransform) Encode(buf []byte) (ptr int) {
 	return ptr
 }
 
-func (bwt *burrowsWheelerTransform) Decode(buf []byte, ptr int) {
+// Decode applies the inverse Burrows-Wheeler transform. It returns the
+// transformed block, which may alias the decoder's reusable scratch buffer
+// rather than buf itself; callers must finish consuming one block before
+// decoding the next.
+func (bwt *burrowsWheelerTransform) Decode(buf []byte, ptr int) []byte {
 	if len(buf) == 0 {
-		return
+		return buf
 	}
+	n := len(buf)
 
 	// Step 1: Compute cumm, where cumm[ch] reports the total number of
 	// characters that precede the character ch in the alphabet.
@@ -89,36 +93,32 @@ func (bwt *burrowsWheelerTransform) Decode(buf []byte, ptr int) {
 	}
 
 	// Step 2: Compute perm, where perm[ptr] contains a pointer to the next
-	// byte in buf and the next pointer in perm itself.
-	if cap(bwt.perm) < len(buf) {
-		bwt.perm = make([]uint32, len(buf))
+	// byte in buf and the next pointer in perm itself. By construction every
+	// value 0..n-1 appears exactly once, so perm is always a permutation.
+	if cap(bwt.perm) < n {
+		bwt.perm = make([]uint32, n)
 	}
-	perm := bwt.perm[:len(buf)]
+	perm := bwt.perm[:n]
 	for i, b := range buf {
 		perm[cumm[b]] = uint32(i)
 		cumm[b]++
 	}
 
-	// Step 3: Make sure that following perm from the origin pointer visits
-	// every position exactly once before trusting it.
-	seen := make([]bool, len(buf))
-	for i, n := perm[ptr], 0; n < len(buf); i, n = perm[i], n+1 {
-		if seen[i] {
-			panicf(errors.Corrupted, "origin pointer does not cover the block")
-		}
-		seen[i] = true
+	// Step 3: Follow each pointer in perm from the origin pointer to emit the
+	// transformed bytes. Step 2 guarantees perm is a permutation of 0..n-1,
+	// so every index read here is in range and exactly n bytes are emitted;
+	// this can neither panic nor loop forever. A corrupted origin pointer may
+	// land on a shorter cycle, but the reference decoder does not reject that
+	// either -- it emits the same periodic sequence and relies on the block
+	// checksum to flag corruption, which the reader verifies separately.
+	if cap(bwt.buf) < n {
+		bwt.buf = make([]byte, n)
 	}
-
-	// Step 4: Follow each pointer in perm to the next byte, starting with the
-	// origin pointer.
-	if cap(bwt.buf) < len(buf) {
-		bwt.buf = make([]byte, len(buf))
-	}
-	buf2 := bwt.buf[:len(buf)]
+	out := bwt.buf[:n]
 	i := perm[ptr]
-	for j := range buf2 {
-		buf2[j] = buf[i]
+	for j := 0; j < n; j++ {
+		out[j] = buf[i]
 		i = perm[i]
 	}
-	copy(buf, buf2)
+	return out
 }

@@ -15,6 +15,8 @@ import (
 const (
 	minNumTrees = 2
 	maxNumTrees = 6
+	// maxNumSelectors mirrors BZ_MAX_SELECTORS in the reference implementation.
+	maxNumSelectors = 18002
 
 	maxPrefixBits = 20      // Maximum bit-width of a prefix code
 	maxNumSyms    = 256 + 2 // Maximum number of symbols in the alphabet
@@ -94,12 +96,21 @@ func (pr *prefixReader) ReadPrefixCodes(codes []prefix.PrefixCodes, trees []pref
 			if err := prefix.GeneratePrefixes(pc); err != nil {
 				errors.Panic(err) // Using complete trees; should never fail
 			}
+			trees[i].Init(pc)
+		} else if sum > 0 {
+			// Under-subscribed tree. Every code is still assigned its unique
+			// canonical value, while bit patterns no code covers decode to an
+			// invalid symbol that the caller rejects. This is O(number of
+			// codes plus table size), unlike a full tree expansion which is
+			// exponential in the maximum code length.
+			trees[i].InitIncomplete(pc, uint32(len(pc)))
 		} else {
-			// Slow path, but handles anything.
+			// Over-subscribed tree; use the reference C algorithm. This case
+			// is bounded by the alphabet size, so it cannot blow up.
 			pc = handleDegenerateCodes(pc) // Never fails, but may fail later
 			codes[i] = pc
+			trees[i].Init(pc)
 		}
-		trees[i].Init(pc)
 	}
 }
 
