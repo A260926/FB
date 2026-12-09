@@ -1,0 +1,19 @@
+[package]
+name = "r128meter"
+version = "0.1.0"
+edition = "2018"
+publish = false
+
+[dependencies]
+ebur128 = { path = "../.." }
+
+[[bin]]
+name = "r128meter"
+path = "src/main.rs"
+
+[[bin]]
+name = "mkprogram"
+path = "src/bin/mkprogram.rs"
+
+[profile.release]
+debug = false
