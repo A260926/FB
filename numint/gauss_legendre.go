@@ -29,7 +29,35 @@ func GaussLegendre(degree int) *GaussLegendreRule {
 
 // GaussLegendreRule provides Weights and Points functions for Gauss Legendre quadrature rules.
 type GaussLegendreRule struct {
-	abscissae, weightCoeffs []float64
+	abscissae    []float64
+	weightCoeffs []float64
+}
+
+// maxGLNodes is the largest number of nodes the hard-coded rules can produce
+// (degree 12 expands to 12 nodes). It sizes the stack arrays in estimate.
+const maxGLNodes = 12
+
+// estimate evaluates the rule over [a, b] without allocating the Points/Weights
+// slices returned by the Rule interface methods. It is used by Quadrature's hot
+// path; the arithmetic matches Points and Weights.
+func (g *GaussLegendreRule) estimate(f func(float64) float64, interval Interval) float64 {
+	var points [maxGLNodes]float64
+	var weights [maxGLNodes]float64
+
+	n := len(g.abscissae)
+	halfWidth := (interval.B - interval.A) / 2
+	midpoint := (interval.B + interval.A) / 2
+
+	for i := 0; i < n; i++ {
+		points[i] = g.abscissae[i]*halfWidth + midpoint
+		weights[i] = g.weightCoeffs[i] * halfWidth
+	}
+
+	sum := 0.0
+	for i := 0; i < n; i++ {
+		sum += weights[i] * f(points[i])
+	}
+	return sum
 }
 
 // Weights returns the quadrature weights to use for the interval [a, b].

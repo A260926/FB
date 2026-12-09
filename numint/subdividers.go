@@ -37,3 +37,25 @@ func (e equallySpaced) subDivideSingle(interval Interval) []Interval {
 	}
 	return result
 }
+
+// subDivideInto appends the subdivisions of intervals into dst, reusing its
+// backing array when it has enough capacity. It is the allocation-conscious
+// counterpart of SubDivide used by the iterative quadrature loop.
+func (e equallySpaced) subDivideInto(dst []Interval, intervals []Interval) []Interval {
+	needed := e.nSubIntervals * len(intervals)
+	if cap(dst) >= needed {
+		dst = dst[:0]
+	} else {
+		dst = make([]Interval, 0, needed)
+	}
+
+	for i := range intervals {
+		h := (intervals[i].B - intervals[i].A) / float64(e.nSubIntervals)
+		x := intervals[i].A
+		for k := 0; k < e.nSubIntervals; k++ {
+			dst = append(dst, Interval{A: x, B: x + h})
+			x += h
+		}
+	}
+	return dst
+}
