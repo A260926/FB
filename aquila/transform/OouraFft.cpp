@@ -33,7 +33,8 @@ namespace Aquila
         Fft(length),
         // according to the description: "length of ip >= 2+sqrt(n)"
         ip(new int[static_cast<std::size_t>(2 + std::sqrt(static_cast<double>(N)))]),
-        w(new double[N / 2])
+        w(new double[N / 2]),
+        m_work(new double[2 * N])
     {
         ip[0] = 0;
     }
@@ -43,6 +44,7 @@ namespace Aquila
      */
     OouraFft::~OouraFft()
     {
+        delete [] m_work;
         delete [] w;
         delete [] ip;
     }
@@ -77,6 +79,37 @@ namespace Aquila
         delete [] a;
 
         return spectrum;
+    }
+
+    /**
+     * Applies the transformation into a caller-provided spectrum vector,
+     * reusing the internal interleaved work array.
+     *
+     * The numerical operations are identical to fft(): the real input is
+     * placed at even positions with zero imaginary parts and the same
+     * Ooura cdft plan/tables are used. Only the storage management
+     * differs, so repeated calls on consecutive frames allocate nothing
+     * after the output vector has reached size N.
+     *
+     * @param x input signal
+     * @param spectrum output complex spectrum (resized to N bins)
+     */
+    void OouraFft::fftInto(const SampleType x[], SpectrumType& spectrum)
+    {
+        for (std::size_t i = 0; i < N; ++i)
+        {
+            m_work[2 * i] = x[i];
+            m_work[2 * i + 1] = 0.0;
+        }
+
+        // let's call the C function from Ooura's package
+        cdft(static_cast<int>(2 * N), -1, m_work, ip, w);
+
+        spectrum.resize(N);
+        for (std::size_t i = 0; i < N; ++i)
+        {
+            spectrum[i] = ComplexType(m_work[2 * i], m_work[2 * i + 1]);
+        }
     }
 
     /**

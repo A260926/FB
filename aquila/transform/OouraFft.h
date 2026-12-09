@@ -37,6 +37,7 @@ namespace Aquila
         ~OouraFft();
 
         virtual SpectrumType fft(const SampleType x[]);
+        virtual void fftInto(const SampleType x[], SpectrumType& output);
         virtual void ifft(SpectrumType spectrum, double x[]);
 
     private:
@@ -49,6 +50,12 @@ namespace Aquila
          * Cos/sin table.
          */
         double* w;
+
+        /**
+         * Reusable interleaved (real, imaginary) transform buffer,
+         * sized 2*N doubles.
+         */
+        double* m_work;
     };
 }
 

@@ -59,7 +59,12 @@ namespace Aquila
 
     private:
         void createHeader(const SignalSource& source, WaveHeader& header);
-        static void splitBytes(short twoBytes, unsigned char& lb, unsigned char& hb);
+
+        /**
+         * Converts one (possibly out of range) sample value to an 8-bit
+         * unsigned WAV sample with the standard 128 offset.
+         */
+        static unsigned char encode8BitSample(double sample);
 
         /**
          * Destination or source file.

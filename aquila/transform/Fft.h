@@ -70,6 +70,23 @@ namespace Aquila
         virtual SpectrumType fft(const SampleType x[]) = 0;
 
         /**
+         * Applies the forward FFT and writes the spectrum into a
+         * caller-owned vector.
+         *
+         * Implementations may reuse internal work buffers and the output
+         * vector's capacity across calls, making repeated frame
+         * processing allocation-free after the first call. The default
+         * implementation falls back to the allocating fft() method.
+         *
+         * @param x input signal of length N
+         * @param output spectrum vector (resized to N complex bins)
+         */
+        virtual void fftInto(const SampleType x[], SpectrumType& output)
+        {
+            output = fft(x);
+        }
+
+        /**
          * Applies the inverse FFT transform to the spectrum.
          *
          * @param spectrum input spectrum
