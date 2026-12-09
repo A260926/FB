@@ -63,9 +63,10 @@ func (b *structBuilder) Raw(data []byte) {
 	if b == nil {
 		return
 	}
-	cp := make([]byte, len(data))
-	copy(cp, data)
-	rawVal := reflect.ValueOf(RawMessage(cp))
+	// data is a freshly assembled, uniquely owned copy of the encoded value
+	// produced by the raw recorder, so it is stored directly instead of being
+	// copied again.
+	rawVal := reflect.ValueOf(RawMessage(data))
 
 	v := b.val
 	if !v.IsValid() {
@@ -90,6 +91,53 @@ func (b *structBuilder) Raw(data []byte) {
 		v.Set(rawVal)
 	} else {
 		b.val = rawVal
+	}
+}
+
+// Bytes receives a decoded string body as an owned []byte. It mirrors String
+// but avoids an extra string->[]byte copy for byte-slice destinations: the
+// decoder-owned buffer is assigned directly. For string and interface
+// destinations the bytes are converted to a string exactly as String does.
+func (b *structBuilder) Bytes(data []byte) {
+	if b == nil {
+		return
+	}
+	if b.val.IsValid() && !acceptsStringType(elemType(b.val.Type())) {
+		return
+	}
+	if !b.val.IsValid() {
+		b.val = reflect.ValueOf(data)
+		return
+	}
+	if b.val.Kind() == reflect.Interface && !b.val.CanSet() {
+		b.val = reflect.ValueOf(string(data))
+		return
+	}
+	v := b.derefVal()
+	if !v.IsValid() {
+		return
+	}
+	switch {
+	case v.Kind() == reflect.String:
+		if !v.CanSet() {
+			x := ""
+			v = reflect.ValueOf(&x).Elem()
+		}
+		v.SetString(string(data))
+	case isByteSliceType(v.Type()):
+		// data has the exact element type []uint8; convert for named byte
+		// slice types (e.g. type Hash []byte) without copying.
+		rv := reflect.ValueOf(data)
+		if rv.Type() != v.Type() {
+			rv = rv.Convert(v.Type())
+		}
+		v.Set(rv)
+	case v.Kind() == reflect.Interface:
+		if v.CanSet() {
+			v.Set(reflect.ValueOf(string(data)))
+		} else {
+			b.val = reflect.ValueOf(string(data))
+		}
 	}
 }
 

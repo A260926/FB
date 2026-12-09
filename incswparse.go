@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"io"
 	"strconv"
 )
 
@@ -13,17 +12,40 @@ import (
 // License: https://github.com/IncSW/go-bencode/blob/master/LICENSE
 
 func (s *decodeState) decode(data *bufio.Reader) (any, error) {
-	return s.unmarshal(data)
+	return s.unmarshalTop(data)
 }
 
+// unmarshalTop decodes the next complete bencode value from a stream of
+// consecutive messages. A clean EOF before the first byte means the stream
+// ended exactly between two messages and is returned as io.EOF so callers
+// can stop their decode loop. Any EOF after the message has started is
+// truncation and is reported as io.ErrUnexpectedEOF.
+func (s *decodeState) unmarshalTop(data *bufio.Reader) (any, error) {
+	if err := s.incElement(); err != nil {
+		return nil, err
+	}
+	ch, err := data.ReadByte()
+	if err != nil {
+		return nil, boundaryEOF(err)
+	}
+	return s.parseValue(data, ch)
+}
+
+// unmarshal decodes a nested value (a list element or a dictionary key or
+// value). The enclosing container is already open, so an EOF on the first
+// byte of a child is truncation of that container.
 func (s *decodeState) unmarshal(data *bufio.Reader) (any, error) {
 	if err := s.incElement(); err != nil {
 		return nil, err
 	}
 	ch, err := data.ReadByte()
 	if err != nil {
-		return nil, err
+		return nil, unexpectedEOF(err)
 	}
+	return s.parseValue(data, ch)
+}
+
+func (s *decodeState) parseValue(data *bufio.Reader, ch byte) (any, error) {
 	switch ch {
 	case 'i':
 		integerBuffer, err := readNumBytes(data, 'e')
@@ -61,7 +83,7 @@ func (s *decodeState) unmarshal(data *bufio.Reader) (any, error) {
 		for {
 			c, err2 := data.ReadByte()
 			if err2 != nil {
-				return nil, err2
+				return nil, unexpectedEOF(err2)
 			}
 			if c == 'e' {
 				return list, nil
@@ -89,7 +111,7 @@ func (s *decodeState) unmarshal(data *bufio.Reader) (any, error) {
 		for {
 			c, err2 := data.ReadByte()
 			if err2 != nil {
-				return nil, err2
+				return nil, unexpectedEOF(err2)
 			}
 			if c == 'e' {
 				return dictionary, nil
@@ -131,35 +153,13 @@ func (s *decodeState) unmarshal(data *bufio.Reader) (any, error) {
 		if !s.opts.Strict && (ch < '0' || ch > '9') {
 			return nil, fmt.Errorf("Unexpected character: '%v'", ch)
 		}
-		data.UnreadByte()
-		lenBuf, err := readNumBytes(data, ':')
+		if err := data.UnreadByte(); err != nil {
+			return nil, err
+		}
+		stringLength, err := readStringLength(data, s)
 		if err != nil {
 			return nil, err
 		}
-		if s.opts.Strict {
-			if err := validateStrictStringLength(lenBuf); err != nil {
-				return nil, err
-			}
-		}
-		stringLength, err := strconv.ParseInt(string(lenBuf), 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("bencode: invalid string length %q: %w", string(lenBuf), err)
-		}
-		if err := s.checkStringLength(stringLength); err != nil {
-			return nil, err
-		}
-
-		if peekBuf, peekErr := data.Peek(int(stringLength)); peekErr == nil {
-			str := string(peekBuf)
-			_, err = data.Discard(int(stringLength))
-			return str, err
-		}
-
-		var buf = make([]byte, stringLength)
-		if _, err = io.ReadFull(data, buf); err != nil {
-			return nil, err
-		}
-
-		return string(buf), nil
+		return readStringAsString(data, stringLength)
 	}
 }

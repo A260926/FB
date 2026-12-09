@@ -15,6 +15,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"strconv"
 )
 
 // RawMessage is a raw encoded bencode value. It can be used to delay
@@ -257,11 +258,32 @@ func (s *decodeState) checkStringLength(length int64) error {
 	return nil
 }
 
+// unexpectedEOF normalizes an EOF encountered while parsing a value that has
+// already started into io.ErrUnexpectedEOF. A clean io.EOF is reserved for the
+// point between two top-level messages, where the next Decode call reports
+// end of stream.
+func unexpectedEOF(err error) error {
+	if err != nil && errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// boundaryEOF maps a read failure at the very start of a top-level message
+// back to the exact io.EOF sentinel. Readers may return an EOF wrapped in
+// another error; callers comparing with == still see io.EOF.
+func boundaryEOF(err error) error {
+	if err != nil && errors.Is(err, io.EOF) {
+		return io.EOF
+	}
+	return err
+}
+
 func readNumBytes(r *bufio.Reader, delim byte) ([]byte, error) {
 	peekLen := maxNumLen
 	buf, err := r.Peek(peekLen)
 	if err != nil && len(buf) == 0 {
-		return nil, err
+		return nil, unexpectedEOF(err)
 	}
 	if i := bytes.IndexByte(buf, delim); i >= 0 {
 		res := make([]byte, i)
@@ -275,13 +297,108 @@ func readNumBytes(r *bufio.Reader, delim byte) ([]byte, error) {
 	if len(buf) >= maxNumLen {
 		return nil, fmt.Errorf("bencode: number representation exceeds max length limit of %d bytes", maxNumLen)
 	}
-	if err == io.EOF {
+	if errors.Is(err, io.EOF) {
 		return nil, io.ErrUnexpectedEOF
 	}
 	if err != nil {
 		return nil, err
 	}
 	return nil, fmt.Errorf("bencode: number representation exceeds max length limit of %d bytes", maxNumLen)
+}
+
+// readStringLength reads and validates the "<digits>:" length prefix of a
+// bencode string. The caller has already consumed (and optionally unread)
+// the first digit; readNumBytes rescans the whole prefix.
+func readStringLength(r *bufio.Reader, state *decodeState) (int64, error) {
+	lenBuf, err := readNumBytes(r, ':')
+	if err != nil {
+		return 0, err
+	}
+	if state.opts.Strict {
+		if err := validateStrictStringLength(lenBuf); err != nil {
+			return 0, err
+		}
+	}
+	length, err := strconv.ParseInt(string(lenBuf), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("bencode: invalid string length %q: %w", string(lenBuf), err)
+	}
+	if err := state.checkStringLength(length); err != nil {
+		return 0, err
+	}
+	return length, nil
+}
+
+// readStringBody reads exactly n bytes of a bencode string body and returns
+// an owned slice of length n on success.
+//
+// The destination grows together with the bytes actually received instead of
+// allocating n up front: a length prefix that claims tens of megabytes while
+// the connection drops after a few bytes can therefore never trigger a huge
+// allocation. A premature end of body is reported as io.ErrUnexpectedEOF (or
+// the wrapped read error for non-EOF failures).
+func readStringBody(r *bufio.Reader, n int64) ([]byte, error) {
+	if n <= 0 {
+		return []byte{}, nil
+	}
+	// Start small even when n is huge. For short bodies the initial capacity
+	// is exactly n, so the common case has no growth copies.
+	initial := int64(4096)
+	if n < initial {
+		initial = n
+	}
+	buf := make([]byte, 0, int(initial))
+	for int64(len(buf)) < n {
+		if len(buf) == cap(buf) {
+			newCap := cap(buf) * 2
+			if int64(newCap) > n {
+				newCap = int(n)
+			}
+			nb := make([]byte, len(buf), newCap)
+			copy(nb, buf)
+			buf = nb
+		}
+		space := cap(buf) - len(buf)
+		want := n - int64(len(buf))
+		if int64(space) < want {
+			want = int64(space)
+		}
+		nr, err := r.Read(buf[len(buf) : len(buf)+int(want)])
+		buf = buf[:len(buf)+nr]
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if int64(len(buf)) >= n {
+					return buf, nil
+				}
+				return nil, io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+	}
+	return buf, nil
+}
+
+// readStringAsString reads a complete string body and returns it as a Go
+// string. When the whole body is already buffered it takes the single-copy
+// Peek path; otherwise it falls back to the truncation-safe growing reader.
+func readStringAsString(r *bufio.Reader, n int64) (string, error) {
+	if n <= 0 {
+		return "", nil
+	}
+	if int64(r.Buffered()) >= n {
+		if b, err := r.Peek(int(n)); err == nil && int64(len(b)) == n {
+			s := string(b)
+			if _, err := r.Discard(int(n)); err != nil {
+				return "", err
+			}
+			return s, nil
+		}
+	}
+	body, err := readStringBody(r, n)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }
 
 func validateStrictInteger(buf []byte) error {

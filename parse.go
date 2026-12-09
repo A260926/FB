@@ -2,7 +2,6 @@ package bencode
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -46,6 +45,15 @@ type builder interface {
 	Flush()
 }
 
+// bytesBuilder is an optional extension of builder. When a bencode string
+// is decoded, the parser passes the owned body bytes directly to a builder
+// implementing Bytes, avoiding an extra string/[]byte copy for byte-slice
+// destinations. The slice is owned by the builder after the call and must
+// not be retained by the parser.
+type bytesBuilder interface {
+	Bytes(b []byte)
+}
+
 type rawBuilder interface {
 	wantsRaw() bool
 	Raw(data []byte)
@@ -67,239 +75,22 @@ type Reader interface {
 	io.ByteScanner
 }
 
-// Read bytes up until delim, return slice without delimiter byte.
-func readSlice(r *bufio.Reader, delim byte) (data []byte, err error) {
-	if data, err = r.ReadSlice(delim); err != nil {
-		return
-	}
-	lenData := len(data)
-	if lenData > 0 {
-		data = data[:lenData-1]
-	} else {
-		err = io.ErrUnexpectedEOF
-	}
-	return
-}
-
+// decodeStringWithState reads a complete bencode string and returns its
+// value as a string. It is used for dictionary keys and other string
+// destinations that need a Go string.
 func decodeStringWithState(r *bufio.Reader, state *decodeState) (data string, err error) {
-	lenBuf, err := readNumBytes(r, ':')
+	length, err := readStringLength(r, state)
 	if err != nil {
 		return "", err
 	}
-	if state.opts.Strict {
-		if err := validateStrictStringLength(lenBuf); err != nil {
-			return "", err
-		}
-	}
-	length, err := strconv.ParseInt(string(lenBuf), 10, 64)
-	if err != nil {
-		return "", fmt.Errorf("bencode: invalid string length %q: %w", string(lenBuf), err)
-	}
-	if err := state.checkStringLength(length); err != nil {
-		return "", err
-	}
-
-	// Can we peek that much data out of r?
-	if peekBuf, peekErr := r.Peek(int(length)); peekErr == nil {
-		data = string(peekBuf)
-		_, err = r.Discard(int(length))
-		return
-	}
-
-	var buf = make([]byte, length)
-	if _, err = io.ReadFull(r, buf); err != nil {
-		return "", err
-	}
-	data = string(buf)
-	return
+	return readStringAsString(r, length)
 }
 
-func readRawStringBody(r *bufio.Reader, state *decodeState) ([]byte, string, error) {
-	lenBuf, err := readNumBytes(r, ':')
-	if err != nil {
-		return nil, "", err
-	}
-	if state.opts.Strict {
-		if err := validateStrictStringLength(lenBuf); err != nil {
-			return nil, "", err
-		}
-	}
-	strLen, err := strconv.ParseInt(string(lenBuf), 10, 64)
-	if err != nil {
-		return nil, "", fmt.Errorf("bencode: invalid string length %q: %w", string(lenBuf), err)
-	}
-	if err := state.checkStringLength(strLen); err != nil {
-		return nil, "", err
-	}
-	totalLen := len(lenBuf) + 1 + int(strLen)
-	raw := make([]byte, totalLen)
-	copy(raw, lenBuf)
-	raw[len(lenBuf)] = ':'
-	if _, err := io.ReadFull(r, raw[len(lenBuf)+1:]); err != nil {
-		return nil, "", err
-	}
-	return raw, string(raw[len(lenBuf)+1:]), nil
-}
-
-func readRawStringKey(r *bufio.Reader, state *decodeState) ([]byte, string, error) {
-	if err := state.incElement(); err != nil {
-		return nil, "", err
-	}
-	c, err := r.ReadByte()
-	if err != nil {
-		return nil, "", err
-	}
-	if (c < '0' || c > '9') && !(state.opts.Strict && (c == '+' || c == '-')) {
-		return nil, "", errors.New("bencode: non-string dictionary key")
-	}
-	if err := r.UnreadByte(); err != nil {
-		return nil, "", err
-	}
-	return readRawStringBody(r, state)
-}
-
-func readRawValue(r *bufio.Reader, state *decodeState) ([]byte, error) {
-	if err := state.incElement(); err != nil {
-		return nil, err
-	}
-	c, err := r.ReadByte()
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case c >= '0' && c <= '9':
-		if err := r.UnreadByte(); err != nil {
-			return nil, err
-		}
-		raw, _, err := readRawStringBody(r, state)
-		return raw, err
-
-	case c == 'i':
-		buf, err := readNumBytes(r, 'e')
-		if err != nil {
-			return nil, err
-		}
-		if state.opts.Strict {
-			if err := validateStrictInteger(buf); err != nil {
-				return nil, err
-			}
-			if _, err := strconv.ParseInt(string(buf), 10, 64); err != nil {
-				return nil, fmt.Errorf("bencode: invalid integer %q: %w", string(buf), err)
-			}
-		} else {
-			str := string(buf)
-			if _, err := strconv.ParseInt(str, 10, 64); err != nil {
-				if _, err := strconv.ParseUint(str, 10, 64); err != nil {
-					if _, err := strconv.ParseFloat(str, 64); err != nil {
-						return nil, fmt.Errorf("bencode: bad integer %q", str)
-					}
-				}
-			}
-		}
-		raw := make([]byte, 1+len(buf)+1)
-		raw[0] = 'i'
-		copy(raw[1:], buf)
-		raw[len(raw)-1] = 'e'
-		return raw, nil
-
-	case c == 'l':
-		if err := state.incDepth(); err != nil {
-			return nil, err
-		}
-		defer state.decDepth()
-
-		var raw []byte
-		raw = append(raw, 'l')
-		for {
-			next, err := r.ReadByte()
-			if err != nil {
-				return nil, err
-			}
-			if next == 'e' {
-				raw = append(raw, 'e')
-				return raw, nil
-			}
-			if err := r.UnreadByte(); err != nil {
-				return nil, err
-			}
-			elemRaw, err := readRawValue(r, state)
-			if err != nil {
-				return nil, err
-			}
-			raw = append(raw, elemRaw...)
-		}
-
-	case c == 'd':
-		if err := state.incDepth(); err != nil {
-			return nil, err
-		}
-		defer state.decDepth()
-
-		var raw []byte
-		raw = append(raw, 'd')
-		var lastKey string
-		var hasLastKey bool
-
-		for {
-			next, err := r.ReadByte()
-			if err != nil {
-				return nil, err
-			}
-			if next == 'e' {
-				raw = append(raw, 'e')
-				return raw, nil
-			}
-			if err := r.UnreadByte(); err != nil {
-				return nil, err
-			}
-			keyRaw, key, err := readRawStringKey(r, state)
-			if err != nil {
-				return nil, err
-			}
-			if state.opts.Strict {
-				if hasLastKey {
-					if key == lastKey {
-						return nil, fmt.Errorf("bencode: duplicate dictionary key %q", key)
-					}
-					if key < lastKey {
-						return nil, fmt.Errorf("bencode: dictionary keys not in ascending order: %q followed by %q", lastKey, key)
-					}
-				}
-				lastKey = key
-				hasLastKey = true
-			}
-			valRaw, err := readRawValue(r, state)
-			if err != nil {
-				return nil, err
-			}
-			raw = append(raw, keyRaw...)
-			raw = append(raw, valRaw...)
-		}
-
-	default:
-		return nil, fmt.Errorf("Unexpected character: '%v'", c)
-	}
-}
-
-func parseFromReader(r *bufio.Reader, build builder, state *decodeState) (err error) {
-	if rb, ok := build.(rawBuilder); ok && rb.wantsRaw() {
-		raw, err := readRawValue(r, state)
-		if err != nil {
-			return err
-		}
-		rb.Raw(raw)
-		build.Flush()
-		return nil
-	}
-
-	var c byte
-	if err = state.incElement(); err != nil {
-		goto exit
-	}
-	c, err = r.ReadByte()
-	if err != nil {
-		goto exit
-	}
+// parseValueAfterStart parses one value whose introducer byte c has already
+// been read from r. The initial element accounting and first-byte read are
+// done by parseTop (top-level message, where EOF is a clean boundary) or
+// parseChild (nested value, where EOF is truncation).
+func parseValueAfterStart(r *bufio.Reader, build builder, state *decodeState, c byte) (err error) {
 	switch {
 	case c >= '0' && c <= '9':
 		// String
@@ -307,12 +98,21 @@ func parseFromReader(r *bufio.Reader, build builder, state *decodeState) (err er
 		if err != nil {
 			goto exit
 		}
-		var str string
-		str, err = decodeStringWithState(r, state)
+		var length int64
+		length, err = readStringLength(r, state)
 		if err != nil {
 			goto exit
 		}
-		build.String(str)
+		var body []byte
+		body, err = readStringBody(r, length)
+		if err != nil {
+			goto exit
+		}
+		if bb, ok := build.(bytesBuilder); ok {
+			bb.Bytes(body)
+		} else {
+			build.String(string(body))
+		}
 
 	case c == 'd':
 		// dictionary
@@ -327,6 +127,7 @@ func parseFromReader(r *bufio.Reader, build builder, state *decodeState) (err er
 		for {
 			c, err = r.ReadByte()
 			if err != nil {
+				err = unexpectedEOF(err)
 				goto exit
 			}
 			if c == 'e' {
@@ -355,7 +156,7 @@ func parseFromReader(r *bufio.Reader, build builder, state *decodeState) (err er
 				lastKey = key
 				hasLastKey = true
 			}
-			err = parseFromReader(r, build.Key(key), state)
+			err = parseChild(r, build.Key(key), state)
 			if err != nil {
 				goto exit
 			}
@@ -407,6 +208,7 @@ func parseFromReader(r *bufio.Reader, build builder, state *decodeState) (err er
 		for {
 			c, err = r.ReadByte()
 			if err != nil {
+				err = unexpectedEOF(err)
 				goto exit
 			}
 			if c == 'e' {
@@ -416,7 +218,7 @@ func parseFromReader(r *bufio.Reader, build builder, state *decodeState) (err er
 			if err != nil {
 				goto exit
 			}
-			err = parseFromReader(r, build.Elem(n), state)
+			err = parseChild(r, build.Elem(n), state)
 			if err != nil {
 				goto exit
 			}
@@ -432,6 +234,54 @@ exit:
 	return
 }
 
+// parseTop parses the single top-level value of an Unmarshal call. An EOF
+// before the first byte is the clean end of the input and is returned as
+// io.EOF.
+func parseTop(r *bufio.Reader, build builder, state *decodeState) error {
+	if rb, ok := build.(rawBuilder); ok && rb.wantsRaw() {
+		raw, err := readRawTop(r, state)
+		if err != nil {
+			return err
+		}
+		rb.Raw(raw)
+		build.Flush()
+		return nil
+	}
+
+	if err := state.incElement(); err != nil {
+		return err
+	}
+	c, err := r.ReadByte()
+	if err != nil {
+		return boundaryEOF(err)
+	}
+	return parseValueAfterStart(r, build, state, c)
+}
+
+// parseChild parses a nested value (list element, dictionary key value, or
+// a RawMessage sub-value). The enclosing container is already open, so any
+// EOF here means the message was truncated.
+func parseChild(r *bufio.Reader, build builder, state *decodeState) error {
+	if rb, ok := build.(rawBuilder); ok && rb.wantsRaw() {
+		raw, err := readRawValue(r, state)
+		if err != nil {
+			return err
+		}
+		rb.Raw(raw)
+		build.Flush()
+		return nil
+	}
+
+	if err := state.incElement(); err != nil {
+		return err
+	}
+	c, err := r.ReadByte()
+	if err != nil {
+		return unexpectedEOF(err)
+	}
+	return parseValueAfterStart(r, build, state, c)
+}
+
 // Parse parses the bencode stream and makes calls to
 // the builder to construct a parsed representation.
 func parse(reader io.Reader, builder builder, state *decodeState) (err error) {
@@ -443,7 +293,7 @@ func parse(reader io.Reader, builder builder, state *decodeState) (err error) {
 		defer putBufioReader(r)
 	}
 
-	return parseFromReader(r, builder, state)
+	return parseTop(r, builder, state)
 }
 
 var bufioReaderPool sync.Pool
