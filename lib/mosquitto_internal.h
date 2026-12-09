@@ -201,6 +201,11 @@ struct mosquitto__packet_in {
 	uint32_t to_process;
 	uint32_t pos;
 	uint32_t packet_buffer_to_process;
+	/* Consume offset of the next unparsed byte inside packet_buffer.
+	 * Bytes in [0, packet_buffer_pos) have already been handed to the
+	 * packet handler; read_header() compacts the remaining tail back to
+	 * the start when the consumed prefix grows. */
+	uint32_t packet_buffer_pos;
 	uint32_t packet_buffer_size;
 	uint8_t command;
 	uint8_t *packet_buffer;

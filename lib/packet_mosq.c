@@ -132,6 +132,10 @@ void packet__cleanup_all_no_locks(struct mosquitto *mosq)
 	mosq->out_packet_last = NULL;
 
 	packet__cleanup(&mosq->in_packet);
+	/* Drop any bytes left in the receive buffer so a reused mosquitto
+	 * context (e.g. a client reconnect) starts with an empty stream. */
+	mosq->in_packet.packet_buffer_to_process = 0;
+	mosq->in_packet.packet_buffer_pos = 0;
 }
 
 
@@ -367,6 +371,28 @@ static int read_header(struct mosquitto *mosq, ssize_t (*func_read)(struct mosqu
 	uint32_t got = 0;
 
 	while(1){
+		/* packet_buffer is a linear byte stream with a consume offset
+		 * (packet_buffer_pos). Once bytes at the front have been parsed,
+		 * compact the unread tail to the start of the buffer. This is
+		 * what keeps a large burst of small packets linear: without it
+		 * every packet would memmove() the whole remaining buffer.
+		 * Compaction only moves the unconsumed tail and happens at most
+		 * once per read-loop iteration, so the total copied volume is
+		 * O(bytes received). */
+		if(mosq->in_packet.packet_buffer_pos > 0){
+			uint32_t consumed = mosq->in_packet.packet_buffer_pos;
+			uint32_t unconsumed = mosq->in_packet.packet_buffer_to_process - consumed;
+			if(mosq->in_packet.packet_buffer_to_process == mosq->in_packet.packet_buffer_size
+					|| consumed >= mosq->in_packet.packet_buffer_size / 2){
+				if(unconsumed > 0){
+					memmove(mosq->in_packet.packet_buffer,
+							&mosq->in_packet.packet_buffer[consumed], unconsumed);
+				}
+				mosq->in_packet.packet_buffer_to_process = unconsumed;
+				mosq->in_packet.packet_buffer_pos = 0;
+			}
+		}
+
 		if(mosq->in_packet.packet_buffer_to_process == mosq->in_packet.packet_buffer_size){
 			buf = mosquitto_realloc(mosq->in_packet.packet_buffer, (size_t)mosq->in_packet.packet_buffer_size*2);
 			if(!buf){
@@ -411,12 +437,16 @@ static int read_header(struct mosquitto *mosq, ssize_t (*func_read)(struct mosqu
 }
 
 
-static int packet__decode_fixed_header(const uint8_t *buf, uint32_t avail, uint32_t *remaining_length, uint8_t *header_length)
+static int packet__decode_fixed_header(const uint8_t *buf, uint32_t avail, uint32_t *remaining_length,
+		uint8_t *header_length, bool *header_complete)
 {
 	uint32_t value = 0;
 	uint32_t mult = 1;
-	uint8_t byte;
+	uint8_t byte = 0;
 	uint8_t i = 1;
+
+	*header_complete = false;
+	*header_length = 0;
 
 	do{
 		/* Max 4 bytes length for remaining length as defined by protocol.
@@ -425,14 +455,23 @@ static int packet__decode_fixed_header(const uint8_t *buf, uint32_t avail, uint3
 		if(i > 4){
 			return MOSQ_ERR_MALFORMED_PACKET;
 		}
+		if(i >= avail){
+			/* The remaining length encoding ends with its continuation
+			 * bit set but the rest of the header has not arrived yet
+			 * (TCP segments can cut the header at any byte). Report the
+			 * header as incomplete so the caller waits for more data
+			 * instead of decoding a truncated length and losing sync. */
+			return MOSQ_ERR_SUCCESS;
+		}
 		byte = buf[i];
 		value += (byte & 127) * mult;
 		mult *= 128;
 		i++;
-	}while((byte & 128) != 0 && i < avail);
+	}while((byte & 128) != 0);
 
 	*remaining_length = value;
 	*header_length = i;
+	*header_complete = true;
 	return MOSQ_ERR_SUCCESS;
 }
 
@@ -516,9 +555,14 @@ static int packet__check_in_packet_oversize(struct mosquitto *mosq)
 static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_state state, bool *complete)
 {
 	uint8_t *buf = mosq->in_packet.packet_buffer;
-	uint32_t avail = mosq->in_packet.packet_buffer_to_process;
+	/* Start of the packet currently being parsed inside packet_buffer.
+	 * Previously parsed packets are skipped with this offset instead of
+	 * being memmoved out of the buffer after every packet. */
+	uint32_t base = mosq->in_packet.packet_buffer_pos;
+	uint32_t avail = mosq->in_packet.packet_buffer_to_process - base;
 	uint32_t packet_length;
 	uint8_t header_length;
+	bool header_complete;
 	int rc = 0;
 
 	*complete = false;
@@ -526,7 +570,7 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 		return MOSQ_ERR_SUCCESS;
 	}
 
-	mosq->in_packet.command = buf[0];
+	mosq->in_packet.command = buf[base];
 #ifdef WITH_BROKER
 	/* Clients must send CONNECT as their first command. */
 	if(!(mosq->bridge) && state == mosq_cs_new && (mosq->in_packet.command&0xF0) != CMD_CONNECT){
@@ -545,9 +589,20 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 	UNUSED(state);
 #endif
 
-	rc = packet__decode_fixed_header(buf, avail, &mosq->in_packet.remaining_length, &header_length);
+	rc = packet__decode_fixed_header(&buf[base], avail, &mosq->in_packet.remaining_length,
+			&header_length, &header_complete);
 	if(rc){
 		return rc;
+	}
+	if(!header_complete){
+		/* The fixed header (command plus the complete remaining-length
+		 * encoding) has not arrived in full. The bytes already buffered
+		 * are preserved at their positions; the next packet__read() call
+		 * appends more and decodes the header again from the command byte. */
+		mosq->in_packet.command = 0;
+		mosq->in_packet.remaining_count = 0;
+		mosq->in_packet.remaining_length = 0;
+		return MOSQ_ERR_SUCCESS;
 	}
 	/* remaining_count is the number of bytes that the remaining_length
 	 * parameter occupied in this incoming packet. */
@@ -591,15 +646,15 @@ static int packet__read_single(struct mosquitto *mosq, enum mosquitto_client_sta
 		if(!mosq->in_packet.payload){
 			return MOSQ_ERR_NOMEM;
 		}
-		memcpy(mosq->in_packet.payload, &buf[header_length], mosq->in_packet.remaining_length);
+		memcpy(mosq->in_packet.payload, &buf[base + header_length], mosq->in_packet.remaining_length);
 	}
 	mosq->in_packet.to_process = 0;
 
-	/* Remove this packet from the front of the input buffer. */
-	mosq->in_packet.packet_buffer_to_process = avail - packet_length;
-	if(mosq->in_packet.packet_buffer_to_process > 0){
-		memmove(buf, &buf[packet_length], mosq->in_packet.packet_buffer_to_process);
-	}
+	/* Advance the consume offset past this packet. The parsed bytes stay
+	 * in packet_buffer until read_header() compacts the buffer; avoiding a
+	 * memmove() of the whole remaining tail per packet keeps bursts of
+	 * many small packets linear in throughput. */
+	mosq->in_packet.packet_buffer_pos = base + packet_length;
 	*complete = true;
 
 	/* All data for this packet is read. */
@@ -646,19 +701,14 @@ int packet__read(struct mosquitto *mosq)
 		local__read = net__read;
 	}
 
-	/* This gets called if pselect() indicates that there is network data
-	 * available - ie. at least one byte.  What we do depends on what data we
-	 * already have.
-	 * If we've not got a command, attempt to read one and save it. This should
-	 * always work because it's only a single byte.
-	 * Then try to read the remaining length. This may fail because it is may
-	 * be more than one byte - will need to save data pending next read if it
-	 * does fail.
-	 * Then try to read the remaining payload, where 'payload' here means the
-	 * combined variable packet_buffer and actual payload. This is the most likely to
-	 * fail due to longer length, so save current data and current position.
-	 * After all data is read, send to mosquitto__handle_packet() to deal with.
-	 * Finally, free the memory and reset everything to starting conditions.
+	/* This gets called when the multiplexer indicates that there is network
+	 * data available. read_header() appends whatever is readable to the
+	 * growing packet_buffer (compacting already consumed prefixes as needed).
+	 * packet__read_single() then parses as many complete packets as the
+	 * buffer holds, regardless of how the TCP segments were cut: a fixed
+	 * header or payload that only partly arrived simply stays in the buffer
+	 * and is completed by the next call. Each complete packet is handed to
+	 * handle__packet() and its payload freed before the next one is parsed.
 	 */
 	state = mosquitto__get_state(mosq);
 	if(state == mosq_cs_connect_pending){
