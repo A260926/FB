@@ -193,50 +193,154 @@ func (r *Reader) setDifats() error {
 	return nil
 }
 
+// setFat loads the complete FAT into memory. The DIFAT array lists the FAT
+// sectors in order: difats[k] is the on-disk location of the FAT sector that
+// holds entries for regular sector numbers k*(sectorSize/4) .. (k+1)*(sectorSize/4)-1.
+// Concatenating their entries therefore gives a flat table indexed by sector
+// number, so chain lookups and random seeks need no per-link storage requests.
+// Physically consecutive FAT sectors are fetched in a single read. The tables
+// are tiny relative to the file (one uint32 per sector, i.e. about 0.8% of a
+// 512-byte-sector file and 0.1% of a 4096-byte-sector file); stream data
+// itself is never buffered whole.
+func (r *Reader) setFat() error {
+	entries := int(r.sectorSize / 4)
+	ss := int(r.sectorSize)
+	r.fat = make([]uint32, len(r.header.difats)*entries)
+	for i := 0; i < len(r.header.difats); {
+		loc := r.header.difats[i]
+		if isReservedSector(loc) {
+			i++
+			continue
+		}
+		// maximal run of consecutive DIFAT slots whose sectors are physically adjacent
+		j := i + 1
+		for j < len(r.header.difats) {
+			next := r.header.difats[j]
+			if isReservedSector(next) || next != r.header.difats[j-1]+1 {
+				break
+			}
+			j++
+		}
+		runLen := j - i
+		buf := make([]byte, ss*runLen)
+		if _, err := r.ra.ReadAt(buf, fileOffset(r.sectorSize, loc)); err != nil {
+			return Error{ErrFormat, "error reading FAT sector (" + err.Error() + ")", int64(loc)}
+		}
+		for t := 0; t < runLen; t++ {
+			sec := buf[t*ss : (t+1)*ss]
+			base := (i + t) * entries
+			for k := 0; k < entries; k++ {
+				r.fat[base+k] = binary.LittleEndian.Uint32(sec[k*4 : k*4+4])
+			}
+		}
+		i = j
+	}
+	return nil
+}
+
+// setMiniFat loads the complete mini FAT into memory. miniFatLocs is the
+// ordered chain of miniFAT sectors; concatenating their entries gives a flat
+// table indexed by mini sector number. Physically consecutive sectors are
+// fetched in a single read.
+func (r *Reader) setMiniFat() error {
+	entries := int(r.sectorSize / 4)
+	ss := int(r.sectorSize)
+	locs := r.header.miniFatLocs
+	r.miniFat = make([]uint32, len(locs)*entries)
+	for i := 0; i < len(locs); {
+		loc := locs[i]
+		j := i + 1
+		for j < len(locs) && locs[j] == locs[j-1]+1 {
+			j++
+		}
+		runLen := j - i
+		buf := make([]byte, ss*runLen)
+		if _, err := r.ra.ReadAt(buf, fileOffset(r.sectorSize, loc)); err != nil {
+			return Error{ErrFormat, "error reading mini FAT sector (" + err.Error() + ")", int64(loc)}
+		}
+		for t := 0; t < runLen; t++ {
+			sec := buf[t*ss : (t+1)*ss]
+			base := (i + t) * entries
+			for k := 0; k < entries; k++ {
+				r.miniFat[base+k] = binary.LittleEndian.Uint32(sec[k*4 : k*4+4])
+			}
+		}
+		i = j
+	}
+	return nil
+}
+
+// isReservedSector reports whether a sector-number word is a CFB sentinel
+// rather than a usable sector location.
+func isReservedSector(s uint32) bool {
+	switch s {
+	case freeSect, endOfChain, fatSect, difatSect:
+		return true
+	default:
+		return s > maxRegSect
+	}
+}
+
+// resolveChain walks a sector chain in a cached FAT or miniFAT table and
+// returns the ordered sequence of distinct sector numbers that backs the
+// chain prefix. The walk stops at the first structural defect: a cycle
+// (including a sector linking to itself), a link to a free/reserved sector,
+// or a sector number outside the table. The returned prefix always contains
+// exactly the sectors reachable before the defect, so bytes read from it are
+// the stream's genuine content. A clean endOfChain termination returns no
+// error.
+func (r *Reader) resolveChain(start uint32, table []uint32) ([]uint32, error) {
+	secs := make([]uint32, 0, 16)
+	seen := make(map[uint32]struct{})
+	s := start
+	for {
+		if s == endOfChain {
+			return secs, nil
+		}
+		if isReservedSector(s) {
+			return secs, Error{ErrRead, "chain links to a reserved or free sector", int64(s)}
+		}
+		if int(s) >= len(table) {
+			return secs, Error{ErrRead, "sector number is outside the FAT table", int64(s)}
+		}
+		if _, ok := seen[s]; ok {
+			return secs, Error{ErrRead, "cycle detected in sector chain", int64(s)}
+		}
+		seen[s] = struct{}{}
+		secs = append(secs, s)
+		s = table[s]
+	}
+}
+
 // set the ministream FAT and sector slices in the header
 func (r *Reader) setMiniStream() error {
 	// do nothing if there is no ministream
 	if r.direntries[0].startingSectorLoc == endOfChain || r.header.miniFatSectorLoc == endOfChain || r.header.numMiniFatSectors == 0 {
 		return nil
 	}
-	// build a slice of minifat sectors (akin to the DIFAT slice)
-	c := int(r.header.numMiniFatSectors)
 	// prevent creation of an arbitrarily large slice from an untrusted sector count
 	if r.header.numMiniFatSectors > sliceLimit {
 		return Error{ErrFormat, "num mini FAT sectors exceeds size limit", int64(r.header.numMiniFatSectors)}
 	}
-	r.header.miniFatLocs = make([]uint32, c)
-	r.header.miniFatLocs[0] = r.header.miniFatSectorLoc
-	for i := 1; i < c; i++ {
-		loc, err := r.findNext(r.header.miniFatLocs[i-1], false)
-		if err != nil {
-			return Error{ErrFormat, "setting mini stream (" + err.Error() + ")", int64(r.header.miniFatLocs[i-1])}
-		}
-		r.header.miniFatLocs[i] = loc
+	// resolve the chain of miniFAT sectors through the cached regular FAT. A
+	// loop here is structural corruption of the mini-stream management and
+	// fails opening the file.
+	miniFatLocs, err := r.resolveChain(r.header.miniFatSectorLoc, r.fat)
+	if err != nil {
+		return Error{ErrFormat, "setting mini stream (" + err.Error() + ")", int64(r.header.miniFatSectorLoc)}
 	}
-	// build a slice of ministream sectors
-	c = int(r.sectorSize / 4 * r.header.numMiniFatSectors)
-	// clamp the allocation to sliceLimit
-	if c > int(sliceLimit) {
-		c = int(sliceLimit)
+	r.header.miniFatLocs = miniFatLocs
+	// load the miniFAT entries themselves (one bulk read per miniFAT sector)
+	if err := r.setMiniFat(); err != nil {
+		return err
 	}
-	r.header.miniStreamLocs = make([]uint32, 0, c)
-	cycles := make(map[uint32]bool)
-	sn := r.direntries[0].startingSectorLoc
-	for sn != endOfChain {
-		r.header.miniStreamLocs = append(r.header.miniStreamLocs, sn)
-		nsn, err := r.findNext(sn, false)
-		if err != nil {
-			return Error{ErrFormat, "setting mini stream (" + err.Error() + ")", int64(sn)}
-		}
-		if nsn <= sn {
-			if nsn == sn || cycles[nsn] {
-				return Error{ErrRead, "cycle detected in mini stream", int64(nsn)}
-			}
-			cycles[nsn] = true
-		}
-		sn = nsn
+	// resolve the chain of regular sectors that hold the ministream (the root
+	// entry's stream). A loop here likewise makes the whole file unreadable.
+	miniStreamLocs, err := r.resolveChain(r.direntries[0].startingSectorLoc, r.fat)
+	if err != nil {
+		return Error{ErrRead, "cycle detected in mini stream", int64(r.direntries[0].startingSectorLoc)}
 	}
+	r.header.miniStreamLocs = miniStreamLocs
 	return nil
 }
 
@@ -270,30 +374,28 @@ func (r *Reader) getOffset(sn uint32, mini bool) (int64, error) {
 	return fileOffset(r.sectorSize, sn), nil
 }
 
-// check the FAT sector for the next sector in a chain
+// check the FAT sector for the next sector in a chain. The full FAT and
+// miniFAT are loaded at open, so this is an in-memory lookup and issues no
+// storage request.
 func (r *Reader) findNext(sn uint32, mini bool) (uint32, error) {
 	entries := r.sectorSize / 4
 	index := int(sn / entries) // find position in DIFAT or minifat array
-	var sect uint32
+	var table []uint32
 	if mini {
 		if index < 0 || index >= len(r.header.miniFatLocs) {
 			return 0, Error{ErrRead, "minisector index is outside miniFAT range", int64(index)}
 		}
-		sect = r.header.miniFatLocs[index]
+		table = r.miniFat
 	} else {
 		if index < 0 || index >= len(r.header.difats) {
 			return 0, Error{ErrRead, "FAT index is outside DIFAT range", int64(index)}
 		}
-		sect = r.header.difats[index]
+		table = r.fat
 	}
-	fatIndex := sn % entries // find position within FAT or MiniFAT sector
-	offset := fileOffset(r.sectorSize, sect) + int64(fatIndex*4)
-	buf := make([]byte, 4)
-	_, err := r.ra.ReadAt(buf, offset)
-	if err != nil {
-		return 0, Error{ErrRead, "bad read finding next sector (" + err.Error() + ")", offset}
+	if int(sn) >= len(table) {
+		return 0, Error{ErrRead, "sector index is outside FAT table", int64(sn)}
 	}
-	return binary.LittleEndian.Uint32(buf), nil
+	return table[sn], nil
 }
 
 // Reader provides sequential access to the contents of a MS compound file (MSCFB)
@@ -302,8 +404,10 @@ type Reader struct {
 	sectorSize uint32
 	buf        []byte
 	header     *header
-	File       []*File // File is an ordered slice of final directory entries.
-	direntries []*File // unordered raw directory entries
+	fat        []uint32 // flat regular FAT, indexed by regular sector number
+	miniFat    []uint32 // flat mini FAT, indexed by mini sector number
+	File       []*File  // File is an ordered slice of final directory entries.
+	direntries []*File  // unordered raw directory entries
 	entry      int
 
 	ra io.ReaderAt
@@ -326,6 +430,11 @@ func New(ra io.ReaderAt) (*Reader, error) {
 		r.buf = make([]byte, r.sectorSize)
 	}
 	if err := r.setDifats(); err != nil {
+		return nil, err
+	}
+	// Cache the FAT before walking any chains so link lookups are in-memory
+	// and chain validation can detect loops/free links deterministically.
+	if err := r.setFat(); err != nil {
 		return nil, err
 	}
 	if err := r.setDirEntries(); err != nil {

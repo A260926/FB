@@ -69,6 +69,16 @@ func makeDirEntry(b []byte) *directoryEntryFields {
 	return d
 }
 
+func appendDirectoryEntries(buf []byte, num int, r *Reader, de *[]*File) {
+	for i := 0; i < num; i++ {
+		f := &File{r: r}
+		f.directoryEntryFields = makeDirEntry(buf[i*128:])
+		fixFile(r.header.majorVersion, f)
+		f.curSector = f.startingSectorLoc
+		*de = append(*de, f)
+	}
+}
+
 func (r *Reader) setDirEntries() error {
 	c := 20
 	if r.header.majorVersion > 3 && r.header.numDirectorySectors > 0 {
@@ -79,32 +89,39 @@ func (r *Reader) setDirEntries() error {
 		}
 	}
 	de := make([]*File, 0, c)
-	cycles := make(map[uint32]bool)
 	num := int(r.sectorSize / 128)
-	sn := r.header.directorySectorLoc
-	for sn != endOfChain {
-		buf, err := r.readAt(fileOffset(r.sectorSize, sn), int(r.sectorSize))
-		if err != nil {
-			return Error{ErrRead, "directory entries read error (" + err.Error() + ")", fileOffset(r.sectorSize, sn)}
+	ss := int(r.sectorSize)
+	// Resolve the directory chain through the cached FAT. A loop or bad link
+	// in the directory structure is fatal at open time.
+	dirLocs, err := r.resolveChain(r.header.directorySectorLoc, r.fat)
+	if err != nil {
+		return Error{ErrRead, "directory entries chain invalid (" + err.Error() + ")", int64(r.header.directorySectorLoc)}
+	}
+	// Read the directory sectors, coalescing runs of physically adjacent
+	// sectors into a single underlying request.
+	for i := 0; i < len(dirLocs); {
+		loc := dirLocs[i]
+		j := i + 1
+		for j < len(dirLocs) && dirLocs[j] == dirLocs[j-1]+1 {
+			j++
 		}
-		for i := 0; i < num; i++ {
-			f := &File{r: r}
-			f.directoryEntryFields = makeDirEntry(buf[i*128:])
-			fixFile(r.header.majorVersion, f)
-			f.curSector = f.startingSectorLoc
-			de = append(de, f)
-		}
-		nsn, err := r.findNext(sn, false)
-		if err != nil {
-			return Error{ErrRead, "directory entries error finding sector (" + err.Error() + ")", int64(nsn)}
-		}
-		if nsn <= sn {
-			if nsn == sn || cycles[nsn] {
-				return Error{ErrRead, "directory entries sector cycle", int64(nsn)}
+		runLen := j - i
+		if runLen == 1 {
+			buf, err := r.readAt(fileOffset(r.sectorSize, loc), ss)
+			if err != nil {
+				return Error{ErrRead, "directory entries read error (" + err.Error() + ")", fileOffset(r.sectorSize, loc)}
 			}
-			cycles[nsn] = true
+			appendDirectoryEntries(buf, num, r, &de)
+		} else {
+			buf := make([]byte, ss*runLen)
+			if _, err := r.ra.ReadAt(buf, fileOffset(r.sectorSize, loc)); err != nil {
+				return Error{ErrRead, "directory entries read error (" + err.Error() + ")", fileOffset(r.sectorSize, loc)}
+			}
+			for t := 0; t < runLen; t++ {
+				appendDirectoryEntries(buf[t*ss:(t+1)*ss], num, r, &de)
+			}
 		}
-		sn = nsn
+		i = j
 	}
 	if len(de) == 0 {
 		return Error{ErrFormat, "no directory entries found", 0}
@@ -202,10 +219,19 @@ type File struct {
 	Path      []string // file path
 	Size      int64    // size of stream
 	i         int64    // bytes read
-	curSector uint32   // next sector for Read | Write
-	rem       int64    // offset in current sector remaining previous Read | Write
+	curSector uint32   // next sector for Read | Write (retained for internal compatibility)
+	rem       int64    // offset in current sector remaining previous Read | Write (retained for internal compatibility)
 	*directoryEntryFields
 	r *Reader
+
+	// Resolved sector chain for this stream, built once from the cached FAT
+	// or miniFAT. chainErr describes the first structural defect (cycle, free
+	// link, out-of-range sector); chain is the genuine prefix reachable before
+	// it.
+	chainReady bool
+	chainMini  bool
+	chain      []uint32
+	chainErr   error
 }
 
 type fileInfo struct{ *File }
@@ -249,6 +275,86 @@ func (f *File) Modified() time.Time {
 	return f.modify.Time()
 }
 
+// resolveChain builds (once) the ordered sector list for this stream from the
+// cached FAT or miniFAT and validates the links. The returned chain is the
+// genuine content prefix; chainErr is a mscfb.Error when the chain is broken
+// (a loop, a link to a free sector, or an out-of-range sector).
+func (f *File) resolveChain() ([]uint32, bool, error) {
+	if f.chainReady {
+		return f.chain, f.chainMini, f.chainErr
+	}
+	f.chainReady = true
+	f.chainMini = f.Size < miniStreamCutoffSize
+	table := f.r.fat
+	if f.chainMini {
+		table = f.r.miniFat
+	}
+	f.chain, f.chainErr = f.r.resolveChain(f.startingSectorLoc, table)
+	return f.chain, f.chainMini, f.chainErr
+}
+
+// mapSector translates a chain sector number to its physical file offset.
+// Mini sectors are 64 bytes and live inside the regular sectors of the
+// ministream; regular sectors start at file offset (sectorNumber+1)*sectorSize.
+func (f *File) mapSector(sid uint32, mini bool) (int64, error) {
+	ss := int64(f.r.sectorSize)
+	if mini {
+		num := f.r.sectorSize / miniStreamSectorSize // mini sectors per regular sector
+		sec := int(sid / num)
+		if sec < 0 || sec >= len(f.r.header.miniStreamLocs) {
+			return 0, Error{ErrRead, "minisector number is outside minisector range", int64(sec)}
+		}
+		dif := sid % num
+		return int64(f.r.header.miniStreamLocs[sec]+1)*ss + int64(dif)*int64(miniStreamSectorSize), nil
+	}
+	return fileOffset(f.r.sectorSize, sid), nil
+}
+
+// segments returns the physical [offset,length) ranges covering the logical
+// byte interval [off, off+length) of the stream. Ranges that are physically
+// adjacent are merged. If the resolved chain ends before the interval is
+// covered (because it is broken), the ranges for the genuine prefix are
+// returned together with the chain error.
+func (f *File) segments(off, length int64) ([][2]int64, error) {
+	chain, mini, chainErr := f.resolveChain()
+	if length <= 0 {
+		return nil, nil
+	}
+	var unit int64 = int64(f.r.sectorSize)
+	if mini {
+		unit = int64(miniStreamSectorSize)
+	}
+	startK := off / unit
+	endK := (off + length - 1) / unit
+	segs := make([][2]int64, 0, endK-startK+1)
+	var planErr error
+	for k := startK; k <= endK; k++ {
+		if int(k) >= len(chain) {
+			if chainErr != nil {
+				planErr = chainErr
+			} else {
+				planErr = Error{ErrRead, "stream chain is shorter than its declared size", k}
+			}
+			break
+		}
+		base, err := f.mapSector(chain[k], mini)
+		if err != nil {
+			planErr = err
+			break
+		}
+		a := off
+		if k*unit > a {
+			a = k * unit
+		}
+		b := off + length
+		if (k+1)*unit < b {
+			b = (k + 1) * unit
+		}
+		segs = append(segs, [2]int64{base + (a - k*unit), b - a})
+	}
+	return compressChain(segs), planErr
+}
+
 // Read this directory entry
 // Returns 0, io.EOF if no stream is available (i.e. for a storage object)
 func (f *File) Read(b []byte) (int, error) {
@@ -259,11 +365,8 @@ func (f *File) Read(b []byte) (int, error) {
 	if int64(sz) > f.Size-f.i {
 		sz = int(f.Size - f.i)
 	}
-	// get sectors and lengths for reads
-	str, err := f.stream(sz)
-	if err != nil {
-		return 0, err
-	}
+	// get physical ranges for the requested interval from the resolved chain
+	str, planErr := f.segments(f.i, int64(sz))
 	// now read
 	var idx, i int
 	for _, v := range str {
@@ -280,12 +383,23 @@ func (f *File) Read(b []byte) (int, error) {
 		idx = jdx
 	}
 	f.i += int64(i)
-	if i != sz {
-		err = Error{ErrRead, "bytes read do not match expected read size", int64(i)}
-	} else if i < len(b) {
-		err = io.EOF
+	// A broken chain is reported once the genuine prefix backing this read has
+	// been delivered. Bytes already returned (this call and earlier calls)
+	// are all real content of the stream.
+	if planErr != nil {
+		return i, planErr
 	}
-	return i, err
+	if i != sz {
+		err := Error{ErrRead, "bytes read do not match expected read size", int64(i)}
+		return i, err
+	}
+	if f.chainErr != nil && f.i >= f.Size {
+		return i, f.chainErr
+	}
+	if i < len(b) {
+		return i, io.EOF
+	}
+	return i, nil
 }
 
 // Write to this directory entry
@@ -306,12 +420,8 @@ func (f *File) Write(b []byte) (int, error) {
 	if int64(sz) > f.Size-f.i {
 		sz = int(f.Size - f.i)
 	}
-	// get sectors and lengths for writes
-	str, err := f.stream(sz)
-	if err != nil {
-		return 0, err
-	}
-	// now read
+	// get physical ranges for the write from the resolved chain
+	str, planErr := f.segments(f.i, int64(sz))
 	var idx, i int
 	for _, v := range str {
 		jdx := idx + int(v[1])
@@ -327,35 +437,39 @@ func (f *File) Write(b []byte) (int, error) {
 		idx = jdx
 	}
 	f.i += int64(i)
-	if i != sz {
-		err = Error{ErrWrite, "bytes written do not match expected write size", int64(i)}
-	} else if i < len(b) {
-		err = io.EOF
+	if planErr != nil {
+		return i, planErr
 	}
-	return i, err
+	if i != sz {
+		err := Error{ErrWrite, "bytes written do not match expected write size", int64(i)}
+		return i, err
+	} else if i < len(b) {
+		return i, io.EOF
+	}
+	return i, nil
 }
 
 // ReadAt reads p bytes at offset off from start of file. Does not affect seek place for other reads/writes.
 func (f *File) ReadAt(p []byte, off int64) (n int, err error) {
 	// memorize place
-	mi, mrem, mcur := f.i, f.rem, f.curSector
+	mi := f.i
 	_, err = f.Seek(off, 0)
 	if err == nil {
 		n, err = f.Read(p)
 	}
-	f.i, f.rem, f.curSector = mi, mrem, mcur
+	f.i = mi
 	return n, err
 }
 
 // WriteAt reads p bytes at offset off from start of file. Does not affect seek place for other reads/writes.
 func (f *File) WriteAt(p []byte, off int64) (n int, err error) {
 	// memorize place
-	mi, mrem, mcur := f.i, f.rem, f.curSector
+	mi := f.i
 	_, err = f.Seek(off, 0)
 	if err == nil {
 		n, err = f.Write(p)
 	}
-	f.i, f.rem, f.curSector = mi, mrem, mcur
+	f.i = mi
 	return n, err
 }
 
@@ -379,154 +493,9 @@ func (f *File) Seek(offset int64, whence int) (int64, error) {
 		return f.i, Error{ErrSeek, "can't seek before start of File", abs}
 	case abs >= f.Size:
 		return f.i, Error{ErrSeek, "can't seek past File length", abs}
-	case abs == f.i:
-		return abs, nil
-	case abs > f.i:
-		t := f.i
-		f.i = abs
-		return f.i, f.seek(abs - t)
 	}
-	if f.rem >= f.i-abs {
-		f.rem = f.rem - (f.i - abs)
-		f.i = abs
-		return f.i, nil
-	}
-	f.rem = 0
-	f.curSector = f.startingSectorLoc
 	f.i = abs
-	return f.i, f.seek(abs)
-}
-
-func (f *File) seek(sz int64) error {
-	// calculate ministream and sector size
-	var mini bool
-	var ss int64
-	if f.Size < miniStreamCutoffSize {
-		mini = true
-		ss = 64
-	} else {
-		ss = int64(f.r.sectorSize)
-	}
-
-	var j int64
-	var err error
-	// if we have a remainder in the current sector, use it first
-	if f.rem > 0 {
-		if ss-f.rem <= sz {
-			f.curSector, err = f.r.findNext(f.curSector, mini)
-			if err != nil {
-				return err
-			}
-			j += ss - f.rem
-			f.rem = 0
-			if j == sz {
-				return nil
-			}
-		} else {
-			f.rem += sz
-			return nil
-		}
-		if f.curSector == endOfChain {
-			return Error{ErrRead, "unexpected early end of chain", int64(f.curSector)}
-		}
-	}
-
-	for {
-		// check if we are at the last sector
-		if sz-j < ss {
-			f.rem = sz - j
-			return nil
-		} else {
-			j += ss
-			f.curSector, err = f.r.findNext(f.curSector, mini)
-			if err != nil {
-				return err
-			}
-			// we might be at the last sector if there is no remainder, if so can return
-			if j == sz {
-				return nil
-			}
-		}
-	}
-}
-
-// return offsets and lengths for read or write
-func (f *File) stream(sz int) ([][2]int64, error) {
-	// calculate ministream, cap for sector slice, and sector size
-	var mini bool
-	var l int
-	var ss int64
-	if f.Size < miniStreamCutoffSize {
-		mini = true
-		l = sz/64 + 2
-		ss = 64
-	} else {
-		l = sz/int(f.r.sectorSize) + 2
-		ss = int64(f.r.sectorSize)
-	}
-
-	sectors := make([][2]int64, 0, l)
-	var i, j int
-
-	// if we have a remainder from a previous read, use it first
-	if f.rem > 0 {
-		offset, err := f.r.getOffset(f.curSector, mini)
-		if err != nil {
-			return nil, err
-		}
-		if ss-f.rem >= int64(sz) {
-			sectors = append(sectors, [2]int64{offset + f.rem, int64(sz)})
-		} else {
-			sectors = append(sectors, [2]int64{offset + f.rem, ss - f.rem})
-		}
-		if ss-f.rem <= int64(sz) {
-			f.curSector, err = f.r.findNext(f.curSector, mini)
-			if err != nil {
-				return nil, err
-			}
-			j += int(ss - f.rem)
-			f.rem = 0
-		} else {
-			f.rem += int64(sz)
-		}
-		if sectors[0][1] == int64(sz) {
-			return sectors, nil
-		}
-		if f.curSector == endOfChain {
-			return nil, Error{ErrRead, "unexpected early end of chain", int64(f.curSector)}
-		}
-		i++
-	}
-
-	for {
-		// emergency brake!
-		if i >= cap(sectors) {
-			return nil, Error{ErrRead, "index overruns sector length", int64(i)}
-		}
-		// grab the next offset
-		offset, err := f.r.getOffset(f.curSector, mini)
-		if err != nil {
-			return nil, err
-		}
-		// check if we are at the last sector
-		if sz-j < int(ss) {
-			sectors = append(sectors, [2]int64{offset, int64(sz - j)})
-			f.rem = int64(sz - j)
-			return compressChain(sectors), nil
-		} else {
-			sectors = append(sectors, [2]int64{offset, ss})
-			j += int(ss)
-			f.curSector, err = f.r.findNext(f.curSector, mini)
-			if err != nil {
-				return nil, err
-			}
-			// we might be at the last sector if there is no remainder, if so can return
-			if j == sz {
-				return compressChain(sectors), nil
-			}
-		}
-		i++
-	}
+	return abs, nil
 }
 
 func compressChain(locs [][2]int64) [][2]int64 {
