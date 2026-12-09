@@ -1,0 +1,7 @@
+/Volumes/UserFBWorkspace/questions/FS39914079A656U70526/attempts/20261209T182541225250Z/repo/build/CMakeFiles/snappy.dir
+/Volumes/UserFBWorkspace/questions/FS39914079A656U70526/attempts/20261209T182541225250Z/repo/build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS39914079A656U70526/attempts/20261209T182541225250Z/repo/build/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS39914079A656U70526/attempts/20261209T182541225250Z/repo/build/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS39914079A656U70526/attempts/20261209T182541225250Z/repo/build/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS39914079A656U70526/attempts/20261209T182541225250Z/repo/build/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS39914079A656U70526/attempts/20261209T182541225250Z/repo/build/CMakeFiles/install/strip.dir

@@ -1687,8 +1687,14 @@ class SnappyDecompressor {
         if (SNAPPY_PREDICT_FALSE(literal_length >= 61)) {
           // Long literal.
           const size_t literal_length_length = literal_length - 60;
+          // Widen to size_t before adding 1.  ExtractLowBytes() returns a
+          // uint32_t, and adding 1 in 32-bit arithmetic wraps a 0xffffffff
+          // length (4GiB-1) back to 0, which would let a truncated block be
+          // mis-decoded instead of rejected.
           literal_length =
-              ExtractLowBytes(LittleEndian::Load32(ip), literal_length_length) +
+              static_cast<size_t>(
+                  ExtractLowBytes(LittleEndian::Load32(ip),
+                                  literal_length_length)) +
               1;
           ip += literal_length_length;
         }
@@ -1803,10 +1809,15 @@ bool SnappyDecompressor::RefillTag() {
       size_t length;
       const char* src = reader_->Peek(&length);
       if (length == 0) return false;
-      uint64_t to_add = needed - nbuf;
-      std::memcpy(scratch_ + nbuf, src, to_add);
+      // A source fragment may be shorter than the number of bytes still
+      // needed.  Only copy what this fragment actually provides before
+      // peeking the next one.  Copying (needed - nbuf) unconditionally
+      // reads past the end of tightly allocated fragments and, when the
+      // over-read happens to stay mapped, silently decodes garbage bytes.
+      const uint64_t to_add = std::min<uint64_t>(needed - nbuf, length);
+      std::memcpy(scratch_ + nbuf, src, static_cast<size_t>(to_add));
       nbuf += to_add;
-      reader_->Skip(to_add);
+      reader_->Skip(static_cast<size_t>(to_add));
     }
     assert(nbuf == needed);
     ip_ = scratch_;
@@ -2599,17 +2610,70 @@ bool SnappyScatteredWriter<Allocator>::SlowAppendFromSelf(size_t offset,
   if (offset - 1u >= cur) return false;
   if (expected_ - cur < len) return false;
 
-  size_t src = cur - offset;
-  char* op = op_ptr_;
-  while (len-- > 0) {
-    char c = blocks_[src >> kBlockLog][src & (kBlockSize - 1)];
-    if (!Append(&c, 1, &op)) {
-      op_ptr_ = op;
-      return false;
+  // Logical output position the copy starts reading from.
+  size_t src_pos = cur - offset;
+  size_t remaining = len;
+
+  // Copy in runs that stay contiguous inside a single output block.  Each
+  // block except the (possibly shorter) current one is exactly kBlockSize,
+  // so a logical position maps to blocks_[pos >> kBlockLog].  Using wide
+  // copies instead of a per-byte loop keeps long-window back references
+  // cheap even when source and destination land in different blocks.  The
+  // same-block (possibly overlapping) case is handled separately below.
+  while (remaining > 0) {
+    const size_t cur_block = Size() >> kBlockLog;
+
+    const size_t s_block = src_pos >> kBlockLog;
+    const size_t s_off = src_pos & (kBlockSize - 1);
+    // A completed block is a full kBlockSize; the source can never be in a
+    // block newer than the current one.
+    const size_t s_block_size = (s_block == cur_block)
+                                    ? static_cast<size_t>(op_limit_ - op_base_)
+                                    : kBlockSize;
+    const size_t s_avail = s_block_size - s_off;
+
+    const size_t d_avail = static_cast<size_t>(op_limit_ - op_ptr_);
+    const size_t chunk = std::min(remaining, std::min(s_avail, d_avail));
+
+    if (s_block == cur_block) {
+      // Source and destination share the current block, so the ranges can
+      // overlap.  A backward memmove would fail to expand a short repeating
+      // pattern (offset < length); IncrementalCopy() implements the exact
+      // forward self-copy semantics the flat writer uses.  Copy tags never
+      // exceed 64 bytes, which IncrementalCopy() requires.
+      char* const src = blocks_[s_block] + s_off;
+      assert(src < op_ptr_);
+      assert(chunk <= 64);
+      IncrementalCopy(src, op_ptr_, op_ptr_ + chunk, op_limit_);
+    } else {
+      // Distinct blocks never overlap, so a plain wide copy is safe.
+      std::memmove(op_ptr_, blocks_[s_block] + s_off, chunk);
     }
-    src++;
+    op_ptr_ += chunk;
+    src_pos += chunk;
+    remaining -= chunk;
+
+    // Only roll the destination block over when it is actually full.  If the
+    // chunk was bounded by the source block ending (a far back reference can
+    // span several source blocks while the destination block still has room),
+    // just loop again: src_pos has reached the next block boundary and the
+    // next iteration picks up the new source block.
+    if (remaining > 0 && op_ptr_ == op_limit_) {
+      // Destination block is full: roll it over and allocate the next one,
+      // mirroring SlowAppend().
+      full_size_ += (op_ptr_ - op_base_);
+      if (full_size_ + remaining > expected_) return false;
+
+      const size_t bsize = std::min<size_t>(kBlockSize,
+                                            expected_ - full_size_);
+      op_base_ = allocator_.Allocate(bsize);
+      op_ptr_ = op_base_;
+      op_limit_ = op_base_ + bsize;
+      op_limit_min_slop_ =
+          op_limit_ - std::min<size_t>(kSlopBytes - 1, bsize);
+      blocks_.push_back(op_base_);
+    }
   }
-  op_ptr_ = op;
   return true;
 }
 
@@ -2667,6 +2731,14 @@ size_t UncompressAsMuchAsPossible(Source* compressed, Sink* uncompressed) {
   return writer.Produced();
 }
 
+// Upper bound on the single contiguous accumulation buffer that
+// Uncompress(Source*, Sink*) is allowed to allocate.  A block whose declared
+// output fits is decoded through the fast flat writer even when the sink
+// cannot donate a buffer; larger blocks (and allocation failures) fall back
+// to the bounded block-by-block writer.  This keeps peak scratch heap while
+// decoding any single block at or below 4 MiB.
+static constexpr size_t kFlatAccumulationMaxBytes = 4u * 1024 * 1024;
+
 bool Uncompress(Source* compressed, Sink* uncompressed) {
   // Read the uncompressed length from the front of the compressed input
   SnappyDecompressor decompressor(compressed);
@@ -2689,12 +2761,35 @@ bool Uncompress(Source* compressed, Sink* uncompressed) {
                                             compressed_len, uncompressed_len);
     uncompressed->Append(buf, writer.Produced());
     return result;
-  } else {
-    SnappySinkAllocator allocator(uncompressed);
-    SnappyScatteredWriter<SnappySinkAllocator> writer(allocator);
-    return InternalUncompressAllTags(&decompressor, &writer, compressed_len,
-                                     uncompressed_len);
   }
+
+  // The sink could not donate a flat buffer.  When the declared output is
+  // small enough, accumulate it in one contiguous heap buffer so that the
+  // fast flat decompression path -- in particular its memmove-based handling
+  // of long-window back references and the branchless tag loop -- is usable
+  // no matter how fragmented the incoming Source is.  The decompressor still
+  // reads the Source incrementally; only the output is buffered, and the
+  // bound above caps scratch memory even for a corrupt length field.
+  if (uncompressed_len <= kFlatAccumulationMaxBytes && uncompressed_len > 0) {
+    std::unique_ptr<char[]> flat(
+        new (std::nothrow) char[uncompressed_len]);
+    if (flat != nullptr) {
+      SnappyArrayWriter writer(flat.get());
+      const bool result = InternalUncompressAllTags(
+          &decompressor, &writer, compressed_len, uncompressed_len);
+      // Mirror the donated-buffer path above: hand over whatever was
+      // produced, then report the verdict.  On a corrupt block result is
+      // false and the caller is expected to discard the partial output.
+      uncompressed->Append(flat.get(), writer.Produced());
+      return result;
+    }
+    // Allocation failed: fall through to the bounded block writer.
+  }
+
+  SnappySinkAllocator allocator(uncompressed);
+  SnappyScatteredWriter<SnappySinkAllocator> writer(allocator);
+  return InternalUncompressAllTags(&decompressor, &writer, compressed_len,
+                                   uncompressed_len);
 }
 
 }  // namespace snappy
