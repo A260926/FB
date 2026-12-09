@@ -118,6 +118,14 @@ double distance_linear(const FloatColor* a, const FloatColor* b) {
     return sqrt(dist_r * dist_r + dist_g * dist_g + dist_b * dist_b);
 }
 
+double distance_linear_squared(const FloatColor* a, const FloatColor* b) {
+    /* squared Euclidean distance; preserves the ordering of distance_linear */
+    double dist_r = a->r - b->r;
+    double dist_g = a->g - b->g;
+    double dist_b = a->b - b->b;
+    return dist_r * dist_r + dist_g * dist_g + dist_b * dist_b;
+}
+
 double distance_luminance(const FloatColor* a, const FloatColor* b) {
     /* luminance (brightness) difference */
     return fabs(a->l - b->l);

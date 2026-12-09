@@ -35,7 +35,7 @@ struct PaletteHashEntry {
 typedef struct PaletteHashEntry PaletteHashEntry;
 
 struct CachedPalette {
-    PaletteHashEntry* hash;
+    PaletteHashEntry* hash;     /* deprecated: legacy cache, always NULL (kept for compatibility) */
     Tetrapal* tetrapal;
     FloatPalette* lookup_palette;
     BytePalette* target_palette;
@@ -44,7 +44,8 @@ struct CachedPalette {
     enum ColorComparisonMode mode;
     uint8_t r_shift, g_shift, b_shift; // for faster cache lookups at reduced precision
     bool reduce;
-
+    struct PaletteCacheEntry* cache;   /* direct-mapped lookup cache (bounded size) */
+    size_t cache_mask;                 /* slot count - 1; slot count is a power of two */
 };
 typedef struct CachedPalette CachedPalette;
 

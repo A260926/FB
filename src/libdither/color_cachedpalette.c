@@ -11,6 +11,16 @@
 
 #define DBL_MAX 1.7976931348623158e+308
 
+/* direct-mapped lookup cache: bounded memory (1 MiB), no per-entry allocation */
+#define CACHE_LOG2 16
+#define CACHE_SIZE (1UL << CACHE_LOG2)
+
+typedef struct PaletteCacheEntry {
+    uint64_t key;
+    uint32_t index;
+    uint32_t used;
+} PaletteCacheEntry;
+
 #define IDXD 0  // darkest color
 #define IDXL 1  // lightest color
 #define IDXR 2  // reddest color
@@ -38,20 +48,22 @@ struct ColorExtremes {
 };
 typedef struct ColorExtremes ColorExtremes;
 
-inline static long key_from_rgb(double r, double g, double b) {
-    /* returns a 'long' key composed of floating point r,g,b values; used for hashing */
-    long rr = ((long)(r * 255.0) << 16) & 0x00ff0000;
-    long gg = ((long)(g * 255.0) << 8) & 0x0000ff00;
-    long bb = (long)(b * 255.0) & 0x000000ff;
-    return rr | gg | bb;
+inline static uint64_t key_from_rgb(double r, double g, double b) {
+    /* returns a key composed of r,g,b values quantized to 1/255 steps; used for hashing.
+     * error-carrying colors can leave the 0.0 - 1.0 range, so each channel gets 13 bits
+     * covering [-8.0, 9.0); out-of-range values clamp to the boundary keys */
+    long rr = (long)((r + 8.0) * 255.0);
+    long gg = (long)((g + 8.0) * 255.0);
+    long bb = (long)((b + 8.0) * 255.0);
+    rr = rr < 0 ? 0 : (rr > 4334 ? 4334 : rr);
+    gg = gg < 0 ? 0 : (gg > 4334 ? 4334 : gg);
+    bb = bb < 0 ? 0 : (bb > 4334 ? 4334 : bb);
+    return ((uint64_t)rr << 26) | ((uint64_t)gg << 13) | (uint64_t)bb;
 }
 
-inline static long key_from_srgb(const ByteColor* bc) {
-    /* returns a 'long' key composed of integer r,g,b values; used for hashing */
-    long rr = ((long)bc->r << 16) & 0x00ff0000;
-    long gg = ((long)bc->g << 8) & 0x0000ff00;
-    long bb = (long)bc->b & 0x000000ff;
-    return rr | gg | bb;
+inline static uint64_t key_from_srgb(const ByteColor* bc) {
+    /* returns a key composed of integer r,g,b values; used for hashing */
+    return ((uint64_t)bc->r << 16) | ((uint64_t)bc->g << 8) | (uint64_t)bc->b;
 }
 
 MODULE_API CachedPalette* CachedPalette_new(void) {
@@ -103,7 +115,7 @@ MODULE_API void CachedPalette_update_cache(CachedPalette* self, enum ColorCompar
     }
     self->mode = mode;
     create_lookup_palette(self);
-    if (mode == TETRAPAL) {
+    if (mode == TETRAPAL && self->lookup_palette->size >= 4) {
         float* floatpal = (float*)calloc(self->lookup_palette->size * 3, sizeof(float));
         for (size_t i = 0; i < self->lookup_palette->size; i++) {
             FloatColor* fc = FloatPalette_get(self->lookup_palette, i);
@@ -115,7 +127,7 @@ MODULE_API void CachedPalette_update_cache(CachedPalette* self, enum ColorCompar
         free(floatpal);
         // TODO could we free lookup_palette here and set it to NULL when using tetrapal?
     } else {
-        self->tetrapal = NULL;
+        self->tetrapal = NULL;  // tetrapal needs at least 4 palette colors; fall back to linear
     }
 }
 
@@ -125,9 +137,10 @@ static size_t get_tetrapal_index(Tetrapal* tetrapal, FloatColor* fc) {
     int candidates[4] = {0, 0, 0, 0};;
     float weights[4] = {0, 0, 0, 0};
     float pixel[3];
-    pixel[0] = (float)fc->r;
-    pixel[1] = (float)fc->g;
-    pixel[2] = (float)fc->b;
+    /* tetrapal expects its input in the 0.0 - 1.0 range */
+    pixel[0] = (float)(fc->r < 0.0 ? 0.0 : (fc->r > 1.0 ? 1.0 : fc->r));
+    pixel[1] = (float)(fc->g < 0.0 ? 0.0 : (fc->g > 1.0 ? 1.0 : fc->g));
+    pixel[2] = (float)(fc->b < 0.0 ? 0.0 : (fc->b > 1.0 ? 1.0 : fc->b));
     weights[0] = weights[1] = weights[2] = weights[3] = 0;
     tetrapal_interpolate(tetrapal, pixel, candidates, weights);
     float w = 0.0;
@@ -180,7 +193,7 @@ static size_t find_closest_color(const CachedPalette* palette, const FloatColor*
      * converts the input FloatColor into the color space in which the distance is calculated */
     double (*functionPtr)(const FloatColor*, const FloatColor*);
     double (*functionPtrLab)(const FloatColor*, const FloatColor*, const FloatColor*);
-    functionPtr = &distance_linear;
+    functionPtr = &distance_linear_squared;  // same ordering as distance_linear, but cheaper
     functionPtrLab = &distance_lab94;
     FloatColor fc;
     switch(palette->mode) {    // convert input color
@@ -218,6 +231,8 @@ static size_t find_closest_color(const CachedPalette* palette, const FloatColor*
             break;
         case TETRAPAL:
             rgb_to_linear(x, &fc);
+            if (palette->tetrapal == NULL)
+                break;  // palette too small for tetrapal: use linear distance instead
             return get_tetrapal_index(palette->tetrapal, &fc);
     }
     double lowest = DBL_MAX;
@@ -246,29 +261,33 @@ static size_t find_closest_color(const CachedPalette* palette, const FloatColor*
 
 size_t CachedPalette_find_closest_color(CachedPalette* self, const FloatColor *c) {
     /* color lookup with caching */
-    /* c is a linear float color with an error */
-    /* self->palette is a palette in lab color */
-    long key;
+    /* c is an sRGB float color (0.0 - 1.0 per channel), optionally carrying diffusion error */
+    uint64_t key;
     if (self->reduce) { // reduce source color's depth for less caching (sacrifice accuracy for speed)
         ByteColor bc;
-        bc.r = ((uint8_t)(c->r * 255.0) >> self->r_shift);
-        bc.g = ((uint8_t)(c->g * 255.0) >> self->g_shift);
-        bc.b = ((uint8_t)(c->b * 255.0) >> self->b_shift);
+        bc.r = ((uint8_t)(fmin(1.0, fmax(0.0, c->r)) * 255.0) >> self->r_shift);
+        bc.g = ((uint8_t)(fmin(1.0, fmax(0.0, c->g)) * 255.0) >> self->g_shift);
+        bc.b = ((uint8_t)(fmin(1.0, fmax(0.0, c->b)) * 255.0) >> self->b_shift);
         key = key_from_srgb(&bc);
     } else {
         key = key_from_rgb(c->r, c->g, c->b);
     }
-    PaletteHashEntry* hash_item;
-    HASH_FIND(hh1, self->hash, &key, sizeof(long), hash_item);
-    if (hash_item == NULL) { // not in cache
-        size_t index = find_closest_color(self, c);
-        hash_item = malloc(sizeof *hash_item);
-        hash_item->key = key;
-        hash_item->index = index;
-        HASH_ADD(hh1, self->hash, key, sizeof(long), hash_item);
-        return index;
+    if (self->cache == NULL) {
+        self->cache = calloc(CACHE_SIZE, sizeof(PaletteCacheEntry));
+        self->cache_mask = CACHE_SIZE - 1;
     }
-    return hash_item->index;
+    if (self->cache == NULL) // allocation failed: compute without caching
+        return find_closest_color(self, c);
+    uint64_t h = key * 0x9E3779B97F4A7C15ULL;
+    size_t slot = (size_t)(h >> (64 - CACHE_LOG2)) & self->cache_mask;
+    PaletteCacheEntry* entry = self->cache + slot;
+    if (entry->used && entry->key == key)
+        return entry->index;
+    size_t index = find_closest_color(self, c);
+    entry->key = key;
+    entry->index = (uint32_t)index;
+    entry->used = 1;
+    return index;
 }
 
 MODULE_API void CachedPalette_free(CachedPalette* self) {
@@ -294,6 +313,9 @@ MODULE_API void CachedPalette_free_cache(CachedPalette* self) {
         }
     }
     self->hash = NULL;
+    free(self->cache);
+    self->cache = NULL;
+    self->cache_mask = 0;
 }
 
 MODULE_API void CachedPalette_from_BytePalette(CachedPalette* self, const BytePalette* pal) {
@@ -385,7 +407,7 @@ static BytePalette* get_image_palette(const ColorImage* image, ColorExtremes* ce
         for (size_t i = 0; i < image_size; i++) {
             ColorImage_get_srgb(image, i, &bc);
             if (bc.a != 0) {                        // only count not fully transparent pixels
-                long key = key_from_srgb(&bc);
+                long key = (long)key_from_srgb(&bc);  // 24-bit value, always fits
                 HASH_FIND(hh2, hash_entries, &key, sizeof(long), hash_item);
                 if (hash_item == NULL) {
                     hash_item = malloc(sizeof *hash_item);

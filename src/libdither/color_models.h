@@ -8,6 +8,7 @@
 
 double distance_linear_lab(const FloatColor* a, const FloatColor* b, const FloatColor* weights);
 double distance_linear(const FloatColor* a, const FloatColor* b);
+double distance_linear_squared(const FloatColor* a, const FloatColor* b);
 double distance_luminance(const FloatColor* a, const FloatColor* b);
 double distance_hsv(const FloatColor* a, const FloatColor* b);
 double distance_ccir(const FloatColor* a, const FloatColor* b);

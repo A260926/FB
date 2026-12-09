@@ -41,9 +41,19 @@ MODULE_API void DitherImage_set_pixel_rgba(DitherImage* self, int x, int y, int 
             dg = g / 255.0;
             db = b / 255.0;
         }
-        // weigh RGB values based on human perception to create final greyscale value, and set transparency
+        // weigh RGB values based on human perception to create final greyscale value, and set transparency.
+        // pure greys take the exact shortcut so that e.g. pure white is exactly 1.0; the Rec.601 luma
+        // weights sum to exactly 1.0, so a constant error cannot accumulate over long images.
+        double gray;
+        if(r == g && g == b) {
+            gray = dr;
+        } else {
+            gray = dr * 0.299 + dg * 0.587 + db * 0.114;
+            if(gray > 1.0) gray = 1.0;
+            else if(gray < 0.0) gray = 0.0;
+        }
         size_t addr = (size_t)(y * self->width + x);
-        self->buffer[addr] = dr * 0.299 + dg * 0.586 + db * 0.114;
+        self->buffer[addr] = gray;
         self->transparency[addr] = (uint8_t)a;
     }
 }

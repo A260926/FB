@@ -29,8 +29,11 @@ static void finalize(void) {
     // library finalizer code goes here...
 }
 
+void dither_errordiff_init(void);  // internal: pre-initializes gamma lookup tables
+
 INITIALIZER(initialize) {
     // library initializer code goes here...
+    dither_errordiff_init();
     atexit(finalize);
 }
 
