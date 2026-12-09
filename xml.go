@@ -390,31 +390,17 @@ func (d *Decoder) switchToReader(r io.Reader) {
 	}
 }
 
-// window returns the bytes already sitting in the decoder's own read
-// buffer, without triggering a read. It returns nil when the decoder
-// does not own the buffering or when a byte has been pushed back.
-func (d *Decoder) window() []byte {
-	if d.br == nil || d.nextByte >= 0 || d.saved != nil || d.err != nil {
-		return nil
-	}
-	n := d.br.Buffered()
-	if n == 0 {
-		return nil
-	}
-	w, _ := d.br.Peek(n)
-	return w
-}
-
-// skip consumes n bytes of the current window.
-func (d *Decoder) skip(n int) {
-	d.br.Discard(n)
-	d.offset += int64(n)
-}
-
 const maxInterned = 4096
 
 // intern returns a string for b, reusing a previously returned
 // string with the same contents when possible.
+//
+// The decoder parses the same element and attribute names and the same
+// attribute values repeatedly (for example a long XMPP stream carries
+// many copies of the same namespace URIs and message attributes).
+// Interning those strings keeps the per-token allocations down without
+// changing the values returned to callers: strings are immutable and
+// the map is private to the Decoder.
 func (d *Decoder) intern(b []byte) string {
 	if s, ok := d.names[string(b)]; ok {
 		return s
@@ -894,7 +880,11 @@ func (d *Decoder) rawToken() (Token, error) {
 			if data == nil {
 				return nil, d.err
 			}
-			a.Value = string(data)
+			// Intern the value: XMPP streams repeat the same namespace
+			// URIs, message types and roster attributes hundreds of
+			// times. Interning preserves the string value while avoiding
+			// a copy for every attribute.
+			a.Value = d.intern(data)
 		}
 		attr = append(attr, a)
 	}
@@ -1047,32 +1037,6 @@ func (d *Decoder) text(quote int, cdata bool) []byte {
 	d.buf.Reset()
 Input:
 	for {
-		if !cdata && b1 != '\r' {
-			if w := d.window(); len(w) > 0 {
-				if n := plainText(w, quote); n > 0 {
-					run := w[:n]
-					if !utf8.Valid(run) {
-						d.err = d.syntaxError("invalid UTF-8")
-						return nil
-					}
-					for i := 0; i < len(run); {
-						r, size := utf8.DecodeRune(run[i:])
-						if !isInCharacterRange(r) {
-							d.err = d.syntaxError(fmt.Sprintf("illegal character code %U", r))
-							return nil
-						}
-						i += size
-					}
-					d.buf.Write(run)
-					if k := bytes.LastIndexByte(run, '\n'); k >= 0 {
-						d.line += bytes.Count(run, []byte{'\n'})
-						d.linestart = d.offset + int64(k) + 1
-					}
-					d.skip(n)
-					continue Input
-				}
-			}
-		}
 		b, ok := d.getc()
 		if !ok {
 			if cdata {
@@ -1232,34 +1196,6 @@ Input:
 	return data
 }
 
-// plainText reports how many leading bytes of w can be copied into
-// character data as-is: no markup, no references, no line-end
-// rewriting. A multi-byte sequence cut off at the end of w is left
-// for the next read.
-func plainText(w []byte, quote int) int {
-	n := 0
-	for n < len(w) {
-		c := w[n]
-		if c >= utf8.RuneSelf {
-			if c < 0xC0 || !utf8.FullRune(w[n:]) {
-				// continuation byte or a sequence still being read
-				break
-			}
-			_, size := utf8.DecodeRune(w[n:])
-			n += size
-			continue
-		}
-		if c == '<' || c == '&' || c == '\r' || c == ']' || int(c) == quote {
-			break
-		}
-		if c < 0x20 && c != '\n' && c != '\t' {
-			break
-		}
-		n++
-	}
-	return n
-}
-
 // Decide whether the given rune is in the XML Character Range, per
 // the Char production of https://www.xml.com/axml/testaxml.htm,
 // Section 2.2 Characters.
@@ -1298,20 +1234,12 @@ func (d *Decoder) nsname() (name Name, ok bool) {
 // Get name: /first(first|second)*/
 // Do not set d.err if the name is missing (unless unexpected EOF is received):
 // let the caller provide better context.
+//
+// Names are always gathered byte by byte through getc, so the result does
+// not depend on how the underlying reader groups its reads. The resulting
+// string is interned so repeated tag and attribute names share one
+// allocation instead of allocating a fresh string for every token.
 func (d *Decoder) name() (s string, ok bool) {
-	if w := d.window(); len(w) > 0 {
-		i := 0
-		for i < len(w) && (w[i] >= utf8.RuneSelf || isNameByte(w[i])) {
-			i++
-		}
-		// Only take the shortcut when the whole name, including the
-		// byte that ends it, is already buffered.
-		if i > 0 && i < len(w) && isName(w[:i]) {
-			s = d.intern(w[:i])
-			d.skip(i)
-			return s, true
-		}
-	}
 	d.buf.Reset()
 	if !d.readName() {
 		return "", false
@@ -1323,7 +1251,7 @@ func (d *Decoder) name() (s string, ok bool) {
 		d.err = d.syntaxError("invalid XML name: " + string(b))
 		return "", false
 	}
-	return string(b), true
+	return d.intern(b), true
 }
 
 // Read a name and append its bytes to d.buf.
