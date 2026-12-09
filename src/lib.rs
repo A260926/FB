@@ -106,4 +106,5 @@ pub mod histogram;
 mod maybe_nan;
 mod quantile;
 mod sort;
+mod stats_core;
 mod summary_statistics;

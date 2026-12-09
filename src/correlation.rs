@@ -1,6 +1,7 @@
 use crate::errors::EmptyInput;
+use crate::stats_core;
 use ndarray::prelude::*;
-use num_traits::{Float, FromPrimitive};
+use num_traits::{Float, FromPrimitive, ToPrimitive};
 
 /// Extension trait for `ndarray` providing functions
 /// to compute different correlation measures.
@@ -59,7 +60,7 @@ pub trait CorrelationExt<A> {
     /// ```
     fn cov(&self, ddof: A) -> Result<Array2<A>, EmptyInput>
     where
-        A: Float + FromPrimitive;
+        A: Float + FromPrimitive + ToPrimitive;
 
     /// Return the [Pearson correlation coefficients](https://en.wikipedia.org/wiki/Pearson_correlation_coefficient)
     /// for a 2-dimensional array of observations `M`.
@@ -116,7 +117,7 @@ pub trait CorrelationExt<A> {
     /// ```
     fn pearson_correlation(&self) -> Result<Array2<A>, EmptyInput>
     where
-        A: Float + FromPrimitive;
+        A: Float + FromPrimitive + ToPrimitive;
 
     private_decl! {}
 }
@@ -124,7 +125,7 @@ pub trait CorrelationExt<A> {
 impl<A: 'static> CorrelationExt<A> for ArrayRef2<A> {
     fn cov(&self, ddof: A) -> Result<Array2<A>, EmptyInput>
     where
-        A: Float + FromPrimitive,
+        A: Float + FromPrimitive + ToPrimitive,
     {
         let observation_axis = Axis(1);
         let n_observations = A::from_usize(self.len_of(observation_axis)).unwrap();
@@ -137,35 +138,32 @@ impl<A: 'static> CorrelationExt<A> for ArrayRef2<A> {
         } else {
             n_observations - ddof
         };
-        let mean = self.mean_axis(observation_axis);
-        match mean {
-            Some(mean) => {
-                let denoised = self - mean.insert_axis(observation_axis);
-                let covariance = denoised.dot(&denoised.t());
-                Ok(covariance.mapv_into(|x| x / dof))
-            }
-            None => Err(EmptyInput),
+        if self.len_of(observation_axis) == 0 {
+            return Err(EmptyInput);
         }
+
+        // Stable streaming cross-product in f64, then normalize by the same
+        // degrees-of-freedom denominator as the previous implementation.
+        let cross = stats_core::cross_matrix(self);
+        let dof_f = dof.to_f64().expect("failed to convert `ddof` to `f64`");
+        Ok(cross.mapv_into(|x| {
+            A::from_f64(x / dof_f).expect("failed to convert covariance back to `A`")
+        }))
     }
 
     fn pearson_correlation(&self) -> Result<Array2<A>, EmptyInput>
     where
-        A: Float + FromPrimitive,
+        A: Float + FromPrimitive + ToPrimitive,
     {
         match self.dim() {
             (n, m) if n > 0 && m > 0 => {
-                let observation_axis = Axis(1);
-                // The ddof value doesn't matter, as long as we use the same one
-                // for computing covariance and standard deviation
-                // We choose 0 as it is the smallest number admitted by std_axis
-                let ddof = A::zero();
-                let cov = self.cov(ddof).unwrap();
-                let std = self
-                    .std_axis(observation_axis, ddof)
-                    .insert_axis(observation_axis);
-                let std_matrix = std.dot(&std.t());
-                // element-wise division
-                Ok(cov / std_matrix)
+                // The cross-product matrix already contains the centered
+                // sums of squares and products; the ddof factor cancels in
+                // the ratio, so no covariance/standard-deviation round trip
+                // is needed. Zero-variance rows yield NaN via 0 / 0 and
+                // finite coefficients are clamped to [-1, 1].
+                let cross = stats_core::cross_matrix(self);
+                Ok(stats_core::pearson_matrix(&cross))
             }
             _ => Err(EmptyInput),
         }

@@ -1,7 +1,7 @@
 //! Summary statistics (e.g. mean, variance, etc.).
 use crate::errors::{EmptyInput, MultiInputError};
 use ndarray::{Array, ArrayRef, Axis, Dimension, Ix1, RemoveAxis};
-use num_traits::{Float, FromPrimitive, Zero};
+use num_traits::{Float, FromPrimitive, ToPrimitive, Zero};
 use std::ops::{Add, AddAssign, Div, Mul};
 
 /// Extension trait for `ArrayRef` providing methods
@@ -50,7 +50,7 @@ where
     /// [`arithmetic weighted mean`] https://en.wikipedia.org/wiki/Weighted_arithmetic_mean
     fn weighted_mean(&self, weights: &Self) -> Result<A, MultiInputError>
     where
-        A: Copy + Div<Output = A> + Mul<Output = A> + Zero;
+        A: Float + FromPrimitive + ToPrimitive;
 
     /// Returns the weighted sum of all elements in the array, that is, the dot product of the
     /// arrays `self` and `weights`. Equivalent to `weighted_mean` if the `weights` are normalized.
@@ -95,7 +95,7 @@ where
         weights: &ArrayRef<A, Ix1>,
     ) -> Result<Array<A, D::Smaller>, MultiInputError>
     where
-        A: Copy + Div<Output = A> + Mul<Output = A> + Zero,
+        A: Float + FromPrimitive + ToPrimitive,
         D: RemoveAxis;
 
     /// Returns the weighted sum along `axis`, that is, the dot product of `weights` and each lane
@@ -169,7 +169,7 @@ where
     /// [`West, D. H. D.`]: https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance#Weighted_incremental_algorithm
     fn weighted_var(&self, weights: &Self, ddof: A) -> Result<A, MultiInputError>
     where
-        A: AddAssign + Float + FromPrimitive;
+        A: AddAssign + Float + FromPrimitive + ToPrimitive;
 
     /// Return weighted standard deviation of all elements in the array.
     ///
@@ -185,7 +185,7 @@ where
     /// [`West, D. H. D.`]: https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance#Weighted_incremental_algorithm
     fn weighted_std(&self, weights: &Self, ddof: A) -> Result<A, MultiInputError>
     where
-        A: AddAssign + Float + FromPrimitive;
+        A: AddAssign + Float + FromPrimitive + ToPrimitive;
 
     /// Return weighted variance along `axis`.
     ///
@@ -206,7 +206,7 @@ where
         ddof: A,
     ) -> Result<Array<A, D::Smaller>, MultiInputError>
     where
-        A: AddAssign + Float + FromPrimitive,
+        A: AddAssign + Float + FromPrimitive + ToPrimitive,
         D: RemoveAxis;
 
     /// Return weighted standard deviation along `axis`.
@@ -228,7 +228,7 @@ where
         ddof: A,
     ) -> Result<Array<A, D::Smaller>, MultiInputError>
     where
-        A: AddAssign + Float + FromPrimitive,
+        A: AddAssign + Float + FromPrimitive + ToPrimitive,
         D: RemoveAxis;
 
     /// Returns the [kurtosis] `Kurt[X]` of all elements in the array:
@@ -250,7 +250,7 @@ where
     /// [kurtosis]: https://en.wikipedia.org/wiki/Kurtosis
     fn kurtosis(&self) -> Result<A, EmptyInput>
     where
-        A: Float + FromPrimitive;
+        A: Float + FromPrimitive + ToPrimitive;
 
     /// Returns the [Pearson's moment coefficient of skewness] γ₁ of all elements in the array:
     ///
@@ -268,7 +268,7 @@ where
     /// [Pearson's moment coefficient of skewness]: https://en.wikipedia.org/wiki/Skewness
     fn skewness(&self) -> Result<A, EmptyInput>
     where
-        A: Float + FromPrimitive;
+        A: Float + FromPrimitive + ToPrimitive;
 
     /// Returns the *p*-th [central moment] of all elements in the array, μₚ:
     ///
@@ -290,7 +290,7 @@ where
     /// [Pébay et al., 2016]: https://www.osti.gov/pages/servlets/purl/1427275
     fn central_moment(&self, order: u16) -> Result<A, EmptyInput>
     where
-        A: Float + FromPrimitive;
+        A: Float + FromPrimitive + ToPrimitive;
 
     /// Returns the first *p* [central moments] of all elements in the array, see [central moment]
     /// for more details.
@@ -308,7 +308,7 @@ where
     /// [central moment]: #tymethod.central_moment
     fn central_moments(&self, order: u16) -> Result<Vec<A>, EmptyInput>
     where
-        A: Float + FromPrimitive;
+        A: Float + FromPrimitive + ToPrimitive;
 
     private_decl! {}
 }
