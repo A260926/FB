@@ -58,6 +58,26 @@ static ssize_t sector_read(OLE2* ole2, void *buffer, size_t buffer_len, DWORD si
 static ssize_t read_MSAT(OLE2* ole2, OLE2Header *oleh);
 static void *ole_malloc(size_t len);
 
+/* Total size of the underlying file or buffer, or (size_t)-1 if it cannot be
+ * determined. No sector chain, stream or table inside the container can be
+ * larger than the container itself, so this is a hard upper bound for
+ * allocations driven by values read from the file. */
+static size_t ole2_file_size(OLE2 *ole2) {
+    if (ole2->file) {
+        long cur = ftell(ole2->file);
+        long end;
+        if (cur == -1 || fseek(ole2->file, 0, SEEK_END) != 0)
+            return (size_t)-1;
+        end = ftell(ole2->file);
+        if (fseek(ole2->file, cur, SEEK_SET) != 0)
+            return (size_t)-1;
+        if (end == -1)
+            return (size_t)-1;
+        return (size_t)end;
+    }
+    return ole2->buffer_len;
+}
+
 static void *ole_malloc(size_t len) {
     if (len > (1<<24) || len == 0) {
         return NULL;
@@ -259,6 +279,14 @@ OLE2Stream* ole2_sopen(OLE2* ole,DWORD start, size_t size)
     if (olest == NULL)
         return NULL;
     olest->ole=ole;
+    /* A stream cannot be longer than the file that contains it. Truncated or
+     * tampered files sometimes claim huge stream sizes; clamp so that read
+     * loops and size-driven allocations stay within the real data. */
+    if ((long)size > 0) {
+        size_t file_size = ole2_file_size(ole);
+        if (size > file_size)
+            size = file_size;
+    }
     olest->size=size;
     olest->fatpos=start;
     olest->start=start;
@@ -566,7 +594,17 @@ static ssize_t ole2_read_body(OLE2 *ole) {
 				DWORD sector, k, blocks;
 				BYTE *wptr;
                 size_t bytes_left;
-				
+                size_t file_size = ole2_file_size(ole);
+
+                /* The mini stream lives inside the file, so a larger size is
+                 * a sign of a corrupt directory entry. */
+                if (pss->size > file_size) {
+                    if (xls_debug) fprintf(stderr, "Mini stream size %u exceeds file size\n",
+                            (unsigned int)pss->size);
+                    total_bytes_read = -1;
+                    goto cleanup;
+                }
+
 				blocks = (pss->size + (ole->lsector - 1)) / ole->lsector;	// count partial
 				if (ole->lsector == 0 || blocks > (1u << 24) / ole->lsector) {
 					total_bytes_read = -1;
@@ -821,6 +859,10 @@ static ssize_t read_MSAT_body(OLE2 *ole2, DWORD sectorOffset, DWORD sectorCount)
     DWORD sid = ole2->difstart;
     ssize_t bytes_read = 0, total_bytes_read = 0;
     DWORD sectorNum = sectorOffset;
+    /* A DIF chain visits each sector at most once in a valid file, so the
+     * file size bounds the number of links; anything more is a cycle. */
+    size_t max_links = ole2_file_size(ole2) / ole2->lsector + 1;
+    size_t links = 0;
 
     DWORD *sector = ole_malloc(ole2->lsector);
     if (sector == NULL)
@@ -829,6 +871,11 @@ static ssize_t read_MSAT_body(OLE2 *ole2, DWORD sectorOffset, DWORD sectorCount)
     while (sid != ENDOFCHAIN && sid != FREESECT) // FREESECT only here due to an actual file that requires it (old Apple Numbers bug)
     {
         int posInSector;
+        if (++links > max_links) {
+            if (xls_debug) fprintf(stderr, "Error: Loop detected in DIF chain at sector #%d\n", sid);
+            total_bytes_read = -1;
+            goto cleanup;
+        }
         // read MSAT sector
         if ((bytes_read = sector_read(ole2, sector, ole2->lsector, sid)) == -1) {
             total_bytes_read = -1;
@@ -894,6 +941,14 @@ static ssize_t read_MSAT_trailer(OLE2 *ole2) {
     if(ole2->sfatstart == ENDOFCHAIN)
         return 0;
 
+    /* The mini-FAT sectors live inside the file; reject counts that the file
+     * could never hold before allocating. */
+    if (ole2->csfat > ole2_file_size(ole2) / ole2->lsector) {
+        if (xls_debug) fprintf(stderr, "Error: mini-FAT count %u out-of-bounds\n",
+                (unsigned int)ole2->csfat);
+        return -1;
+    }
+
     if ((ole2->SSecID = ole_malloc(ole2->csfat*(size_t)ole2->lsector)) == NULL) {
         return -1;
     }
@@ -937,6 +992,13 @@ static ssize_t read_MSAT(OLE2* ole2, OLE2Header* oleh)
     DWORD count = ole2->cfat;
     if(count == 0 || count > (1 << 24)) {
         if (xls_debug) fprintf(stderr, "Error: MSAT count %u out-of-bounds\n", count);
+        return -1;
+    }
+
+    /* The FAT sectors live inside the file; reject counts that the file
+     * could never hold before allocating. */
+    if (count > ole2_file_size(ole2) / ole2->lsector) {
+        if (xls_debug) fprintf(stderr, "Error: MSAT count %u exceeds file size\n", count);
         return -1;
     }
 

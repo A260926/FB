@@ -156,7 +156,14 @@ printf("FILE: %s\n", argv[1]);
 
 		// open and parse the sheet
 		pWS = xls_getWorkSheet(pWB, i);
-		xls_parseWorkSheet(pWS);
+		if (!pWS || (error = xls_parseWorkSheet(pWS)) != LIBXLS_OK) {
+			fprintf(stderr, "Error parsing worksheet: %s\n",
+					pWS ? xls_getError(error) : "Unable to allocate memory");
+			if (pWS)
+				xls_close_WS(pWS);
+			xls_close(pWB);
+			return EXIT_FAILURE;
+		}
 
 		// process all rows of the sheet
 		for (j = 0; j <= (unsigned int)pWS->rows.lastrow; ++j) {

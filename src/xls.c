@@ -137,6 +137,18 @@ static xls_error_t xls_addSST(xlsWorkBook* pWB,SST* sst,DWORD size)
     if (sst->num > (1<<26)) // 64 MB
         return LIBXLS_ERROR_MALLOC;
 
+    /* The counts in the SST header must be backed by real data in the
+     * workbook stream: every unique string takes at least 3 bytes (2 for the
+     * length, 1 for the flags), and every string reference takes a cell
+     * record of at least 10 bytes. Larger counts mean the file was truncated
+     * or tampered with; bailing out keeps the allocation below in line with
+     * the actual stream size. */
+    if (sst->numofstr > pWB->olestr->size / 3)
+        return LIBXLS_ERROR_PARSE;
+
+    if (sst->num > pWB->olestr->size / 10)
+        return LIBXLS_ERROR_PARSE;
+
     if (pWB->sst.string)
         return LIBXLS_ERROR_PARSE;
 
@@ -362,6 +374,21 @@ static xls_error_t xls_addSheet(xlsWorkBook* pWB, BOUNDSHEET *bs, DWORD size)
 	// printf("bs name %.*s\n", bs->name[0], bs->name+1);
 	name = get_string(bs->name, size - offsetof(BOUNDSHEET, name), 0, pWB);
 	// printf("name=%s\n", name);
+
+    /* Each sheet occupies its own position in the workbook stream. A
+     * duplicate offset means the file was tampered with; left unchecked, the
+     * same sheet would be parsed and emitted once per duplicate record. */
+    {
+        DWORD i;
+        for (i=0; i<pWB->sheets.count; i++) {
+            if (pWB->sheets.sheet[i].filepos == filepos) {
+                if (xls_debug) fprintf(stderr, "Error: duplicate sheet offset %u\n",
+                        (unsigned int)filepos);
+                free(name);
+                return LIBXLS_ERROR_PARSE;
+            }
+        }
+    }
 
 	if(xls_debug) {
 		printf ("xls_addSheet[0x%x]\n", type);
@@ -1122,6 +1149,8 @@ static xls_error_t xls_preparseWorkSheet(xlsWorkSheet* pWS)
     BOF tmp;
     BYTE* buf = NULL;
     xls_error_t retval = LIBXLS_OK;
+    int last_row_index = -1;
+    int last_cell_row = -1;
 
     verbose ("xls_preparseWorkSheet");
 
@@ -1178,6 +1207,14 @@ static xls_error_t xls_preparseWorkSheet(xlsWorkSheet* pWS)
                 goto cleanup;
             }
             xlsConvertRow((ROW*)buf);
+            /* ROW records appear in increasing row order in a well-formed
+             * sheet. A decrease means the stream was tampered with, e.g. to
+             * inflate the table dimensions far beyond the actual data. */
+            if ((int)((ROW*)buf)->index < last_row_index) {
+                retval = LIBXLS_ERROR_PARSE;
+                goto cleanup;
+            }
+            last_row_index = ((ROW*)buf)->index;
             /* The lcell field is 1-indexed whereas lastcol is 0-indexed */
             if (pWS->rows.lastcol+1<((ROW*)buf)->lcell)
                 pWS->rows.lastcol=((ROW*)buf)->lcell-1;
@@ -1191,6 +1228,13 @@ static xls_error_t xls_preparseWorkSheet(xlsWorkSheet* pWS)
                 retval = LIBXLS_ERROR_PARSE;
                 goto cleanup;
             }
+            /* Cell records appear in increasing row order in a well-formed
+             * sheet; see the ROW record check above. */
+            if ((int)xlsShortVal(((MULRK*)buf)->row) < last_cell_row) {
+                retval = LIBXLS_ERROR_PARSE;
+                goto cleanup;
+            }
+            last_cell_row = xlsShortVal(((MULRK*)buf)->row);
             if (pWS->rows.lastcol<xlsShortVal(((MULRK*)buf)->col) + (tmp.size - 6)/6 - 1)
                 pWS->rows.lastcol=xlsShortVal(((MULRK*)buf)->col) + (tmp.size - 6)/6 - 1;
             if (pWS->rows.lastrow<xlsShortVal(((MULRK*)buf)->row))
@@ -1201,6 +1245,11 @@ static xls_error_t xls_preparseWorkSheet(xlsWorkSheet* pWS)
                 retval = LIBXLS_ERROR_PARSE;
                 goto cleanup;
             }
+            if ((int)xlsShortVal(((MULBLANK*)buf)->row) < last_cell_row) {
+                retval = LIBXLS_ERROR_PARSE;
+                goto cleanup;
+            }
+            last_cell_row = xlsShortVal(((MULBLANK*)buf)->row);
             if (pWS->rows.lastcol<xlsShortVal(((MULBLANK*)buf)->col) + (tmp.size - 6)/2 - 1)
                 pWS->rows.lastcol=xlsShortVal(((MULBLANK*)buf)->col) + (tmp.size - 6)/2 - 1;
             if (pWS->rows.lastrow<xlsShortVal(((MULBLANK*)buf)->row))
@@ -1219,6 +1268,11 @@ static xls_error_t xls_preparseWorkSheet(xlsWorkSheet* pWS)
                 retval = LIBXLS_ERROR_PARSE;
                 goto cleanup;
             }
+            if ((int)xlsShortVal(((COL*)buf)->row) < last_cell_row) {
+                retval = LIBXLS_ERROR_PARSE;
+                goto cleanup;
+            }
+            last_cell_row = xlsShortVal(((COL*)buf)->row);
             if (pWS->rows.lastcol<xlsShortVal(((COL*)buf)->col))
                 pWS->rows.lastcol=xlsShortVal(((COL*)buf)->col);
             if (pWS->rows.lastrow<xlsShortVal(((COL*)buf)->row))
@@ -1285,6 +1339,10 @@ xls_error_t xls_parseWorkSheet(xlsWorkSheet* pWS)
     verbose ("xls_parseWorkSheet");
 
     if ((retval = xls_preparseWorkSheet(pWS)) != LIBXLS_OK) {
+        /* Dimensions gathered during the preparse are untrustworthy; reset
+         * them so callers iterating rows/columns see an empty sheet. */
+        pWS->rows.lastrow = 0;
+        pWS->rows.lastcol = 0;
         goto cleanup;
     }
 	// printf("size=%d fatpos=%d)\n", pWS->workbook->olestr->size, pWS->workbook->olestr->fatpos);
