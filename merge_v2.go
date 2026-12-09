@@ -69,6 +69,20 @@ type mergeV2Job struct {
 	valueHasher    hash.Hash32
 	onRewriteEntry func(*core.Entry)
 
+	// plans classifies every pending file at the merge cut point. Only the
+	// files selected by the planner are rewritten; the rest are sealed files
+	// that are already mostly live and are left in place to avoid copying
+	// write-once data on every merge.
+	plans     []mergeFilePlan
+	rewriteID map[int64]struct{}
+	keepIDs   []int64
+
+	// keepHintTemps maps a kept file to the temp path holding its filtered
+	// hint file. The temp file indexes only the entries live at the cut point
+	// and is renamed over the real hint path at commit, so stale bytes in the
+	// kept data file can never be re-indexed on reopen.
+	keepHintTemps map[int64]string
+
 	// Collection cut-point snapshot. List, set and sorted set operations such
 	// as LPop, ZPopMin or SRem are not idempotent: replaying one against a
 	// merge file that already omitted the entries it removed in-memory would
@@ -136,6 +150,10 @@ type mergeOutput struct {
 // committed. A non-nil error stops the merge there, as if the process had died.
 var mergeV2TestHookCommitted func() error
 
+// keepHintTempSuffix is appended to a hint path while a filtered replacement
+// hint for a kept data file is staged. Recovery removes any leftovers.
+const keepHintTempSuffix = ".keep.tmp"
+
 // mergeV2TestHookEnteredWriting, when set by a test, runs right after the
 // manifest has been written in the writing state. A non-nil error aborts the
 // merge there.
@@ -184,6 +202,20 @@ func (db *DB) mergeV2() error {
 	}
 	defer job.finish()
 
+	// Decide which pending files are actually worth rewriting. prepare() only
+	// rotated the active file when the merge frequency gate decided there is
+	// enough stale data to reclaim; the cut-point snapshot is now fixed, so
+	// planning and rewriting see identical liveness. Sealed files that are
+	// still mostly live are left in place.
+	if err := job.plan(); err != nil {
+		return err
+	}
+	if len(job.rewriteID) == 0 {
+		// Nothing reclaimable. The active-file rotation in prepare() already
+		// sealed the previous active file; no manifest or output is needed.
+		return nil
+	}
+
 	// Enter writing state - prepare for merge operations
 	if err := job.enterWritingState(); err != nil {
 		return job.abort(err)
@@ -201,6 +233,12 @@ func (db *DB) mergeV2() error {
 
 	// Write the hints of the rewritten entries to the merge hint files
 	if err := job.writeHints(); err != nil {
+		return job.abort(err)
+	}
+
+	// Write filtered hint files for the sealed files that stay in place. They
+	// are staged under temp names and only published at commit.
+	if err := job.writeKeepHintTemps(); err != nil {
 		return job.abort(err)
 	}
 
@@ -291,6 +329,32 @@ func (job *mergeV2Job) prepare() error {
 	// Sort files by ID for consistent processing order
 	sort.Slice(job.pending, func(i, j int) bool { return job.pending[i] < job.pending[j] })
 
+	activeID := job.db.MaxFileID
+	job.db.mu.Unlock()
+
+	// Merge frequency gate. Merging on a fixed schedule recopies the live
+	// payload of churny files even when almost nothing is reclaimable. Skip
+	// the whole merge (without rotating the active file) until the sealed
+	// files carry enough stale bytes to be worth compacting. Liveness is read
+	// straight from the live index: no file has been moved yet, so it is
+	// authoritative. A slightly racy estimate only makes a merge happen one
+	// round early or late; correctness still rests on the cut-point snapshot
+	// taken after the rotation below. The trigger stays below the space
+	// overhead budget, so a skipped merge never exceeds the garbage limit.
+	proceed, err := job.shouldMerge(activeID)
+	if err != nil {
+		return err
+	}
+	if !proceed {
+		return ErrDontNeedMerge
+	}
+
+	job.db.mu.Lock()
+	if err := job.checkCancelled(); err != nil {
+		job.db.mu.Unlock()
+		return err
+	}
+
 	// Use the shared rotation path so directory metadata is synced and the
 	// current active file remains usable if creating the next one fails.
 	if err := job.db.rotateActiveFile(); err != nil {
@@ -306,6 +370,113 @@ func (job *mergeV2Job) prepare() error {
 
 	job.db.mu.Unlock()
 
+	return nil
+}
+
+// shouldMerge reports whether a merge is worth running by measuring the stale
+// (overwritten, deleted or expired) fraction of all data files, including the
+// active one. The active file is scanned too because callers measure space
+// overhead after every Merge call, and a churn-heavy active segment can hold
+// more garbage than the sealed files on its own. Reading it is a heuristic:
+// a concurrently appended, not yet complete tail entry is treated as end of
+// file and never affects correctness (the real rewrite uses the cut-point
+// snapshot taken after rotation). The caller must not hold db.mu and no
+// cut-point snapshot exists yet, so liveness is read from the live index,
+// which is authoritative before any file is rotated.
+func (job *mergeV2Job) shouldMerge(activeID int64) (bool, error) {
+	var totalSize, liveSize int64
+	for _, fid := range job.pending {
+		total, live, err := job.scanFileLiveness(fid, fid == activeID)
+		if err != nil {
+			return false, err
+		}
+		totalSize += total
+		liveSize += live
+	}
+	if totalSize == 0 {
+		return false, nil
+	}
+	staleFraction := float64(totalSize-liveSize) / float64(totalSize)
+	return staleFraction >= mergeTriggerGarbageFraction, nil
+}
+
+// scanFileLiveness sums the encoded size of every parsed entry in a file and
+// of the subset currently reachable in the live index. It serves the merge
+// gate and therefore deliberately does not use the cut-point snapshot. When
+// scanning the active file, an incomplete tail (CRC mismatch) means a write is
+// in flight and simply ends the scan.
+func (job *mergeV2Job) scanFileLiveness(fid int64, isActive bool) (totalSize int64, liveSize int64, err error) {
+	path := getDataPath(fid, job.db.opt.Dir)
+	fr, err := newFileRecovery(path, job.db.opt.BufferSizeOfRecovery)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = fr.release() }()
+
+	off := int64(0)
+	for off < fr.size {
+		if err := job.checkCancelled(); err != nil {
+			return totalSize, liveSize, err
+		}
+		entry, readErr := fr.readEntry(off)
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) || errors.Is(readErr, ErrIndexOutOfBound) ||
+				errors.Is(readErr, io.ErrUnexpectedEOF) || errors.Is(readErr, core.ErrHeaderSizeOutOfBounds) {
+				break
+			}
+			// The active file can have a torn tail from a concurrent append;
+			// stop at it rather than failing the heuristic gate.
+			if isActive && errors.Is(readErr, ErrCrc) {
+				break
+			}
+			return totalSize, liveSize, readErr
+		}
+		if entry == nil {
+			break
+		}
+		size := entry.Size()
+		if size <= 0 {
+			off++
+			continue
+		}
+		entryOff := off
+		off += size
+		totalSize += size
+
+		if entry.IsFilter() {
+			continue
+		}
+		if job.db.ttlService.IsExpired(entry.Meta.TTL, entry.Meta.Timestamp) {
+			continue
+		}
+		job.db.mu.RLock()
+		live := job.db.isPendingMergeEntry(entry, fid, uint64(entryOff))
+		job.db.mu.RUnlock()
+		if live {
+			liveSize += size
+		}
+	}
+	return totalSize, liveSize, nil
+}
+
+// plan classifies the pending files into ones that must be rewritten and ones
+// that stay in place. It runs after the cut point has been fixed, so the
+// liveness information used here is exactly what rewriteFile observes.
+func (job *mergeV2Job) plan() error {
+	plans, err := job.planFiles()
+	if err != nil {
+		return err
+	}
+	job.plans = plans
+
+	job.rewriteID = make(map[int64]struct{}, len(plans))
+	for _, plan := range plans {
+		if plan.kind == mergeSelective {
+			job.rewriteID[plan.fid] = struct{}{}
+		} else {
+			job.keepIDs = append(job.keepIDs, plan.fid)
+		}
+	}
 	return nil
 }
 
@@ -411,11 +582,21 @@ func (job *mergeV2Job) enterWritingState() error {
 	// Initialize lookup entries for tracking merged entries
 	job.lookup = make([]*mergeLookupEntry, 0)
 
-	// Create merge manifest to track merge progress
+	// Create merge manifest to track merge progress. Only the files the merge
+	// actually rewrites are recorded as pending: the committed state removes
+	// precisely those files, while the kept files remain part of the live
+	// data set and are preserved on recovery as well.
+	rewriteIDs := make([]int64, 0, len(job.rewriteID))
+	for _, fid := range job.pending {
+		if _, ok := job.rewriteID[fid]; ok {
+			rewriteIDs = append(rewriteIDs, fid)
+		}
+	}
 	job.manifest = &mergeManifest{
 		Status:            manifestStatusWriting,
 		MergeSeqMax:       -1,
-		PendingOldFileIDs: append([]int64(nil), job.pending...),
+		PendingOldFileIDs: rewriteIDs,
+		KeepFileIDs:       append([]int64(nil), job.keepIDs...),
 	}
 
 	// Initialize value hasher for Set/SortedSet duplicate detection
@@ -438,10 +619,16 @@ func (job *mergeV2Job) enterWritingState() error {
 	return nil
 }
 
-// rewrite processes all pending files and rewrites their valid entries to merge outputs.
-// This is the main phase where data compaction happens.
+// rewrite processes the files selected by the planner and rewrites their
+// valid entries to merge outputs. Files classified mergeSkip are sealed and
+// stay in place, so they are never opened for rewriting.
 func (job *mergeV2Job) rewrite() error {
+	// job.pending is already sorted by FileID; preserve that order while only
+	// touching selected files.
 	for _, fid := range job.pending {
+		if _, ok := job.rewriteID[fid]; !ok {
+			continue
+		}
 		if err := job.checkCancelled(); err != nil {
 			return err
 		}
@@ -503,6 +690,84 @@ func (job *mergeV2Job) writeHints() error {
 	return nil
 }
 
+// writeKeepHintTemps builds, for every sealed file that stays in place but
+// still contains stale entries, a hint file indexing only its live entries.
+// The hint is written to a unique temp path and synced; it is renamed over the
+// real hint path at commit. Until then a crash leaves only the temp file,
+// which recovery ignores, while the original hint (or its absence) and the
+// original data stay intact.
+func (job *mergeV2Job) writeKeepHintTemps() error {
+	if !job.db.opt.EnableHintFile {
+		return nil
+	}
+	job.keepHintTemps = map[int64]string{}
+	for _, plan := range job.plans {
+		if plan.kind != mergeSkip || len(plan.liveHints) == 0 {
+			continue
+		}
+		if err := job.checkCancelled(); err != nil {
+			return err
+		}
+
+		tmpPath := getHintPath(plan.fid, job.db.opt.Dir) + keepHintTempSuffix
+		if err := mergeRemoveFile(tmpPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove stale keep-hint temp: %w", err)
+		}
+		writer, err := mergeNewHintWriter(tmpPath)
+		if err != nil {
+			return fmt.Errorf("create keep-hint temp for file %d: %w", plan.fid, err)
+		}
+		for _, hint := range plan.liveHints {
+			if err := writer.Write(hint); err != nil {
+				_ = writer.Close()
+				return fmt.Errorf("write keep-hint for file %d: %w", plan.fid, err)
+			}
+		}
+		if err := writer.Sync(); err != nil {
+			_ = writer.Close()
+			return fmt.Errorf("sync keep-hint temp for file %d: %w", plan.fid, err)
+		}
+		if err := writer.Close(); err != nil {
+			return fmt.Errorf("close keep-hint temp for file %d: %w", plan.fid, err)
+		}
+		job.keepHintTemps[plan.fid] = tmpPath
+	}
+	return nil
+}
+
+// publishKeepHints atomically renames the staged hint files over the hint
+// paths of the kept data files. It runs while commit holds db.mu and after the
+// committed manifest is durable, so a crash either leaves the old hint in place
+// (recovery finishes the merge from the manifest and re-applies the rename) or
+// exposes the complete new hint, never a partial one.
+func (job *mergeV2Job) publishKeepHints() error {
+	if len(job.keepHintTemps) == 0 {
+		return nil
+	}
+	for fid, tmpPath := range job.keepHintTemps {
+		hintPath := getHintPath(fid, job.db.opt.Dir)
+		if err := mergeRenameFile(tmpPath, hintPath); err != nil {
+			return fmt.Errorf("publish keep-hint for file %d: %w", fid, err)
+		}
+		delete(job.keepHintTemps, fid)
+	}
+	if err := mergeSyncDir(job.db.opt.Dir); err != nil {
+		return fmt.Errorf("sync dir after keep-hint publish: %w", err)
+	}
+	return nil
+}
+
+// removeKeepHintTemps deletes staged hint temp files when a merge aborts
+// before committing. The real hint files are never touched on this path.
+func (job *mergeV2Job) removeKeepHintTemps() {
+	for fid, tmpPath := range job.keepHintTemps {
+		if err := mergeRemoveFile(tmpPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			utils.GetLogger().Printf("warning: failed to remove keep-hint temp %s: %v", tmpPath, err)
+		}
+		delete(job.keepHintTemps, fid)
+	}
+}
+
 // commit marks the merge committed in the manifest and then points the
 // in-memory indexes at the merge files. The merge outputs must already be
 // finalized: from the committed manifest on, recovery treats the old files as
@@ -545,10 +810,19 @@ func (job *mergeV2Job) commit() error {
 		return err
 	}
 
-	// Prepare list of old files for cleanup
+	// Publish the filtered hints of the kept files now that the committed
+	// manifest is durable. A failure here is recoverable: the manifest tells
+	// the next Open to finish the renames, and job.committed stays true so the
+	// merge is not rolled back.
+	if err := job.publishKeepHints(); err != nil {
+		return err
+	}
+
+	// Prepare list of old files for cleanup. Only the files the merge
+	// rewrote are removed; kept files remain part of the live data set.
 	job.oldData = job.oldData[:0]
 	job.oldHints = job.oldHints[:0]
-	for _, fid := range job.pending {
+	for _, fid := range job.manifest.PendingOldFileIDs {
 		job.oldData = append(job.oldData, getDataPath(fid, job.db.opt.Dir))
 		job.oldHints = append(job.oldHints, getHintPath(fid, job.db.opt.Dir))
 	}
@@ -637,6 +911,10 @@ func (job *mergeV2Job) abort(err error) error {
 		errs = append(errs, fmt.Errorf("failed to remove merge manifest: %w", manifestErr))
 	}
 
+	// Staged keep-hint temps were never published (the merge did not commit),
+	// so the real hint files are untouched; just drop the temps.
+	job.removeKeepHintTemps()
+
 	// If there are cleanup errors, add them to the original error
 	if len(errs) > 0 {
 		return fmt.Errorf("merge aborted with error: %w, cleanup errors: %v", err, errs)
@@ -698,15 +976,9 @@ func (job *mergeV2Job) rewriteFile(fid int64) error {
 		// are not idempotent, so a concurrent pop/removal replayed from the new
 		// active file must find the entries it removed in the merge file. BTree
 		// entries are idempotent and keep checking the live index under the lock.
-		var pending bool
-		if job.hasCollectionSnapshot && !entry.IsBelongsToBTree() {
-			pending = job.isLiveAtCutPoint(entry, fid, uint64(entryOff))
-		} else {
-			job.db.mu.RLock()
-			pending = job.db.isPendingMergeEntry(entry, fid, uint64(entryOff))
-			job.db.mu.RUnlock()
-		}
-		if !pending {
+		// The planner used the same predicate, so every entry written here was
+		// accounted as live when the file was selected.
+		if !job.entryLiveAtCutPoint(entry, fid, uint64(entryOff)) {
 			continue
 		}
 

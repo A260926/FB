@@ -22,6 +22,12 @@ type mergeManifest struct {
 	Status            mergeManifestStatus `json:"status"`
 	MergeSeqMax       int                 `json:"mergeSeqMax"`
 	PendingOldFileIDs []int64             `json:"pendingOldFileIDs"`
+	// KeepFileIDs lists the files that were visible when the merge was planned
+	// but deliberately neither rewritten nor removed: their live fraction was
+	// high enough that copying them would only add write amplification. A
+	// crash in the writing state must not purge the merge files among them
+	// when it cleans up the outputs of the interrupted merge.
+	KeepFileIDs []int64 `json:"keepFileIDs,omitempty"`
 }
 
 func loadMergeManifest(dir string) (*mergeManifest, error) {
