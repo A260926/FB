@@ -20,6 +20,20 @@ type Sampler struct {
 	minP        float32
 	temperature float32
 	grammar     *GrammarSampler
+
+	// Reusable scratch buffers for the sampling core. They avoid per-step
+	// allocations over the full vocabulary; a Sampler is stateful (its RNG
+	// advances per draw) and is not safe for concurrent use.
+	gramIDs    []int32
+	gramLogits []float32
+	candBuf    []token
+	heapBuf    []float32
+
+	// tieRotation balances draws inside runs of exactly equal scores. The
+	// key identifies a tie run (lowest token id + run size) for the current
+	// step's scores; the value is the next rotating member offset. A fresh
+	// Sampler starts with no state, so same-seed samplers replay identically.
+	tieRotation map[int64]int
 }
 
 func (s *Sampler) Sample(logits []float32) (int32, error) {
@@ -27,43 +41,39 @@ func (s *Sampler) Sample(logits []float32) (int32, error) {
 		return -1, errors.New("sample: no logits provided to sample")
 	}
 
-	tokens := make([]token, len(logits))
-	for i := range logits {
-		tokens[i].id = int32(i)
-		tokens[i].value = logits[i]
+	values := logits
+	if s.grammar != nil {
+		// Apply the constraint before sampling, on a private copy of the
+		// logits. Masking disallowed tokens and then running the ordinary
+		// pipeline is exactly the "pre-masked" reference path: one
+		// selection/sampling pass and one RNG draw per step, so the
+		// constrained and unconstrained-masked distributions (and the
+		// seeded draw sequences) line up exactly.
+		s.gramLogits = growFloat(s.gramLogits, len(logits))
+		copy(s.gramLogits[:len(logits)], logits)
+
+		// Token ids are always the vector positions 0..n-1, so the id
+		// buffer is filled once per size and reused across steps.
+		if cap(s.gramIDs) < len(logits) {
+			s.gramIDs = make([]int32, len(logits))
+			for i := range s.gramIDs {
+				s.gramIDs[i] = int32(i)
+			}
+		}
+		s.grammar.grammar.Apply(s.gramIDs[:len(logits)], s.gramLogits[:len(logits)])
+		values = s.gramLogits[:len(logits)]
 	}
 
-	t, err := s.sample(tokens)
+	id, err := s.sampleFlat(values)
 	if err != nil {
 		return -1, err
 	}
 
 	if s.grammar != nil {
-		// optimization: first check if the max logit is accepted by the grammar
-		// if the max logit is rejected, apply the grammar to all logits (slower)
-		top := []token{t}
-		s.grammar.Apply(top)
-		if !math.IsInf(float64(top[0].value), -1) {
-			s.grammar.Accept(top[0].id)
-			return top[0].id, nil
-		}
-
-		// since .sample has side effects of modifying the tokens
-		// we need to reset them before applying the grammar and
-		// sampling again
-		for i := range logits {
-			tokens[i].id = int32(i)
-			tokens[i].value = logits[i]
-		}
-		s.grammar.Apply(tokens)
-		t, err = s.sample(tokens)
-		if err != nil {
-			return -1, err
-		}
-		s.grammar.Accept(t.id)
+		s.grammar.Accept(id)
 	}
 
-	return t.id, nil
+	return id, nil
 }
 
 // greedy returns the highest probability token from the tokens
