@@ -486,8 +486,12 @@ class TestParametric(TestCase):
         array_equal(aov.loc[:, "DF2"], [58, 116, 116])
         array_equal(aov.loc[:, "F"], [5.05171, 4.02739, 2.72800])
         array_equal(aov.loc[:, "np2"], [0.08012, 0.06493, 0.04492])
-        assert round(aov.at[1, "eps"], 3) == 0.999  # Pingouin = 0.99875, JAMOVI = 0.99812
-        assert round(aov.at[1, "W_spher"], 3) == 0.999  # Pingouin = 0.99875, JAMOVI = 0.99812
+        # Mixed-design sphericity uses the group x time-cell-centered residual
+        # matrix (pooled within-group covariance), as in R afex / SPSS / JAMOVI.
+        # Old pooled-on-raw-data value was 0.99875 (rounded 0.999); the correct
+        # value is 0.99812 (rounded 0.998), identical for Time/Interaction.
+        assert round(aov.at[1, "eps"], 3) == 0.998  # afex = 0.998, JAMOVI = 0.99812
+        assert round(aov.at[1, "W_spher"], 3) == 0.998
         assert round(aov.at[1, "p_GG_corr"], 2) == 0.02
         # With categorical: should be the same
         aov = mixed_anova(
@@ -503,8 +507,12 @@ class TestParametric(TestCase):
         array_equal(aov.loc[:, "DF2"], [58, 116, 116])
         array_equal(aov.loc[:, "F"], [5.05171, 4.02739, 2.72800])
         array_equal(aov.loc[:, "np2"], [0.08012, 0.06493, 0.04492])
-        assert round(aov.at[1, "eps"], 3) == 0.999  # Pingouin = 0.99875, JAMOVI = 0.99812
-        assert round(aov.at[1, "W_spher"], 3) == 0.999  # Pingouin = 0.99875, JAMOVI = 0.99812
+        # Mixed-design sphericity uses the group x time-cell-centered residual
+        # matrix (pooled within-group covariance), as in R afex / SPSS / JAMOVI.
+        # Old pooled-on-raw-data value was 0.99875 (rounded 0.999); the correct
+        # value is 0.99812 (rounded 0.998), identical for Time/Interaction.
+        assert round(aov.at[1, "eps"], 3) == 0.998  # afex = 0.998, JAMOVI = 0.99812
+        assert round(aov.at[1, "W_spher"], 3) == 0.998
         assert round(aov.at[1, "p_GG_corr"], 2) == 0.02
 
         # Same with different effect sizes (compare with JAMOVI)
@@ -530,7 +538,9 @@ class TestParametric(TestCase):
         ).round(3)
         array_equal(aov.loc[:, "F"], [5.692, 3.054, 3.502])
         array_equal(aov.loc[:, "np2"], [0.094, 0.053, 0.060])
-        assert aov.at[1, "eps"] == 0.997
+        # Corrected mixed-design sphericity on the complete-case (N=57)
+        # group-centered matrix: eps = 0.99558 -> 0.996 after rounding.
+        assert aov.at[1, "eps"] == 0.996
         assert aov.at[1, "W_spher"] == 0.996
 
         # Unbalanced group
@@ -545,8 +555,10 @@ class TestParametric(TestCase):
         ).round(3)
         array_equal(aov.loc[:, "F"], [3.561, 2.421, 1.828])
         array_equal(aov.loc[:, "np2"], [0.063, 0.044, 0.033])
-        assert aov.at[1, "eps"] == 1.0  # JASP = 0.998
-        assert aov.at[1, "W_spher"] == 1.0  # JASP = 0.998
+        # Correct group-centered correction: eps = W = 0.9981 (rounded 0.998),
+        # matching JASP / afex (the old pooled path clamped epsilon to 1.0).
+        assert aov.at[1, "eps"] == 0.998  # JASP / afex = 0.998
+        assert aov.at[1, "W_spher"] == 0.998
 
         # With three groups and four time points, unbalanced (JASP -- type II)
         df_unbalanced = read_dataset("mixed_anova_unbalanced.csv")
