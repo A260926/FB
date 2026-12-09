@@ -62,6 +62,38 @@ double predict_values(const struct model *model_, const struct feature_node *x, 
 double predict(const struct model *model_, const struct feature_node *x);
 double predict_probability(const struct model *model_, const struct feature_node *x, double* prob_estimates);
 
+/*
+ * Batch prediction for the Python scoring service.
+ *
+ * Scores l instances in a single call with the same semantics as
+ * predict_values()/predict_probability() (weight layout, feature-index
+ * truncation at nr_feature, bias row, one-class rho and label tie-breaking
+ * are all identical). Inputs are passed directly as either:
+ *   - dense strided arrays (sparse == 0): x_ptr with l*d values of
+ *     x_dtype (4 = float, 8 = double); row_stride/feat_stride are byte
+ *     strides (supports row-major, column-major and sliced views); d is
+ *     the number of columns (columns beyond nr_feature are ignored).
+ *   - CSR arrays (sparse != 0): indptr (l+1 entries, indptr_dtype 4/8),
+ *     indices (nnz zero-based entries, index_dtype 4/8) and csr_data
+ *     (nnz values, data_dtype 4/8). Indices need not be sorted; entries
+ *     whose 1-based index exceeds nr_feature are ignored.
+ *
+ * Outputs are caller-allocated:
+ *   dec_out   : l*nr_w doubles (nr_w follows the predict_values rule)
+ *   label_out : l doubles, each the label returned by predict_values
+ *               (regression/one-class values included, as doubles)
+ *   prob_out  : l*nr_class doubles, or NULL; when non-NULL the exact
+ *               predict_probability() sigmoid/normalize formulas are applied
+ *
+ * Returns 0 on success, -1 on invalid arguments.
+ */
+int batch_predict(const struct model *model_, int l, int sparse,
+                  const void *x_ptr, int x_dtype, long long row_stride, long long feat_stride, int d,
+                  const void *indptr, int indptr_dtype,
+                  const void *indices, int index_dtype,
+                  const void *csr_data, int data_dtype,
+                  double *dec_out, double *label_out, double *prob_out);
+
 int save_model(const char *model_file_name, const struct model *model_);
 struct model *load_model(const char *model_file_name);
 

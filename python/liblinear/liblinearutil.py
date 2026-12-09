@@ -1,6 +1,7 @@
 import os, sys
 from .liblinear import *
 from .liblinear import __all__ as liblinear_all
+from .liblinear import batch_predict_available
 from .commonutil import *
 from .commonutil import __all__ as common_all
 from ctypes import c_double
@@ -11,6 +12,8 @@ try:
     from scipy import sparse
 except:
     scipy = None
+    np = None
+    sparse = None
 
 if sys.version_info[0] < 3:
     range = xrange
@@ -164,8 +167,11 @@ def train(arg1, arg2=None, arg3=None):
 
         return m
 
-def predict(y, x, m, options=""):
+def _predict_rowwise(y, x, m, options=""):
     """
+    Original per-row ctypes scoring path, kept verbatim as the fallback for
+    list/tuple inputs and for libraries without the batch entry point.
+
     predict(y, x, m [, options]) -> (pred_labels, pred_metrics, pred_values)
 
     y: a list/tuple/ndarray of l true labels (type must be int/double).
@@ -281,5 +287,186 @@ def predict(y, x, m, options=""):
         info("Squared correlation coefficient = %g (regression)" % SCC)
     else:
         info("Accuracy = %g%% (%d/%d) (classification)" % (ACC, int(round(nr_instance*ACC/100)), nr_instance))
+
+    return pred_labels, (ACC, MSE, SCC), pred_values
+
+
+def _array_dtype_code(arr, integer):
+    """Return (batch_predict dtype code, array to pass).
+
+    Codes: 4 = 32-bit (float or signed int), 8 = 64-bit. Float32/float64
+    and int32/int64 buffers are passed zero-copy; anything else is widened
+    to float64/int64 only when necessary.
+    """
+    dt = arr.dtype
+    if integer:
+        if dt.kind in ('i', 'u') and dt.itemsize == 4:
+            return 4, arr
+        if dt.kind in ('i', 'u') and dt.itemsize == 8:
+            return 8, arr
+        return 8, arr.astype(np.int64)
+    if dt.kind == 'f' and dt.itemsize == 4:
+        return 4, arr
+    if dt.kind == 'f' and dt.itemsize == 8:
+        return 8, arr
+    return 8, arr.astype(np.float64)
+
+
+def _model_scoring_meta(m):
+    """Cache immutable model geometry on the ctypes model object so the
+    high-frequency 4-row requests do not pay three ctypes getter calls each."""
+    meta = getattr(m, '_liblinear_scoring_meta', None)
+    if meta is None:
+        solver_type = int(m.param.solver_type)
+        nr_class = m.get_nr_class()
+        nr_feature = m.get_nr_feature()
+        is_prob_model = bool(m.is_probability_model())
+        is_regression = bool(m.is_regression_model())
+        nr_w = 1 if (nr_class == 2 and solver_type != int(solver_names.MCSVM_CS)) else nr_class
+        meta = (solver_type, nr_class, nr_feature, is_prob_model, is_regression, nr_w)
+        try:
+            m._liblinear_scoring_meta = meta
+        except Exception:
+            pass
+    return meta
+
+
+def predict(y, x, m, options=""):
+    """
+    predict(y, x, m [, options]) -> (pred_labels, pred_metrics, pred_values)
+
+    y: a list/tuple/ndarray of l true labels (type must be int/double).
+       It is used for calculating the accuracy. Use [] if true labels are
+       unavailable.
+
+    x: 1. a list/tuple of l training instances. Feature vector of
+          each training instance is a list/tuple or dictionary.
+
+       2. an l * n numpy ndarray or scipy spmatrix (n: number of features).
+
+    Predict data (y, x) with the SVM model m.
+    options:
+        -b probability_estimates: whether to output probability estimates, 0 or 1 (default 0); currently for logistic regression only
+        -q quiet mode (no outputs)
+
+    The return tuple contains
+    pred_labels: a list of predicted labels
+    pred_metrics: a tuple of metrics including  accuracy (for classification), mean-squared
+           error, and squared correlation coefficient (for regression).
+    pred_values: a list of decision values or probability estimates (if '-b 1'
+            is specified). If k is the number of classes, for decision values,
+            each element includes results of predicting k binary-class
+            SVMs. if k = 2 and solver is not MCSVM_CS, only one decision value
+            is returned. For probabilities, each element contains k values
+            indicating the probability that the testing instance is in each class.
+            Note that the order of classes here is the same as 'model.label'
+            field in the model structure.
+
+    Dense ndarray (row-major, column-major, float32/float64 or sliced views)
+    and scipy sparse matrices (sorted or unsorted indices, possibly carrying
+    features added after training) are scored in one batched C call that uses
+    the exact same decision/probability formulas as the per-row C API.
+    List/tuple/dictionary inputs and libraries without the batch entry point
+    use the original per-row path.
+    """
+
+    def info(s):
+        print(s)
+
+    # Legacy Python container inputs keep the original per-row implementation.
+    # The same fallback is used when the loaded native library predates the
+    # batch entry point.
+    fast_input = (np is not None and sparse is not None
+                  and isinstance(x, (np.ndarray, sparse.spmatrix)))
+    if isinstance(x, (list, tuple)) or not (batch_predict_available and fast_input):
+        return _predict_rowwise(y, x, m, options)
+
+    if (not isinstance(y, (list, tuple))) and (not isinstance(y, np.ndarray)):
+        raise TypeError("type of y: {0} is not supported!".format(type(y)))
+
+    predict_probability = 0
+    argv = options.split()
+    i = 0
+    while i < len(argv):
+        if argv[i] == '-b':
+            i += 1
+            predict_probability = int(argv[i])
+        elif argv[i] == '-q':
+            info = print_null
+        else:
+            raise ValueError("Wrong options")
+        i += 1
+
+    solver_type, nr_class, nr_feature, is_prob_model, is_regression, nr_w = _model_scoring_meta(m)
+    if predict_probability and not is_prob_model:
+        raise TypeError('probability output is only supported for logistic regression')
+
+    if isinstance(x, sparse.spmatrix):
+        x = x.tocsr()
+        nr_instance = x.shape[0]
+        n_cols = x.shape[1]
+
+        ip_code, indptr = _array_dtype_code(x.indptr, integer=True)
+        ix_code, indices = _array_dtype_code(x.indices, integer=True)
+        data_code, data = _array_dtype_code(x.data, integer=False)
+
+        dec_buf = (c_double * (nr_instance * nr_w))()
+        label_buf = (c_double * nr_instance)()
+        prob_buf = (c_double * (nr_instance * nr_class))() if predict_probability else None
+
+        rc = liblinear.batch_predict(
+            m, nr_instance, 1,
+            None, 0, 0, 0, n_cols,
+            indptr.ctypes.data, ip_code,
+            indices.ctypes.data, ix_code,
+            data.ctypes.data, data_code,
+            dec_buf, label_buf, prob_buf)
+    else:
+        if x.ndim != 2:
+            raise TypeError("type of x: {0} is not supported!".format(type(x)))
+        nr_instance, n_cols = x.shape
+        x_code, x = _array_dtype_code(x, integer=False)
+
+        dec_buf = (c_double * (nr_instance * nr_w))()
+        label_buf = (c_double * nr_instance)()
+        prob_buf = (c_double * (nr_instance * nr_class))() if predict_probability else None
+
+        # Pass the array as-is: byte strides make C-order, Fortran-order and
+        # sliced views work without a full copy (important for float32
+        # column-store batches whose conversion/copy would blow the memory
+        # budget). Float32 values are widened to double inside the kernel,
+        # exactly as ctypes widens them when filling feature_node.value.
+        rc = liblinear.batch_predict(
+            m, nr_instance, 0,
+            x.ctypes.data, x_code,
+            x.strides[0], x.strides[1], n_cols,
+            None, 0, None, 0, None, 0,
+            dec_buf, label_buf, prob_buf)
+
+    if rc != 0:
+        raise RuntimeError('LIBLINEAR batch scoring failed with code %d' % rc)
+
+    # c_double-array slices are plain Python float lists, identical in type
+    # to the labels/values returned by the per-row ctypes path.
+    pred_labels = label_buf[:nr_instance]
+    if predict_probability:
+        flat = prob_buf[:nr_instance * nr_class]
+        pred_values = [flat[i * nr_class:(i + 1) * nr_class]
+                       for i in range(nr_instance)]
+    else:
+        flat = dec_buf[:nr_instance * nr_w]
+        pred_values = [flat[i * nr_w:(i + 1) * nr_w]
+                       for i in range(nr_instance)]
+
+    if len(y) == 0:
+        y = [0] * nr_instance
+    ACC, MSE, SCC = evaluations(y, pred_labels)
+
+    if is_regression:
+        info("Mean squared error = %g (regression)" % MSE)
+        info("Squared correlation coefficient = %g (regression)" % SCC)
+    else:
+        info("Accuracy = %g%% (%d/%d) (classification)"
+             % (ACC, int(round(nr_instance * ACC / 100)), nr_instance))
 
     return pred_labels, (ACC, MSE, SCC), pred_values

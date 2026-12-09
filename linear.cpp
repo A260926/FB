@@ -3368,6 +3368,165 @@ double predict_probability(const struct model *model_, const struct feature_node
 		return 0;
 }
 
+//
+// Batch prediction used by the optimized Python scoring path.
+//
+// The accumulation order and every branch below mirror predict_values()
+// and predict_probability() so that batched scoring is numerically and
+// label-wise identical to calling the per-row C API. The only difference is
+// that feature values are read straight from dense strided buffers or CSR
+// arrays, avoiding the per-row feature_node construction and ctypes calls
+// that dominated the Python binding's latency.
+//
+static inline double batch_load_double(const void *p, int dtype)
+{
+	if(dtype == 4)
+		return (double)(*(const float *)p);
+	return *(const double *)p; // dtype == 8
+}
+
+static inline long batch_load_index(const void *p, int dtype)
+{
+	if(dtype == 4)
+		return (long)(*(const int *)p);
+	return (long)(*(const long long *)p); // dtype == 8
+}
+
+int batch_predict(const struct model *model_, int l, int sparse,
+                  const void *x_ptr, int x_dtype, long long row_stride, long long feat_stride, int d,
+                  const void *indptr, int indptr_dtype,
+                  const void *indices, int index_dtype,
+                  const void *csr_data, int data_dtype,
+                  double *dec_out, double *label_out, double *prob_out)
+{
+	if(model_ == NULL || l <= 0 || dec_out == NULL || label_out == NULL)
+		return -1;
+	if(sparse)
+	{
+		if(indptr == NULL || indices == NULL || csr_data == NULL)
+			return -1;
+		if(indptr_dtype != 4 && indptr_dtype != 8)
+			return -1;
+		if(index_dtype != 4 && index_dtype != 8)
+			return -1;
+		if(data_dtype != 4 && data_dtype != 8)
+			return -1;
+	}
+	else
+	{
+		if(x_ptr == NULL || d <= 0)
+			return -1;
+		if(x_dtype != 4 && x_dtype != 8)
+			return -1;
+	}
+
+	int nr_class = model_->nr_class;
+	int nr_w;
+	if(nr_class == 2 && model_->param.solver_type != MCSVM_CS)
+		nr_w = 1;
+	else
+		nr_w = nr_class;
+
+	int max_feat = model_->nr_feature; // data feature indices are 1..nr_feature
+	double *w = model_->w;
+	double bias_value = model_->bias;
+	int has_bias = (bias_value >= 0);
+
+	for(int i = 0; i < l; i++)
+	{
+		double *dec = dec_out + (long)i * nr_w;
+		for(int k = 0; k < nr_w; k++)
+			dec[k] = 0.0;
+
+		if(sparse)
+		{
+			long b = batch_load_index((const char *)indptr + (long)i * indptr_dtype, indptr_dtype);
+			long e = batch_load_index((const char *)indptr + (long)(i + 1) * indptr_dtype, indptr_dtype);
+			for(long t = b; t < e; t++)
+			{
+				long idx0 = batch_load_index((const char *)indices + t * index_dtype, index_dtype);
+				int idx = (int)(idx0 + 1); // CSR columns are zero-based, feature_node indices are one-based
+				if(idx <= max_feat) // features added after the model was trained are ignored
+				{
+					double v = batch_load_double((const char *)csr_data + t * data_dtype, data_dtype);
+					if(v != 0.0)
+					{
+						long wbase = (long)(idx - 1) * nr_w;
+						for(int k = 0; k < nr_w; k++)
+							dec[k] += w[wbase + k] * v;
+					}
+				}
+			}
+		}
+		else
+		{
+			const char *row = (const char *)x_ptr + (long)i * row_stride;
+			int ncol = (d < max_feat) ? d : max_feat;
+			for(int j = 0; j < ncol; j++)
+			{
+				double v = batch_load_double(row + (long)j * feat_stride, x_dtype);
+				if(v != 0.0)
+				{
+					int idx = j + 1;
+					long wbase = (long)(idx - 1) * nr_w;
+					for(int k = 0; k < nr_w; k++)
+						dec[k] += w[wbase + k] * v;
+				}
+			}
+		}
+
+		if(has_bias)
+		{
+			// The binding appends a bias node with index nr_feature+1 and
+			// value model_->bias; its weights are the last row of w.
+			long wbase = (long)max_feat * nr_w;
+			for(int k = 0; k < nr_w; k++)
+				dec[k] += w[wbase + k] * bias_value;
+		}
+
+		if(check_oneclass_model(model_))
+			dec[0] -= model_->rho;
+
+		// Label exactly as predict_values() returns it (as a double, since
+		// the ctypes binding declares predict_values with restype c_double).
+		if(nr_class == 2 && check_regression_model(model_))
+			label_out[i] = dec[0];
+		else if(nr_class == 2 && check_oneclass_model(model_))
+			label_out[i] = (dec[0] > 0) ? 1.0 : -1.0;
+		else if(nr_class == 2)
+			label_out[i] = (dec[0] > 0) ? (double)model_->label[0] : (double)model_->label[1];
+		else
+		{
+			int dec_max_idx = 0;
+			for(int k = 1; k < nr_class; k++)
+			{
+				if(dec[k] > dec[dec_max_idx])
+					dec_max_idx = k;
+			}
+			label_out[i] = (double)model_->label[dec_max_idx];
+		}
+
+		if(prob_out != NULL)
+		{
+			double *p = prob_out + (long)i * nr_class;
+			// Exact copy of the transform in predict_probability().
+			for(int k = 0; k < nr_w; k++)
+				p[k] = 1.0 / (1.0 + exp(-dec[k]));
+			if(nr_class == 2)
+				p[1] = 1.0 - p[0];
+			else
+			{
+				double sum = 0.0;
+				for(int k = 0; k < nr_class; k++)
+					sum += p[k];
+				for(int k = 0; k < nr_class; k++)
+					p[k] /= sum;
+			}
+		}
+	}
+	return 0;
+}
+
 static const char *solver_type_table[]=
 {
 	"L2R_LR", "L2R_L2LOSS_SVC_DUAL", "L2R_L2LOSS_SVC", "L2R_L1LOSS_SVC_DUAL", "MCSVM_CS",

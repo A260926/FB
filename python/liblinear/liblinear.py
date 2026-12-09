@@ -17,7 +17,7 @@ if sys.version_info[0] < 3:
 
 __all__ = ['liblinear', 'feature_node', 'gen_feature_nodearray', 'problem',
            'parameter', 'model', 'toPyModel', 'solver_names',
-           'print_null']
+           'print_null', 'batch_predict_available']
 
 try:
     dirname = path.dirname(path.abspath(__file__))
@@ -85,11 +85,18 @@ def gen_feature_nodearray(xi, feature_max=None):
         assert(isinstance(feature_max, int))
 
     xi_shift = 0 # ensure correct indices of xi
-    if scipy and isinstance(xi, tuple) and len(xi) == 2\
-            and isinstance(xi[0], np.ndarray) and isinstance(xi[1], np.ndarray): # for a sparse vector
+    sparse_tuple = (scipy and isinstance(xi, tuple) and len(xi) == 2
+                    and isinstance(xi[0], np.ndarray) and isinstance(xi[1], np.ndarray)) # for a sparse vector
+    if sparse_tuple:
         index_range = xi[0] + 1 # index starts from 1
+        value_range = xi[1]
         if feature_max:
-            index_range = index_range[np.where(index_range <= feature_max)]
+            # Filter indices and values together: filtering only the index
+            # array previously misaligned values whenever the vector carried
+            # features beyond feature_max (e.g. columns added after training).
+            keep = index_range <= feature_max
+            index_range = index_range[keep]
+            value_range = value_range[keep]
     elif scipy and isinstance(xi, np.ndarray):
         xi_shift = 1
         index_range = xi.nonzero()[0] + 1 # index starts from 1
@@ -108,24 +115,28 @@ def gen_feature_nodearray(xi, feature_max=None):
     else:
         raise TypeError('xi should be a dictionary, list, tuple, 1-d numpy array, or tuple of (index, data)')
 
-    ret = (feature_node*(len(index_range)+2))()
-    ret[-1].index = -1 # for bias term
-    ret[-2].index = -1
+    n_node = len(index_range)
+    ret = (feature_node*(n_node+2))()
+    ret[-1].index = -1 # for termination
+    ret[-2].index = -1 # for bias term
 
-    if scipy and isinstance(xi, tuple) and len(xi) == 2\
-            and isinstance(xi[0], np.ndarray) and isinstance(xi[1], np.ndarray): # for a sparse vector
+    if sparse_tuple:
         # since xi=(indices, values), we must sort them simultaneously.
-        for idx, arg in enumerate(np.argsort(index_range)):
-            ret[idx].index = index_range[arg]
-            ret[idx].value = (xi[1])[arg]
+        order = np.argsort(index_range)
+        sorted_index = index_range[order]
+        sorted_value = value_range[order]
+        for idx in range(n_node):
+            ret[idx].index = int(sorted_index[idx])
+            ret[idx].value = sorted_value[idx]
+        max_idx = int(sorted_index[-1]) if n_node > 0 else 0
     else:
         for idx, j in enumerate(index_range):
             ret[idx].index = j
             ret[idx].value = xi[j - xi_shift]
 
-    max_idx = 0
-    if len(index_range) > 0:
-        max_idx = index_range[-1]
+        max_idx = 0
+        if n_node > 0:
+            max_idx = index_range[-1]
     return ret, max_idx
 
 try:
@@ -477,3 +488,18 @@ fillprototype(liblinear.check_probability_model, c_int, [POINTER(model)])
 fillprototype(liblinear.check_regression_model, c_int, [POINTER(model)])
 fillprototype(liblinear.check_oneclass_model, c_int, [POINTER(model)])
 fillprototype(liblinear.set_print_string_function, None, [CFUNCTYPE(None, c_char_p)])
+
+# Batch scoring entry point added for the optimized predict() path. It is
+# compiled into both liblinear.so.<ver> (make lib) and the clib extension
+# (python/setup.py). A library built from the unmodified upstream sources
+# does not export it; in that case predict() transparently uses the
+# original per-row feature_node loop.
+try:
+    fillprototype(liblinear.batch_predict, c_int,
+                   [POINTER(model), c_int, c_int,
+                    c_void_p, c_int, c_longlong, c_longlong, c_int,
+                    c_void_p, c_int, c_void_p, c_int, c_void_p, c_int,
+                    POINTER(c_double), POINTER(c_double), POINTER(c_double)])
+    batch_predict_available = True
+except AttributeError:
+    batch_predict_available = False
