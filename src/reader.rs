@@ -1613,18 +1613,6 @@ impl<R: io::Read> Reader<R> {
         Ok(ok)
     }
 
-    /// Return the currently buffered input, refilling it from the underlying
-    /// reader when it is empty. An I/O error is treated like EOF afterwards.
-    fn fill_input(&mut self) -> Result<&[u8]> {
-        match self.rdr.fill_buf() {
-            Ok(buf) => Ok(buf),
-            Err(err) => {
-                self.state.eof = ReaderEofState::IOError;
-                Err(Error::from(err))
-            }
-        }
-    }
-
     /// Read a byte record from the underlying CSV reader, without accounting
     /// for headers.
     #[inline(always)]
@@ -1642,10 +1630,21 @@ impl<R: io::Read> Reader<R> {
         let (mut outlen, mut endlen) = (0, 0);
         loop {
             let (res, nin, nout, nend) = {
-                let input = self.fill_input()?.to_vec();
+                // Borrow the reader's internal buffer directly instead of
+                // copying every pump into a fresh `Vec`. The core parser only
+                // reads the input slice and keeps all incremental state in
+                // `self.core`, so the same bytes can be fed across arbitrarily
+                // small reads without any per-chunk allocation.
+                let input = match self.rdr.fill_buf() {
+                    Ok(buf) => buf,
+                    Err(err) => {
+                        self.state.eof = ReaderEofState::IOError;
+                        return Err(Error::from(err));
+                    }
+                };
                 let (fields, ends) = record.as_parts();
                 self.core.read_record(
-                    &input,
+                    input,
                     &mut fields[outlen..],
                     &mut ends[endlen..],
                 )

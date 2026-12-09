@@ -50,6 +50,84 @@ use crate::Terminator;
 //   case analysis on whether the input is actually exhausted, since the start
 //   state is an otherwise valid state.
 
+/// The three bytes of a UTF-8 byte order mark.
+const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// Streaming recognition of a UTF-8 BOM at the very start of the stream.
+///
+/// The BOM may arrive split across arbitrarily small input chunks (for
+/// example one byte per `read` call), so the first one or two matching bytes
+/// are held back until the decision is made. A BOM is only stripped when it
+/// occurs at the start of the stream; a BOM anywhere else is ordinary field
+/// data. This state never allocates.
+#[derive(Clone, Debug)]
+struct BomState {
+    /// Bytes of a possible BOM prefix observed but not yet handed to the DFA.
+    /// Only the first `len` bytes are valid while `phase` is `Pending`.
+    prefix: [u8; 3],
+    /// Number of valid BOM-prefix bytes stored in `prefix` (0..=2).
+    len: u8,
+    phase: BomPhase,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BomPhase {
+    /// Still deciding whether the stream starts with a BOM.
+    Pending,
+    /// A leading BOM was found and discarded.
+    Stripped,
+    /// The stream does not start with a BOM; any held prefix is data.
+    Rejected,
+}
+
+impl Default for BomState {
+    fn default() -> BomState {
+        BomState { prefix: [0; 3], len: 0, phase: BomPhase::Pending }
+    }
+}
+
+/// The action the DFA loop should take for the byte currently being observed
+/// while the BOM decision is still pending.
+enum BomByte {
+    /// The byte is part of a possible BOM and must not reach the DFA.
+    Discard,
+    /// The BOM hypothesis was rejected at this byte. The held prefix of
+    /// `prefix_len` bytes must be fed to the DFA before the current byte.
+    Replay { prefix_len: usize },
+    /// BOM handling is finished; process the byte through the DFA normally.
+    Normal,
+}
+
+impl BomState {
+    fn reset(&mut self) {
+        *self = BomState::default();
+    }
+
+    /// Observe one stream byte and update the BOM recognition state.
+    fn observe(&mut self, b: u8) -> BomByte {
+        match self.phase {
+            BomPhase::Stripped | BomPhase::Rejected => BomByte::Normal,
+            BomPhase::Pending => {
+                let idx = self.len as usize;
+                if idx < UTF8_BOM.len() && b == UTF8_BOM[idx] {
+                    self.prefix[idx] = b;
+                    self.len = idx as u8 + 1;
+                    if self.len as usize == UTF8_BOM.len() {
+                        self.phase = BomPhase::Stripped;
+                        self.len = 0;
+                    }
+                    BomByte::Discard
+                } else {
+                    let prefix_len = self.len as usize;
+                    self.phase = BomPhase::Rejected;
+                    self.len = 0;
+                    BomByte::Replay { prefix_len }
+                }
+            }
+        }
+    }
+}
+
 /// A pull based CSV reader.
 ///
 /// This reader parses CSV data using a finite state machine. Callers can
@@ -126,6 +204,8 @@ pub struct Reader {
     has_read: bool,
     /// The current position in the output buffer when reading a record.
     output_pos: usize,
+    /// Stateful recognition of a leading UTF-8 BOM across chunk boundaries.
+    bom: BomState,
 }
 
 impl Default for Reader {
@@ -145,6 +225,7 @@ impl Default for Reader {
             line: 1,
             has_read: false,
             output_pos: 0,
+            bom: BomState::default(),
         }
     }
 }
@@ -485,6 +566,7 @@ impl Reader {
         self.line = 1;
         self.has_read = false;
         self.output_pos = 0;
+        self.bom.reset();
     }
 
     /// Return the current line number as measured by the number of occurrences
@@ -537,14 +619,18 @@ impl Reader {
         input: &[u8],
         output: &mut [u8],
     ) -> (ReadFieldResult, usize, usize) {
-        let (input, bom_nin) = self.strip_utf8_bom(input);
         let (res, nin, nout) = if self.use_nfa {
-            self.read_field_nfa(input, output)
+            // The NFA is a debug-only path; it keeps the simple whole-buffer
+            // BOM strip. The DFA (the production work horse) carries the
+            // chunk-boundary-safe `BomState`.
+            let (input, bom_nin) = self.strip_utf8_bom(input);
+            let (res, nin, nout) = self.read_field_nfa(input, output);
+            (res, nin + bom_nin, nout)
         } else {
             self.read_field_dfa(input, output)
         };
         self.has_read = true;
-        (res, nin + bom_nin, nout)
+        (res, nin, nout)
     }
 
     /// Parse a single CSV record in `input` and copy each field contiguously
@@ -594,19 +680,26 @@ impl Reader {
         output: &mut [u8],
         ends: &mut [usize],
     ) -> (ReadRecordResult, usize, usize, usize) {
-        let (input, bom_nin) = self.strip_utf8_bom(input);
         let (res, nin, nout, nend) = if self.use_nfa {
-            self.read_record_nfa(input, output, ends)
+            // See `read_field`: the NFA keeps the simple whole-buffer BOM
+            // strip; the DFA uses the streaming `BomState`.
+            let (input, bom_nin) = self.strip_utf8_bom(input);
+            let (res, nin, nout, nend) =
+                self.read_record_nfa(input, output, ends);
+            (res, nin + bom_nin, nout, nend)
         } else {
             self.read_record_dfa(input, output, ends)
         };
         self.has_read = true;
-        (res, nin + bom_nin, nout, nend)
+        (res, nin, nout, nend)
     }
 
-    /// Strip off a possible UTF-8 BOM at the start of a file. Quick note that
-    /// this method will fail to strip off the BOM if only part of the BOM is
-    /// buffered. Hopefully that won't happen very often.
+    /// Strip off a possible UTF-8 BOM at the start of a single input buffer.
+    ///
+    /// This is only used by the debug-only NFA path, whose callers hand the
+    /// parser whole buffers. The production DFA path uses the stateful
+    /// [`BomState`], which also handles a BOM split across arbitrarily small
+    /// chunks.
     fn strip_utf8_bom<'a>(&self, input: &'a [u8]) -> (&'a [u8], usize) {
         if !self.has_read
             && input.len() >= 3
@@ -661,11 +754,53 @@ impl Reader {
         let (mut nin, mut nout, mut nend) = (0, 0, 0);
         let mut state = self.dfa_state;
         while nin < input.len() && nout < output.len() && nend < ends.len() {
-            let (s, has_out) = self.dfa.get_output(state, input[nin]);
-            self.line += (input[nin] == b'\n') as u64;
+            let b = input[nin];
+            // Recognize a leading UTF-8 BOM across arbitrary chunk boundaries
+            // before the byte reaches the DFA.
+            if self.bom.phase == BomPhase::Pending {
+                match self.bom.observe(b) {
+                    BomByte::Discard => {
+                        // A BOM byte (or a matched prefix held for a later
+                        // decision) is not CSV data.
+                        nin += 1;
+                        continue;
+                    }
+                    BomByte::Replay { prefix_len } => {
+                        // The bytes held as a BOM prefix are ordinary data;
+                        // feed them through the DFA before the current byte.
+                        let prefix = self.bom.prefix;
+                        for j in 0..prefix_len {
+                            let pb = prefix[j];
+                            self.line += (pb == b'\n') as u64;
+                            let (s, has_out) = self.dfa.get_output(state, pb);
+                            state = s;
+                            if has_out {
+                                output[nout] = pb;
+                                nout += 1;
+                            }
+                            if state >= self.dfa.final_field {
+                                ends[nend] = self.output_pos + nout;
+                                nend += 1;
+                                if state > self.dfa.final_field {
+                                    break;
+                                }
+                            }
+                        }
+                        if state > self.dfa.final_field
+                            || nout >= output.len()
+                            || nend >= ends.len()
+                        {
+                            break;
+                        }
+                    }
+                    BomByte::Normal => {}
+                }
+            }
+            let (s, has_out) = self.dfa.get_output(state, b);
+            self.line += (b == b'\n') as u64;
             state = s;
             if has_out {
-                output[nout] = input[nin];
+                output[nout] = b;
                 nout += 1;
             }
             nin += 1;
@@ -677,7 +812,11 @@ impl Reader {
                 }
             }
             if state == self.dfa.in_field || state == self.dfa.in_quoted {
-                self.dfa
+                // The bulk copy skips the per-byte loop, so count any newlines
+                // it consumes here; otherwise line numbers would drift whenever
+                // a run of ordinary bytes (including embedded LF) is copied.
+                self.line += self
+                    .dfa
                     .classes
                     .scan_and_copy(input, &mut nin, output, &mut nout);
             }
@@ -721,6 +860,42 @@ impl Reader {
         let mut state = self.dfa_state;
         while nin < input.len() && nout < output.len() {
             let b = input[nin];
+            // Recognize a leading UTF-8 BOM across chunk boundaries.
+            if self.bom.phase == BomPhase::Pending {
+                match self.bom.observe(b) {
+                    BomByte::Discard => {
+                        nin += 1;
+                        continue;
+                    }
+                    BomByte::Replay { prefix_len } => {
+                        let prefix = self.bom.prefix;
+                        for j in 0..prefix_len {
+                            let pb = prefix[j];
+                            self.line += (pb == b'\n') as u64;
+                            let (s, has_out) = self.dfa.get_output(state, pb);
+                            state = s;
+                            if has_out {
+                                output[nout] = pb;
+                                nout += 1;
+                            }
+                            if state >= self.dfa.final_field {
+                                self.dfa_state = state;
+                                let res = self.dfa.new_read_field_result(
+                                    state,
+                                    false,
+                                    nin >= input.len(),
+                                    nout >= output.len(),
+                                );
+                                return (res, nin, nout);
+                            }
+                        }
+                        if nout >= output.len() {
+                            break;
+                        }
+                    }
+                    BomByte::Normal => {}
+                }
+            }
             self.line += (b == b'\n') as u64;
             let (s, has_out) = self.dfa.get_output(state, b);
             state = s;
@@ -1250,6 +1425,9 @@ impl DfaClasses {
     /// `input` in the first equivalence class to `output`. Once a byte is seen
     /// outside the first equivalence class, we quit and should fall back to
     /// the main DFA loop.
+    ///
+    /// Returns the number of `\n` bytes copied, which the caller uses to keep
+    /// the parser's line counter accurate despite bypassing the per-byte loop.
     #[inline(always)]
     fn scan_and_copy(
         &self,
@@ -1257,15 +1435,20 @@ impl DfaClasses {
         nin: &mut usize,
         output: &mut [u8],
         nout: &mut usize,
-    ) {
+    ) -> u64 {
+        let mut newlines = 0u64;
         while *nin < input.len()
             && *nout < output.len()
             && self.classes[input[*nin] as usize] == 0
         {
+            if input[*nin] == b'\n' {
+                newlines += 1;
+            }
             output[*nout] = input[*nin];
             *nin += 1;
             *nout += 1;
         }
+        newlines
     }
 }
 
