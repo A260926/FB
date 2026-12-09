@@ -1,0 +1,29 @@
+CC ?= gcc
+CFLAGS_BENCH ?= -std=gnu99 -O3
+LFLAGS_BENCH ?= -lpng $(LDFLAGS)
+CFLAGS_CONV ?= -std=c99 -O3
+LFLAGS_CONV ?= $(LDFLAGS)
+
+TARGET_BENCH ?= qoibench
+TARGET_CONV ?= qoiconv
+TARGET_CHECK ?= qoicheck
+
+all: $(TARGET_BENCH) $(TARGET_CONV)
+
+bench: $(TARGET_BENCH)
+$(TARGET_BENCH):$(TARGET_BENCH).c qoi.h
+	$(CC) $(CFLAGS_BENCH) $(CFLAGS) $(TARGET_BENCH).c -o $(TARGET_BENCH) $(LFLAGS_BENCH)
+
+check: $(TARGET_CHECK)
+	./$(TARGET_CHECK) samples/*.qoi
+
+$(TARGET_CHECK):$(TARGET_CHECK).c qoi.h
+	$(CC) $(CFLAGS_CONV) $(CFLAGS) $(TARGET_CHECK).c -o $(TARGET_CHECK) $(LFLAGS_CONV)
+
+conv: $(TARGET_CONV)
+$(TARGET_CONV):$(TARGET_CONV).c qoi.h
+	$(CC) $(CFLAGS_CONV) $(CFLAGS) $(TARGET_CONV).c -o $(TARGET_CONV) $(LFLAGS_CONV)
+
+.PHONY: clean check
+clean:
+	$(RM) $(TARGET_BENCH) $(TARGET_CONV) $(TARGET_CHECK)
