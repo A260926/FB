@@ -33,16 +33,16 @@ impl Prefix {
             Host,
         }
 
-        let mut name = String::new();
-        let mut user = String::new();
-        let mut host = String::new();
+        // First pass: determine whether this is a server name and how many bytes each component
+        // holds, so the strings below are allocated once at their final size.
+        let mut name_len = 0;
+        let mut user_len = 0;
+        let mut host_len = 0;
         let mut active = Active::Name;
         let mut is_server = false;
 
         for c in s.chars() {
             if c == '.' && active == Active::Name {
-                // We won't return Nickname("nick", "", "") but if @ or ! are
-                // encountered, then we set this back to false
                 is_server = true;
             }
 
@@ -54,6 +54,34 @@ impl Prefix {
 
                 '@' if active != Active::Host => {
                     is_server = false;
+                    active = Active::Host;
+                }
+
+                _ => match active {
+                    Active::Name => name_len += c.len_utf8(),
+                    Active::User => user_len += c.len_utf8(),
+                    Active::Host => host_len += c.len_utf8(),
+                },
+            }
+        }
+
+        if is_server {
+            return Prefix::ServerName(s.to_owned());
+        }
+
+        // Second pass: fill the components.
+        let mut name = String::with_capacity(name_len);
+        let mut user = String::with_capacity(user_len);
+        let mut host = String::with_capacity(host_len);
+        let mut active = Active::Name;
+
+        for c in s.chars() {
+            match c {
+                '!' if active == Active::Name => {
+                    active = Active::User;
+                }
+
+                '@' if active != Active::Host => {
                     active = Active::Host;
                 }
 
@@ -69,11 +97,7 @@ impl Prefix {
             }
         }
 
-        if is_server {
-            Prefix::ServerName(name)
-        } else {
-            Prefix::Nickname(name, user, host)
-        }
+        Prefix::Nickname(name, user, host)
     }
 }
 

@@ -1,5 +1,6 @@
 //! Implementation of line-delimiting codec for Tokio.
 
+use std::borrow::Cow;
 use std::io;
 
 use bytes::BytesMut;
@@ -33,6 +34,30 @@ impl LineCodec {
             next_index: 0,
         })
     }
+
+    /// Converts the complete line `line` (including its line ending) into text using the codec's
+    /// encoding, without copying in the common unencoded UTF-8 case.
+    pub(crate) fn decode_str<'a>(&self, line: &'a [u8]) -> error::Result<Cow<'a, str>> {
+        #[cfg(feature = "encoding")]
+        {
+            // Decode the line using the codec's encoding, replacing malformed sequences
+            // with U+FFFD.
+            let (data, _had_errors) = self.encoding.decode_without_bom_handling(line);
+            Ok(data)
+        }
+
+        #[cfg(not(feature = "encoding"))]
+        {
+            match std::str::from_utf8(line) {
+                Ok(data) => Ok(Cow::Borrowed(data)),
+                Err(data) => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    &format!("Failed to decode {} as UTF-8.", data)[..],
+                )
+                .into()),
+            }
+        }
+    }
 }
 
 impl Decoder for LineCodec {
@@ -47,25 +72,7 @@ impl Decoder for LineCodec {
             // Set the search start index back to 0 since we found a newline.
             self.next_index = 0;
 
-            #[cfg(feature = "encoding")]
-            {
-                // Decode the line using the codec's encoding, replacing malformed sequences
-                // with U+FFFD.
-                let (data, _had_errors) = self.encoding.decode_without_bom_handling(&line);
-                Ok(Some(data.into_owned()))
-            }
-
-            #[cfg(not(feature = "encoding"))]
-            {
-                match String::from_utf8(line.to_vec()) {
-                    Ok(data) => Ok(Some(data)),
-                    Err(data) => Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        &format!("Failed to decode {} as UTF-8.", data)[..],
-                    )
-                    .into()),
-                }
-            }
+            self.decode_str(&line).map(|data| Some(data.into_owned()))
         } else {
             // Set the search start index to the current length since we know that none of the
             // characters we've already looked at are newlines.

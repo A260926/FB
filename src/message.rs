@@ -140,23 +140,28 @@ impl FromStr for Message {
         let tags = if state.starts_with('@') {
             let tags = state.find(' ').map(|i| &state[1..i]);
             state = state.find(' ').map_or("", |i| &state[i + 1..]);
-            tags.map(|ts| {
-                ts.split(';')
-                    .filter(|s| !s.is_empty())
-                    .map(|s: &str| {
-                        let mut iter = s.splitn(2, '=');
-                        let (fst, snd) = (iter.next(), iter.next());
-                        let snd = snd.map(unescape_tag_value);
-                        Tag(fst.unwrap_or("").to_owned(), snd)
-                    })
-                    .collect::<Vec<_>>()
-            })
+            tags.map(parse_tags)
         } else {
             None
         };
 
         parse_untagged(s, state, tags)
     }
+}
+
+/// Parses the tag section (the text between `@` and the terminating space) into tags, dropping
+/// empty segments as the protocol allows.
+fn parse_tags(tags: &str) -> Vec<Tag> {
+    // Count the tags first so the vector is allocated once at its final size.
+    let count = tags.split(';').filter(|s| !s.is_empty()).count();
+    let mut result = Vec::with_capacity(count);
+    for s in tags.split(';').filter(|s| !s.is_empty()) {
+        let mut iter = s.splitn(2, '=');
+        let (fst, snd) = (iter.next(), iter.next());
+        let snd = snd.map(unescape_tag_value);
+        result.push(Tag(fst.unwrap_or("").to_owned(), snd));
+    }
+    result
 }
 
 /// Parses the part of `s` that follows the tag section (`state`), attaching the already decoded
@@ -217,7 +222,10 @@ pub(crate) fn parse_untagged(
             }
         };
 
-        let mut args: Vec<_> = state.splitn(14, ' ').filter(|s| !s.is_empty()).collect();
+        let mut args: Vec<_> = Vec::with_capacity(
+            state.splitn(14, ' ').filter(|s| !s.is_empty()).count() + usize::from(suffix.is_some()),
+        );
+        args.extend(state.splitn(14, ' ').filter(|s| !s.is_empty()));
         if let Some(suffix) = suffix {
             args.push(suffix);
         }
@@ -293,7 +301,22 @@ fn escape_tag_value(f: &mut dyn Write, value: &str) -> FmtResult {
 }
 
 fn unescape_tag_value(value: &str) -> String {
-    let mut unescaped = String::with_capacity(value.len());
+    // Compute the unescaped length first so the string is allocated once at its final size.
+    let mut len = 0;
+    let mut iter = value.chars();
+    while let Some(c) = iter.next() {
+        if c == '\\' {
+            match iter.next() {
+                Some(':') | Some('s') | Some('\\') | Some('r') | Some('n') => len += 1,
+                Some(c) => len += c.len_utf8(),
+                None => break,
+            }
+        } else {
+            len += c.len_utf8();
+        }
+    }
+
+    let mut unescaped = String::with_capacity(len);
     let mut iter = value.chars();
     while let Some(c) = iter.next() {
         let r = if c == '\\' {
