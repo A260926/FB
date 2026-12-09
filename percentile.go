@@ -56,13 +56,15 @@ func Percentile(input Float64Data, percent float64) (percentile float64, err err
 	rank := (percent / 100) * float64(length-1)
 	k := int(rank)
 	f := rank - float64(k)
+	pair := f != 0 && k+1 < length
 
-	// Large inputs only need ranks k and k+1 in place
+	// Large inputs only need ranks k and k+1 in place. selectRank settles
+	// the paired neighbour too when the fractional rank interpolates.
 	if length >= selectThreshold {
 		c := copyslice(input)
-		selectRank(c, k, f != 0)
-		if k+1 < length && f != 0 && c[k+1] != c[k] {
-			return c[k] + f*(c[k+1]-c[k]), nil
+		selectRank(c, k, pair)
+		if pair && c[k+1] != c[k] {
+			return interpolateQuantile(c[k], c[k+1], f), nil
 		}
 		return c[k], nil
 	}
@@ -70,21 +72,32 @@ func Percentile(input Float64Data, percent float64) (percentile float64, err err
 	// Start by sorting a copy of the slice
 	c := sortedCopy(input)
 
-	if k+1 < length && f != 0 && c[k+1] != c[k] {
-		delta := c[k+1] - c[k]
-		if math.IsInf(delta, 1) {
-			// Weight the endpoints separately when their difference is
-			// infinite, from overflow or from an infinite endpoint.
-			percentile = (1-f)*c[k] + f*c[k+1]
-		} else {
-			percentile = c[k] + f*delta
-		}
-	} else {
-		percentile = c[k]
+	if pair && c[k+1] != c[k] {
+		return interpolateQuantile(c[k], c[k+1], f), nil
 	}
+	return c[k], nil
+}
 
-	return percentile, nil
-
+// interpolateQuantile evaluates the documented Hyndman & Fan type-7 linear
+// interpolation between two adjacent sorted order statistics a <= b at
+// fractional rank f in [0, 1): the rule is a + f*(b-a). The documented
+// expression is used unchanged whenever it stays finite, so ordinary inputs
+// agree with a full sort plus that formula to the bit.
+//
+// When b - a is infinite (it overflows for finite opposite-signed
+// endpoints near the float64 limits, or an endpoint is infinite) the
+// endpoints are weighted separately as (1-f)*a + f*b. For finite a and b
+// every product and their sum stay finite, so inputs scaled up toward
+// math.MaxFloat64 never yield Inf or NaN. Infinite endpoints keep IEEE
+// propagation, which includes NaN when an interpolation meets -Inf and +Inf.
+func interpolateQuantile(a, b, f float64) float64 {
+	delta := b - a
+	if !math.IsInf(delta, 0) {
+		if r := a + f*delta; !math.IsInf(r, 0) && !math.IsNaN(r) {
+			return r
+		}
+	}
+	return (1-f)*a + f*b
 }
 
 // PercentileNearestRank finds the relative standing in a slice of floats using the Nearest Rank method.

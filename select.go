@@ -10,10 +10,22 @@ const selectThreshold = 256
 const selectCutoff = 12
 
 // selectRank reorders c so that c[k] holds the value a full sort would put
-// there, with every element before k no greater and every element after k
-// no smaller. When pair is true and k+1 < len(c), c[k+1] is settled as well,
-// so callers that interpolate between neighbouring ranks can read both.
-// The expected running time is linear in len(c).
+// at rank k (0-based). When pair is true and k+1 < len(c), c[k+1] is
+// settled as the next order statistic as well, so callers interpolating
+// between neighbouring ranks can read both. The expected running time is
+// linear in len(c).
+//
+// The narrowing loop keeps a rank-aligned window [lo, hi]: the multiset of
+// c[lo..hi] is exactly the values a full sort places at indices [lo..hi].
+// Each Hoare cut is an ordered split (every left value is no greater than
+// every right value), so keeping the side that contains k preserves the
+// alignment. When the loop stops the window has at most selectCutoff+1
+// elements; insertion-sorting it settles c[k].
+//
+// The paired rank can sit just past the window's right edge, i.e. k == hi.
+// The complement c[hi+1..] is then the rank-aligned block for ranks
+// [hi+1, len(c)-1], so its minimum is the k+1th order statistic. That
+// minimum is moved into c[hi+1] before the tail sort extends over it.
 func selectRank(c Float64Data, k int, pair bool) {
 	lo, hi := 0, len(c)-1
 	for hi-lo > selectCutoff {
@@ -25,14 +37,28 @@ func selectRank(c Float64Data, k int, pair bool) {
 		}
 	}
 
-	// The window [lo, hi] holds rank k. Sorting it settles every rank
-	// inside; reach one slot further when the caller also needs k+1 and
-	// k sits on the window's last slot.
 	end := hi
-	if pair && k == hi && hi+1 < len(c) {
-		end = hi + 1
+	if pair && k+1 < len(c) && k+1 > hi {
+		// k == hi: bring the next order statistic into slot hi+1.
+		next := hi + 1
+		m := minIndexRange(c, next, len(c)-1)
+		if m != next {
+			c[next], c[m] = c[m], c[next]
+		}
+		end = next
 	}
 	insertionSortRange(c, lo, end)
+}
+
+// minIndexRange returns the index of the smallest value in c[lo..hi].
+func minIndexRange(c Float64Data, lo, hi int) int {
+	m := lo
+	for i := lo + 1; i <= hi; i++ {
+		if c[i] < c[m] {
+			m = i
+		}
+	}
+	return m
 }
 
 // partitionHoare partitions c[lo..hi] around a median-of-three pivot and

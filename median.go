@@ -18,7 +18,7 @@ func Median(input Float64Data) (median float64, err error) {
 			return c[m], nil
 		}
 		selectRank(c, m-1, true)
-		return (c[m-1] + c[m]) / 2, nil
+		return midpointFloat64(c[m-1], c[m]), nil
 	}
 
 	// Start by sorting a copy of the slice
@@ -41,4 +41,19 @@ func Median(input Float64Data) (median float64, err error) {
 	}
 
 	return median, nil
+}
+
+// midpointFloat64 returns the arithmetic midpoint (a+b)/2. When a and b are
+// finite values close to math.MaxFloat64 their sum overflows to Inf even
+// though the midpoint is finite; halving each endpoint first is exact for
+// the normal-range values that can overflow the sum and keeps the result
+// finite. When the sum is finite the ordinary expression is returned
+// unchanged, so normal inputs keep their exact rounding. Infinite endpoints
+// keep IEEE propagation (Inf, or NaN for -Inf plus +Inf).
+func midpointFloat64(a, b float64) float64 {
+	sum := a + b
+	if math.IsInf(sum, 0) {
+		return a/2 + b/2
+	}
+	return sum / 2
 }
