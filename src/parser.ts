@@ -39,6 +39,16 @@ const HEADER_LENGTH = CODE_LENGTH + LEN_LENGTH
 // A placeholder for a `BackendMessage`’s length value that will be set after construction.
 const LATEINIT_LENGTH = -1
 
+// Once the parser has drained a parse() call, the only bytes it still needs to
+// keep are the prefix of the next incomplete message. The queue's retained
+// Buffer capacity is `queueOffset + pendingLength` (the consumed prefix of the
+// front segment plus the pending tail). When that exceeds this bound and the
+// tail itself is not a huge in-flight message, copy just the tail into one
+// exact-size parser-owned buffer and release the old segments, so the parser's
+// own retained memory stays bounded after a very large message followed by
+// ordinary small rows.
+const MAX_RETAINED_BYTES = 256 * 1024
+
 export type Packet = {
   code: number
   packet: Buffer
@@ -78,9 +88,17 @@ const enum MessageCodes {
 export type MessageCallback = (msg: BackendMessage) => void
 
 export class Parser {
-  private buffer: Buffer = emptyBuffer
-  private bufferLength: number = 0
-  private bufferOffset: number = 0
+  // Network segments containing unconsumed bytes, in arrival order. Every
+  // segment is a Buffer handed to parse() by the caller (a socket read chunk,
+  // for example). The parser only reads from these buffers and never mutates
+  // them, so Buffer slices handed out to callbacks (e.g. CopyData chunks)
+  // stay valid and unchanged no matter how the queue is later advanced.
+  private queue: Buffer[] = []
+  // Index of the first unconsumed byte inside `queue[0]`.
+  private queueOffset: number = 0
+  // Total number of unconsumed bytes across the queue.
+  private pendingLength: number = 0
+
   private reader = new BufferReader()
   private mode: Mode
 
@@ -91,74 +109,122 @@ export class Parser {
     this.mode = opts?.mode || 'text'
   }
 
-  public parse(buffer: Buffer, callback: MessageCallback) {
-    this.mergeBuffer(buffer)
-    const bufferFullLength = this.bufferOffset + this.bufferLength
-    let offset = this.bufferOffset
-    while (offset + HEADER_LENGTH <= bufferFullLength) {
+  public parse(buffer: Buffer, callback: MessageCallback): void {
+    if (buffer.length === 0) {
+      return
+    }
+
+    this.queue.push(buffer)
+    this.pendingLength += buffer.length
+
+    // Emit every message whose full byte range is available. A message is
+    // delivered in the same parse() call in which its final byte arrived.
+    while (this.pendingLength >= HEADER_LENGTH) {
       // code is 1 byte long - it identifies the message type
-      const code = this.buffer[offset]
+      const code = this.readQueueByte(0)
       // length is 1 Uint32BE - it is the length of the message EXCLUDING the code
-      const length = this.buffer.readUInt32BE(offset + CODE_LENGTH)
+      const length = this.readQueueUInt32BE(CODE_LENGTH)
       const fullMessageLength = CODE_LENGTH + length
-      if (fullMessageLength + offset <= bufferFullLength) {
-        const message = this.handlePacket(offset + HEADER_LENGTH, code, length, this.buffer)
-        callback(message)
-        offset += fullMessageLength
-      } else {
+      if (fullMessageLength > this.pendingLength) {
+        // The message is incomplete; wait for the next segment.
         break
       }
+
+      const message = this.handlePacket(code, length)
+      callback(message)
+      this.consume(fullMessageLength)
     }
-    if (offset === bufferFullLength) {
-      // No more use for the buffer
-      this.buffer = emptyBuffer
-      this.bufferLength = 0
-      this.bufferOffset = 0
-    } else {
-      // Adjust the cursors of remainingBuffer
-      this.bufferLength = bufferFullLength - offset
-      this.bufferOffset = offset
-    }
+
+    this.compactRetainedTail()
   }
 
-  private mergeBuffer(buffer: Buffer): void {
-    if (this.bufferLength > 0) {
-      const newLength = this.bufferLength + buffer.byteLength
-      const newFullLength = newLength + this.bufferOffset
-      if (newFullLength > this.buffer.byteLength) {
-        // We can't concat the new buffer with the remaining one
-        let newBuffer: Buffer
-        if (newLength <= this.buffer.byteLength && this.bufferOffset >= this.bufferLength) {
-          // We can move the relevant part to the beginning of the buffer instead of allocating a new buffer
-          newBuffer = this.buffer
-        } else {
-          // Allocate a new larger buffer
-          let newBufferLength = this.buffer.byteLength * 2
-          while (newLength >= newBufferLength) {
-            newBufferLength *= 2
-          }
-          newBuffer = Buffer.allocUnsafe(newBufferLength)
-        }
-        // Move the remaining buffer to the new one
-        this.buffer.copy(newBuffer, 0, this.bufferOffset, this.bufferOffset + this.bufferLength)
-        this.buffer = newBuffer
-        this.bufferOffset = 0
+  // Read the byte at `logicalOffset` from the start of the unconsumed stream,
+  // crossing segment boundaries as needed.
+  private readQueueByte(logicalOffset: number): number {
+    let segmentIndex = 0
+    let offset = this.queueOffset + logicalOffset
+    while (offset >= this.queue[segmentIndex].length) {
+      offset -= this.queue[segmentIndex].length
+      segmentIndex += 1
+    }
+    return this.queue[segmentIndex][offset]
+  }
+
+  private readQueueUInt32BE(logicalOffset: number): number {
+    return (
+      ((this.readQueueByte(logicalOffset) << 24) |
+        (this.readQueueByte(logicalOffset + 1) << 16) |
+        (this.readQueueByte(logicalOffset + 2) << 8) |
+        this.readQueueByte(logicalOffset + 3)) >>>
+      0
+    )
+  }
+
+  // Advance past `bytes` consumed message bytes, dropping fully consumed
+  // segments from the front of the queue.
+  private consume(bytes: number): void {
+    let remaining = bytes
+    while (remaining > 0) {
+      const segment = this.queue[0]
+      const available = segment.length - this.queueOffset
+      if (remaining < available) {
+        this.queueOffset += remaining
+        remaining = 0
+      } else {
+        remaining -= available
+        this.queue.shift()
+        this.queueOffset = 0
       }
-      // Concat the new buffer with the remaining one
-      buffer.copy(this.buffer, this.bufferOffset + this.bufferLength)
-      this.bufferLength = newLength
-    } else {
-      this.buffer = buffer
-      this.bufferOffset = 0
-      this.bufferLength = buffer.byteLength
     }
+    this.pendingLength -= bytes
   }
 
-  private handlePacket(offset: number, code: number, length: number, bytes: Buffer): BackendMessage {
+  // Keep the parser's own retained memory bounded after large messages: if the
+  // queued segments' capacity (consumed prefix plus pending tail) exceeds the
+  // bound and the pending tail is itself bounded, coalesce the tail into one
+  // exact-size parser-owned buffer and release the old segments.
+  private compactRetainedTail(): void {
+    if (this.pendingLength === 0) {
+      this.queue = []
+      this.queueOffset = 0
+      return
+    }
+
+    const retainedCapacity = this.queueOffset + this.pendingLength
+    if (retainedCapacity <= MAX_RETAINED_BYTES || this.pendingLength > MAX_RETAINED_BYTES) {
+      return
+    }
+
+    const tail = Buffer.allocUnsafe(this.pendingLength)
+    let written = 0
+    let segmentIndex = 0
+    let offset = this.queueOffset
+    while (written < this.pendingLength) {
+      const segment = this.queue[segmentIndex]
+      const available = segment.length - offset
+      const chunkLength = Math.min(available, this.pendingLength - written)
+      segment.copy(tail, written, offset, offset + chunkLength)
+      written += chunkLength
+      offset += chunkLength
+      if (offset === segment.length) {
+        segmentIndex += 1
+        offset = 0
+      }
+    }
+
+    this.queue = [tail]
+    this.queueOffset = 0
+  }
+
+  private handlePacket(code: number, length: number): BackendMessage {
     const { reader } = this
 
-    // NOTE: This undesirably retains the buffer in `this.reader` if the `parse*Message` calls below throw. However, those should only throw in the case of a protocol error, which normally results in the reader being discarded.
-    reader.setBuffer(offset, bytes)
+    // Position the reader at the message body (after the code and length) over
+    // the pending segment queue. The reader walks segment boundaries itself,
+    // so messages split across arbitrary network reads parse identically to a
+    // message handed over in one contiguous buffer.
+    reader.setSegments(this.queue, 0, this.queueOffset)
+    reader.skip(HEADER_LENGTH)
 
     let message: BackendMessage
 
