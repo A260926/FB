@@ -32,9 +32,27 @@ class AnnoyIndex:
     def get_nns_by_vector(
         self, vector: _Vector, n: int, search_k: int = ..., *, include_distances: Literal[True]
     ) -> tuple[list[int], list[float]]: ...
+    @overload
     def get_nns_by_vectors(
-        self, vectors: Any, n: int, search_k: int = ..., include_distances: bool = ...
-    ) -> Any: ...
+        self,
+        vectors: Any,
+        n: int,
+        search_k: int = ...,
+        include_distances: Literal[False] = ...,
+        n_jobs: int = ...,
+    ) -> "numpy.ndarray[tuple[int, int], numpy.dtype[numpy.int32]]": ...
+    @overload
+    def get_nns_by_vectors(
+        self,
+        vectors: Any,
+        n: int,
+        search_k: int = ...,
+        include_distances: Literal[True] = ...,
+        n_jobs: int = ...,
+    ) -> tuple[
+        "numpy.ndarray[tuple[int, int], numpy.dtype[numpy.int32]]",
+        "numpy.ndarray[tuple[int, int], numpy.dtype[numpy.float32]]",
+    ]: ...
     def get_item_vector(self, __i: int) -> list[float]: ...
     def add_item(self, i: int, vector: _Vector) -> None: ...
     def on_disk_build(self, fn: str) -> Literal[True]: ...

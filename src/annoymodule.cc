@@ -17,6 +17,9 @@
 #include "Python.h"
 #include "structmember.h"
 #include <exception>
+#include <atomic>
+#include <thread>
+#include <cstring>
 #if defined(_MSC_VER) && _MSC_VER == 1500
 typedef signed __int32    int32_t;
 #else
@@ -377,76 +380,257 @@ py_an_get_nns_by_vector(py_annoy *self, PyObject *args, PyObject *kwargs) {
   return get_nns_to_python(result, distances, include_distances);
 }
 
+// Number of rows above which the batch query is fanned out across native
+// worker threads. Small batches stay serial so thread-pool startup never
+// dominates and behaviour stays deterministic.
+static const Py_ssize_t ANNOY_BATCH_PARALLEL_MIN_ROWS = 128;
+
+// Address of element (row, col) of a writable output buffer. The Python
+// wrapper always passes a contiguous 2-D array; the stride-aware branch also
+// accepts arbitrary buffer layouts (and flat 1-D buffers from tests).
+static inline void*
+batch_buffer_element(const Py_buffer& view, Py_ssize_t row, int col, int n, size_t itemsize) {
+  char* base = static_cast<char*>(view.buf);
+  if (view.ndim == 2 && view.strides != NULL) {
+    return base + row * view.strides[0] + static_cast<Py_ssize_t>(col) * view.strides[1];
+  }
+  return base + (row * n + col) * static_cast<Py_ssize_t>(itemsize);
+}
+
+// Copy one 2-D buffer of float32/float64 queries into a contiguous float
+// matrix. The float64 -> float conversion is the same IEEE rounding that
+// convert_list_to_vector() performs through PyFloat_AsDouble(), so the query
+// vectors fed to the search are bit-identical to the per-vector path.
+// Returns 1 on success, 0 when the input is not a usable float buffer (the
+// caller should fall back to the sequence path), or -1 on error (a Python
+// exception, such as IndexError for a wrong dimension, is already set).
+static int
+gather_batch_from_buffer(PyObject* vs, int f, std::vector<float>* queries, Py_ssize_t* n_rows) {
+  Py_buffer buf;
+  if (PyObject_GetBuffer(vs, &buf, PyBUF_FORMAT | PyBUF_STRIDES) != 0) {
+    return 0;  // e.g. list of lists: not a buffer -> sequence fallback
+  }
+
+  bool supported = false;
+  bool is_double = false;
+  if (buf.ndim == 2 && buf.format != NULL) {
+    const char* fmt = buf.format;
+    while (*fmt == '@' || *fmt == '=' || *fmt == '<' || *fmt == '>' || *fmt == '!') {
+      fmt++;
+    }
+    if (fmt[0] == 'f' && buf.itemsize == static_cast<Py_ssize_t>(sizeof(float))) {
+      supported = true;
+      is_double = false;
+    } else if (fmt[0] == 'd' && buf.itemsize == static_cast<Py_ssize_t>(sizeof(double))) {
+      supported = true;
+      is_double = true;
+    }
+  }
+
+  if (!supported) {
+    PyBuffer_Release(&buf);
+    return 0;  // unsupported dtype/layout -> per-row conversion fallback
+  }
+
+  Py_ssize_t m = buf.shape[0];
+  Py_ssize_t f_in = buf.shape[1];
+  if (f_in != f) {
+    PyBuffer_Release(&buf);
+    PyErr_Format(PyExc_IndexError, "Vector has wrong length (expected %d, got %zd)", f, f_in);
+    return -1;
+  }
+
+  queries->assign(static_cast<size_t>(m) * static_cast<size_t>(f), 0.0f);
+  const char* base = static_cast<const char*>(buf.buf);
+  for (Py_ssize_t r = 0; r < m; r++) {
+    float* dst = queries->data() + static_cast<size_t>(r) * static_cast<size_t>(f);
+    const char* row = base + r * buf.strides[0];
+    for (int z = 0; z < f; z++) {
+      const char* p = row + static_cast<Py_ssize_t>(z) * buf.strides[1];
+      if (is_double) {
+        double tmp;
+        memcpy(&tmp, p, sizeof(double));
+        dst[z] = static_cast<float>(tmp);
+      } else {
+        float tmp;
+        memcpy(&tmp, p, sizeof(float));
+        dst[z] = tmp;
+      }
+    }
+  }
+  *n_rows = m;
+  PyBuffer_Release(&buf);
+  return 1;
+}
+
+// Sequence (list/tuple of rows) fallback used for list-of-lists and any input
+// that does not expose a float32/float64 2-D buffer. This is exactly the
+// per-row conversion the previous batch implementation used.
+static bool
+gather_batch_from_sequence(PyObject* vs, int f, std::vector<float>* queries, Py_ssize_t* n_rows) {
+  PyObject* rows = PySequence_Fast(vs, "vectors must be a sequence of vectors");
+  if (rows == NULL)
+    return false;
+  Py_ssize_t m = PySequence_Fast_GET_SIZE(rows);
+  queries->assign(static_cast<size_t>(m) * static_cast<size_t>(f), 0.0f);
+  std::vector<float> w(f);
+  for (Py_ssize_t r = 0; r < m; r++) {
+    if (!convert_list_to_vector(PySequence_Fast_GET_ITEM(rows, r), f, &w)) {
+      Py_DECREF(rows);
+      return false;
+    }
+    memcpy(queries->data() + static_cast<size_t>(r) * static_cast<size_t>(f),
+           w.data(), static_cast<size_t>(f) * sizeof(float));
+  }
+  Py_DECREF(rows);
+  *n_rows = m;
+  return true;
+}
+
 static PyObject*
 py_an_get_nns_by_vectors(py_annoy *self, PyObject *args, PyObject *kwargs) {
   PyObject* vs;
-  int32_t n, search_k=-1, include_distances=0;
+  PyObject* ids_obj;
+  PyObject* dists_obj;
+  int32_t n, search_k = -1, include_distances = 0, n_jobs = -1;
   if (!self->ptr)
     return NULL;
 
-  static char const * kwlist[] = {"vectors", "n", "search_k", "include_distances", NULL};
-  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "Oi|ii", (char**)kwlist, &vs, &n, &search_k, &include_distances))
+  static char const * kwlist[] = {"vectors", "ids", "distances", "n",
+                                  "search_k", "include_distances", "n_jobs", NULL};
+  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OOOi|iii", (char**)kwlist,
+                                   &vs, &ids_obj, &dists_obj, &n,
+                                   &search_k, &include_distances, &n_jobs))
     return NULL;
   if (n < 0) {
     PyErr_SetString(PyExc_ValueError, "n must be non-negative");
     return NULL;
   }
 
-  PyObject* rows = PySequence_Fast(vs, "vectors must be a sequence of vectors");
-  if (rows == NULL)
+  const int f = self->f;
+  std::vector<float> queries;
+  Py_ssize_t n_rows = 0;
+
+  // Fast path for numpy arrays / array / memoryview / custom buffer providers
+  // (float32 and float64, any strides including Fortran order and slices).
+  int buffer_status = gather_batch_from_buffer(vs, f, &queries, &n_rows);
+  if (buffer_status < 0)
+    return NULL;  // dimension mismatch: IndexError already set
+  if (buffer_status == 0) {
+    PyErr_Clear();  // e.g. list of lists is not a buffer: use sequence path
+    if (!gather_batch_from_sequence(vs, f, &queries, &n_rows))
+      return NULL;
+  }
+
+  // Outputs are pre-allocated by the Python wrapper as int32 / float32 arrays
+  // and filled through their buffers, so no per-query Python objects are built.
+  Py_buffer ids_buf;
+  if (PyObject_GetBuffer(ids_obj, &ids_buf, PyBUF_WRITABLE | PyBUF_STRIDES) != 0)
     return NULL;
-  Py_ssize_t n_rows = PySequence_Fast_GET_SIZE(rows);
+  if (ids_buf.itemsize != static_cast<Py_ssize_t>(sizeof(int32_t)) ||
+      ids_buf.len < n_rows * static_cast<Py_ssize_t>(n) * static_cast<Py_ssize_t>(sizeof(int32_t))) {
+    PyBuffer_Release(&ids_buf);
+    PyErr_SetString(PyExc_ValueError,
+                    "ids must be a writable int32 buffer with shape (n_vectors, n)");
+    return NULL;
+  }
 
-  PyObject* ids = PyList_New(0);
-  PyObject* dists = include_distances ? PyList_New(0) : NULL;
-  if (ids == NULL || (include_distances && dists == NULL))
-    goto error;
-
-  for (Py_ssize_t r = 0; r < n_rows; r++) {
-    vector<float> w(self->f);
-    if (!convert_list_to_vector(PySequence_Fast_GET_ITEM(rows, r), self->f, &w))
-      goto error;
-
-    vector<int32_t> result;
-    vector<float> distances;
-    Py_BEGIN_ALLOW_THREADS;
-    self->ptr->get_nns_by_vector(&w[0], n, search_k, &result, include_distances ? &distances : NULL);
-    Py_END_ALLOW_THREADS;
-
-    // Rows are padded to exactly n entries (-1 / inf) so the result is rectangular.
-    for (int32_t j = 0; j < n; j++) {
-      PyObject* id = PyInt_FromLong(j < (int32_t)result.size() ? result[j] : -1);
-      if (id == NULL || PyList_Append(ids, id) < 0) {
-        Py_XDECREF(id);
-        goto error;
-      }
-      Py_DECREF(id);
-      if (include_distances) {
-        PyObject* d = PyFloat_FromDouble(j < (int32_t)distances.size() ? distances[j] : INFINITY);
-        if (d == NULL || PyList_Append(dists, d) < 0) {
-          Py_XDECREF(d);
-          goto error;
-        }
-        Py_DECREF(d);
-      }
+  bool want_distances = include_distances && dists_obj != Py_None;
+  Py_buffer dists_buf;
+  if (want_distances) {
+    if (PyObject_GetBuffer(dists_obj, &dists_buf, PyBUF_WRITABLE | PyBUF_STRIDES) != 0) {
+      PyBuffer_Release(&ids_buf);
+      return NULL;
+    }
+    if (dists_buf.itemsize != static_cast<Py_ssize_t>(sizeof(float)) ||
+        dists_buf.len < n_rows * static_cast<Py_ssize_t>(n) * static_cast<Py_ssize_t>(sizeof(float))) {
+      PyBuffer_Release(&dists_buf);
+      PyBuffer_Release(&ids_buf);
+      PyErr_SetString(PyExc_ValueError,
+                      "distances must be a writable float32 buffer with shape (n_vectors, n)");
+      return NULL;
     }
   }
-  Py_DECREF(rows);
 
-  if (!include_distances)
-    return ids;
-  {
-    PyObject* t = PyTuple_Pack(2, ids, dists);
-    Py_DECREF(ids);
-    Py_DECREF(dists);
-    return t;
+  int n_threads = 1;
+#ifdef ANNOYLIB_MULTITHREADED_BUILD
+  if (n_rows >= ANNOY_BATCH_PARALLEL_MIN_ROWS) {
+    unsigned hw = std::thread::hardware_concurrency();
+    n_threads = n_jobs > 0 ? n_jobs : (hw > 0 ? static_cast<int>(hw) : 1);
+    if (n_threads > n_rows)
+      n_threads = static_cast<int>(n_rows);
+    if (n_threads < 1)
+      n_threads = 1;
   }
+#else
+  (void)n_jobs;
+#endif
 
- error:
-  Py_DECREF(rows);
-  Py_XDECREF(ids);
-  Py_XDECREF(dists);
-  return NULL;
+  // Each worker owns its result vectors so the per-query allocations are
+  // reused across rows. The index is only read here and annoy queries are
+  // thread-safe (the single-query API already releases the GIL around them).
+  std::atomic<size_t> next_row(0);
+
+  auto run_row = [&](Py_ssize_t r, std::vector<int32_t>* result,
+                     std::vector<float>* distances) {
+    const float* w = queries.data() + static_cast<size_t>(r) * static_cast<size_t>(f);
+    result->clear();
+    if (want_distances)
+      distances->clear();
+
+    self->ptr->get_nns_by_vector(w, static_cast<size_t>(n), search_k,
+                                 result, want_distances ? distances : NULL);
+
+    // Rows are padded to exactly n entries (-1 / +inf), matching the previous
+    // Python-facing batch contract.
+    for (int32_t j = 0; j < n; j++) {
+      int32_t id_value = (j < static_cast<int32_t>(result->size())) ? (*result)[j] : -1;
+      void* dst = batch_buffer_element(ids_buf, r, j, n, sizeof(int32_t));
+      memcpy(dst, &id_value, sizeof(int32_t));
+    }
+    if (want_distances) {
+      for (int32_t j = 0; j < n; j++) {
+        float dist_value = (j < static_cast<int32_t>(distances->size()))
+                               ? (*distances)[j]
+                               : static_cast<float>(INFINITY);
+        void* dst = batch_buffer_element(dists_buf, r, j, n, sizeof(float));
+        memcpy(dst, &dist_value, sizeof(float));
+      }
+    }
+  };
+
+  auto worker = [&]() {
+    std::vector<int32_t> result;
+    std::vector<float> distances;
+    for (;;) {
+      size_t r = next_row.fetch_add(1, std::memory_order_relaxed);
+      if (r >= static_cast<size_t>(n_rows))
+        break;
+      run_row(static_cast<Py_ssize_t>(r), &result, &distances);
+    }
+  };
+
+  // No Python API calls happen in the workers (the index is pure C++), so the
+  // GIL can stay released for the whole fan-out.
+  Py_BEGIN_ALLOW_THREADS
+  if (n_threads == 1) {
+    worker();
+  } else {
+    std::vector<std::thread> pool;
+    pool.reserve(static_cast<size_t>(n_threads - 1));
+    for (int t = 1; t < n_threads; t++)
+      pool.emplace_back(worker);
+    worker();
+    for (std::thread& th : pool)
+      th.join();
+  }
+  Py_END_ALLOW_THREADS
+
+  PyBuffer_Release(&ids_buf);
+  if (want_distances)
+    PyBuffer_Release(&dists_buf);
+
+  Py_RETURN_NONE;
 }
 
 
