@@ -42,6 +42,7 @@
 
 
 #include "utf8proc.h"
+#include <string.h>
 
 #ifndef SSIZE_MAX
 #define SSIZE_MAX ((size_t)SIZE_MAX/2)
@@ -530,6 +531,131 @@ UTF8PROC_DLLEXPORT utf8proc_ssize_t utf8proc_decompose_char(utf8proc_int32_t uc,
   return 1;
 }
 
+/* Original canonical-ordering scan: an adjacent-swap pass with backtracking
+   that implements the Unicode canonical ordering (UAX #15).  Its number of
+   swap steps equals the inversion count of the combining-class sequence, so
+   a long run of randomly ordered combining marks costs O(n^2).  It is kept
+   as a exact-behavior fallback for the counting-sort implementation below
+   (e.g. when a temporary buffer cannot be allocated). */
+static void utf8proc_canonical_order_scan(utf8proc_int32_t *buffer, utf8proc_ssize_t wpos) {
+  utf8proc_ssize_t pos = 0;
+  while (pos < wpos-1) {
+    utf8proc_int32_t uc1, uc2;
+    const utf8proc_property_t *property1, *property2;
+    uc1 = buffer[pos];
+    if (uc1 < 0) {
+      /* skip grapheme break */
+      pos++;
+      continue;
+    }
+    uc2 = buffer[pos+1];
+    if (uc2 < 0) {
+      /* cannot recombine; skip grapheme break */
+      pos+=2;
+      continue;
+    }
+    property1 = unsafe_get_property(uc1);
+    property2 = unsafe_get_property(uc2);
+    if (property1->combining_class > property2->combining_class &&
+        property2->combining_class > 0) {
+      buffer[pos] = uc2;
+      buffer[pos+1] = uc1;
+      if (pos > 0) pos--; else pos++;
+    } else {
+      pos++;
+    }
+  }
+}
+
+/* Efficient equivalent of utf8proc_canonical_order_scan().
+
+   The swap predicate never moves a codepoint whose combining class is 0 (it
+   cannot be the left side of a strict class comparison, and the right side
+   must have class > 0), and negative grapheme-break sentinels are never
+   swapped either.  Those entries therefore partition the array into runs of
+   positive-class codepoints; each run ends up stably sorted by ascending
+   combining class (equal classes never cross, because swaps are strict).
+   Combining classes are small integers (Unicode defines 0..254), so a
+   stable counting sort gives O(n) time.  `tmp` must point to at least `n`
+   utf8proc_int32_t elements. */
+static void utf8proc_canonical_order_counting(utf8proc_int32_t *a, utf8proc_ssize_t n,
+                                              utf8proc_int32_t *tmp) {
+  utf8proc_ssize_t i = 0;
+  while (i < n) {
+    utf8proc_int32_t first = a[i];
+    if (first < 0 || unsafe_get_property(first)->combining_class == 0) {
+      i++;
+      continue;
+    }
+    utf8proc_ssize_t s = i;
+    while (i < n) {
+      utf8proc_int32_t c = a[i];
+      if (c < 0 || unsafe_get_property(c)->combining_class == 0) break;
+      i++;
+    }
+    utf8proc_ssize_t e = i;
+    utf8proc_ssize_t len = e - s;
+    if (len > 1) {
+      if (len <= 32) {
+        /* Short runs (the common case in ordinary multilingual text,
+           where a base letter carries a handful of marks): stable
+           insertion sort avoids the counting tables and their fixed
+           256-class setup. */
+        for (utf8proc_ssize_t j = s + 1; j < e; j++) {
+          utf8proc_int32_t key = a[j];
+          int key_class = unsafe_get_property(key)->combining_class;
+          utf8proc_ssize_t k = j - 1;
+          while (k >= s) {
+            int cur_class = unsafe_get_property(a[k])->combining_class;
+            if (cur_class <= key_class) break; /* strict: stable */
+            a[k + 1] = a[k];
+            k--;
+          }
+          a[k + 1] = key;
+        }
+        continue;
+      }
+      size_t count[256];
+      size_t offset[256], cursor[256];
+      memset(count, 0, sizeof(count));
+      for (utf8proc_ssize_t j = s; j < e; j++) {
+        int cls = unsafe_get_property(a[j])->combining_class;
+        if (cls < 0 || cls >= 256) {
+          /* unexpected class range for this data: use the reference scan */
+          utf8proc_canonical_order_scan(a, n);
+          return;
+        }
+        count[cls]++;
+      }
+      size_t acc = 0;
+      for (int cls = 0; cls < 256; cls++) {
+        offset[cls] = acc;
+        acc += count[cls];
+      }
+      memcpy(cursor, offset, sizeof(offset));
+      for (utf8proc_ssize_t j = s; j < e; j++) {
+        int cls = unsafe_get_property(a[j])->combining_class;
+        tmp[cursor[cls]++] = a[j];
+      }
+      memcpy(a + s, tmp, (size_t)len * sizeof(utf8proc_int32_t));
+    }
+  }
+}
+
+/* Order the decomposed buffer canonically.  Allocates a temporary array for
+   the counting sort; on allocation failure falls back to the original
+   quadratic scan so behavior (and correctness) is unchanged. */
+static void utf8proc_canonical_order(utf8proc_int32_t *buffer, utf8proc_ssize_t wpos) {
+  if (wpos <= 1) return;
+  utf8proc_int32_t *tmp = (utf8proc_int32_t *) malloc((size_t)wpos * sizeof(utf8proc_int32_t));
+  if (!tmp) {
+    utf8proc_canonical_order_scan(buffer, wpos);
+    return;
+  }
+  utf8proc_canonical_order_counting(buffer, wpos, tmp);
+  free(tmp);
+}
+
 UTF8PROC_DLLEXPORT utf8proc_ssize_t utf8proc_decompose(
   const utf8proc_uint8_t *str, utf8proc_ssize_t strlen,
   utf8proc_int32_t *buffer, utf8proc_ssize_t bufsize, unsigned int options
@@ -583,33 +709,108 @@ UTF8PROC_DLLEXPORT utf8proc_ssize_t utf8proc_decompose_custom(
     }
   }
   if ((options & (UTF8PROC_COMPOSE|UTF8PROC_DECOMPOSE)) && bufsize >= wpos) {
-    utf8proc_ssize_t pos = 0;
-    while (pos < wpos-1) {
-      utf8proc_int32_t uc1, uc2;
-      const utf8proc_property_t *property1, *property2;
-      uc1 = buffer[pos];
-      if (uc1 < 0) {
-        /* skip grapheme break */
-        pos++;
-        continue;
+    utf8proc_canonical_order(buffer, wpos);
+  }
+  return wpos;
+}
+
+/* Compose decomposed codepoints in place (the UTF8PROC_COMPOSE stage of
+   utf8proc_normalize_utf32), returning the compacted length.  Shared by the
+   legacy reencode path and the streaming map engine so both execute exactly
+   the same composition state machine. */
+static utf8proc_ssize_t utf8proc_compose_in_place(utf8proc_int32_t *buffer, utf8proc_ssize_t length) {
+  utf8proc_int32_t *starter = NULL;
+  const utf8proc_property_t *starter_property = NULL;
+  utf8proc_propval_t max_combining_class = -1;
+  utf8proc_ssize_t rpos;
+  utf8proc_ssize_t wpos = 0;
+  for (rpos = 0; rpos < length; rpos++) {
+    utf8proc_int32_t current_char = buffer[rpos];
+    if (current_char < 0 || current_char >= 0x110000) {
+      /* grapheme-break sentinel or out-of-range codepoint: pass it through
+         unchanged, but never compose across it, since we cannot inspect it
+         (unsafe_get_property would OOB on utf8proc_stage1table, idx = uc >> 8).
+         utf8proc_reencode drops what cannot be encoded, so this is invisible
+         to utf8proc_map. */
+      buffer[wpos++] = current_char;
+      starter = NULL;
+      starter_property = NULL;
+      max_combining_class = -1;
+      continue;
+    }
+    const utf8proc_property_t *current_property = unsafe_get_property(current_char);
+    if (starter && current_property->combining_class > max_combining_class) {
+      /* combination perhaps possible */
+      utf8proc_int32_t hangul_lindex;
+      utf8proc_int32_t hangul_sindex;
+      hangul_lindex = *starter - UTF8PROC_HANGUL_LBASE;
+      if (hangul_lindex >= 0 && hangul_lindex < UTF8PROC_HANGUL_LCOUNT) {
+        utf8proc_int32_t hangul_vindex;
+        hangul_vindex = current_char - UTF8PROC_HANGUL_VBASE;
+        if (hangul_vindex >= 0 && hangul_vindex < UTF8PROC_HANGUL_VCOUNT) {
+          *starter = UTF8PROC_HANGUL_SBASE +
+            (hangul_lindex * UTF8PROC_HANGUL_VCOUNT + hangul_vindex) *
+            UTF8PROC_HANGUL_TCOUNT;
+          starter_property = NULL;
+          continue;
+        }
       }
-      uc2 = buffer[pos+1];
-      if (uc2 < 0) {
-        /* cannot recombine; skip grapheme break */
-        pos+=2;
-        continue;
+      hangul_sindex = *starter - UTF8PROC_HANGUL_SBASE;
+      if (hangul_sindex >= 0 && hangul_sindex < UTF8PROC_HANGUL_SCOUNT &&
+          (hangul_sindex % UTF8PROC_HANGUL_TCOUNT) == 0) {
+        utf8proc_int32_t hangul_tindex;
+        hangul_tindex = current_char - UTF8PROC_HANGUL_TBASE;
+        if (hangul_tindex > 0 && hangul_tindex < UTF8PROC_HANGUL_TCOUNT) {
+          *starter += hangul_tindex;
+          starter_property = NULL;
+          continue;
+        }
       }
-      property1 = unsafe_get_property(uc1);
-      property2 = unsafe_get_property(uc2);
-      if (property1->combining_class > property2->combining_class &&
-          property2->combining_class > 0) {
-        buffer[pos] = uc2;
-        buffer[pos+1] = uc1;
-        if (pos > 0) pos--; else pos++;
-      } else {
-        pos++;
+      if (!starter_property) {
+        /* `*starter` is either a Hangul character, or points into
+           the table `utf8proc_combinations_combined`. It is always
+           valid. */
+        starter_property = unsafe_get_property(*starter);
+      }
+      int idx = starter_property->comb_index;
+      if (idx < 0x3FF && current_property->comb_issecond) {
+        int len = starter_property->comb_length;
+        utf8proc_int32_t max_second = utf8proc_combinations_second[idx + len - 1];
+        if (current_char <= max_second) {
+          int off;
+          // TODO: binary search? arithmetic search?
+          for (off = 0; off < len; ++off) {
+            utf8proc_int32_t second = utf8proc_combinations_second[idx + off];
+            if (current_char < second) {
+              /* not found */
+              break;
+            }
+            if (current_char == second) {
+              /* found */
+              utf8proc_int32_t composition = utf8proc_combinations_combined[idx + off];
+              *starter = composition;
+              starter_property = NULL;
+              break;
+            }
+          }
+          if (starter_property == NULL) {
+            /* found */
+            continue;
+          }
+        }
       }
     }
+    buffer[wpos] = current_char;
+    if (current_property->combining_class) {
+      if (current_property->combining_class > max_combining_class) {
+        max_combining_class = current_property->combining_class;
+      }
+    } else {
+      starter = buffer + wpos;
+      starter_property = NULL;
+      max_combining_class = -1;
+    }
+    wpos++;
   }
   return wpos;
 }
@@ -653,100 +854,7 @@ UTF8PROC_DLLEXPORT utf8proc_ssize_t utf8proc_normalize_utf32(utf8proc_int32_t *b
     length = wpos;
   }
   if (options & UTF8PROC_COMPOSE) {
-    utf8proc_int32_t *starter = NULL;
-    const utf8proc_property_t *starter_property = NULL;
-    utf8proc_propval_t max_combining_class = -1;
-    utf8proc_ssize_t rpos;
-    utf8proc_ssize_t wpos = 0;
-    for (rpos = 0; rpos < length; rpos++) {
-      utf8proc_int32_t current_char = buffer[rpos];
-      if (current_char < 0 || current_char >= 0x110000) {
-        /* grapheme-break sentinel or out-of-range codepoint: pass it through
-           unchanged, but never compose across it, since we cannot inspect it
-           (unsafe_get_property would OOB on utf8proc_stage1table, idx = uc >> 8).
-           utf8proc_reencode drops what cannot be encoded, so this is invisible
-           to utf8proc_map. */
-        buffer[wpos++] = current_char;
-        starter = NULL;
-        starter_property = NULL;
-        max_combining_class = -1;
-        continue;
-      }
-      const utf8proc_property_t *current_property = unsafe_get_property(current_char);
-      if (starter && current_property->combining_class > max_combining_class) {
-        /* combination perhaps possible */
-        utf8proc_int32_t hangul_lindex;
-        utf8proc_int32_t hangul_sindex;
-        hangul_lindex = *starter - UTF8PROC_HANGUL_LBASE;
-        if (hangul_lindex >= 0 && hangul_lindex < UTF8PROC_HANGUL_LCOUNT) {
-          utf8proc_int32_t hangul_vindex;
-          hangul_vindex = current_char - UTF8PROC_HANGUL_VBASE;
-          if (hangul_vindex >= 0 && hangul_vindex < UTF8PROC_HANGUL_VCOUNT) {
-            *starter = UTF8PROC_HANGUL_SBASE +
-              (hangul_lindex * UTF8PROC_HANGUL_VCOUNT + hangul_vindex) *
-              UTF8PROC_HANGUL_TCOUNT;
-            starter_property = NULL;
-            continue;
-          }
-        }
-        hangul_sindex = *starter - UTF8PROC_HANGUL_SBASE;
-        if (hangul_sindex >= 0 && hangul_sindex < UTF8PROC_HANGUL_SCOUNT &&
-            (hangul_sindex % UTF8PROC_HANGUL_TCOUNT) == 0) {
-          utf8proc_int32_t hangul_tindex;
-          hangul_tindex = current_char - UTF8PROC_HANGUL_TBASE;
-          if (hangul_tindex > 0 && hangul_tindex < UTF8PROC_HANGUL_TCOUNT) {
-            *starter += hangul_tindex;
-            starter_property = NULL;
-            continue;
-          }
-        }
-        if (!starter_property) {
-          /* `*starter` is either a Hangul character, or points into
-             the table `utf8proc_combinations_combined`. It is always
-             valid. */
-          starter_property = unsafe_get_property(*starter);
-        }
-        int idx = starter_property->comb_index;
-        if (idx < 0x3FF && current_property->comb_issecond) {
-          int len = starter_property->comb_length;
-          utf8proc_int32_t max_second = utf8proc_combinations_second[idx + len - 1];
-          if (current_char <= max_second) {
-            int off;
-            // TODO: binary search? arithmetic search?
-            for (off = 0; off < len; ++off) {
-              utf8proc_int32_t second = utf8proc_combinations_second[idx + off];
-              if (current_char < second) {
-                /* not found */
-                break;
-              }
-              if (current_char == second) {
-                /* found */
-                utf8proc_int32_t composition = utf8proc_combinations_combined[idx + off];
-                *starter = composition;
-                starter_property = NULL;
-                break;
-              }
-            }
-            if (starter_property == NULL) {
-              /* found */
-              continue;
-            }
-          }
-        }
-      }
-      buffer[wpos] = current_char;
-      if (current_property->combining_class) {
-        if (current_property->combining_class > max_combining_class) {
-          max_combining_class = current_property->combining_class;
-        }
-      } else {
-        starter = buffer + wpos;
-        starter_property = NULL;
-        max_combining_class = -1;
-      }
-      wpos++;
-    }
-    length = wpos;
+    length = utf8proc_compose_in_place(buffer, length);
   }
   return length;
 }
@@ -775,6 +883,272 @@ UTF8PROC_DLLEXPORT utf8proc_ssize_t utf8proc_reencode(utf8proc_int32_t *buffer, 
   }
 }
 
+/* ---- Streaming single-pass map engine ------------------------------------
+ *
+ * The historical utf8proc_map_custom() sizes a UTF-32 buffer with a full
+ * decomposition pass and then fills it with a second pass; the buffer is
+ * four bytes per decomposed codepoint, so a few-megabyte ASCII document
+ * peaked at roughly 4x the input size, and every input character was
+ * decomposed twice.  The engine below processes the input in one pass and
+ * emits UTF-8 directly, keeping only one normalization cluster in memory.
+ *
+ * A cluster is the span between definite new-starter codepoints in the
+ * decomposed stream.  A codepoint with combining class 0 is an immovable
+ * canonical-ordering barrier and normally starts a new composition state,
+ * EXCEPT for the characters that composition may absorb across such a
+ * barrier: Hangul V/T Jamo and the (mostly Indic) spacing vowel signs that
+ * are recorded as composition "second" characters with combining class 0.
+ * Those stay inside the cluster and the exact shared composition state
+ * machine (utf8proc_compose_in_place) runs over the cluster, so the result
+ * is byte-identical to the whole-buffer pipeline.  Clusters are typically a
+ * handful of codepoints; a pathological tens-of-thousands mark run only
+ * needs a correspondingly small UTF-32 scratch.
+ *
+ * Options that need whole-string state (UTF8PROC_CHARBOUND sentinels and
+ * the NLF/control rewrite performed before composition) are routed to the
+ * original two-pass implementation in utf8proc_map_custom().
+ */
+
+typedef struct {
+  utf8proc_uint8_t *buf;
+  utf8proc_ssize_t len;
+  utf8proc_ssize_t cap;
+} utf8proc_outbuf;
+
+static int utf8proc_out_reserve(utf8proc_outbuf *o, utf8proc_ssize_t need) {
+  if (need < 0 || o->len > SSIZE_MAX - need - 1) return -1;
+  /* Appends need `need` data bytes; the NUL slot is accounted for when a
+     growth size is chosen below (and by the hint-sized initial block). */
+  if (o->len + need <= o->cap) return 0;
+  utf8proc_ssize_t newcap = o->cap ? o->cap : 256;
+  while (newcap < o->len + need + 1) {
+    if (newcap > SSIZE_MAX / 2) return -1;
+    newcap *= 2;
+  }
+  utf8proc_uint8_t *newbuf = (utf8proc_uint8_t *) realloc(o->buf, (size_t)newcap);
+  if (!newbuf) return -1;
+  o->buf = newbuf;
+  o->cap = newcap;
+  return 0;
+}
+
+/* Encode a codepoint directly at the end of the output buffer.  The caller
+   keeps a few bytes of slack (the hint-sized block carries +8); the check
+   below grows the buffer if a worst-case 4-byte encoding would not fit. */
+static int utf8proc_out_encode_cp(utf8proc_outbuf *o, utf8proc_int32_t cp) {
+  if (o->len + 4 > o->cap && utf8proc_out_reserve(o, 4) != 0) return -1;
+  utf8proc_ssize_t w = utf8proc_encode_char(cp, o->buf + o->len);
+  if (w <= 0) return -1;
+  o->len += w;
+  return 0;
+}
+
+typedef struct {
+  utf8proc_int32_t stack[128];
+  utf8proc_int32_t *a;   /* == stack, or the heap pointer below */
+  utf8proc_int32_t *heap;
+  utf8proc_ssize_t len;
+  utf8proc_ssize_t cap;
+} utf8proc_cluster;
+
+static void utf8proc_cluster_init(utf8proc_cluster *c) {
+  c->a = c->stack;
+  c->heap = NULL;
+  c->len = 0;
+  c->cap = (utf8proc_ssize_t)(sizeof(c->stack) / sizeof(c->stack[0]));
+}
+
+static void utf8proc_cluster_free(utf8proc_cluster *c) {
+  free(c->heap);
+}
+
+static int utf8proc_cluster_push(utf8proc_cluster *c, utf8proc_int32_t cp) {
+  if (c->len == c->cap) {
+    utf8proc_ssize_t newcap = c->cap * 2;
+    utf8proc_int32_t *newheap = (utf8proc_int32_t *) malloc((size_t)newcap * sizeof(utf8proc_int32_t));
+    if (!newheap) return -1;
+    memcpy(newheap, c->a, (size_t)c->len * sizeof(utf8proc_int32_t));
+    free(c->heap);
+    c->heap = newheap;
+    c->a = newheap;
+    c->cap = newcap;
+  }
+  c->a[c->len++] = cp;
+  return 0;
+}
+
+/* A combining-class-0 codepoint that the composition stage cannot consume
+   as a second character: the definite start of a new composition state. */
+static int utf8proc_is_cluster_separator(utf8proc_int32_t x) {
+  const utf8proc_property_t *p = unsafe_get_property(x);
+  if (p->combining_class != 0) return 0;
+  if (x >= UTF8PROC_HANGUL_V_START && x <= UTF8PROC_HANGUL_V_END) return 0;
+  if (x >= UTF8PROC_HANGUL_T_START && x <= UTF8PROC_HANGUL_T_END) return 0;
+  if (p->comb_issecond) return 0;
+  return 1;
+}
+
+/* Sort + compose + encode one finished cluster into the output buffer. */
+static utf8proc_ssize_t utf8proc_cluster_emit(
+  utf8proc_cluster *c, unsigned int options,
+  utf8proc_int32_t **sorttmp, utf8proc_ssize_t *sortcap,
+  utf8proc_outbuf *out
+) {
+  if (c->len == 0) return 0;
+  /* A one-codepoint cluster is untouched by canonical ordering and
+     composition, so encode it directly (this is the hot path for plain
+     Latin text, where every letter is its own cluster). */
+  if (c->len == 1) {
+    if (utf8proc_out_encode_cp(out, c->a[0]) != 0) return UTF8PROC_ERROR_NOMEM;
+    c->len = 0;
+    return 0;
+  }
+  if (options & (UTF8PROC_COMPOSE | UTF8PROC_DECOMPOSE)) {
+    if (*sortcap < c->len) {
+      utf8proc_int32_t *newtmp = (utf8proc_int32_t *) realloc(
+        *sorttmp, (size_t)c->len * sizeof(utf8proc_int32_t));
+      if (!newtmp) return UTF8PROC_ERROR_NOMEM;
+      *sorttmp = newtmp;
+      *sortcap = c->len;
+    }
+    utf8proc_canonical_order_counting(c->a, c->len, *sorttmp);
+  }
+  utf8proc_ssize_t n = c->len;
+  if (options & UTF8PROC_COMPOSE) {
+    n = utf8proc_compose_in_place(c->a, n);
+    if (n < 0) return n;
+  }
+  for (utf8proc_ssize_t i = 0; i < n; i++) {
+    if (utf8proc_out_encode_cp(out, c->a[i]) != 0) return UTF8PROC_ERROR_NOMEM;
+  }
+  c->len = 0;
+  return 0;
+}
+
+static utf8proc_ssize_t utf8proc_map_stream(
+  const utf8proc_uint8_t *str, utf8proc_ssize_t str_len,
+  utf8proc_uint8_t **dstptr, unsigned int options
+) {
+  utf8proc_outbuf out;
+  utf8proc_cluster cluster;
+  utf8proc_int32_t *sorttmp = NULL;
+  utf8proc_ssize_t sortcap = 0;
+  utf8proc_int32_t exp_stack[64];
+  utf8proc_int32_t *exp_heap = NULL;
+  utf8proc_ssize_t rpos = 0;
+  utf8proc_int32_t uc;
+  utf8proc_ssize_t rc = 0;
+
+  out.buf = NULL;
+  out.len = 0;
+  out.cap = 0;
+  utf8proc_cluster_init(&cluster);
+
+  /* Size the output allocation from the input length when it is known;
+     for NULLTERM callers passing strlen == 0 (the *_NFC shortcuts) scan
+     the NUL terminator once to get a hint.  This keeps the common case to
+     a single output-sized heap block. */
+  utf8proc_ssize_t hint = str_len;
+  if ((options & UTF8PROC_NULLTERM) && hint <= 0) {
+    hint = (utf8proc_ssize_t) strlen((const char *) str);
+  }
+  if (hint < 0) hint = 0;
+  if (hint > SSIZE_MAX / 2) hint = SSIZE_MAX / 2;
+  /* Extra slack so direct 4-byte-per-codepoint encoding never forces a
+     realloc while writing a hint-sized (non-expanding) result. */
+  out.cap = hint + 8;
+  out.buf = (utf8proc_uint8_t *) malloc((size_t)out.cap);
+  if (!out.buf) { rc = UTF8PROC_ERROR_NOMEM; goto cleanup; }
+
+  while (1) {
+    utf8proc_ssize_t nread;
+    if (options & UTF8PROC_NULLTERM) {
+      nread = utf8proc_iterate(str + rpos, -1, &uc);
+      /* checking of return value is not necessary,
+         as 'uc' is < 0 in case of error */
+      if (uc < 0) { rc = UTF8PROC_ERROR_INVALIDUTF8; goto cleanup; }
+      if (nread > SSIZE_MAX - rpos) { rc = UTF8PROC_ERROR_OVERFLOW; goto cleanup; }
+      rpos += nread;
+      if (uc == 0) break;
+    } else {
+      if (rpos >= str_len) break;
+      nread = utf8proc_iterate(str + rpos, str_len - rpos, &uc);
+      if (uc < 0) { rc = UTF8PROC_ERROR_INVALIDUTF8; goto cleanup; }
+      rpos += nread;
+    }
+
+    /* Apply the full per-codepoint mapping chain (lump/casefold/
+       decomposition/ignore/...), exactly like utf8proc_decompose_custom. */
+    utf8proc_ssize_t el = utf8proc_decompose_char(uc, exp_stack,
+      (utf8proc_ssize_t)(sizeof(exp_stack) / sizeof(exp_stack[0])), options, NULL);
+    if (el < 0) { rc = el; goto cleanup; }
+    const utf8proc_int32_t *exp = exp_stack;
+    exp_heap = NULL;
+    if (el > (utf8proc_ssize_t)(sizeof(exp_stack) / sizeof(exp_stack[0]))) {
+      exp_heap = (utf8proc_int32_t *) malloc((size_t)el * sizeof(utf8proc_int32_t));
+      if (!exp_heap) { rc = UTF8PROC_ERROR_NOMEM; goto cleanup; }
+      utf8proc_ssize_t el2 = utf8proc_decompose_char(uc, exp_heap, el, options, NULL);
+      if (el2 < 0) { rc = el2; goto cleanup; }
+      exp = exp_heap;
+    }
+
+    if (!(options & (UTF8PROC_COMPOSE | UTF8PROC_DECOMPOSE))) {
+      /* No canonical ordering or composition: emit expansions in order. */
+      for (utf8proc_ssize_t j = 0; j < el; j++) {
+        if (utf8proc_out_encode_cp(&out, exp[j]) != 0) {
+          rc = UTF8PROC_ERROR_NOMEM;
+          free(exp_heap);
+          exp_heap = NULL;
+          goto cleanup;
+        }
+      }
+    } else {
+      for (utf8proc_ssize_t j = 0; j < el; j++) {
+        utf8proc_int32_t x = exp[j];
+        /* ASCII codepoints are always class-0 non-second starters. */
+        if ((x < 0x80 || utf8proc_is_cluster_separator(x)) && cluster.len > 0) {
+          rc = utf8proc_cluster_emit(&cluster, options, &sorttmp, &sortcap, &out);
+          if (rc < 0) { free(exp_heap); exp_heap = NULL; goto cleanup; }
+        }
+        if (utf8proc_cluster_push(&cluster, x) != 0) {
+          rc = UTF8PROC_ERROR_NOMEM;
+          free(exp_heap);
+          exp_heap = NULL;
+          goto cleanup;
+        }
+      }
+    }
+    free(exp_heap);
+    exp_heap = NULL;
+  }
+
+  if (cluster.len > 0) {
+    rc = utf8proc_cluster_emit(&cluster, options, &sorttmp, &sortcap, &out);
+    if (rc < 0) goto cleanup;
+  }
+
+  /* NUL-terminate the result (the returned length excludes the NUL). */
+  if (utf8proc_out_reserve(&out, 1) != 0) { rc = UTF8PROC_ERROR_NOMEM; goto cleanup; }
+  out.buf[out.len] = 0;
+
+  {
+    utf8proc_uint8_t *shrunk = (utf8proc_uint8_t *) realloc(out.buf, (size_t)out.len + 1);
+    if (shrunk) out.buf = shrunk;
+  }
+  *dstptr = out.buf;
+  utf8proc_cluster_free(&cluster);
+  free(sorttmp);
+  return out.len;
+
+cleanup:
+  free(exp_heap);
+  utf8proc_cluster_free(&cluster);
+  free(sorttmp);
+  free(out.buf);
+  *dstptr = NULL;
+  return rc;
+}
+
 UTF8PROC_DLLEXPORT utf8proc_ssize_t utf8proc_map(
   const utf8proc_uint8_t *str, utf8proc_ssize_t strlen, utf8proc_uint8_t **dstptr, unsigned int options
 ) {
@@ -789,6 +1163,22 @@ UTF8PROC_DLLEXPORT utf8proc_ssize_t utf8proc_map_custom(
   utf8proc_ssize_t result;
   utf8proc_ssize_t bufsize;
   *dstptr = NULL;
+  /* Option validation identical to utf8proc_decompose_custom(). */
+  if ((options & UTF8PROC_COMPOSE) && (options & UTF8PROC_DECOMPOSE))
+    return UTF8PROC_ERROR_INVALIDOPTS;
+  if ((options & UTF8PROC_STRIPMARK) &&
+      !(options & UTF8PROC_COMPOSE) && !(options & UTF8PROC_DECOMPOSE))
+    return UTF8PROC_ERROR_INVALIDOPTS;
+  /* Stateless mapping (the service normalization path): single-pass
+     streaming engine with bounded cluster scratch and compact output.
+     Options requiring whole-string pre-processing or grapheme sentinels,
+     and the custom-callback path (which must preserve the two-pass callback
+     invocation and oversize-detection semantics), use the original
+     decompose/reencode implementation below. */
+  if (custom_func == NULL &&
+      !(options & (UTF8PROC_CHARBOUND | UTF8PROC_NLF2LS | UTF8PROC_NLF2PS | UTF8PROC_STRIPCC))) {
+    return utf8proc_map_stream(str, strlen, dstptr, options);
+  }
   bufsize = utf8proc_decompose_custom(str, strlen, NULL, 0, options, custom_func, custom_data);
   if (bufsize < 0) return bufsize;
   buffer = (utf8proc_int32_t *) malloc(((utf8proc_size_t)bufsize) * sizeof(utf8proc_int32_t) + 1);
