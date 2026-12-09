@@ -158,27 +158,36 @@ struct vt_geometry_type<geometry::geometry_collection<double>> {
 };
 
 struct vt_feature {
-    vt_geometry geometry;
+    // Geometries are immutable once built. Clipping either reuses the input
+    // geometry as-is (trivial accept: share the handle) or creates a new one,
+    // so copying a feature never has to deep-copy its coordinate vectors.
+    std::shared_ptr<const vt_geometry> geometry;
     std::shared_ptr<const property_map> properties;
     identifier id;
 
     mapbox::geometry::box<double> bbox = { { 2, 1 }, { -1, 0 } };
     uint32_t num_points = 0;
 
-    vt_feature(const vt_geometry& geom, std::shared_ptr<const property_map> props, const identifier& id_)
-        : geometry(geom), properties(std::move(props)), id(id_) {
+    vt_feature(std::shared_ptr<const vt_geometry> geom,
+               std::shared_ptr<const property_map> props,
+               const identifier& id_)
+        : geometry(std::move(geom)), properties(std::move(props)), id(id_) {
         assert(properties);
+        assert(geometry);
         processGeometry();
     }
 
-    vt_feature(const vt_geometry& geom, const property_map& props, const identifier& id_)
-        : geometry(geom), properties(std::make_shared<property_map>(props)), id(id_) {
+    // Wrap a freshly produced (clipped or converted) geometry.
+    vt_feature(vt_geometry geom, std::shared_ptr<const property_map> props, const identifier& id_)
+        : geometry(std::make_shared<vt_geometry>(std::move(geom))),
+          properties(std::move(props)), id(id_) {
+        assert(properties);
         processGeometry();
     }
 
 private:
     void processGeometry() {
-        mapbox::geometry::for_each_point(geometry, [&](const vt_point& p) {
+        mapbox::geometry::for_each_point(*geometry, [&](const vt_point& p) {
             bbox.min.x = std::min(p.x, bbox.min.x);
             bbox.min.y = std::min(p.y, bbox.min.y);
             bbox.max.x = std::max(p.x, bbox.max.x);

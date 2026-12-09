@@ -110,7 +110,7 @@ inline vt_features convert(const feature::feature_collection<double>& features,
         }
         projected.emplace_back(
             geometry::geometry<double>::visit(feature.geometry, project{ tolerance }),
-            feature.properties, featureId);
+            std::make_shared<property_map>(feature.properties), featureId);
     }
     return projected;
 }

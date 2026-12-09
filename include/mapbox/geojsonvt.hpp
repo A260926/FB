@@ -104,7 +104,7 @@ public:
         auto converted = detail::convert(features_, (options.tolerance / options.extent) / z2, options.generateId);
         auto features = detail::wrap(converted, double(options.buffer) / options.extent, options.lineMetrics);
 
-        splitTile(features, 0, 0, 0);
+        splitTile(std::move(features), 0, 0, 0);
     }
 
     GeoJSONVT(const geojson& geojson_, const Options& options_ = Options())
@@ -175,7 +175,10 @@ private:
         return parent;
     }
 
-    void splitTile(const detail::vt_features& features,
+    // `features` is passed by value and moved down the recursion: the only
+    // surviving copies are the leaf tiles' source_features, which share
+    // immutable geometry handles instead of deep-copying coordinates.
+    void splitTile(detail::vt_features features,
                    const uint8_t z,
                    const uint32_t x,
                    const uint32_t y,
@@ -206,12 +209,13 @@ private:
         if (features.empty())
             return;
 
+        bool keep_source = false;
+
         // if it's the first-pass tiling
         if (cz == 0u) {
             // stop tiling if we reached max zoom, or if the tile is too simple
             if (z == options.indexMaxZoom || tile.tile.num_points <= options.indexMaxPoints) {
-                tile.source_features = features;
-                return;
+                keep_source = true;
             }
 
         } else { // drilldown to a specific tile;
@@ -221,40 +225,51 @@ private:
 
             // stop tiling if it's our target tile zoom
             if (z == cz) {
-                tile.source_features = features;
-                return;
-            }
+                keep_source = true;
 
-            // stop tiling if it's not an ancestor of the target tile
-            const double m = 1u << (cz - z);
-            if (x != static_cast<uint32_t>(std::floor(cx / m)) ||
-                y != static_cast<uint32_t>(std::floor(cy / m))) {
-                tile.source_features = features;
-                return;
+            } else {
+                // stop tiling if it's not an ancestor of the target tile
+                const double m = 1u << (cz - z);
+                if (x != static_cast<uint32_t>(std::floor(cx / m)) ||
+                    y != static_cast<uint32_t>(std::floor(cy / m))) {
+                    keep_source = true;
+                }
             }
+        }
+
+        if (keep_source) {
+            tile.source_features = std::move(features);
+            return;
         }
 
         const double p = 0.5 * options.buffer / options.extent;
         const auto& min = tile.bbox.min;
         const auto& max = tile.bbox.max;
 
-        const auto left = detail::clip<0>(features, (x - p) / z2, (x + 0.5 + p) / z2, min.x, max.x, options.lineMetrics);
+        // Build all four children before descending, then release this level's
+        // source geometry. While drilling down the recursion then only carries
+        // the not-yet-processed sibling tiles instead of every ancestor's
+        // full-size geometry, which otherwise piles up along a deep DFS path.
+        detail::vt_features child00, child01, child10, child11;
+        {
+            const auto left = detail::clip<0>(features, (x - p) / z2, (x + 0.5 + p) / z2, min.x, max.x, options.lineMetrics);
+            child00 = detail::clip<1>(left, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics);
+            child01 = detail::clip<1>(left, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics);
+        }
+        {
+            const auto right = detail::clip<0>(features, (x + 0.5 - p) / z2, (x + 1 + p) / z2, min.x, max.x, options.lineMetrics);
+            // features is no longer needed past this point; free it (and any
+            // geometry handles exclusive to it) before building the rest.
+            detail::vt_features{}.swap(features);
+            tile.source_features = {};
+            child10 = detail::clip<1>(right, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics);
+            child11 = detail::clip<1>(right, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics);
+        }
 
-        splitTile(detail::clip<1>(left, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2, y * 2, cz, cx, cy);
-        splitTile(detail::clip<1>(left, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2, y * 2 + 1, cz, cx, cy);
-
-        const auto right =
-            detail::clip<0>(features, (x + 0.5 - p) / z2, (x + 1 + p) / z2, min.x, max.x, options.lineMetrics);
-
-        splitTile(detail::clip<1>(right, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2 + 1, y * 2, cz, cx, cy);
-        splitTile(detail::clip<1>(right, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2 + 1, y * 2 + 1, cz, cx, cy);
-
-        // if we sliced further down, no need to keep source geometry
-        tile.source_features = {};
+        splitTile(std::move(child00), z + 1, x * 2, y * 2, cz, cx, cy);
+        splitTile(std::move(child01), z + 1, x * 2, y * 2 + 1, cz, cx, cy);
+        splitTile(std::move(child10), z + 1, x * 2 + 1, y * 2, cz, cx, cy);
+        splitTile(std::move(child11), z + 1, x * 2 + 1, y * 2 + 1, cz, cx, cy);
     }
 };
 

@@ -50,7 +50,7 @@ public:
 
         tile.features.reserve(source.size());
         for (const auto& feature : source) {
-            const auto& geom = feature.geometry;
+            const auto& geom = *feature.geometry;
             assert(feature.properties);
             const auto& props = feature.properties;
             const auto& id = feature.id;

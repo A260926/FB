@@ -9,8 +9,13 @@ namespace detail {
 
 inline void shiftCoords(vt_features& features, double offset) {
     for (auto& feature : features) {
-        mapbox::geometry::for_each_point(feature.geometry,
+        // Geometry handles are shared and treated as immutable, so a shifted
+        // world copy gets its own deep-copied geometry instead of mutating
+        // geometry that may also live in the center-world copy.
+        auto shifted = std::make_shared<vt_geometry>(*feature.geometry);
+        mapbox::geometry::for_each_point(*shifted,
                                          [offset](vt_point& point) { point.x += offset; });
+        feature.geometry = std::move(shifted);
         feature.bbox.min.x += offset;
         feature.bbox.max.x += offset;
     }

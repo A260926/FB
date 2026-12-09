@@ -26,6 +26,7 @@ public:
 
     vt_geometry operator()(const vt_multi_point& points) const {
         vt_multi_point part;
+        part.reserve(points.size());
         for (const auto& p : points) {
             const double ak = get<I>(p);
             if (ak >= k1 && ak <= k2)
@@ -36,26 +37,29 @@ public:
 
     vt_geometry operator()(const vt_line_string& line) const {
         vt_multi_line_string parts;
+        parts.reserve(1);
         clipLine(line, parts);
         if (parts.size() == 1)
-            return parts[0];
+            return std::move(parts[0]);
         else
             return parts;
     }
 
     vt_geometry operator()(const vt_multi_line_string& lines) const {
         vt_multi_line_string parts;
+        parts.reserve(lines.size());
         for (const auto& line : lines) {
             clipLine(line, parts);
         }
         if (parts.size() == 1)
-            return parts[0];
+            return std::move(parts[0]);
         else
             return parts;
     }
 
     vt_geometry operator()(const vt_polygon& polygon) const {
         vt_polygon result;
+        result.reserve(polygon.size());
         for (const auto& ring : polygon) {
             auto new_ring = clipRing(ring);
             if (!new_ring.empty())
@@ -66,8 +70,10 @@ public:
 
     vt_geometry operator()(const vt_multi_polygon& polygons) const {
         vt_multi_polygon result;
+        result.reserve(polygons.size());
         for (const auto& polygon : polygons) {
             vt_polygon p;
+            p.reserve(polygon.size());
             for (const auto& ring : polygon) {
                 auto new_ring = clipRing(ring);
                 if (!new_ring.empty())
@@ -81,6 +87,7 @@ public:
 
     vt_geometry operator()(const vt_geometry_collection& geometries) const {
         vt_geometry_collection result;
+        result.reserve(geometries.size());
         for (const auto& geometry : geometries) {
             vt_geometry::visit(geometry,
                                [&](const auto& g) { result.emplace_back(this->operator()(g)); });
@@ -89,8 +96,10 @@ public:
     }
 
 private:
-    vt_line_string newSlice(const vt_line_string& line) const {
+    vt_line_string newSlice(const vt_line_string& line, size_t reserve_hint = 0) const {
         vt_line_string slice;
+        if (reserve_hint)
+            slice.reserve(reserve_hint);
         slice.dist = line.dist;
         if (lineMetrics) {
             slice.segStart = line.segStart;
@@ -108,7 +117,9 @@ private:
         if (len < 2)
             return;
 
-        vt_line_string slice = newSlice(line);
+        // The common case is a single slice holding roughly all the points;
+        // later slices (after a split) start unreserved to avoid over-allocation.
+        vt_line_string slice = newSlice(line, len);
 
         for (size_t i = 0; i < (len - 1); ++i) {
             const auto& a = line[i];
@@ -205,6 +216,8 @@ private:
         if (len < 2)
             return slice;
 
+        slice.reserve(len + 1);
+
         for (size_t i = 0; i < (len - 1); ++i) {
             const auto& a = ring[i];
             const auto& b = ring[i + 1];
@@ -279,7 +292,7 @@ inline vt_features clip(const vt_features& features,
     clipped.reserve(features.size());
 
     for (const auto& feature : features) {
-        const auto& geom = feature.geometry;
+        const auto& geom = *feature.geometry;
         assert(feature.properties);
         const auto& props = feature.properties;
         const auto& id = feature.id;
@@ -288,28 +301,25 @@ inline vt_features clip(const vt_features& features,
         const double max = get<I>(feature.bbox.max);
 
         if (min >= k1 && max < k2) { // trivial accept
-            clipped.emplace_back(feature);
+            clipped.push_back(feature);
 
         } else if (max < k1 || min >= k2) { // trivial reject
             continue;
 
         } else {
-            const auto& clippedGeom = vt_geometry::visit(geom, clipper<I>{ k1, k2, lineMetrics });
+            auto clippedGeom = vt_geometry::visit(geom, clipper<I>{ k1, k2, lineMetrics });
 
-            clippedGeom.match(
-                [&](const auto&) {
-                    clipped.emplace_back(clippedGeom, props, id);
-                },
-                [&](const vt_multi_line_string& result) {
-                    if (lineMetrics) {
-                        for (const auto& segment : result) {
-                            clipped.emplace_back(segment, props, id);
-                        }
-                    } else {
-                        clipped.emplace_back(clippedGeom, props, id);
-                    }
+            const bool splitByMetrics =
+                lineMetrics && clippedGeom.template is<vt_multi_line_string>();
+            if (!splitByMetrics) {
+                clipped.emplace_back(std::move(clippedGeom), props, id);
+            } else {
+                // lineMetrics: each clipped line segment becomes its own feature
+                auto& result = clippedGeom.template get_unchecked<vt_multi_line_string>();
+                for (auto& segment : result) {
+                    clipped.emplace_back(vt_geometry{ std::move(segment) }, props, id);
                 }
-            );
+            }
         }
     }
 
