@@ -1,0 +1,17 @@
+###############################################################################
+# Copyright (c) Lawrence Livermore National Security, LLC and other
+# Camp Project Developers. See top-level LICENSE and COPYRIGHT
+# files for dates and other details. No copyright assignment is required
+# to contribute to Camp.
+#
+# SPDX-License-Identifier: (BSD-3-Clause)
+###############################################################################
+
+@PACKAGE_INIT@
+
+set(camp_INSTALL_PREFIX "@CMAKE_INSTALL_PREFIX@" CACHE FILEPATH "camp install prefix path")
+
+include("${CMAKE_CURRENT_LIST_DIR}/BLTSetupTargets.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/campTargets.cmake")
+check_required_components("@PROJECT_NAME@")
+
