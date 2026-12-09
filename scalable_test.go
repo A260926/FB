@@ -34,8 +34,10 @@ func TestScalableBloomCapacity(t *testing.T) {
 	f.addFilter()
 	f.addFilter()
 
-	if capacity := f.Capacity(); capacity != 15 {
-		t.Errorf("Expected 15, got %d", capacity)
+	// Successive filters double in capacity: OptimalM(1, 0.1) +
+	// OptimalM(2, 0.1) + OptimalM(4, 0.1) = 5 + 10 + 20.
+	if capacity := f.Capacity(); capacity != 35 {
+		t.Errorf("Expected 35, got %d", capacity)
 	}
 }
 
@@ -44,8 +46,9 @@ func TestScalableBloomCapacity(t *testing.T) {
 func TestScalableBloomK(t *testing.T) {
 	f := NewScalableBloomFilter(10, 0.1, 0.8)
 
-	if k := f.K(); k != 4 {
-		t.Errorf("Expected 4, got %d", k)
+	// The first filter targets fp*(1-r) = 0.02, so K = ceil(log2(50)) = 6.
+	if k := f.K(); k != 6 {
+		t.Errorf("Expected 6, got %d", k)
 	}
 }
 

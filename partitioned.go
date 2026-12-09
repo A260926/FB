@@ -34,7 +34,7 @@ import (
 // respective slice. Thus, each element is described by exactly k bits, meaning
 // the distribution of false positives is uniform across all elements.
 type PartitionedBloomFilter struct {
-	partitions []*Buckets  // partitioned filter data
+	partitions []Buckets   // partitioned filter data
 	hash       hash.Hash64 // hash function (kernel for all k functions)
 	m          uint        // filter size (divided into k partitions)
 	k          uint        // number of hash functions (and partitions)
@@ -48,12 +48,28 @@ func NewPartitionedBloomFilter(n uint, fpRate float64) *PartitionedBloomFilter {
 	var (
 		m          = OptimalM(n, fpRate)
 		k          = OptimalK(fpRate)
-		partitions = make([]*Buckets, k)
+		partitions = make([]Buckets, k)
 		s          = uint(math.Ceil(float64(m) / float64(k)))
 	)
 
+	// A partition must hold at least one bit, otherwise membership tests
+	// would index out of range (this happens for degenerate n == 0).
+	if s == 0 {
+		s = 1
+	}
+
+	// All partitions share a single backing array: one allocation instead
+	// of k+1 keeps the per-filter memory overhead and heap object count
+	// down, which matters when many small filters are alive at once.
+	dataLen := (s + 7) / 8
+	backing := make([]byte, dataLen*k)
 	for i := uint(0); i < k; i++ {
-		partitions[i] = NewBuckets(s, 1)
+		partitions[i] = Buckets{
+			data:       backing[i*dataLen : (i+1)*dataLen],
+			bucketSize: 1,
+			max:        1,
+			count:      s,
+		}
 	}
 
 	return &PartitionedBloomFilter{
@@ -103,11 +119,16 @@ func (p *PartitionedBloomFilter) FillRatio() float64 {
 // negatives. Due to the way the filter is partitioned, the probability of
 // false positives is uniformly distributed across all elements.
 func (p *PartitionedBloomFilter) Test(data []byte) bool {
-	lower, upper := hashKernel(data, p.hash)
+	return p.testSum(hash64DefaultFnv(data, p.hash))
+}
+
+// testSum is Test with the element's 64-bit hash already computed.
+func (p *PartitionedBloomFilter) testSum(sum uint64) bool {
+	seed := sum
 
 	// If any of the K partition bits are not set, then it's not a member.
 	for i := uint(0); i < p.k; i++ {
-		if p.partitions[i].Get((uint(lower)+uint(upper)*i)%p.s) == 0 {
+		if p.partitions[i].Get(p.partition(&seed)) == 0 {
 			return false
 		}
 	}
@@ -118,26 +139,32 @@ func (p *PartitionedBloomFilter) Test(data []byte) bool {
 // Add will add the data to the Bloom filter. It returns the filter to allow
 // for chaining.
 func (p *PartitionedBloomFilter) Add(data []byte) Filter {
-	lower, upper := hashKernel(data, p.hash)
+	p.addSum(hash64DefaultFnv(data, p.hash))
+	return p
+}
+
+// addSum is Add with the element's 64-bit hash already computed.
+func (p *PartitionedBloomFilter) addSum(sum uint64) {
+	seed := sum
 
 	// Set the K partition bits.
 	for i := uint(0); i < p.k; i++ {
-		p.partitions[i].Set((uint(lower)+uint(upper)*i)%p.s, 1)
+		p.partitions[i].Set(p.partition(&seed), 1)
 	}
 
 	p.count++
-	return p
 }
 
 // TestAndAdd is equivalent to calling Test followed by Add. It returns true if
 // the data is a member, false if not.
 func (p *PartitionedBloomFilter) TestAndAdd(data []byte) bool {
-	lower, upper := hashKernel(data, p.hash)
+	sum := hash64DefaultFnv(data, p.hash)
+	seed := sum
 	member := true
 
 	// If any of the K partition bits are not set, then it's not a member.
 	for i := uint(0); i < p.k; i++ {
-		idx := (uint(lower) + uint(upper)*i) % p.s
+		idx := p.partition(&seed)
 		if p.partitions[i].Get(idx) == 0 {
 			member = false
 		}
@@ -148,11 +175,34 @@ func (p *PartitionedBloomFilter) TestAndAdd(data []byte) bool {
 	return member
 }
 
+// partition maps the next value of the splitmix64 stream seeded by the
+// element's hash to a position in the i-th partition. Advancing the stream
+// for every partition gives each of the k positions its own 64 bits of
+// entropy instead of deriving all of them from the same two 32-bit halves:
+// with only 2*log2(s) effective bits, the odds that a probe collides with an
+// inserted element on every partition bottom out near count/s^2 no matter how
+// large k is, which made the achievable false-positive rate of small
+// partitions flatten out well above their target.
+func (p *PartitionedBloomFilter) partition(seed *uint64) uint {
+	return uint(nextHash(seed) % uint64(p.s))
+}
+
+// nextHash advances a splitmix64 generator and returns the next 64-bit value.
+// It turns a single 64-bit hash into as many well-mixed values as the filter
+// needs without involving the (potentially expensive) hash function again.
+func nextHash(seed *uint64) uint64 {
+	*seed += 0x9E3779B97F4A7C15
+	z := *seed
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return z ^ (z >> 31)
+}
+
 // Reset restores the Bloom filter to its original state. It returns the filter
 // to allow for chaining.
 func (p *PartitionedBloomFilter) Reset() *PartitionedBloomFilter {
-	for _, partition := range p.partitions {
-		partition.Reset()
+	for i := range p.partitions {
+		p.partitions[i].Reset()
 	}
 	return p
 }
@@ -187,8 +237,8 @@ func (p *PartitionedBloomFilter) WriteTo(stream io.Writer) (int64, error) {
 		return 0, err
 	}
 	var numBytes int64
-	for _, partition := range p.partitions {
-		num, err := partition.WriteTo(stream)
+	for i := range p.partitions {
+		num, err := p.partitions[i].WriteTo(stream)
 		if err != nil {
 			return 0, err
 		}
@@ -223,15 +273,13 @@ func (p *PartitionedBloomFilter) ReadFrom(stream io.Reader) (int64, error) {
 		return 0, err
 	}
 	var numBytes int64
-	partitions := make([]*Buckets, len)
+	partitions := make([]Buckets, len)
 	for i := range partitions {
-		buckets := &Buckets{}
-		num, err := buckets.ReadFrom(stream)
+		num, err := partitions[i].ReadFrom(stream)
 		if err != nil {
 			return 0, err
 		}
 		numBytes += num
-		partitions[i] = buckets
 	}
 	p.m = uint(m)
 	p.k = uint(k)

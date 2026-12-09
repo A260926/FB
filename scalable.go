@@ -23,6 +23,10 @@ import (
 	"math"
 )
 
+// minFilterFpRate bounds how far the per-filter false-positive rate is
+// tightened when the geometric series would otherwise underflow to zero.
+const minFilterFpRate = 1e-15
+
 // ScalableBloomFilter implements a Scalable Bloom Filter as described by
 // Almeida, Baquero, Preguica, and Hutchison in Scalable Bloom Filters:
 //
@@ -82,7 +86,7 @@ func (s *ScalableBloomFilter) Capacity() uint {
 
 // K returns the number of hash functions used in each Bloom filter.
 func (s *ScalableBloomFilter) K() uint {
-	// K is the same across every filter.
+	// K differs per filter (later filters are tighter); return the first.
 	return s.filters[0].K()
 }
 
@@ -100,9 +104,17 @@ func (s *ScalableBloomFilter) FillRatio() float64 {
 // non-zero probability of false positives but a zero probability of false
 // negatives.
 func (s *ScalableBloomFilter) Test(data []byte) bool {
+	if len(s.filters) == 0 {
+		return false
+	}
+
+	// The hash is computed once and shared by every filter, so querying
+	// stays O(1) in hash invocations no matter how many filters exist.
+	sum := hash64DefaultFnv(data, s.filters[len(s.filters)-1].hash)
+
 	// Querying is made by testing for the presence in each filter.
 	for _, bf := range s.filters {
-		if bf.Test(data) {
+		if bf.testSum(sum) {
 			return true
 		}
 	}
@@ -113,6 +125,17 @@ func (s *ScalableBloomFilter) Test(data []byte) bool {
 // Add will add the data to the Bloom filter. It returns the filter to allow
 // for chaining.
 func (s *ScalableBloomFilter) Add(data []byte) Filter {
+	if len(s.filters) == 0 {
+		s.addFilter()
+	}
+
+	sum := hash64DefaultFnv(data, s.filters[len(s.filters)-1].hash)
+	s.addSum(sum)
+	return s
+}
+
+// addSum adds an element whose 64-bit hash has already been computed.
+func (s *ScalableBloomFilter) addSum(sum uint64) {
 	idx := len(s.filters) - 1
 
 	// If the last filter has reached its fill ratio, add a new one.
@@ -121,15 +144,27 @@ func (s *ScalableBloomFilter) Add(data []byte) Filter {
 		idx++
 	}
 
-	s.filters[idx].Add(data)
-	return s
+	s.filters[idx].addSum(sum)
 }
 
 // TestAndAdd is equivalent to calling Test followed by Add. It returns true if
 // the data is a member, false if not.
 func (s *ScalableBloomFilter) TestAndAdd(data []byte) bool {
-	member := s.Test(data)
-	s.Add(data)
+	if len(s.filters) == 0 {
+		s.addFilter()
+	}
+
+	sum := hash64DefaultFnv(data, s.filters[len(s.filters)-1].hash)
+
+	member := false
+	for _, bf := range s.filters {
+		if bf.testSum(sum) {
+			member = true
+			break
+		}
+	}
+
+	s.addSum(sum)
 	return member
 }
 
@@ -144,12 +179,46 @@ func (s *ScalableBloomFilter) Reset() *ScalableBloomFilter {
 // addFilter adds a new Bloom filter with a restricted false-positive rate to
 // the Scalable Bloom Filter
 func (s *ScalableBloomFilter) addFilter() {
-	fpRate := s.fp * math.Pow(s.r, float64(len(s.filters)))
-	p := NewPartitionedBloomFilter(s.hint, fpRate)
+	idx := len(s.filters)
+
+	// The i-th filter targets fp*(1-r)*r^i so that the compounded error of
+	// the whole series converges to the target fp: the geometric series
+	// sums to exactly fp. (Previously the (1-r) factor was missing and the
+	// rates summed to fp/(1-r), several times the target.)
+	fpRate := s.fp * (1 - s.r) * math.Pow(s.r, float64(idx))
+	if fpRate <= 0 || math.IsNaN(fpRate) {
+		// Degenerate tightening ratio (r >= 1) or the geometric term
+		// underflowed float64: fall back to the unnormalized term.
+		fpRate = s.fp * math.Pow(s.r, float64(idx))
+	}
+	if fpRate <= 0 || math.IsNaN(fpRate) {
+		// Still nothing usable: stop tightening and reuse a tiny rate so
+		// the filter keeps working instead of blowing up on a zero rate
+		// (which yields infinite optimal sizes).
+		fpRate = minFilterFpRate
+	}
+	if fpRate >= 1 {
+		fpRate = 0.5
+	}
+
+	// Successive filters double in capacity so that both the number of
+	// filters and the total memory grow logarithmically with the stream
+	// instead of linearly/quadratically.
+	p := NewPartitionedBloomFilter(s.capacity(idx), fpRate)
 	if len(s.filters) > 0 {
 		p.SetHash(s.filters[0].hash)
 	}
 	s.filters = append(s.filters, p)
+}
+
+// capacity returns the number of elements the idx-th filter is sized for:
+// the hint doubled idx times, saturated to keep the shift from wrapping.
+func (s *ScalableBloomFilter) capacity(idx int) uint {
+	const maxCapacity uint = 1<<32 - 1
+	if idx >= 32 || s.hint > maxCapacity>>uint(idx) {
+		return maxCapacity
+	}
+	return s.hint << uint(idx)
 }
 
 // SetHash sets the hashing function used in the filter.
