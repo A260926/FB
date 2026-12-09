@@ -60,9 +60,11 @@ var whitespace = [256]bool{
 //	" A string, possibly containing backslash escaped entites.
 //	-, 0-9 A number
 func (s *Scanner) Next() []byte {
+	// release the previous token.
 	s.br.release(s.offset)
-	w := s.br.window()
+	s.offset = 0
 	for {
+		w := s.br.window()
 		for pos, c := range w {
 			// strip any leading whitespace.
 			if whitespace[c] {
@@ -73,9 +75,12 @@ func (s *Scanner) Next() []byte {
 			switch c {
 			case ObjectStart, ObjectEnd, Colon, Comma, ArrayStart, ArrayEnd:
 				s.offset = pos + 1
-				return w[pos:s.offset]
+				return w[pos : pos+1]
 			}
 
+			// Slide the window so the token starts at position zero.
+			// The token then stays at a stable offset across refills,
+			// which lets the token parsers resume mid-token.
 			s.br.release(pos)
 			switch c {
 			case True:
@@ -85,7 +90,8 @@ func (s *Scanner) Next() []byte {
 			case Null:
 				s.offset = s.validateToken("null")
 			case String:
-				if s.parseString() < 2 {
+				s.offset = s.parseString()
+				if s.offset < 2 {
 					return nil
 				}
 			default:
@@ -103,58 +109,58 @@ func (s *Scanner) Next() []byte {
 			// eof
 			return nil
 		}
-		w = s.br.window()
 	}
 }
 
+// validateToken returns the length of the literal expected at the start
+// of the window, or 0 if the window does not contain the whole literal.
 func (s *Scanner) validateToken(expected string) int {
-	for {
+	off := 0
+	for off < len(expected) {
 		w := s.br.window()
-		n := len(expected)
-		if len(w) >= n {
-			if string(w[:n]) != expected {
-				// doesn't match
+		for ; off < len(w) && off < len(expected); off++ {
+			if w[off] != expected[off] {
 				return 0
 			}
-			return n
 		}
-		// not enough data is left, we need to extend
+		if off == len(expected) {
+			return off
+		}
+		// the literal spans a read boundary; keep the matched prefix
+		// and ask for more bytes.
 		if s.br.extend() == 0 {
-			// eof
 			return 0
 		}
 	}
+	return off
 }
 
-// parseString returns the length of the string token
-// located at the start of the window or 0 if there is no closing
-// " before the end of the byteReader.
+// parseString returns the length of the string token located at the start
+// of the window, including both quote bytes, or 0 if there is no closing
+// quote before the end of the stream.
 func (s *Scanner) parseString() int {
+	off := 1 // skip the opening quote
 	escaped := false
-	w := s.br.window()[1:]
-	offset := 0
 	for {
-		for _, c := range w {
-			offset++
+		w := s.br.window()
+		for ; off < len(w); off++ {
+			c := w[off]
 			switch {
 			case escaped:
 				escaped = false
 			case c == '"':
 				// finished
-				s.offset = offset + 1
-				return s.offset
+				return off + 1
 			case c == '\\':
 				escaped = true
 			}
 		}
-		// need more data from the pipe
+		// need more data from the pipe. off and escaped carry over so a
+		// backslash split across reads is handled correctly.
 		if s.br.extend() == 0 {
 			// EOF.
 			return 0
 		}
-		w = s.br.window()[1:]
-		offset = 0
-		escaped = false
 	}
 }
 
@@ -170,18 +176,19 @@ func (s *Scanner) parseNumber(c byte) int {
 		anydigit3
 	)
 
-	offset := 0
-	w := s.br.window()
-	// int vs uint8 costs 10% on canada.json
+	// The number occupies the front of the window; w[0] is its first byte.
+	// A leading minus is consumed here; any other first byte is fed
+	// through the begin state so an invalid start such as '.' or '+' fails.
 	var state uint8 = begin
-
-	// handle the case that the first character is a hyphen
+	off := 0
 	if c == '-' {
-		offset++
+		off = 1
 	}
 
 	for {
-		for _, elem := range w[offset:] {
+		w := s.br.window()
+		for ; off < len(w); off++ {
+			elem := w[off]
 			switch state {
 			case begin:
 				if elem >= '1' && elem <= '9' {
@@ -207,7 +214,7 @@ func (s *Scanner) parseNumber(c byte) int {
 					state = exponent
 					break
 				}
-				return offset // finished.
+				return off // finished.
 			case decimal:
 				if elem >= '0' && elem <= '9' {
 					state = anydigit2
@@ -223,7 +230,7 @@ func (s *Scanner) parseNumber(c byte) int {
 					state = exponent
 					break
 				}
-				return offset // finished.
+				return off // finished.
 			case exponent:
 				if elem == '+' || elem == '-' {
 					state = expsign
@@ -239,28 +246,24 @@ func (s *Scanner) parseNumber(c byte) int {
 				return 0
 			case anydigit3:
 				if elem < '0' || elem > '9' {
-					return offset
+					return off
 				}
 			}
-			offset++
 		}
 
-		// need more data from the pipe
+		// need more data from the pipe. The state machine resumes at off
+		// instead of restarting, so bytes already scanned are not
+		// re-interpreted against the begin state.
 		if s.br.extend() == 0 {
 			// end of the item. However, not necessarily an error. Make
 			// sure we are in a state that allows ending the number.
 			switch state {
 			case leadingzero, anydigit1, anydigit2, anydigit3:
-				return offset
+				return off
 			default:
 				// error otherwise, the number isn't complete.
 				return 0
 			}
-		}
-		w = s.br.window()
-		offset, state = 0, begin
-		if c == '-' {
-			offset++
 		}
 	}
 }
