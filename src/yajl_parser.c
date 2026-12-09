@@ -251,7 +251,9 @@ yajl_do_parse(yajl_handle hand, const unsigned char * jsonText,
                         _CC_CHK(hand->callbacks->yajl_string(
                                     hand->ctx, yajl_buf_data(hand->decodeBuf),
                                     yajl_buf_len(hand->decodeBuf)));
-                        yajl_buf_release(hand->decodeBuf);
+                        /* keep the decoded buffer for reuse when it is small;
+                         * a once-huge string is handed back to the allocator */
+                        yajl_buf_reuse(hand->decodeBuf, YAJL_BUF_KEEP_MAX);
                     }
                     break;
                 case yajl_tok_bool:
@@ -326,7 +328,8 @@ yajl_do_parse(yajl_handle hand, const unsigned char * jsonText,
                                 else *offset = 0;
                                 goto around_again;
                             }
-                            yajl_buf_release(hand->decodeBuf);
+                            yajl_buf_reuse(hand->decodeBuf,
+                                           YAJL_BUF_KEEP_MAX);
                             _CC_CHK(hand->callbacks->yajl_double(hand->ctx,
                                                                  d));
                         }
@@ -401,6 +404,9 @@ yajl_do_parse(yajl_handle hand, const unsigned char * jsonText,
                         _CC_CHK(hand->callbacks->yajl_map_key(hand->ctx, buf,
                                                               bufLen));
                     }
+                    /* recycle the decode buffer (used by escaped keys);
+                     * release it if an oversized key grew it */
+                    yajl_buf_reuse(hand->decodeBuf, YAJL_BUF_KEEP_MAX);
                     yajl_bs_set(hand->stateStack, yajl_state_map_sep);
                     goto around_again;
                 case yajl_tok_right_bracket:

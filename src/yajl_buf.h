@@ -33,6 +33,11 @@
  */
 typedef struct yajl_buf_t * yajl_buf;
 
+/* Buffers larger than this (capacity in bytes) are handed back to the
+ * allocator by yajl_buf_reuse() once their contents have been consumed, so
+ * a single very long token cannot leave the parser holding megabytes. */
+#define YAJL_BUF_KEEP_MAX ((size_t) 16 * 1024)
+
 /* allocate a new buffer */
 yajl_buf yajl_buf_alloc(yajl_alloc_funcs * alloc);
 
@@ -47,6 +52,12 @@ void yajl_buf_clear(yajl_buf buf);
 
 /* empty the buffer and hand its storage back to the allocator */
 void yajl_buf_release(yajl_buf buf);
+
+/* empty the buffer so it can be reused, keeping its storage unless it has
+ * grown beyond keepMax bytes of capacity, in which case the storage is
+ * released.  This lets a parser keep a small reusable buffer for the common
+ * case while not pinning the multi-megabyte allocation of one huge token. */
+void yajl_buf_reuse(yajl_buf buf, size_t keepMax);
 
 /* get a pointer to the beginning of the buffer */
 const unsigned char * yajl_buf_data(yajl_buf buf);

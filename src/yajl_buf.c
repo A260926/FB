@@ -88,6 +88,22 @@ void yajl_buf_release(yajl_buf buf)
     buf->used = 0;
 }
 
+void yajl_buf_reuse(yajl_buf buf, size_t keepMax)
+{
+    assert(buf != NULL);
+    buf->used = 0;
+    if (buf->data == NULL) return;
+    if (buf->len > keepMax) {
+        /* a once-huge buffer: return the storage so a long value cannot
+         * keep the allocator pinned after the value has been consumed */
+        YA_FREE(buf->alloc, buf->data);
+        buf->data = NULL;
+        buf->len = 0;
+    } else {
+        buf->data[0] = 0;
+    }
+}
+
 void yajl_buf_clear(yajl_buf buf)
 {
     buf->used = 0;
