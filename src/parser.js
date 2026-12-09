@@ -956,7 +956,7 @@ export default class Parser extends Stream {
    */
   end() {
     // flush any buffered input
-    this.lineStream.push('\n');
+    this.lineStream.end();
     if (this.manifest.dateRanges.length && this.lastProgramDateTime === null) {
       this.trigger('warn', {
         message: 'A playlist with EXT-X-DATERANGE tag must contain atleast one EXT-X-PROGRAM-DATE-TIME tag'

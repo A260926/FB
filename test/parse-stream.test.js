@@ -1034,3 +1034,171 @@ QUnit.test('parses #EXT-X-I-FRAMES-ONLY', function(assert) {
   assert.strictEqual(element.type, 'tag', 'the line type is tag');
   assert.strictEqual(element.tagType, 'i-frames-only', 'the tag type is i-frames-only');
 });
+
+// The symptoms reported from fragmented live pushes: KEY losing IV and the
+// IV leaking into a following segment URI, PART losing INDEPENDENT, token
+// query strings truncated and variant RESOLUTION/FRAME-RATE dropping out.
+const fragmentedLiveManifest = [
+  '#EXTM3U',
+  '#EXT-X-VERSION:9',
+  '#EXT-X-TARGETDURATION:4',
+  '#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=1.0',
+  '#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example.com/k?id=1000",IV=0x0123456789ABCDEF0123456789ABCDEF',
+  '#EXT-X-PART:DURATION=0.33334,URI="seg1000.part0.m4s",INDEPENDENT=YES',
+  '#EXT-X-PART:DURATION=0.33334,URI="seg1000.part1.m4s"',
+  '#EXTINF:3.99123,live',
+  'seg1000.m4s?token=abc123def456&exp=1765000000',
+  '#EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,FRAME-RATE=29.97,CODECS="avc1.64001f,mp4a.40.2"',
+  'v720/index.m3u8?token=xyz,abc',
+  ''
+].join('\n');
+
+/**
+ * Push every chunk through the LineStream and collect ParseStream events.
+ *
+ * @param {LineStream} lineStream stream buffering the chunks
+ * @param {ParseStream} parseStream stream parsing the reassembled lines
+ * @param {string[]} chunks the fragmented manifest input
+ * @return {Object[]} the emitted events in order
+ */
+function collectEvents(lineStream, parseStream, chunks) {
+  const events = [];
+
+  parseStream.on('data', (event) => events.push(event));
+  chunks.forEach((chunk) => lineStream.push(chunk));
+  return events;
+}
+
+/**
+ * Split text into chunks of the given repeating sizes.
+ *
+ * @param {string} text the manifest text
+ * @param {number[]} sizes chunk sizes to cycle through
+ * @return {string[]} the chunks
+ */
+function chunkPlan(text, sizes) {
+  const chunks = [];
+  let i = 0;
+
+  while (i < text.length) {
+    const size = sizes[i % sizes.length];
+
+    chunks.push(text.slice(i, i + size));
+    i += size;
+  }
+  return chunks;
+}
+
+QUnit.test('fragmented pushes emit the same events as a one-shot parse', function(assert) {
+  const oneShot = new LineStream();
+  const oneShotParse = new ParseStream();
+
+  oneShot.pipe(oneShotParse);
+  const expected = collectEvents(oneShot, oneShotParse, [fragmentedLiveManifest]);
+
+  const plans = {
+    'byte by byte': chunkPlan(fragmentedLiveManifest, [1]),
+    'two byte chunks': chunkPlan(fragmentedLiveManifest, [2]),
+    'mixed small chunks': chunkPlan(fragmentedLiveManifest, [1, 3, 2, 5, 1, 7]),
+    'large chunks': chunkPlan(fragmentedLiveManifest, [64, 128, 256])
+  };
+
+  // every single cut point as well
+  for (let cut = 0; cut <= fragmentedLiveManifest.length; cut++) {
+    plans[`cut at ${cut}`] = [
+      fragmentedLiveManifest.slice(0, cut),
+      fragmentedLiveManifest.slice(cut)
+    ];
+  }
+
+  Object.keys(plans).forEach((name) => {
+    const lineStream = new LineStream();
+    const parseStream = new ParseStream();
+
+    lineStream.pipe(parseStream);
+    assert.deepEqual(
+      collectEvents(lineStream, parseStream, plans[name]),
+      expected,
+      `${name} matches the one-shot events`
+    );
+  });
+});
+
+QUnit.test('a split before INDEPENDENT keeps the attribute on the PART', function(assert) {
+  const line = '#EXT-X-PART:DURATION=0.33334,URI="seg.part0.m4s",INDEPENDENT=YES\n';
+  const cut = line.indexOf(',INDEPENDENT');
+  const lineStream = new LineStream();
+  const parseStream = new ParseStream();
+  let event;
+
+  lineStream.pipe(parseStream);
+  parseStream.on('data', (elem) => {
+    event = elem;
+  });
+  lineStream.push(line.slice(0, cut));
+  lineStream.push(line.slice(cut));
+
+  assert.ok(event, 'the part event was emitted once');
+  assert.strictEqual(event.tagType, 'part', 'it is a part event');
+  assert.strictEqual(event.attributes.INDEPENDENT, true, 'INDEPENDENT survived the split');
+  assert.strictEqual(event.attributes.URI, 'seg.part0.m4s', 'the URI is intact');
+});
+
+QUnit.test('a split inside IV keeps the IV on the key and out of the segment URI', function(assert) {
+  const manifest =
+    '#EXT-X-KEY:METHOD=AES-128,URI="k.bin",IV=0x0123456789ABCDEF0123456789ABCDEF\nseg1000.m4s?token=ab,cd\n';
+  const cut = manifest.indexOf('ABCDEF');
+  const lineStream = new LineStream();
+  const parseStream = new ParseStream();
+  const events = [];
+
+  lineStream.pipe(parseStream);
+  parseStream.on('data', (event) => events.push(event));
+  lineStream.push(manifest.slice(0, cut));
+  lineStream.push(manifest.slice(cut));
+
+  assert.strictEqual(events.length, 2, 'one key event and one uri event');
+  assert.strictEqual(events[0].tagType, 'key', 'the first event is the key');
+  assert.deepEqual(Array.from(events[0].attributes.IV), [
+    0x01234567, 0x89ABCDEF, 0x01234567, 0x89ABCDEF
+  ], 'the full IV is parsed');
+  assert.strictEqual(events[1].type, 'uri', 'the second event is the segment uri');
+  assert.strictEqual(events[1].uri, 'seg1000.m4s?token=ab,cd', 'the token query string is not truncated');
+});
+
+QUnit.test('events are delivered in the push carrying their newline', function(assert) {
+  const text = 'a.ts\nb.ts\nc.ts\n';
+  const lineStream = new LineStream();
+  const parseStream = new ParseStream();
+  const counts = [];
+
+  lineStream.pipe(parseStream);
+  parseStream.on('data', () => {
+    counts[counts.length - 1]++;
+  });
+
+  const firstCut = text.indexOf('\n') + 1;
+
+  counts.push(0);
+  lineStream.push(text.slice(0, firstCut));
+  counts.push(0);
+  lineStream.push(text.slice(firstCut, firstCut + 2));
+  counts.push(0);
+  lineStream.push(text.slice(firstCut + 2));
+
+  assert.deepEqual(counts, [1, 0, 2], 'only newline-terminated lines fire per push');
+});
+
+QUnit.test('end() exists and does not flush partial lines', function(assert) {
+  assert.strictEqual(typeof this.parseStream.end, 'function', 'ParseStream exposes end()');
+
+  const lineStream = new LineStream();
+  const parseStream = new ParseStream();
+  let count = 0;
+
+  lineStream.pipe(parseStream);
+  parseStream.on('data', () => count++);
+  lineStream.push('#EXTINF:2,');
+  parseStream.end();
+  assert.strictEqual(count, 0, 'the unterminated line is not emitted by ParseStream.end()');
+});

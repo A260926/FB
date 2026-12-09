@@ -48,7 +48,8 @@
     "update-changelog": "vjs-update-changelog --run-on-prerelease",
     "watch": "npm-run-all -p watch:*",
     "watch:js": "npm run build:js -- -w",
-    "replay:live": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/esm-resolve.mjs scripts/live-replay.mjs"
+    "replay:live": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/esm-resolve.mjs scripts/live-replay.mjs",
+    "fuzz:splits": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/esm-resolve.mjs scripts/fuzz-splits.mjs"
   },
   "keywords": [
     "videojs",

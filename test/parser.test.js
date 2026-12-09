@@ -1456,6 +1456,99 @@ QUnit.module('m3u8s', function(hooks) {
     assert.equal('eng/prog_index.m3u8?bParam=bValue', this.parser.manifest.mediaGroups.AUDIO.aac.Anglais.uri, 'replacement in uri in attribute');
   });
 
+  QUnit.module('streaming');
+
+  const liveManifest = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:9',
+    '#EXT-X-TARGETDURATION:4',
+    '#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=1.0',
+    '#EXT-X-MAP:URI="init.mp4",BYTERANGE="720@0"',
+    '#EXT-X-MEDIA-SEQUENCE:1000',
+    '#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example.com/k?id=1000",IV=0x0123456789ABCDEF0123456789ABCDEF',
+    '#EXT-X-PART:DURATION=0.33334,URI="seg1000.part0.m4s",INDEPENDENT=YES',
+    '#EXT-X-PART:DURATION=0.33334,URI="seg1000.part1.m4s"',
+    '#EXTINF:3.99123,live',
+    'seg1000.m4s?token=abc123def456&exp=1765000000',
+    '#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example.com/k?id=1001",IV=0xFEDCBA9876543210FEDCBA9876543210',
+    '#EXTINF:4.0,live',
+    'seg1001.m4s',
+    ''
+  ].join('\n');
+
+  QUnit.test('every cut point parses to the same manifest as one shot', function(assert) {
+    const oneShot = new Parser();
+
+    oneShot.push(liveManifest);
+    oneShot.end();
+
+    for (let cut = 0; cut <= liveManifest.length; cut++) {
+      const parser = new Parser();
+
+      parser.push(liveManifest.slice(0, cut));
+      parser.push(liveManifest.slice(cut));
+      parser.end();
+      assert.deepEqual(parser.manifest, oneShot.manifest, `manifest matches with a cut at ${cut}`);
+    }
+  });
+
+  QUnit.test('byte-by-byte pushes parse to the same manifest as one shot', function(assert) {
+    const oneShot = new Parser();
+    const fragmented = new Parser();
+
+    oneShot.push(liveManifest);
+    oneShot.end();
+    liveManifest.split('').forEach((c) => fragmented.push(c));
+    fragmented.end();
+
+    assert.deepEqual(fragmented.manifest, oneShot.manifest, 'the manifest is identical');
+    assert.strictEqual(
+      fragmented.manifest.segments[0].key.iv.length,
+      4,
+      'the key kept its IV'
+    );
+    assert.strictEqual(
+      fragmented.manifest.segments[0].uri,
+      'seg1000.m4s?token=abc123def456&exp=1765000000',
+      'the token query string is intact'
+    );
+    assert.strictEqual(
+      fragmented.manifest.segments[0].parts[0].independent,
+      true,
+      'the part kept INDEPENDENT'
+    );
+  });
+
+  QUnit.test('a cut between CR and LF keeps the manifest stable', function(assert) {
+    const text = liveManifest.replace(/\n/g, '\r\n');
+    const oneShot = new Parser();
+    const fragmented = new Parser();
+    const cut = text.indexOf('\r\n') + 1;
+
+    oneShot.push(text);
+    oneShot.end();
+    fragmented.push(text.slice(0, cut));
+    fragmented.push(text.slice(cut));
+    fragmented.end();
+
+    assert.deepEqual(fragmented.manifest, oneShot.manifest, 'CRLF splitting does not change the manifest');
+  });
+
+  QUnit.test('a trailing line without a newline is applied only after end()', function(assert) {
+    const text = '#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-PRELOAD-HINT:TYPE=PART,URI="seg.part0.m4s"';
+    const parser = new Parser();
+
+    text.split('').forEach((c) => parser.push(c));
+    assert.notOk(parser.manifest.preloadSegment, 'the unterminated line is held back');
+    parser.end();
+    assert.ok(parser.manifest.preloadSegment, 'end() applies the trailing line');
+    assert.strictEqual(
+      parser.manifest.preloadSegment.preloadHints[0].uri,
+      'seg.part0.m4s',
+      'the preload hint is complete'
+    );
+  });
+
   QUnit.module('integration');
 
   for (const key in testDataExpected) {
