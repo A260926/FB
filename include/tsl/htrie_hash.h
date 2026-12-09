@@ -38,6 +38,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <unordered_map>
 
 #include "array-hash/array_map.h"
 #include "array-hash/array_set.h"
@@ -198,6 +199,222 @@ class htrie_hash {
    */
 
   using value_node = tsl::detail_htrie_hash::value_node<T>;
+
+  /**
+   * Suffixes stored in a hash node which are at least this many characters
+   * long get an entry in an auxiliary index. Queries which need to look for
+   * such a suffix then only do one linear pass over the key (plus one lookup
+   * per candidate) instead of testing every possible suffix length (which is
+   * quadratic in the remaining length). Shorter suffixes are still searched
+   * with the regular array_hash lookups; the split point preserves the exact
+   * same result and visitation order.
+   *
+   * The index keeps a bounded 64 bytes signature and a 64-bit hash per long
+   * key, not a copy of the key itself: the key bytes already live in the
+   * array_hash. This keeps its memory proportional to the number of long
+   * rules and independent of their length.
+   */
+  static const size_type LONG_SUFFIX_THRESHOLD = 128;
+
+  class long_suffix_index {
+   private:
+    // Number of leading key bytes hashed to bucket unrelated long keys. Must
+    // be <= LONG_SUFFIX_THRESHOLD.
+    static const size_type SIGNATURE_SIZE = 64;
+    static const std::uint64_t HASH_MULTIPLIER = 0x100000001b3ULL;
+
+    struct entry {
+      entry(size_type key_size_, std::uint64_t hash_)
+          : m_key_size(key_size_), m_hash(hash_) {}
+
+      size_type m_key_size;
+      std::uint64_t m_hash;
+    };
+
+    using bucket_type = std::vector<entry>;
+    using buckets_type = std::unordered_map<std::uint64_t, bucket_type>;
+
+   public:
+    long_suffix_index() : m_buckets(nullptr) {}
+
+    long_suffix_index(const long_suffix_index& other)
+        : m_buckets(other.m_buckets == nullptr
+                        ? nullptr
+                        : make_unique<buckets_type>(*other.m_buckets)) {}
+
+    long_suffix_index& operator=(const long_suffix_index& other) {
+      if (this != &other) {
+        m_buckets = other.m_buckets == nullptr
+                        ? nullptr
+                        : make_unique<buckets_type>(*other.m_buckets);
+      }
+
+      return *this;
+    }
+
+    void swap(long_suffix_index& other) noexcept {
+      m_buckets.swap(other.m_buckets);
+    }
+
+    bool empty() const noexcept {
+      return m_buckets == nullptr || m_buckets->empty();
+    }
+
+    void clear() noexcept { m_buckets.reset(); }
+
+    /**
+     * Rolling hash of [key, key+key_size). The same function is used for the
+     * per-key hash and for the bucket signature.
+     */
+    static std::uint64_t hash_prefix(const CharT* key, size_type key_size) noexcept {
+      std::uint64_t hash = 0;
+      for (size_type i = 0; i < key_size; i++) {
+        hash = hash * HASH_MULTIPLIER + static_cast<std::uint64_t>(
+                                           static_cast<typename std::make_unsigned<
+                                               CharT>::type>(key[i]));
+      }
+
+      return hash;
+    }
+
+    /**
+     * Insert the suffix [key, key+key_size). key_size must be >=
+     * LONG_SUFFIX_THRESHOLD.
+     */
+    void insert(const CharT* key, size_type key_size) {
+      tsl_ht_assert(key_size >= LONG_SUFFIX_THRESHOLD);
+
+      bucket_type* bucket = bucket_for(key, true);
+      const std::uint64_t hash = hash_prefix(key, key_size);
+
+      // Keep the bucket sorted by key size so queries can scan it in order
+      // without allocating or sorting anything.
+      auto it = std::lower_bound(
+          bucket->begin(), bucket->end(), key_size,
+          [](const entry& current_entry, size_type size) {
+            return current_entry.m_key_size < size;
+          });
+      bucket->insert(it, entry(key_size, hash));
+    }
+
+    /**
+     * Remove the suffix [key, key+key_size), but only if it is the one stored
+     * in the bucket. Does nothing if absent. key_size must be >=
+     * LONG_SUFFIX_THRESHOLD.
+     */
+    void erase(const CharT* key, size_type key_size) {
+      tsl_ht_assert(key_size >= LONG_SUFFIX_THRESHOLD);
+
+      bucket_type* bucket = m_buckets == nullptr
+                                ? nullptr
+                                : bucket_for(key, false);
+      if (bucket == nullptr) {
+        return;
+      }
+
+      const std::uint64_t hash = hash_prefix(key, key_size);
+      for (auto it = bucket->begin(); it != bucket->end(); ++it) {
+        if (it->m_key_size == key_size && it->m_hash == hash) {
+          bucket->erase(it);
+          break;
+        }
+      }
+
+      if (bucket->empty()) {
+        m_buckets->erase(hash_prefix(key, SIGNATURE_SIZE));
+        if (m_buckets->empty()) {
+          m_buckets.reset();
+        }
+      }
+    }
+
+    /**
+     * Call visitor(suffix_size) for each stored suffix which is a prefix of
+     * [key, key+key_size), in increasing suffix_size order. key_size must be
+     * >= LONG_SUFFIX_THRESHOLD.
+     */
+    template <class F>
+    void for_each_prefix(const CharT* key, size_type key_size,
+                         F&& visitor) const {
+      if (m_buckets == nullptr || key_size < LONG_SUFFIX_THRESHOLD) {
+        return;
+      }
+
+      const bucket_type* bucket = bucket_for(key, false);
+      if (bucket == nullptr || bucket->empty()) {
+        return;
+      }
+
+      /**
+       * Buckets are sorted by key size. Walk the key once, maintaining a
+       * rolling hash, and advance through the bucket entries in lock step.
+       * This is O(key_size + bucket_size) with no allocation, and it avoids
+       * hashing the key once per possible suffix length.
+       */
+      size_type ientry = 0;
+      std::uint64_t hash = 0;
+      for (size_type ipos = 0; ipos < key_size; ipos++) {
+        hash = hash * HASH_MULTIPLIER +
+               static_cast<std::uint64_t>(
+                   static_cast<typename std::make_unsigned<CharT>::type>(
+                       key[ipos]));
+
+        const size_type current_size = ipos + 1;
+        while (ientry < bucket->size() &&
+               (*bucket)[ientry].m_key_size < current_size) {
+          ientry++;
+        }
+
+        bool size_matches = false;
+        while (ientry < bucket->size() &&
+               (*bucket)[ientry].m_key_size == current_size) {
+          if ((*bucket)[ientry].m_hash == hash) {
+            size_matches = true;
+          }
+          ientry++;
+        }
+
+        if (size_matches) {
+          visitor(current_size);
+        }
+      }
+    }
+
+   private:
+    bucket_type* bucket_for(const CharT* key, bool create_if_missing) {
+      const std::uint64_t signature = hash_prefix(key, SIGNATURE_SIZE);
+      if (m_buckets == nullptr) {
+        if (!create_if_missing) {
+          return nullptr;
+        }
+        m_buckets = make_unique<buckets_type>();
+      }
+
+      auto it = m_buckets->find(signature);
+      if (it != m_buckets->end()) {
+        return &it->second;
+      }
+
+      if (!create_if_missing) {
+        return nullptr;
+      }
+
+      return &(*m_buckets)[signature];
+    }
+
+    const bucket_type* bucket_for(const CharT* key,
+                                  bool /*create_if_missing*/) const {
+      if (m_buckets == nullptr) {
+        return nullptr;
+      }
+
+      auto it = m_buckets->find(hash_prefix(key, SIGNATURE_SIZE));
+      return (it != m_buckets->end()) ? &it->second : nullptr;
+    }
+
+   private:
+    std::unique_ptr<buckets_type> m_buckets;
+  };
 
   class trie_node;
   class hash_node;
@@ -492,8 +709,45 @@ class htrie_hash {
 
     const array_hash_type& array_hash() const noexcept { return m_array_hash; }
 
+    /**
+     * Register a key which has just been inserted in array_hash(). Keys
+     * shorter than LONG_SUFFIX_THRESHOLD are ignored.
+     */
+    void long_suffix_inserted(const CharT* key, size_type key_size) {
+      if (key_size >= LONG_SUFFIX_THRESHOLD) {
+        m_long_suffix_index.insert(key, key_size);
+      }
+    }
+
+    /**
+     * Unregister a key which is about to be erased from array_hash().
+     */
+    void long_suffix_erased(const CharT* key, size_type key_size) {
+      if (key_size >= LONG_SUFFIX_THRESHOLD) {
+        m_long_suffix_index.erase(key, key_size);
+      }
+    }
+
+    /**
+     * Recompute the index from the current array_hash() contents. Used when
+     * many keys changed at once (burst, erase_prefix, deserialization).
+     */
+    void rebuild_long_suffix_index() {
+      m_long_suffix_index.clear();
+      for (auto it = m_array_hash.cbegin(); it != m_array_hash.cend(); ++it) {
+        if (it.key_size() >= LONG_SUFFIX_THRESHOLD) {
+          m_long_suffix_index.insert(it.key(), it.key_size());
+        }
+      }
+    }
+
+    const long_suffix_index& long_suffix_index_of() const noexcept {
+      return m_long_suffix_index;
+    }
+
    private:
     array_hash_type m_array_hash;
+    long_suffix_index m_long_suffix_index;
   };
 
  public:
@@ -1091,10 +1345,12 @@ class htrie_hash {
       const size_type nb_erased =
           current_node->as_hash_node().array_hash().size();
 
-      current_node->as_hash_node().array_hash().clear();
+      hash_node& hnode = current_node->as_hash_node();
+      hnode.array_hash().clear();
+      hnode.rebuild_long_suffix_index();
       m_nb_elements -= nb_erased;
 
-      clear_empty_nodes(current_node->as_hash_node());
+      clear_empty_nodes(hnode);
 
       return nb_erased;
     }
@@ -1376,6 +1632,12 @@ class htrie_hash {
           auto insert_it = hnode->array_hash().emplace_ks(
               key + ikey + 1, key_size - ikey - 1,
               std::forward<ValueArgs>(value_args)...);
+          try {
+            hnode->long_suffix_inserted(key + ikey + 1, key_size - ikey - 1);
+          } catch (...) {
+            hnode->array_hash().erase(key + ikey + 1, key_size - ikey - 1);
+            throw;
+          }
 
           tnode.set_child(key[ikey], std::move(hnode));
           m_nb_elements++;
@@ -1434,6 +1696,14 @@ class htrie_hash {
       auto it_insert = hnode.array_hash().emplace_ks(
           key, key_size, std::forward<ValueArgs>(value_args)...);
       if (it_insert.second) {
+        try {
+          hnode.long_suffix_inserted(key, key_size);
+        } catch (...) {
+          // Keep the array_hash and the index consistent if the index
+          // allocation fails.
+          hnode.array_hash().erase(key, key_size);
+          throw;
+        }
         m_nb_elements++;
       }
 
@@ -1458,6 +1728,8 @@ class htrie_hash {
       return next_pos;
     } else {
       tsl_ht_assert(pos.m_current_hash_node != nullptr);
+      pos.m_current_hash_node->long_suffix_erased(
+          pos.m_array_hash_iterator.key(), pos.m_array_hash_iterator.key_size());
       auto next_array_hash_it = pos.m_current_hash_node->array_hash().erase(
           pos.m_array_hash_iterator);
       m_nb_elements--;
@@ -1588,15 +1860,46 @@ class htrie_hash {
         }
       } else {
         const hash_node& hnode = current_node->as_hash_node();
+        const size_type remaining = value_size - ivalue;
+
+        /**
+         * Long suffixes (size >= LONG_SUFFIX_THRESHOLD) are looked up in the
+         * auxiliary index in O(remaining). If one matches, it is the longest
+         * prefix and we are done.
+         */
+        if (remaining >= LONG_SUFFIX_THRESHOLD) {
+          std::vector<size_type> long_prefix_sizes;
+          hnode.long_suffix_index_of().for_each_prefix(
+              value + ivalue, remaining,
+              [&long_prefix_sizes](size_type suffix_size) {
+                long_prefix_sizes.push_back(suffix_size);
+              });
+
+          /**
+           * The index only stores bounded signatures and hashes, so a
+           * candidate can in theory be a hash collision. Resolve it against
+           * the array_hash and skip it on a miss; this keeps the result exact.
+           */
+          for (auto it_size = long_prefix_sizes.rbegin();
+               it_size != long_prefix_sizes.rend(); ++it_size) {
+            auto it = hnode.array_hash().find_ks(value + ivalue, *it_size);
+            if (it != hnode.array_hash().end()) {
+              return const_iterator(hnode, it);
+            }
+          }
+        }
 
         /**
          * Test the presence in the hash node of each substring from the
-         * remaining [ivalue, value_size) string starting from the longest.
-         * Also test the empty string.
+         * remaining [ivalue, min(value_size, ivalue +
+         * LONG_SUFFIX_THRESHOLD)) string starting from the longest. Also test
+         * the empty string.
          */
-        for (std::size_t i = ivalue; i <= value_size; i++) {
+        const size_type short_end =
+            std::min(value_size, ivalue + (LONG_SUFFIX_THRESHOLD - 1));
+        for (size_type i = short_end + 1; i > ivalue; i--) {
           auto it =
-              hnode.array_hash().find_ks(value + ivalue, (value_size - i));
+              hnode.array_hash().find_ks(value + ivalue, (i - ivalue - 1));
           if (it != hnode.array_hash().end()) {
             return const_iterator(hnode, it);
           }
@@ -1644,18 +1947,42 @@ class htrie_hash {
         }
       } else {
         auto& hnode = current_node->as_hash_node();
+        const size_type remaining = value_size - ivalue;
 
         /**
          * Test the presence in the hash node of each substring from the
-         * remaining [ivalue, value_size) string starting from the shortest.
-         * Also test the empty string.
+         * shortest remaining suffix up to LONG_SUFFIX_THRESHOLD - 1 (and the
+         * empty string), shortest first. As in the original implementation the
+         * loop stops at the full remaining string when it is shorter than
+         * LONG_SUFFIX_THRESHOLD.
          */
-        for (std::size_t i = value_size + 1; i > ivalue; i--) {
-          auto it =
-              hnode.array_hash().find_ks(value + ivalue, (value_size - i + 1));
+        const size_type max_short_size =
+            std::min(remaining, LONG_SUFFIX_THRESHOLD - 1);
+        for (size_type short_size = 0; short_size <= max_short_size;
+             short_size++) {
+          auto it = hnode.array_hash().find_ks(value + ivalue, short_size);
           if (it != hnode.array_hash().end()) {
             visitor(Iterator(hnode, it));
           }
+        }
+
+        /**
+         * Then the long suffixes (size >= LONG_SUFFIX_THRESHOLD), shortest
+         * first. Combined with the loop above it keeps the original shortest
+         * to longest visitation order.
+         */
+        if (remaining >= LONG_SUFFIX_THRESHOLD) {
+          hnode.long_suffix_index_of().for_each_prefix(
+              value + ivalue, remaining, [&](size_type long_size) {
+                /**
+                 * Resolve the candidate against the array_hash: the index
+                 * only stores hashes, so skip a theoretical hash collision.
+                 */
+                auto it = hnode.array_hash().find_ks(value + ivalue, long_size);
+                if (it != hnode.array_hash().end()) {
+                  visitor(Iterator(hnode, it));
+                }
+              });
         }
 
         return;
@@ -1736,6 +2063,8 @@ class htrie_hash {
       }
     }
 
+    hnode.rebuild_long_suffix_index();
+
     if (hnode.array_hash().empty()) {
       clear_empty_nodes(hnode);
     }
@@ -1778,6 +2107,7 @@ class htrie_hash {
             get_hash_node_for_char(first_char_count, *new_node, it.key()[0]);
         hnode.array_hash().insert_ks(it.key() + 1, it.key_size() - 1,
                                      it.value());
+        hnode.long_suffix_inserted(it.key() + 1, it.key_size() - 1);
       }
     }
 
@@ -1823,6 +2153,7 @@ class htrie_hash {
               get_hash_node_for_char(first_char_count, *new_node, it.key()[0]);
           auto it_insert = hnode.array_hash().insert_ks(
               it.key() + 1, it.key_size() - 1, std::move(it.value()));
+          hnode.long_suffix_inserted(it.key() + 1, it.key_size() - 1);
           moved_values_rollback.push_back(
               std::addressof(it_insert.first.value()));
         }
@@ -1860,6 +2191,7 @@ class htrie_hash {
         hash_node& hnode =
             get_hash_node_for_char(first_char_count, *new_node, it.key()[0]);
         hnode.array_hash().insert_ks(it.key() + 1, it.key_size() - 1);
+        hnode.long_suffix_inserted(it.key() + 1, it.key_size() - 1);
       }
     }
 
@@ -2060,6 +2392,7 @@ class htrie_hash {
 
           m_root = make_unique<hash_node>(
               array_hash_type::deserialize(deserializer, hash_compatible));
+          m_root->as_hash_node().rebuild_long_suffix_index();
           m_nb_elements += m_root->as_hash_node().array_hash().size();
 
           tsl_ht_assert(m_nb_elements == nb_elements);
@@ -2069,6 +2402,7 @@ class htrie_hash {
 
           auto hnode = make_unique<hash_node>(
               array_hash_type::deserialize(deserializer, hash_compatible));
+          hnode->rebuild_long_suffix_index();
           m_nb_elements += hnode->array_hash().size();
 
           trie_node* current_node =

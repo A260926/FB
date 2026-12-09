@@ -830,6 +830,117 @@ BOOST_AUTO_TEST_CASE(test_serialize_deserialize_map_no_burst) {
 }
 
 /**
+ * Long keys (>= the internal long suffix threshold, so many of them end up in
+ * the same hash node with the default burst threshold) must still be found
+ * exactly by longest_prefix and for_each_prefix_of. Rules are also added as a
+ * batch and removed as a batch, as happens on a live gateway.
+ */
+BOOST_AUTO_TEST_CASE(test_long_keys_prefix) {
+  using map_type = tsl::htrie_map<char, std::int64_t>;
+  using path_type = std::vector<std::string>;
+
+  map_type map(16384);
+
+  const path_type common = {"", "shared-prefix", "shared-prefix/"};
+  for (const auto& prefix : common) {
+    map.insert_ks(prefix.data(), prefix.size(), 1);
+  }
+
+  std::vector<std::string> long_keys;
+  for (std::size_t i = 0; i < 64; i++) {
+    std::string key = "shared-prefix/q" + std::to_string(i) + "?sig=";
+    key.append(300, 'a' + char(i % 26));
+    long_keys.push_back(key);
+    map.insert_ks(key.data(), key.size(), static_cast<std::int64_t>(i));
+  }
+
+  // Exact lookups and a query extended past the end.
+  for (const auto& key : long_keys) {
+    auto it = map.longest_prefix_ks(key.data(), key.size());
+    BOOST_CHECK(it != map.cend());
+    BOOST_CHECK_EQUAL(it.key(), key);
+
+    std::string extended = key + "tail";
+    it = map.longest_prefix_ks(extended.data(), extended.size());
+    BOOST_CHECK(it != map.cend());
+    BOOST_CHECK_EQUAL(it.key(), key);
+  }
+
+  // Every long key sharing the "shared-prefix" base must be enumerated, in
+  // shortest-to-longest order.
+  for (const auto& key : long_keys) {
+    path_type visited;
+    map.for_each_prefix_of_ks(
+        key.data(), key.size(),
+        [&visited](map_type::const_iterator it) { visited.push_back(it.key()); });
+
+    path_type expected = common;
+    expected.push_back(key);
+    BOOST_CHECK_EQUAL_COLLECTIONS(visited.begin(), visited.end(),
+                                  expected.begin(), expected.end());
+  }
+
+  // Batch add then batch remove the long keys, plus an erase_prefix.
+  map_type copy(map);
+  for (const auto& key : long_keys) {
+    copy.erase_ks(key.data(), key.size());
+  }
+  BOOST_CHECK_EQUAL(copy.size(), common.size());
+  for (const auto& key : long_keys) {
+    BOOST_CHECK_EQUAL(copy.longest_prefix_ks(key.data(), key.size()).key(),
+                      std::string("shared-prefix/"));
+  }
+  BOOST_CHECK_EQUAL(copy.erase_prefix_ks("shared-prefix", 13), 2);
+
+  // Erasing a shared prefix removes every affected node and leaves the rest
+  // working; the long suffix index must follow.
+  map_type prefix_erased(map);
+  BOOST_CHECK_EQUAL(prefix_erased.erase_prefix_ks("shared-prefix/", 14),
+                    65);
+  for (const auto& key : long_keys) {
+    BOOST_CHECK_EQUAL(prefix_erased.longest_prefix_ks(key.data(), key.size()).key(),
+                      std::string("shared-prefix"));
+  }
+
+  /**
+   * erase_prefix can also end inside a hash node (when the prefix leads to a
+   * child hash node and is shorter than the node's keys). The whole bucket is
+   * then cleared and the long suffix index must be reset as well.
+   */
+  map_type hash_node_erased(16384);
+  std::vector<std::string> stored;
+  for (std::size_t i = 0; i < 8; i++) {
+    std::string key = "abcdefghij/" + std::to_string(i) + "/";
+    key.append(200, char('a' + i));
+    stored.push_back(key);
+    hash_node_erased.insert(key, static_cast<std::int64_t>(i));
+  }
+  BOOST_CHECK_EQUAL(hash_node_erased.erase_prefix_ks("abcdefgh", 8), 8);
+  BOOST_CHECK(hash_node_erased.empty());
+  for (const auto& key : stored) {
+    BOOST_CHECK(hash_node_erased.longest_prefix_ks(key.data(), key.size()) ==
+                hash_node_erased.cend());
+    hash_node_erased.insert(key, static_cast<std::int64_t>(0));
+    BOOST_CHECK_EQUAL(
+        hash_node_erased.longest_prefix_ks(key.data(), key.size()).key(), key);
+  }
+  map_type assigned;
+  assigned = map;
+  for (const auto& key : long_keys) {
+    auto it = assigned.longest_prefix_ks(key.data(), key.size());
+    BOOST_CHECK(it != assigned.cend());
+    BOOST_CHECK_EQUAL(it.key(), key);
+  }
+
+  map_type moved(std::move(assigned));
+  for (const auto& key : long_keys) {
+    auto it = moved.longest_prefix_ks(key.data(), key.size());
+    BOOST_CHECK(it != moved.cend());
+    BOOST_CHECK_EQUAL(it.key(), key);
+  }
+}
+
+/**
  * Various operations on empty map
  */
 BOOST_AUTO_TEST_CASE(test_empty_map) {

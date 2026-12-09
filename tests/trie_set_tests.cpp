@@ -151,4 +151,48 @@ BOOST_AUTO_TEST_CASE(test_serialize_deserialize) {
   BOOST_CHECK(set_deserialized == set);
 }
 
+/**
+ * Long keys stored in the same hash node must still be found exactly and
+ * enumerated shortest-first, including after a batch insert / erase.
+ */
+BOOST_AUTO_TEST_CASE(test_long_keys_prefix) {
+  using set_type = tsl::htrie_set<char>;
+
+  set_type set(16384);
+  for (const std::string prefix : {std::string(""), std::string("shared/")}) {
+    set.insert_ks(prefix.data(), prefix.size());
+  }
+
+  std::vector<std::string> long_keys;
+  for (std::size_t i = 0; i < 32; i++) {
+    std::string key = "shared/k" + std::to_string(i) + "?";
+    key.append(200, char('a' + i % 26));
+    long_keys.push_back(key);
+    set.insert_ks(key.data(), key.size());
+  }
+
+  for (const auto& key : long_keys) {
+    auto it = set.longest_prefix_ks(key.data(), key.size());
+    BOOST_CHECK(it != set.cend());
+    BOOST_CHECK_EQUAL(it.key(), key);
+
+    std::vector<std::string> visited;
+    set.for_each_prefix_of_ks(
+        key.data(), key.size(),
+        [&visited](set_type::const_iterator it) { visited.push_back(it.key()); });
+    std::vector<std::string> expected = {"", "shared/", key};
+    BOOST_CHECK_EQUAL_COLLECTIONS(visited.begin(), visited.end(),
+                                  expected.begin(), expected.end());
+  }
+
+  for (const auto& key : long_keys) {
+    set.erase_ks(key.data(), key.size());
+  }
+  BOOST_CHECK_EQUAL(set.size(), 2);
+  for (const auto& key : long_keys) {
+    BOOST_CHECK_EQUAL(set.longest_prefix_ks(key.data(), key.size()).key(),
+                      std::string("shared/"));
+  }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
