@@ -17,6 +17,7 @@
 #endif
 #include <math.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <time.h>
 
 #undef NDEBUG
@@ -25,6 +26,23 @@
  */
 #define NDEBUG 1
 #include <assert.h>
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+#define GD_RESTRICT restrict
+#else
+#define GD_RESTRICT
+#endif
+
+/* The blur kernels are the whole cost of this filter; ask GCC to optimize
+ * them at O3 even when the surrounding build uses a lower default.  Clang
+ * accepts the hot attribute but not optimize(), so keep it warning-free. */
+#if defined(__GNUC__) && !defined(__clang__)
+#define GD_GAUSS_HOT __attribute__((hot, optimize("O3,unroll-loops")))
+#elif defined(__GNUC__)
+#define GD_GAUSS_HOT __attribute__((hot))
+#else
+#define GD_GAUSS_HOT
+#endif
 
 typedef int(BGD_STDCALL *FuncPtr)(gdImagePtr, int, int);
 
@@ -662,62 +680,433 @@ static double *gaussian_coeffs(int radius, double sigmaArg)
     return result;
 } /* gaussian_coeffs*/
 
-static inline int reflect(int max, int x)
+/*
+ * Map a sample coordinate x on a line of length n into a valid index in
+ * [0, n-1].  This is the same mirror folding the original reflect()
+ * implemented for the one-bounce range (-n < x < 2*n); the triangular
+ * fold is simply continued with period 2*n-1 so that coordinates which
+ * travel past the opposite edge bounce back the same way instead of
+ * reading out of bounds.  For every x in the original supported range
+ * the result is exactly the old reflect() value.
+ */
+static inline int gdGaussianMirror(int n, int x)
 {
-    assert(x > -max && x < 2 * max);
+    int period;
+    int t;
 
-    if (x < 0)
-        return -x;
-    if (x >= max)
-        return max - (x - max) - 1;
-    return x;
-} /* reflect*/
+    if (n <= 0) {
+        return 0;
+    }
+    if (x >= 0 && x < n) {
+        return x;
+    }
+    period = 2 * n - 1;
+    t = x % period;
+    if (t < 0) {
+        t += period;
+    }
+    return (t <= n - 1) ? t : period - t;
+} /* gdGaussianMirror */
 
-static inline void applyCoeffsLine(gdImagePtr src, gdImagePtr dst, int line, int linelen,
-                                   double *coeffs, int radius, gdAxis axis)
+/*
+ * The normalized Gaussian coefficients are symmetric around the center,
+ * so only the r+1 non-negative halves are kept.  Two fixed-point
+ * representations are used:
+ *
+ *  - Q16 weights with 32-bit channel accumulators for small radii
+ *    (the common case, including every image size/radius pair in
+ *    practice): the tap-outer loops over pixels are simple elementwise
+ *    updates over contiguous rows and vectorize well.  The accumulator
+ *    stays well inside int32 for radius <= GD_GAUSS_Q16_MAX_R.
+ *  - Q32 weights with 64-bit accumulators for arbitrarily large radii,
+ *    where Q16 would quantize the very small tail weights away.
+ *
+ * Quantization error is far below one output level in both paths; a
+ * weighted sum is converted back to a byte with a shift, so no per-pixel
+ * division is needed.  q[0] is always the center weight.
+ */
+#define GD_GAUSS_Q32_BITS 32
+#define GD_GAUSS_Q32_SCALE ((double)(1LL << GD_GAUSS_Q32_BITS))
+#define GD_GAUSS_Q32_HALF (1LL << (GD_GAUSS_Q32_BITS - 1))
+
+#define GD_GAUSS_Q16_BITS 16
+#define GD_GAUSS_Q16_SCALE 65536.0
+#define GD_GAUSS_Q16_HALF 32768
+#define GD_GAUSS_Q16_MAX_R 64
+
+typedef struct {
+    int radius;
+    int64_t *q32;  /* r+1 symmetric Q32 weights, always allocated */
+    int32_t *q16;  /* r+1 symmetric Q16 weights, only for small radii */
+} gdGaussianKernel;
+
+static int gdGaussianKernelBuild(gdGaussianKernel *kernel, int radius, const double *coeffs)
 {
-    int ndx;
+    int d;
 
-    for (ndx = 0; ndx < linelen; ndx++) {
-        double r = 0, g = 0, b = 0, a = 0;
-        int cndx;
-        int *dest = (axis == HORIZONTAL) ? &dst->tpixels[line][ndx] : &dst->tpixels[ndx][line];
+    kernel->radius = radius;
+    kernel->q16 = NULL;
+    kernel->q32 = (int64_t *)gdMalloc(sizeof(int64_t) * (size_t)(radius + 1));
+    if (!kernel->q32) {
+        return 0;
+    }
 
-        for (cndx = -radius; cndx <= radius; cndx++) {
-            const double coeff = coeffs[cndx + radius];
-            const int rndx = reflect(linelen, ndx + cndx);
+    kernel->q32[0] = (int64_t)(coeffs[radius] * GD_GAUSS_Q32_SCALE + 0.5);
+    for (d = 1; d <= radius; d++) {
+        kernel->q32[d] = (int64_t)(coeffs[radius + d] * GD_GAUSS_Q32_SCALE + 0.5);
+    }
 
-            const int srcpx =
-                (axis == HORIZONTAL) ? src->tpixels[line][rndx] : src->tpixels[rndx][line];
+    if (radius <= GD_GAUSS_Q16_MAX_R) {
+        kernel->q16 = (int32_t *)gdMalloc(sizeof(int32_t) * (size_t)(radius + 1));
+        if (kernel->q16) {
+            kernel->q16[0] = (int32_t)(coeffs[radius] * GD_GAUSS_Q16_SCALE + 0.5);
+            for (d = 1; d <= radius; d++) {
+                kernel->q16[d] = (int32_t)(coeffs[radius + d] * GD_GAUSS_Q16_SCALE + 0.5);
+            }
+        }
+    }
 
-            r += coeff * (double)gdTrueColorGetRed(srcpx);
-            g += coeff * (double)gdTrueColorGetGreen(srcpx);
-            b += coeff * (double)gdTrueColorGetBlue(srcpx);
-            a += coeff * (double)gdTrueColorGetAlpha(srcpx);
-        } /* for */
+    return kernel->q32[0] > 0;
+} /* gdGaussianKernelBuild */
 
-        *dest = gdTrueColorAlpha(uchar_clamp(r, 0xFF), uchar_clamp(g, 0xFF), uchar_clamp(b, 0xFF),
-                                 uchar_clamp(a, 0x7F));
-    } /* for */
-} /* applyCoeffsLine*/
-
-static void applyCoeffs(gdImagePtr src, gdImagePtr dst, double *coeffs, int radius, gdAxis axis)
+static void gdGaussianKernelFree(gdGaussianKernel *kernel)
 {
-    int line, numlines, linelen;
+    if (kernel->q32) {
+        gdFree(kernel->q32);
+        kernel->q32 = NULL;
+    }
+    if (kernel->q16) {
+        gdFree(kernel->q16);
+        kernel->q16 = NULL;
+    }
+} /* gdGaussianKernelFree */
 
-    if (axis == HORIZONTAL) {
-        numlines = src->sy;
-        linelen = src->sx;
+/* Convert a fixed-point weighted sum to a byte with round-half-up
+ * (matching the old uchar_clamp() rounding) and clamp to the channel
+ * range (0..255 for RGB, 0..127 for the GD alpha channel). */
+static inline unsigned char gdGaussianRoundQ32(int64_t sum, int max_value)
+{
+    int64_t value = (sum + GD_GAUSS_Q32_HALF) >> GD_GAUSS_Q32_BITS;
+
+    if (value < 0) {
+        value = 0;
+    } else if (value > max_value) {
+        value = max_value;
+    }
+    return (unsigned char)value;
+} /* gdGaussianRoundQ32 */
+
+static inline unsigned char gdGaussianRoundQ16(int32_t sum, int max_value)
+{
+    int value = (sum + GD_GAUSS_Q16_HALF) >> GD_GAUSS_Q16_BITS;
+
+    if (value < 0) {
+        value = 0;
+    } else if (value > max_value) {
+        value = max_value;
+    }
+    return (unsigned char)value;
+} /* gdGaussianRoundQ16 */
+
+/* Generic Q32 paths, defined below; used as fallbacks if the Q16
+ * accumulator buffer cannot be allocated. */
+static void gdGaussianBlurHorizontalQ32(gdImagePtr src, gdImagePtr dst,
+                                       const gdGaussianKernel *kernel);
+static int gdGaussianBlurVerticalQ32(gdImagePtr src, gdImagePtr dst,
+                                    const gdGaussianKernel *kernel);
+
+/* Add one symmetric tap pair (weights w for both offsets) to the four
+ * channel accumulators at position x.  Used by the scalar edge regions
+ * of the Q16 horizontal pass. */
+static inline void gdGaussianAddPairQ16(int32_t *GD_RESTRICT ar, int32_t *GD_RESTRICT ag,
+                                        int32_t *GD_RESTRICT ab, int32_t *GD_RESTRICT aa, int x,
+                                        int32_t w, int pxp, int pxm)
+{
+    ar[x] += w * (int32_t)(gdTrueColorGetRed(pxp) + gdTrueColorGetRed(pxm));
+    ag[x] += w * (int32_t)(gdTrueColorGetGreen(pxp) + gdTrueColorGetGreen(pxm));
+    ab[x] += w * (int32_t)(gdTrueColorGetBlue(pxp) + gdTrueColorGetBlue(pxm));
+    aa[x] += w * (int32_t)(gdTrueColorGetAlpha(pxp) + gdTrueColorGetAlpha(pxm));
+} /* gdGaussianAddPairQ16 */
+
+/*
+ * Q16 horizontal pass.  The kernel is walked tap-outer over symmetric
+ * pairs and accumulates into per-column channel arrays, so the inner
+ * pixel loops are elementwise and contiguous.  For each pair offset d
+ * the line splits into three disjoint ranges: the two edge strips where
+ * mirror folding is needed (scalar) and the middle where x+d and x-d are
+ * both in range (direct contiguous offsets, vectorizable).
+ */
+GD_GAUSS_HOT
+static void gdGaussianBlurHorizontalQ16(gdImagePtr src, gdImagePtr dst,
+                                        const gdGaussianKernel *kernel)
+{
+    const int radius = kernel->radius;
+    const int width = src->sx;
+    const int height = src->sy;
+    const int32_t *q = kernel->q16;
+    int32_t *block;
+    int32_t *GD_RESTRICT acc_r, *GD_RESTRICT acc_g, *GD_RESTRICT acc_b, *GD_RESTRICT acc_a;
+    int y, x, d;
+
+    block = (int32_t *)gdMalloc(sizeof(int32_t) * (size_t)width * 4);
+    if (!block) {
+        /* Extremely unlikely; the Q32 path needs no per-line buffers. */
+        gdGaussianBlurHorizontalQ32(src, dst, kernel);
+        return;
+    }
+    acc_r = block;
+    acc_g = block + (size_t)width;
+    acc_b = block + (size_t)width * 2;
+    acc_a = block + (size_t)width * 3;
+
+    for (y = 0; y < height; y++) {
+        const int *GD_RESTRICT src_row = src->tpixels[y];
+        int *GD_RESTRICT dst_row = dst->tpixels[y];
+        const int32_t q0 = q[0];
+
+        for (x = 0; x < width; x++) {
+            int c = src_row[x];
+            acc_r[x] = q0 * (int32_t)gdTrueColorGetRed(c);
+            acc_g[x] = q0 * (int32_t)gdTrueColorGetGreen(c);
+            acc_b[x] = q0 * (int32_t)gdTrueColorGetBlue(c);
+            acc_a[x] = q0 * (int32_t)gdTrueColorGetAlpha(c);
+        }
+
+        for (d = 1; d <= radius; d++) {
+            const int32_t w = q[d];
+            int left_end = d < width ? d : width;
+            int middle_start = d;
+            int middle_end = width - d;
+            int right_start = d > width - d ? d : width - d;
+
+            for (x = 0; x < left_end; x++) {
+                int pxp = src_row[gdGaussianMirror(width, x + d)];
+                int pxm = src_row[gdGaussianMirror(width, x - d)];
+                gdGaussianAddPairQ16(acc_r, acc_g, acc_b, acc_a, x, w, pxp, pxm);
+            }
+
+            if (middle_end > middle_start) {
+                for (x = middle_start; x < middle_end; x++) {
+                    int pxp = src_row[x + d];
+                    int pxm = src_row[x - d];
+
+                    acc_r[x] += w * (int32_t)(gdTrueColorGetRed(pxp) + gdTrueColorGetRed(pxm));
+                    acc_g[x] += w * (int32_t)(gdTrueColorGetGreen(pxp) + gdTrueColorGetGreen(pxm));
+                    acc_b[x] += w * (int32_t)(gdTrueColorGetBlue(pxp) + gdTrueColorGetBlue(pxm));
+                    acc_a[x] += w * (int32_t)(gdTrueColorGetAlpha(pxp) + gdTrueColorGetAlpha(pxm));
+                }
+            }
+
+            for (x = right_start; x < width; x++) {
+                int pxp = src_row[gdGaussianMirror(width, x + d)];
+                int pxm = src_row[gdGaussianMirror(width, x - d)];
+                gdGaussianAddPairQ16(acc_r, acc_g, acc_b, acc_a, x, w, pxp, pxm);
+            }
+        }
+
+        for (x = 0; x < width; x++) {
+            dst_row[x] = gdTrueColorAlpha(gdGaussianRoundQ16(acc_r[x], 0xFF),
+                                          gdGaussianRoundQ16(acc_g[x], 0xFF),
+                                          gdGaussianRoundQ16(acc_b[x], 0xFF),
+                                          gdGaussianRoundQ16(acc_a[x], 0x7F));
+        }
+    }
+
+    gdFree(block);
+} /* gdGaussianBlurHorizontalQ16 */
+
+/*
+ * Q16 vertical pass.  The image is row-major; for each output row the
+ * symmetric tap pairs stream whole contiguous source rows into the
+ * channel accumulators, so every inner loop is a contiguous elementwise
+ * update (the old column-wise walk strided by the row width and was the
+ * dominant cost).
+ */
+GD_GAUSS_HOT
+static int gdGaussianBlurVerticalQ16(gdImagePtr src, gdImagePtr dst,
+                                    const gdGaussianKernel *kernel)
+{
+    const int radius = kernel->radius;
+    const int width = src->sx;
+    const int height = src->sy;
+    const int32_t *q = kernel->q16;
+    int32_t *block;
+    int32_t *GD_RESTRICT acc_r, *GD_RESTRICT acc_g, *GD_RESTRICT acc_b, *GD_RESTRICT acc_a;
+    int y, x, d;
+
+    block = (int32_t *)gdMalloc(sizeof(int32_t) * (size_t)width * 4);
+    if (!block) {
+        return gdGaussianBlurVerticalQ32(src, dst, kernel);
+    }
+    acc_r = block;
+    acc_g = block + (size_t)width;
+    acc_b = block + (size_t)width * 2;
+    acc_a = block + (size_t)width * 3;
+
+    for (y = 0; y < height; y++) {
+        const int *GD_RESTRICT center_row = src->tpixels[gdGaussianMirror(height, y)];
+        int *GD_RESTRICT dst_row = dst->tpixels[y];
+        const int32_t q0 = q[0];
+
+        for (x = 0; x < width; x++) {
+            int c = center_row[x];
+            acc_r[x] = q0 * (int32_t)gdTrueColorGetRed(c);
+            acc_g[x] = q0 * (int32_t)gdTrueColorGetGreen(c);
+            acc_b[x] = q0 * (int32_t)gdTrueColorGetBlue(c);
+            acc_a[x] = q0 * (int32_t)gdTrueColorGetAlpha(c);
+        }
+
+        for (d = 1; d <= radius; d++) {
+            const int *GD_RESTRICT row_plus = src->tpixels[gdGaussianMirror(height, y + d)];
+            const int *GD_RESTRICT row_minus = src->tpixels[gdGaussianMirror(height, y - d)];
+            const int32_t w = q[d];
+
+            for (x = 0; x < width; x++) {
+                int cp = row_plus[x];
+                int cm = row_minus[x];
+
+                acc_r[x] += w * (int32_t)(gdTrueColorGetRed(cp) + gdTrueColorGetRed(cm));
+                acc_g[x] += w * (int32_t)(gdTrueColorGetGreen(cp) + gdTrueColorGetGreen(cm));
+                acc_b[x] += w * (int32_t)(gdTrueColorGetBlue(cp) + gdTrueColorGetBlue(cm));
+                acc_a[x] += w * (int32_t)(gdTrueColorGetAlpha(cp) + gdTrueColorGetAlpha(cm));
+            }
+        }
+
+        for (x = 0; x < width; x++) {
+            dst_row[x] = gdTrueColorAlpha(gdGaussianRoundQ16(acc_r[x], 0xFF),
+                                          gdGaussianRoundQ16(acc_g[x], 0xFF),
+                                          gdGaussianRoundQ16(acc_b[x], 0xFF),
+                                          gdGaussianRoundQ16(acc_a[x], 0x7F));
+        }
+    }
+
+    gdFree(block);
+    return 1;
+} /* gdGaussianBlurVerticalQ16 */
+
+/* Q32 generic horizontal pass for radii beyond the Q16 range: one output
+ * pixel at a time with paired taps and 64-bit accumulators. */
+GD_GAUSS_HOT
+static void gdGaussianBlurHorizontalQ32(gdImagePtr src, gdImagePtr dst,
+                                       const gdGaussianKernel *kernel)
+{
+    const int radius = kernel->radius;
+    const int width = src->sx;
+    const int height = src->sy;
+    const int64_t *q = kernel->q32;
+    int y, x, d;
+
+    for (y = 0; y < height; y++) {
+        const int *GD_RESTRICT src_row = src->tpixels[y];
+        int *GD_RESTRICT dst_row = dst->tpixels[y];
+
+        for (x = 0; x < width; x++) {
+            int center = src_row[gdGaussianMirror(width, x)];
+            int64_t sr = q[0] * (int64_t)gdTrueColorGetRed(center);
+            int64_t sg = q[0] * (int64_t)gdTrueColorGetGreen(center);
+            int64_t sb = q[0] * (int64_t)gdTrueColorGetBlue(center);
+            int64_t sa = q[0] * (int64_t)gdTrueColorGetAlpha(center);
+
+            for (d = 1; d <= radius; d++) {
+                int pxp = src_row[gdGaussianMirror(width, x + d)];
+                int pxm = src_row[gdGaussianMirror(width, x - d)];
+                int64_t w = q[d];
+
+                sr += w * (int64_t)(gdTrueColorGetRed(pxp) + gdTrueColorGetRed(pxm));
+                sg += w * (int64_t)(gdTrueColorGetGreen(pxp) + gdTrueColorGetGreen(pxm));
+                sb += w * (int64_t)(gdTrueColorGetBlue(pxp) + gdTrueColorGetBlue(pxm));
+                sa += w * (int64_t)(gdTrueColorGetAlpha(pxp) + gdTrueColorGetAlpha(pxm));
+            }
+
+            dst_row[x] = gdTrueColorAlpha(gdGaussianRoundQ32(sr, 0xFF),
+                                         gdGaussianRoundQ32(sg, 0xFF),
+                                         gdGaussianRoundQ32(sb, 0xFF),
+                                         gdGaussianRoundQ32(sa, 0x7F));
+        }
+    }
+} /* gdGaussianBlurHorizontalQ32 */
+
+/* Q32 generic vertical pass with contiguous row streaming. */
+GD_GAUSS_HOT
+static int gdGaussianBlurVerticalQ32(gdImagePtr src, gdImagePtr dst,
+                                    const gdGaussianKernel *kernel)
+{
+    const int radius = kernel->radius;
+    const int width = src->sx;
+    const int height = src->sy;
+    const int64_t *q = kernel->q32;
+    int64_t *accumulators;
+    int64_t *acc_r, *acc_g, *acc_b, *acc_a;
+    int y, x, d;
+
+    accumulators = (int64_t *)gdMalloc(sizeof(int64_t) * (size_t)width * 4);
+    if (!accumulators) {
+        return 0;
+    }
+    acc_r = accumulators;
+    acc_g = accumulators + (size_t)width;
+    acc_b = accumulators + (size_t)width * 2;
+    acc_a = accumulators + (size_t)width * 3;
+
+    for (y = 0; y < height; y++) {
+        const int *GD_RESTRICT center_row = src->tpixels[gdGaussianMirror(height, y)];
+        int *GD_RESTRICT dst_row = dst->tpixels[y];
+        int64_t w0 = q[0];
+
+        for (x = 0; x < width; x++) {
+            int c = center_row[x];
+            acc_r[x] = w0 * (int64_t)gdTrueColorGetRed(c);
+            acc_g[x] = w0 * (int64_t)gdTrueColorGetGreen(c);
+            acc_b[x] = w0 * (int64_t)gdTrueColorGetBlue(c);
+            acc_a[x] = w0 * (int64_t)gdTrueColorGetAlpha(c);
+        }
+
+        for (d = 1; d <= radius; d++) {
+            const int *GD_RESTRICT row_plus = src->tpixels[gdGaussianMirror(height, y + d)];
+            const int *GD_RESTRICT row_minus = src->tpixels[gdGaussianMirror(height, y - d)];
+            int64_t w = q[d];
+
+            for (x = 0; x < width; x++) {
+                int cp = row_plus[x];
+                int cm = row_minus[x];
+
+                acc_r[x] += w * (int64_t)(gdTrueColorGetRed(cp) + gdTrueColorGetRed(cm));
+                acc_g[x] += w * (int64_t)(gdTrueColorGetGreen(cp) + gdTrueColorGetGreen(cm));
+                acc_b[x] += w * (int64_t)(gdTrueColorGetBlue(cp) + gdTrueColorGetBlue(cm));
+                acc_a[x] += w * (int64_t)(gdTrueColorGetAlpha(cp) + gdTrueColorGetAlpha(cm));
+            }
+        }
+
+        for (x = 0; x < width; x++) {
+            dst_row[x] = gdTrueColorAlpha(gdGaussianRoundQ32(acc_r[x], 0xFF),
+                                          gdGaussianRoundQ32(acc_g[x], 0xFF),
+                                          gdGaussianRoundQ32(acc_b[x], 0xFF),
+                                          gdGaussianRoundQ32(acc_a[x], 0x7F));
+        }
+    }
+
+    gdFree(accumulators);
+    return 1;
+} /* gdGaussianBlurVerticalQ32 */
+
+static void gdGaussianBlurHorizontal(gdImagePtr src, gdImagePtr dst,
+                                     const gdGaussianKernel *kernel)
+{
+    if (kernel->q16) {
+        gdGaussianBlurHorizontalQ16(src, dst, kernel);
     } else {
-        numlines = src->sx;
-        linelen = src->sy;
-    } /* if .. else*/
+        gdGaussianBlurHorizontalQ32(src, dst, kernel);
+    }
+} /* gdGaussianBlurHorizontal */
 
-    for (line = 0; line < numlines; line++) {
-        applyCoeffsLine(src, dst, line, linelen, coeffs, radius, axis);
-    } /* for */
-} /* applyCoeffs*/
-
+static int gdGaussianBlurVertical(gdImagePtr src, gdImagePtr dst,
+                                 const gdGaussianKernel *kernel)
+{
+    if (kernel->q16) {
+        return gdGaussianBlurVerticalQ16(src, dst, kernel);
+    }
+    return gdGaussianBlurVerticalQ32(src, dst, kernel);
+} /* gdGaussianBlurVertical */
 
 /* TODO: Look into turning this into a generic separable filter
  * function with Gaussian Blur being one special case.  (At the
@@ -726,11 +1115,15 @@ static void applyCoeffs(gdImagePtr src, gdImagePtr dst, double *coeffs, int radi
 BGD_DECLARE(gdImagePtr)
 gdImageCopyGaussianBlurred(gdImagePtr src, int radius, double sigma)
 {
-    gdImagePtr tmp = NULL, result = NULL;
-    double *coeffs;
-    int freeSrc = 0;
+    gdImagePtr tmp = NULL, result = NULL, expanded = NULL;
+    double *coeffs = NULL;
+    gdGaussianKernel kernel;
+    int ok = 1;
 
-    if (radius < 1) {
+    kernel.q32 = NULL;
+    kernel.q16 = NULL;
+
+    if (src == NULL || radius < 1) {
         return NULL;
     } /* if */
 
@@ -740,49 +1133,68 @@ gdImageCopyGaussianBlurred(gdImagePtr src, int radius, double sigma)
         return NULL;
     } /* if */
 
-    /* If the image is not truecolor, we first make a truecolor
-     * scratch copy. */
+    /* Palette images are expanded into packed truecolor here instead of
+     * through gdImagePaletteToTrueColor(): every palette entry -- including
+     * the index registered as transparent -- contributes the RGB and alpha
+     * stored in the palette.  The caller's image is only read, never
+     * modified. */
     if (!src->trueColor) {
-        int tcstat;
+        int x, y;
 
-        src = gdImageClone(src);
-        if (!src) {
+        expanded = gdImageCreateTrueColor(src->sx, src->sy);
+        if (!expanded) {
             gdFree(coeffs);
             return NULL;
         }
 
-        tcstat = gdImagePaletteToTrueColor(src);
-        if (!tcstat) {
-            gdImageDestroy(src);
-            gdFree(coeffs);
-            return NULL;
-        } /* if */
+        for (y = 0; y < src->sy; y++) {
+            for (x = 0; x < src->sx; x++) {
+                int index = gdImageGetPixel(src, x, y);
 
-        freeSrc = 1;
+                expanded->tpixels[y][x] = gdTrueColorAlpha(gdImageRed(src, index),
+                                                           gdImageGreen(src, index),
+                                                           gdImageBlue(src, index),
+                                                           gdImageAlpha(src, index));
+            }
+        }
+        src = expanded;
     } /* if */
+
+    if (!gdGaussianKernelBuild(&kernel, radius, coeffs)) {
+        ok = 0;
+    }
 
     /* Apply the filter horizontally. */
-    tmp = gdImageCreateTrueColor(src->sx, src->sy);
-    if (!tmp) {
-        if (freeSrc) {
-            gdImageDestroy(src);
+    if (ok) {
+        tmp = gdImageCreateTrueColor(src->sx, src->sy);
+        if (!tmp) {
+            ok = 0;
+        } else {
+            gdGaussianBlurHorizontal(src, tmp, &kernel);
         }
-        gdFree(coeffs);
-        return NULL;
     }
-    applyCoeffs(src, tmp, coeffs, radius, HORIZONTAL);
 
     /* Apply the filter vertically. */
-    result = gdImageCreateTrueColor(src->sx, src->sy);
-    if (result) {
-        applyCoeffs(tmp, result, coeffs, radius, VERTICAL);
-    } /* if */
+    if (ok) {
+        result = gdImageCreateTrueColor(src->sx, src->sy);
+        if (!result || !gdGaussianBlurVertical(tmp, result, &kernel)) {
+            ok = 0;
+        }
+    }
 
     gdImageDestroy(tmp);
+    if (expanded) {
+        gdImageDestroy(expanded);
+    }
+    gdGaussianKernelFree(&kernel);
     gdFree(coeffs);
 
-    if (freeSrc)
-        gdImageDestroy(src);
+    if (!ok) {
+        if (result) {
+            gdImageDestroy(result);
+        }
+        return NULL;
+    }
 
     return result;
 } /* gdImageCopyGaussianBlurred*/
