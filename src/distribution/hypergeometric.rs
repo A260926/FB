@@ -5,6 +5,10 @@ use core::cmp;
 #[cfg(not(feature = "std"))]
 use num_traits::Float as _;
 
+#[path = "hypergeom_engine.rs"]
+pub(crate) mod hypergeom_engine;
+use hypergeom_engine::HypergeomEngine;
+
 /// Implements the
 /// [Hypergeometric](http://en.wikipedia.org/wiki/Hypergeometric_distribution)
 /// distribution
@@ -207,22 +211,9 @@ impl DiscreteCDF<u64, f64> for Hypergeometric {
     /// [generalized hypergeometric function](https://en.wikipedia.org/wiki/Generalized_hypergeometric_function)
     ///
     /// Calculated as a discrete integral over the probability mass
-    /// function evaluated from 0..x+1
+    /// function, evaluated with a numerically stable recurrence walk.
     fn cdf(&self, x: u64) -> f64 {
-        if x < self.min() {
-            0.0
-        } else if x >= self.max() {
-            1.0
-        } else {
-            let k = x;
-            let ln_denom = factorial::ln_binomial(self.population, self.draws);
-            (0..k + 1).fold(0.0, |acc, i| {
-                acc + (factorial::ln_binomial(self.successes, i)
-                    + factorial::ln_binomial(self.population - self.successes, self.draws - i)
-                    - ln_denom)
-                    .exp()
-            })
-        }
+        HypergeomEngine::new(self.population, self.successes, self.draws).cdf(x)
     }
 
     /// Calculates the survival function for the hypergeometric
@@ -240,22 +231,9 @@ impl DiscreteCDF<u64, f64> for Hypergeometric {
     /// [generalized hypergeometric function](https://en.wikipedia.org/wiki/Generalized_hypergeometric_function)
     ///
     /// Calculated as a discrete integral over the probability mass
-    /// function evaluated from (x+1)..max
+    /// function, evaluated with a numerically stable recurrence walk.
     fn sf(&self, x: u64) -> f64 {
-        if x < self.min() {
-            1.0
-        } else if x >= self.max() {
-            0.0
-        } else {
-            let k = x;
-            let ln_denom = factorial::ln_binomial(self.population, self.draws);
-            (k + 1..=self.max()).fold(0.0, |acc, i| {
-                acc + (factorial::ln_binomial(self.successes, i)
-                    + factorial::ln_binomial(self.population - self.successes, self.draws - i)
-                    - ln_denom)
-                    .exp()
-            })
-        }
+        HypergeomEngine::new(self.population, self.successes, self.draws).sf(x)
     }
 }
 
@@ -636,6 +614,86 @@ mod tests {
         let invcdf = |arg: f64| move |x: Hypergeometric| x.inverse_cdf(arg);
         test_exact(10, 2, 5, 1, invcdf(0.5));
         test_exact(100, 2, 5, 0, invcdf(0.5));
+    }
+
+    /// Regression tests for the large-population failures: probabilities
+    /// must stay in `[0, 1]`, the two tails at one point must sum to 1, and
+    /// deep-tail values must keep their relative accuracy instead of
+    /// collapsing to zero or overshooting past one.
+    #[test]
+    fn test_large_population_stays_in_range() {
+        let distributions = [
+            Hypergeometric::new(200_000, 100_000, 9_000).unwrap(),
+            Hypergeometric::new(1_000_000, 500_000, 250_000).unwrap(),
+            Hypergeometric::new(968_512, 810_329, 88_204).unwrap(),
+            Hypergeometric::new(20_000, 200, 300).unwrap(),
+        ];
+        for d in distributions {
+            for x in d.min()..=d.max() {
+                let pmf = d.pmf(x);
+                assert!(pmf >= 0.0 && pmf <= 1.0, "pmf out of range at {x}");
+            }
+            // interior points: both tails finite, bounded, and complementary
+            let x = d.min() + (d.max() - d.min()) / 2;
+            let cdf = d.cdf(x);
+            let sf = d.sf(x);
+            assert!(cdf >= 0.0 && cdf <= 1.0);
+            assert!(sf >= 0.0 && sf <= 1.0);
+            assert!((cdf + sf - 1.0).abs() <= 1e-9, "cdf + sf = {}", cdf + sf);
+        }
+    }
+
+    #[test]
+    fn test_tail_complementarity_at_reported_point() {
+        // The old implementation reported 1.00000000037 for a left tail.
+        let d = Hypergeometric::new(200_000, 100_000, 9_000).unwrap();
+        let cdf = d.cdf(4_500);
+        let sf = d.sf(4_500);
+        // high-precision reference is ~0.50430303656; the wide-support path
+        // trades a ~1e-11 absolute correction for its bounded walk length.
+        test_absolute(200_000, 100_000, 9_000, 0.5043030365598817, 1e-9, |x| x.cdf(4_500));
+        assert!((cdf + sf - 1.0).abs() <= 1e-9);
+    }
+
+    #[test]
+    fn test_constrained_support_no_overflow() {
+        // successes + draws > population forces a positive lower bound;
+        // the recurrence involves a negative intermediate that must be
+        // evaluated in f64 rather than wrapping u64.
+        let cases = [
+            (100u64, 80u64, 70u64),
+            (200, 150, 120),
+            (1000, 900, 800),
+            (50_000, 45_000, 30_000),
+        ];
+        for (population, successes, draws) in cases {
+            let d = Hypergeometric::new(population, successes, draws).unwrap();
+            assert!(d.min() > 0);
+            for x in d.min()..=d.max() {
+                let pmf = d.pmf(x);
+                assert!(pmf >= 0.0 && pmf <= 1.0);
+            }
+            let mid = (d.min() + d.max()) / 2;
+            let cdf = d.cdf(mid);
+            let sf = d.sf(mid);
+            assert!((cdf + sf - 1.0).abs() <= 1e-9);
+            assert_eq!(d.cdf(d.min() - 1), 0.0);
+            assert_eq!(d.sf(d.max()), 0.0);
+        }
+    }
+
+    #[test]
+    fn test_deep_tail_does_not_underflow_to_zero_or_one() {
+        // Far in the left tail the point mass is far below f64's smallest
+        // normal number, but the cumulative probability is a well-defined
+        // small positive value rather than 0 or 1.
+        let d = Hypergeometric::new(200_000, 100_000, 9_000).unwrap();
+        let deep = 3_000u64;
+        let cdf = d.cdf(deep);
+        assert!(cdf > 0.0 && cdf < 1.0, "deep cdf was {cdf}");
+        // high-precision reference is ~4.5376494265196e-234
+        assert!((4.0e-234..=5.0e-234).contains(&cdf));
+        assert!(d.sf(deep) > 0.0 && d.sf(deep) <= 1.0);
     }
 
 }

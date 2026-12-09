@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Rewrite the hypergeometric CDF/SF and Fisher's exact test around a
+  numerically stable, allocation-free recurrence engine. The old edge-to-x
+  summation of `ln_pmf(...).exp()` returned out-of-range (including negative)
+  probabilities on large populations, lost all relative accuracy in deep
+  tails, gave inconsistent results under row/column swaps and transpose, and
+  cost O(support width) per call. Tails and two-sided p-values now stay in
+  `[0, 1]`, are invariant under table rearrangements, and large-table calls
+  run thousands of times faster with no heap allocation.
+
 ## [0.19.1](https://github.com/statrs-dev/statrs/compare/v0.19.0...v0.19.1) - 2026-08-11
 
 ### Added

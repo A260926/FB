@@ -27,6 +27,9 @@ pub use self::gamma::{Gamma, GammaError};
 pub use self::geometric::{Geometric, GeometricError};
 pub use self::gumbel::{Gumbel, GumbelError};
 pub use self::hypergeometric::{Hypergeometric, HypergeometricError};
+// Allocation-free engine shared by the hypergeometric CDF/SF and Fisher's
+// exact test; crate-internal only, not part of the public API.
+pub(crate) use self::hypergeometric::hypergeom_engine::HypergeomEngine;
 pub use self::inverse_gamma::{InverseGamma, InverseGammaError};
 pub use self::laplace::{Laplace, LaplaceError};
 pub use self::levy::{Levy, LevyError};
