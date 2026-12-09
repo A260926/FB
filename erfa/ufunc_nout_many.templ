@@ -1,0 +1,11 @@
+@type_check_only
+class Ufunc_Nin${nin}_Nout$nout[NTypes: Literal[0, 1], $param_types, $return_types](  # type: ignore[misc]
+    UfuncNoMethods[Literal[$nin], Literal[$nout], Literal[$nargs], NTypes, None]
+):
+    @override
+    @overload
+    def __call__(self, $params, $out_args, /) -> tuple[$return_tuple]: ...
+    @overload
+    def __call__(self, $params, /, *, out: tuple[$out_tuple]) -> tuple[$return_tuple]: ...
+    @overload
+    def __call__(self, $params, /, *, out: EllipsisType) -> tuple[$arr_tuple]: ...

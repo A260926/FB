@@ -1,0 +1,11 @@
+@type_check_only
+class Ufunc_Nin${nin}_Nout1[NTypes: Literal[0, 1], ${param_types}, R: np.generic](  # type: ignore[misc]
+    UfuncNoMethods[Literal[$nin], Literal[1], Literal[$nargs], NTypes, None]
+):
+    @override
+    @overload
+    def __call__(self, $params, /, out: None = None) -> R | NDArray[R]: ...
+    @overload
+    def __call__(self, $params, /, *, out: EllipsisType) -> NDArray[R]: ...
+    @overload
+    def __call__(self, $params, /, out: NDArray[R]) -> NDArray[R]: ...

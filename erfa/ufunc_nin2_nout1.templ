@@ -1,0 +1,64 @@
+@type_check_only
+class Ufunc_Nin2_Nout1[  # type: ignore[misc]
+    NTypes: Literal[0, 1],
+    ScalarP1,
+    ScalarP2,
+    ArrayP1: ArrayLike,
+    ArrayP2: ArrayLike,
+    R: np.generic
+](UfuncProperties[Literal[2], Literal[1], Literal[3], NTypes, None]):
+    @override
+    @overload
+    def __call__(self, x1: ScalarP1, x2: ScalarP2, /, out: None = None) -> R: ...
+    @overload
+    def __call__(
+        self, x1: ScalarP1, x2: ArrayP2, /, out: None = None
+    ) -> NDArray[R]: ...
+    @overload
+    def __call__(
+        self, x1: ArrayP1, x2: ScalarP2 | ArrayP2, /, out: None = None
+    ) -> NDArray[R]: ...
+    @overload
+    def __call__(
+        self, x1: ScalarP1 | ArrayP1, x2: ScalarP2 | ArrayP2, /, *, out: EllipsisType
+    ) -> NDArray[R]: ...
+    @overload
+    def __call__(
+        self, x1: ScalarP1 | ArrayP1, x2: ScalarP2 | ArrayP2, /, out: NDArray[R]
+    ) -> NDArray[R]: ...
+
+    @override
+    def at(self, a: ArrayLike, indices: ArrayLike, b: Any = None, /) -> None: ...
+    @override
+    def accumulate(
+        self,
+        array: ArrayLike,
+        /,
+        axis: SupportsIndex = 0,
+        dtype: DTypeLike | None = None,
+        out: NDArray[R] | EllipsisType | None = None
+    ) -> NDArray[R]: ...
+    @override
+    def reduce(
+        self,
+        array: ArrayLike,
+        /,
+        axis: SupportsIndex | Sequence[SupportsIndex] | None = 0,
+        dtype: DTypeLike | None = None,
+        out: NDArray[R] | EllipsisType | None = None,
+        *,
+        keepdims: bool = False,
+        **kwargs: Any,
+    ) -> R | NDArray[R]: ...
+    @override
+    def reduceat(
+        self,
+        array: ArrayLike,
+        /,
+        indices: Any,
+        axis: SupportsIndex = 0,
+        dtype: DTypeLike | None = None,
+        out: NDArray[R] | EllipsisType | None = None,
+    ) -> NDArray[R]: ...
+    @override
+    def outer(self, A: ArrayLike, B: ArrayLike, /, **kwargs: Any) -> NDArray[R]: ...
