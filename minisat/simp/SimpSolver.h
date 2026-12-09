@@ -147,6 +147,11 @@ class SimpSolver : public Solver {
     int                 bwdsub_assigns;
     int                 n_touched;
 
+    // CRef-keyed generation stamps used by the binary-clause fast path in
+    // 'backwardSubsumptionCheck()' to intersect occurrence lists in O(1) per clause.
+    vec<int>            bwdsub_cref_stamp;
+    int                 bwdsub_gen;
+
     // Temporaries:
     //
     CRef                bwdsub_tmpunit;

@@ -94,6 +94,7 @@ Solver::Solver() :
   , simpDB_props       (0)
   , progress_estimate  (0)
   , remove_satisfied   (true)
+  , clauses_sorted     (true)
   , next_var           (0)
 
     // Resource constraints:
@@ -524,8 +525,10 @@ CRef Solver::propagate()
             CRef     cr        = i->cref;
             Clause&  c         = ca[cr];
             Lit      false_lit = ~p;
-            if (c[0] == false_lit)
+            if (c[0] == false_lit){
                 c[0] = c[1], c[1] = false_lit;
+                clauses_sorted = false;   // Watching swaps literals and break the stored order.
+            }
             assert(c[1] == false_lit);
             i++;
 
@@ -539,6 +542,7 @@ CRef Solver::propagate()
             for (int k = 2; k < c.size(); k++)
                 if (value(c[k]) != l_False){
                     c[1] = c[k]; c[k] = false_lit;
+                    clauses_sorted = false;   // Watching swaps literals and break the stored order.
                     watches[~c[1]].push(w);
                     goto NextClause; }
 
@@ -612,6 +616,7 @@ void Solver::removeSatisfied(vec<CRef>& cs)
                 if (value(c[k]) == l_False){
                     c[k--] = c[c.size()-1];
                     c.pop();
+                    clauses_sorted = false;   // Trimming moves the last literal into the middle.
                 }
             cs[j++] = cs[i];
         }

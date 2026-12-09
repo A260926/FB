@@ -212,6 +212,7 @@ protected:
     int64_t             simpDB_props;     // Remaining number of propagations that must be made before next execution of 'simplify()'.
     double              progress_estimate;// Set by 'search()'.
     bool                remove_satisfied; // Indicates whether possibly inefficient linear scan for satisfied clauses should be performed in 'simplify'.
+    bool                clauses_sorted;   // True while every clause still keeps the literal order imposed by 'addClause_()'.
     Var                 next_var;         // Next variable to be created.
     ClauseAllocator     ca;
 

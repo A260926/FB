@@ -61,6 +61,7 @@ SimpSolver::SimpSolver() :
   , elim_heap          (ElimLt(n_occ))
   , bwdsub_assigns     (0)
   , n_touched          (0)
+  , bwdsub_gen         (0)
 {
     vec<Lit> dummy(1,lit_Undef);
     ca.extra_clause_field = true; // NOTE: must happen before allocating the dummy clause below.
@@ -337,6 +338,72 @@ bool SimpSolver::implied(const vec<Lit>& c)
 }
 
 
+// Locate the literal of variable 'v' in a clause whose literals are stored sorted by
+// 'Lit::x' (as produced by 'addClause_()' while 'clauses_sorted' holds). Binary search.
+static inline bool findSortedLit(const Clause& other, Var v, Lit& out)
+{
+    int lo = 0, hi = other.size();
+    int key = v + v;                 // Smallest 'Lit::x' encoding a literal of variable 'v'.
+    while (lo < hi){
+        int mid = (lo + hi) >> 1;
+        if (other[mid].x < key) lo = mid + 1;
+        else                    hi = mid;
+    }
+    if (lo < other.size() && var(other[lo]) == v){
+        out = other[lo];
+        return true;
+    }
+    return false;
+}
+
+// Specialized 'Clause::subsumes()' for a binary clause. The caller has already
+// established (via the occurrence-list intersection) that 'other' contains both
+// variables of 'c', so a single early-exiting scan over 'other' decides the signs.
+// It returns exactly what the generic routine would: lit_Undef when both literals
+// occur with the same sign (subsumption), the conflicting literal when exactly one
+// has the opposite sign (strengthening), or lit_Error when both do. When 'sorted' is
+// true the two variables are located by binary search (O(log |other|)) instead of a
+// linear scan; otherwise it falls back to the order-independent scan.
+static Lit binarySubsumes(const Clause& c, const Clause& other, bool sorted)
+{
+    const Lit p0 = c[0], p1 = c[1];
+    const Var v0 = var(p0), v1 = var(p1);
+
+    if (sorted){
+        Lit q0, q1;
+        if (!findSortedLit(other, v0, q0) || !findSortedLit(other, v1, q1))
+            return lit_Error;
+        Lit conflict = lit_Undef;
+        if (q0 != p0) conflict = p0;
+        if (q1 != p1){
+            if (conflict != lit_Undef) return lit_Error;   // Both variables conflict.
+            conflict = p1;
+        }
+        return conflict;
+    }
+
+    Lit conflict = lit_Undef;
+    bool have0 = false, have1 = false;
+
+    for (int j = 0; j < other.size(); j++){
+        Lit q = other[j];
+        Var x = var(q);
+        if (x == v0){
+            have0 = true;
+            if (q != p0 && conflict != lit_Undef) return lit_Error;
+            if (q != p0) conflict = p0;
+        }else if (x == v1){
+            have1 = true;
+            if (q != p1 && conflict != lit_Undef) return lit_Error;
+            if (q != p1) conflict = p1;
+        }
+        if (have0 && have1)
+            return conflict;
+    }
+    return lit_Error;   // Unreachable given the caller's intersection guarantee.
+}
+
+
 // Backward subsumption + backward subsumption resolution
 bool SimpSolver::backwardSubsumptionCheck(bool verbose)
 {
@@ -380,25 +447,73 @@ bool SimpSolver::backwardSubsumptionCheck(bool verbose)
         vec<CRef>& _cs = occurs.lookup(best);
         CRef*       cs = (CRef*)_cs;
 
-        for (int j = 0; j < _cs.size(); j++)
-            if (c.mark())
-                break;
-            else if (!ca[cs[j]].mark() &&  cs[j] != cr && (subsumption_lim == -1 || ca[cs[j]].size() < subsumption_lim)){
-                Lit l = c.subsumes(ca[cs[j]]);
+        // Fast path for binary clauses. A binary 'c' can only subsume or strengthen a
+        // candidate that contains both of its variables, so the candidates holding just
+        // the scanned variable can be skipped. Intersecting the two occurrence lists with
+        // a CRef-keyed generation stamp gives those candidates in linear time without
+        // scanning the body of the (typically long) non-matching clauses.
+        if (c.size() == 2){
+            Var otherv = var(c[0]) == best ? var(c[1]) : var(c[0]);
+            vec<CRef>& other_cs = occurs.lookup(otherv);
 
-                if (l == lit_Undef)
-                    subsumed++, removeClause(cs[j]);
-                else if (l != lit_Error){
-                    deleted_literals++;
-
-                    if (!strengthenClause(cs[j], ~l))
-                        return false;
-
-                    // Did current candidate get deleted from cs? Then check candidate at index j again:
-                    if (var(l) == best)
-                        j--;
-                }
+            if (bwdsub_gen >= 0x7fffffff){
+                for (int k = 0; k < bwdsub_cref_stamp.size(); k++)
+                    bwdsub_cref_stamp[k] = 0;
+                bwdsub_gen = 0;
             }
+            if (bwdsub_cref_stamp.size() < (int)ca.size())
+                bwdsub_cref_stamp.growTo((int)ca.size(), 0);
+            const int gen = ++bwdsub_gen;
+
+            // Stamp the clauses containing the second variable ...
+            for (int k = 0; k < other_cs.size(); k++)
+                bwdsub_cref_stamp[other_cs[k]] = gen;
+
+            // ... then keep only candidates stamped, i.e. clauses containing both
+            // variables. Check the stamp first so the many non-matching candidates cost
+            // just one array read instead of dereferencing the (possibly cold) clause.
+            for (int j = 0; j < _cs.size(); j++)
+                if (c.mark())
+                    break;
+                else if (bwdsub_cref_stamp[cs[j]] == gen &&
+                         !ca[cs[j]].mark() && cs[j] != cr &&
+                         (subsumption_lim == -1 || ca[cs[j]].size() < subsumption_lim)){
+                    Lit l = binarySubsumes(c, ca[cs[j]], clauses_sorted);
+
+                    if (l == lit_Undef)
+                        subsumed++, removeClause(cs[j]);
+                    else if (l != lit_Error){
+                        deleted_literals++;
+
+                        if (!strengthenClause(cs[j], ~l))
+                            return false;
+
+                        // Did current candidate get deleted from cs? Then check candidate at index j again:
+                        if (var(l) == best)
+                            j--;
+                    }
+                }
+        }else{
+            for (int j = 0; j < _cs.size(); j++)
+                if (c.mark())
+                    break;
+                else if (!ca[cs[j]].mark() &&  cs[j] != cr && (subsumption_lim == -1 || ca[cs[j]].size() < subsumption_lim)){
+                    Lit l = c.subsumes(ca[cs[j]]);
+
+                    if (l == lit_Undef)
+                        subsumed++, removeClause(cs[j]);
+                    else if (l != lit_Error){
+                        deleted_literals++;
+
+                        if (!strengthenClause(cs[j], ~l))
+                            return false;
+
+                        // Did current candidate get deleted from cs? Then check candidate at index j again:
+                        if (var(l) == best)
+                            j--;
+                    }
+                }
+        }
     }
 
     return true;
@@ -655,6 +770,7 @@ bool SimpSolver::eliminate(bool turn_off_elim)
         n_occ    .clear(true);
         elim_heap.clear(true);
         subsumption_queue.clear(true);
+        bwdsub_cref_stamp.clear(true);
 
         use_simplification    = false;
         remove_satisfied      = true;
