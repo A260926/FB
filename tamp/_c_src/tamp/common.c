@@ -62,6 +62,22 @@ static const uint8_t HUFFMAN_CODES[][3] = {
     {7, 0x0B, 5}, {8, 0x0B, 6}, {9, 0x14, 6}, {10, 0x14, 7}, {11, 0x15, 7}, {12, 0x2A, 7}, {14, 0x2B, 7},
 };
 
+/* Pre-expanded 128-entry decode table (upper nibble: code length in bits,
+ * lower nibble: symbol). The decoder indexes it with the 7 bits after the
+ * leading "1". Keeping it in .rodata avoids rebuilding it on the stack on
+ * every decompress call; tamp_build_huffman_table() below produces the
+ * identical layout for callers that need their own mutable copy. */
+const uint8_t tamp_huffman_table[128] = {
+    50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50,
+    85, 85, 85, 85, 122, 123, 104, 104, 86, 86, 86, 86, 93, 93, 93, 93,
+    68, 68, 68, 68, 68, 68, 68, 68, 105, 105, 124, 126, 87, 87, 87, 87,
+    51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51,
+    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+};
+
 void tamp_build_huffman_table(uint8_t table[128]) {
     for (size_t i = 0; i < sizeof(HUFFMAN_CODES) / sizeof(HUFFMAN_CODES[0]); i++) {
         const uint8_t sym = HUFFMAN_CODES[i][0], code = HUFFMAN_CODES[i][1], len = HUFFMAN_CODES[i][2];
@@ -74,10 +90,10 @@ void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t wind
                       uint16_t window_mask) {
     const uint32_t window_size = (uint32_t)window_mask + 1u;
     uint32_t wp = *window_pos;
-    *window_pos = (uint16_t)((wp + match_size) % window_size);
+    *window_pos = (uint16_t)((wp + match_size) & window_mask);
     /* Calculate distance from source to destination in circular buffer.
      * src_to_dst = (dst - src) & mask gives the forward distance. */
-    const uint32_t src_to_dst = (wp + window_size - window_offset) % window_size;
+    const uint32_t src_to_dst = (wp + window_size - window_offset) & window_mask;
 
     /* Critical overlap case: destination is AHEAD of source and they overlap.
      * When dst > src by less than match_size, a forward copy corrupts data because
@@ -93,12 +109,23 @@ void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t wind
          * This ensures we read all overlapping source bytes before they're overwritten.
          * Destination wraps via mask; source doesn't need wrapping (pre-validated bounds). */
         for (uint32_t i = match_size; i-- > 0;) {
-            window[(wp + i) % window_size] = src[i];
+            window[(wp + i) & window_mask] = src[i];
         }
     } else {
-        for (uint32_t i = 0; i < match_size; i++) {
-            window[wp] = src[i];
-            wp = (wp + 1) % window_size;
+        /* No overlap: straight byte copies. The destination crosses the end of the
+         * circular buffer at most once (match_size <= window_size), so split there
+         * and use linear loops instead of a per-byte mask (its software division is
+         * expensive on narrow cores). */
+        uint32_t first = window_size - wp;
+        if (first > match_size) first = match_size;
+        TAMP_NOVECTOR
+        for (uint32_t i = 0; i < first; i++) {
+            window[wp + i] = src[i];
+        }
+        uint32_t remaining = match_size - first;
+        TAMP_NOVECTOR
+        for (uint32_t i = 0; i < remaining; i++) {
+            window[i] = src[first + i];
         }
     }
 }

@@ -360,11 +360,40 @@ tamp_res tamp_decompressor_init(TampDecompressor* decompressor, const TampConf* 
     return res;
 }
 
+bool tamp_decompressor_at_clean_end(const TampDecompressor* decompressor) {
+    // The header must have been fully read.
+    if (!decompressor->configured) return false;
+
+    // A match still being resumed across output-full calls never completed.
+    if (decompressor->skip_bytes != 0) return false;
+
+#if TAMP_EXTENDED_DECOMPRESS
+    // An RLE/extended-match token was started but not finished.
+    if (decompressor->token_state != TOKEN_NONE) return false;
+#endif
+
+    // No bits left: clean end (covers the header-only, no-data stream).
+    if (decompressor->bit_buffer_pos == 0) return true;
+
+    // The compressor pads only the final partial byte, so a complete stream
+    // leaves at most 7 buffered bits, all zero. Eight or more buffered bits
+    // therefore mean an input byte (and the token/literal in it) is missing.
+    if (decompressor->bit_buffer_pos >= 8) return false;
+
+    // Any set bit among the remaining bits cannot be zero padding, so a token or
+    // literal was cut off mid-decode -> the input was truncated. An all-zero
+    // remainder of at most 7 bits is indistinguishable from the compressor's
+    // zero padding and is therefore treated as padding (this never rejects a
+    // well-formed stream).
+    return (decompressor->bit_buffer >> (32 - decompressor->bit_buffer_pos)) == 0;
+}
+
 /**
  * @brief Refill bit buffer from input stream.
  *
- * Moves at most one byte per call so the work done between two progress
- * callbacks stays bounded; the buffer is kept topped up across tokens.
+ * Fills the 32-bit buffer in one pass (up to 4 bytes) instead of moving a
+ * single byte per call. The work between two progress callbacks stays
+ * bounded: at most one 32-bit buffer's worth of bytes is consumed per call.
  *
  * NOTE: NOINLINE saves ~192 bytes on armv6m but causes ~10% decompression
  * speed regression. Keep this inlined for performance.
@@ -373,7 +402,7 @@ static inline void refill_bit_buffer(TampDecompressor* d, const unsigned char** 
     uint32_t bit_buffer = d->bit_buffer;
     uint32_t bit_buffer_pos = d->bit_buffer_pos;
     const unsigned char* in = *input;
-    if (in != input_end && bit_buffer_pos <= 24) {
+    while (TAMP_LIKELY(in != input_end) && bit_buffer_pos <= 24) {
         bit_buffer_pos += 8;
         bit_buffer |= (uint32_t)(*in++) << (32 - bit_buffer_pos);
     }
@@ -436,10 +465,10 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
 
     const uint16_t window_mask = (1 << conf_window) - 1;
 
-    /* Expanded on the stack from the compact code description in common.c so the
-     * 128-byte lookup table does not have to live in .rodata on flash-constrained parts. */
-    uint8_t huffman_table[128];
-    tamp_build_huffman_table(huffman_table);
+    /* The 128-byte decode table lives in .rodata (see tamp_huffman_table in
+     * common.c); building it on the stack here used to dominate packetized
+     * decompression because it ran on every call. */
+    const uint8_t *huffman_table = tamp_huffman_table;
 #if TAMP_EXTENDED_DECOMPRESS
     const bool extended_enabled = decompressor->conf_extended;
 #endif
@@ -561,17 +590,23 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
             }
             window_offset = bit_buffer >> (32 - conf_window);
 
-            // Security check: validate that the pattern reference (offset + size) does not
-            // exceed window bounds. Malicious compressed data could craft out-of-bounds
-            // references to read past the window buffer, potentially leaking memory.
-            // Cast to uint32_t prevents signed integer overflow.
+            // The huffman symbol is the length above min_pattern_size; the match
+            // really occupies symbol + min_pattern_size bytes.
+            match_size += min_pattern_size;
+
+            // Security check: validate that the pattern reference (offset + true
+            // copy length) does not exceed window bounds. Malicious compressed
+            // data could craft out-of-bounds references to read past the window
+            // buffer, potentially leaking memory. The previous check used the raw
+            // symbol, under-counting the length by min_pattern_size and letting
+            // reads run off the end of the window. Cast to uint32_t to avoid
+            // signed integer overflow.
             const uint32_t window_size = (1u << conf_window);
             if (TAMP_UNLIKELY((uint32_t)window_offset >= window_size ||
                               (uint32_t)window_offset + (uint32_t)match_size > window_size)) {
                 res = TAMP_OOB;
                 goto done;
             }
-            match_size += min_pattern_size;
 
             // Apply skip_bytes
             match_size_skip = match_size - decompressor->skip_bytes;

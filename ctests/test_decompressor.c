@@ -97,6 +97,96 @@ void test_decompressor_malicious_oob(void) {
     TEST_ASSERT_EQUAL(res, TAMP_OOB);
 }
 
+void test_decompressor_full_stream_is_clean(void) {
+    /*****
+     * A complete, padded stream must report a clean end once it drains.
+     */
+    const unsigned char compressed[] = {
+        0b01011000,  // header (window_bits=10, literal_bits=8)
+        0b10110011,  // literal "f"
+        0b00000100,  // size=2 match at index 131
+        0b00011100,  // literal " "
+        0b10000001,  // size=4 match at index 0
+        0b00000000,
+        0b00000011,  // size=3 match at index 0
+        0b00000000,
+        0b00000000,  // zero padding
+    };
+
+    TampDecompressor d;
+    unsigned char window_buffer[1 << 10];
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, NULL, window_buffer, 10));
+
+    unsigned char output_buffer[32] = {0};
+    size_t written, consumed;
+    const unsigned char *p = compressed;
+    size_t avail = sizeof(compressed);
+    for (int i = 0; i < 20 && avail; i++) {
+        tamp_res res = tamp_decompressor_decompress(&d, output_buffer, sizeof(output_buffer), &written, p, avail,
+                                                     &consumed);
+        TEST_ASSERT_GREATER_OR_EQUAL(TAMP_OK, res);
+        p += consumed;
+        avail -= consumed;
+        if (res == TAMP_INPUT_EXHAUSTED && consumed == 0) break;
+    }
+    TEST_ASSERT_EQUAL_STRING("foo foo foo", output_buffer);
+    TEST_ASSERT_TRUE(tamp_decompressor_at_clean_end(&d));
+}
+
+void test_decompressor_truncated_stream_not_clean(void) {
+    /*****
+     * The stream cut off mid-token leaves an unfinished decode. The clean-end
+     * query must report truncation so a whole-file front end rejects the partial
+     * output instead of accepting it.
+     */
+    const unsigned char compressed[] = {
+        0b01011000,  // header
+        0b10110011,  // literal "f"
+        0b00000100,  // start of a match token; the rest of the stream is missing
+        0b00011100,
+    };
+
+    TampDecompressor d;
+    unsigned char window_buffer[1 << 10];
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, NULL, window_buffer, 10));
+
+    unsigned char output_buffer[32];
+    size_t written;
+    tamp_res res =
+        tamp_decompressor_decompress(&d, output_buffer, sizeof(output_buffer), &written, compressed, 4, NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, res);
+    TEST_ASSERT_FALSE(tamp_decompressor_at_clean_end(&d));
+}
+
+void test_decompressor_header_only_is_clean(void) {
+    /*****
+     * A header with no data is a valid empty stream: it must succeed and count
+     * as a clean end. Covers both the 1-byte and 2-byte header shapes.
+     */
+    const unsigned char header1[] = {0x58};
+    const unsigned char header2[] = {0x1B, 0x00};
+
+    TampDecompressor d;
+    unsigned char window_buffer[1 << 10];
+    unsigned char output_buffer[8];
+    size_t written;
+
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, NULL, window_buffer, 10));
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED,
+                      tamp_decompressor_decompress(&d, output_buffer, sizeof(output_buffer), &written, header1,
+                                                   sizeof(header1), NULL));
+    TEST_ASSERT_EQUAL(0, written);
+    TEST_ASSERT_TRUE(tamp_decompressor_at_clean_end(&d));
+
+    TampDecompressor d2;
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d2, NULL, window_buffer, 10));
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED,
+                      tamp_decompressor_decompress(&d2, output_buffer, sizeof(output_buffer), &written, header2,
+                                                   sizeof(header2), NULL));
+    TEST_ASSERT_EQUAL(0, written);
+    TEST_ASSERT_TRUE(tamp_decompressor_at_clean_end(&d2));
+}
+
 void test_decompressor_extended_rle(void) {
     /*****
      * Tests decompression of extended-format data with an RLE token.

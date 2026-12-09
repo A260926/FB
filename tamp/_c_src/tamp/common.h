@@ -437,6 +437,15 @@ int8_t tamp_compute_min_pattern_size(uint8_t window, uint8_t literal);
  */
 void tamp_build_huffman_table(uint8_t table[128]);
 
+/**
+ * @brief Pre-expanded match-size Huffman decode table in read-only memory.
+ *
+ * Byte-for-byte identical to what tamp_build_huffman_table() produces. The
+ * decompressor uses this directly so repeated calls don't pay to rebuild the
+ * table on the stack; keep the two in sync if the Huffman code ever changes.
+ */
+extern const uint8_t tamp_huffman_table[128];
+
 void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t window_offset, uint8_t match_size,
                       uint16_t window_mask);
 

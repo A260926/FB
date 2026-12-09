@@ -89,6 +89,31 @@ tamp_res tamp_decompressor_init(TampDecompressor *decompressor, const TampConf *
                                 uint8_t window_bits);
 
 /**
+ * @brief Whether the decompressor has reached a complete, clean end of stream.
+ *
+ * Best consulted after tamp_decompressor_decompress() returns
+ * TAMP_INPUT_EXHAUSTED with no further input available. The streaming API
+ * intentionally keeps returning TAMP_INPUT_EXHAUSTED for a packet that simply
+ * has not arrived yet, so truncation cannot be signalled through the existing
+ * return codes; this query lets a whole-file front end tell the two apart
+ * without changing those codes.
+ *
+ * A clean end means:
+ *   - the header was fully read (so a header-only stream with no data is clean),
+ *   - no match/token is suspended across an output-full boundary,
+ *   - no extended (RLE/extended-match) token is half-decoded, and
+ *   - the bits still buffered are either none or all-zero padding.
+ *
+ * A non-zero buffered bit proves a token or literal was cut off, i.e. the
+ * input was truncated. An all-zero remainder is indistinguishable from the
+ * compressor's zero padding and is therefore treated as padding.
+ *
+ * @param[in] decompressor Decompressor that has run out of input.
+ * @return true if the stream ended cleanly; false if it is truncated.
+ */
+bool tamp_decompressor_at_clean_end(const TampDecompressor *decompressor);
+
+/**
  * Callback-variant of tamp_decompressor_decompress.
  *
  * @param[in] callback User-provided function to be called every decompression-cycle.

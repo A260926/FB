@@ -114,7 +114,17 @@ static int do_decompress(void) {
             fprintf(stderr, "tamp_cli: corrupt stream (code %d)\n", (int)res);
             return 1;
         }
-        if (res == TAMP_INPUT_EXHAUSTED && avail == 0 && eof) break;
+        if (res == TAMP_INPUT_EXHAUSTED && avail == 0 && eof) {
+            /* Distinguish a complete stream from one cut off mid-packet. The
+             * library keeps TAMP_INPUT_EXHAUSTED for a packet that simply has
+             * not arrived yet (streaming resume), so the clean-end query is
+             * what lets a whole-file tool reject truncation with exit 1. */
+            if (!tamp_decompressor_at_clean_end(&d)) {
+                fprintf(stderr, "tamp_cli: truncated stream\n");
+                return 1;
+            }
+            break;
+        }
         if (res == TAMP_INPUT_EXHAUSTED && consumed == 0 && written == 0 && avail != 0) {
             fprintf(stderr, "tamp_cli: decoder made no progress\n");
             return 1;
