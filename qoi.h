@@ -260,6 +260,8 @@ The function either returns NULL on failure (invalid data, or malloc or fopen
 failed) or a pointer to the decoded pixels. On success, the qoi_desc struct
 will be filled with the description from the file header.
 
+Malformed data is rejected under the same rules as qoi_decode.
+
 The returned pixel data should be free()d after use. */
 
 void *qoi_read(const char *filename, qoi_desc *desc, int channels);
@@ -280,9 +282,15 @@ void *qoi_encode(const void *data, const qoi_desc *desc, int *out_len);
 
 /* Decode a QOI image from memory.
 
-The function either returns NULL on failure (invalid parameters or malloc
-failed) or a pointer to the decoded pixels. On success, the qoi_desc struct
-is filled with the description from the file header.
+The function either returns NULL on failure (invalid parameters, malformed
+data, or malloc failed) or a pointer to the decoded pixels. On success, the
+qoi_desc struct is filled with the description from the file header.
+
+A file is considered malformed if its chunk stream does not describe exactly
+width * height pixels, if it is truncated, or if the 8-byte end marker is not
+present exactly at the end of the data. Malformed files are rejected before a
+pixel buffer of the size claimed by the header is allocated, so a small file
+with a huge header cannot force a large allocation.
 
 The returned pixel data should be free()d after use. */
 
@@ -337,6 +345,76 @@ typedef union {
 } qoi_rgba_t;
 
 static const unsigned char qoi_padding[8] = {0,0,0,0,0,0,0,1};
+
+/* The decoder must not size its pixel buffer purely from the header: the
+header is attacker controlled, while the file may be a few bytes long. It
+must also reject any file whose chunk stream does not describe exactly
+width * height pixels, ends early or runs past the end marker.
+
+For small images the pixel buffer is affordable even if the header lies, so
+qoi_decode validates the stream while it decodes into a buffer of the size
+the header claims, and frees it before returning if the stream turns out not
+to match. For larger images the claimed buffer may be arbitrarily big, so the
+stream is walked first (producing no pixels and allocating nothing) and the
+pixel buffer is only allocated once the stream is known to be consistent. */
+
+/* Upper bound on input bytes plus pixel buffer that qoi_decode will have
+allocated before the chunk stream has been validated. If the header claims
+more than this, the stream is walked first without allocating the pixel
+buffer, so a malformed file never drives peak memory up to the size the
+header claims. */
+#define QOI_VALIDATE_FIRST_BYTES ((unsigned long long)7 * 1024 * 1024)
+
+/* Validate the chunk stream without producing any pixels. This walks the
+chunks like qoi_decode does and counts how many pixels they describe. It
+returns 1 only if every chunk is complete, the chunks produce exactly
+pixel_count pixels, and the chunks end exactly where the end marker begins.
+This lets qoi_decode reject malformed files before allocating the (possibly
+huge) pixel buffer that the header asks for. */
+static int qoi_validate_stream(
+	const unsigned char *bytes, int chunks_len, unsigned long long pixel_count
+) {
+	unsigned long long produced = 0;
+	int p = 0;
+
+	while (p < chunks_len) {
+		int b1 = bytes[p++];
+
+		if (b1 == QOI_OP_RGB) {
+			if (chunks_len - p < 3) {
+				return 0;
+			}
+			p += 3;
+			produced++;
+		}
+		else if (b1 == QOI_OP_RGBA) {
+			if (chunks_len - p < 4) {
+				return 0;
+			}
+			p += 4;
+			produced++;
+		}
+		else if ((b1 & QOI_MASK_2) == QOI_OP_LUMA) {
+			if (chunks_len - p < 1) {
+				return 0;
+			}
+			p += 1;
+			produced++;
+		}
+		else if ((b1 & QOI_MASK_2) == QOI_OP_RUN) {
+			produced += (unsigned int)(b1 & 0x3f) + 1;
+		}
+		else {
+			produced++;
+		}
+
+		if (produced > pixel_count) {
+			return 0;
+		}
+	}
+
+	return produced == pixel_count;
+}
 
 static void qoi_write_32(unsigned char *bytes, int *p, unsigned int v) {
 	bytes[(*p)++] = (0xff000000 & v) >> 24;
@@ -491,6 +569,7 @@ void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 	unsigned char *pixels;
 	qoi_rgba_t index[64];
 	qoi_rgba_t px;
+	unsigned long long pixel_count;
 	int px_len, chunks_len, px_pos;
 	int p = 0, run = 0;
 
@@ -520,11 +599,38 @@ void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 		return NULL;
 	}
 
+	chunks_len = size - (int)sizeof(qoi_padding);
+
+	/* The file must end with the exact end marker. After this check the
+	chunks_len bytes are guaranteed to be within the input buffer. */
+	for (px_pos = 0; px_pos < (int)sizeof(qoi_padding); px_pos++) {
+		if (bytes[chunks_len + px_pos] != qoi_padding[px_pos]) {
+			return NULL;
+		}
+	}
+
+	pixel_count = (unsigned long long)desc->width * desc->height;
 	if (channels == 0) {
 		channels = desc->channels;
 	}
+	px_len = (int)(pixel_count * (unsigned int)channels);
 
-	px_len = desc->width * desc->height * channels;
+	/* If the input plus the pixel buffer the header asks for is small, it is
+	safe to allocate the buffer before the chunk stream has been validated;
+	the decode loop below checks the stream as it goes and frees the buffer
+	on a mismatch. Otherwise walk the stream first, which allocates nothing.
+	The input size is included because qoi_read holds the whole file in
+	memory while decoding. */
+	if ((unsigned long long)size + (unsigned long long)px_len >
+		QOI_VALIDATE_FIRST_BYTES
+	) {
+		if (!qoi_validate_stream(
+			bytes + QOI_HEADER_SIZE, chunks_len - QOI_HEADER_SIZE, pixel_count
+		)) {
+			return NULL;
+		}
+	}
+
 	pixels = (unsigned char *) QOI_MALLOC(px_len);
 	if (!pixels) {
 		return NULL;
@@ -536,20 +642,41 @@ void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 	px.rgba.b = 0;
 	px.rgba.a = 255;
 
-	chunks_len = size - (int)sizeof(qoi_padding);
+	/* The loop produces exactly px_len / channels pixels, so the stream is
+	only consistent if it ends exactly at chunks_len, with no run left over.
+	The loop also walks the chunk stream with explicit bounds checks, so a
+	truncated file, a chunk cut short, or a run that would overrun the pixel
+	count makes the decode fail instead of reading past the input or the
+	output buffer. */
+	p = QOI_HEADER_SIZE;
 	for (px_pos = 0; px_pos < px_len; px_pos += channels) {
 		if (run > 0) {
 			run--;
 		}
-		else if (p < chunks_len) {
-			int b1 = bytes[p++];
+		else {
+			int b1;
+
+			if (p >= chunks_len) {
+				QOI_FREE(pixels);
+				return NULL;
+			}
+
+			b1 = bytes[p++];
 
 			if (b1 == QOI_OP_RGB) {
+				if (chunks_len - p < 3) {
+					QOI_FREE(pixels);
+					return NULL;
+				}
 				px.rgba.r = bytes[p++];
 				px.rgba.g = bytes[p++];
 				px.rgba.b = bytes[p++];
 			}
 			else if (b1 == QOI_OP_RGBA) {
+				if (chunks_len - p < 4) {
+					QOI_FREE(pixels);
+					return NULL;
+				}
 				px.rgba.r = bytes[p++];
 				px.rgba.g = bytes[p++];
 				px.rgba.b = bytes[p++];
@@ -564,11 +691,20 @@ void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 				px.rgba.b += ( b1       & 0x03) - 2;
 			}
 			else if ((b1 & QOI_MASK_2) == QOI_OP_LUMA) {
-				int b2 = bytes[p++];
-				int vg = (b1 & 0x3f) - 32;
-				px.rgba.r += vg - 8 + ((b2 >> 4) & 0x0f);
-				px.rgba.g += vg;
-				px.rgba.b += vg - 8 +  (b2       & 0x0f);
+				int b2;
+
+				if (chunks_len - p < 1) {
+					QOI_FREE(pixels);
+					return NULL;
+				}
+
+				b2 = bytes[p++];
+				{
+					int vg = (b1 & 0x3f) - 32;
+					px.rgba.r += vg - 8 + ((b2 >> 4) & 0x0f);
+					px.rgba.g += vg;
+					px.rgba.b += vg - 8 +  (b2       & 0x0f);
+				}
 			}
 			else if ((b1 & QOI_MASK_2) == QOI_OP_RUN) {
 				run = (b1 & 0x3f);
@@ -580,10 +716,15 @@ void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 		pixels[px_pos + 0] = px.rgba.r;
 		pixels[px_pos + 1] = px.rgba.g;
 		pixels[px_pos + 2] = px.rgba.b;
-		
+
 		if (channels == 4) {
 			pixels[px_pos + 3] = px.rgba.a;
 		}
+	}
+
+	if (p != chunks_len || run != 0) {
+		QOI_FREE(pixels);
+		return NULL;
 	}
 
 	return pixels;
