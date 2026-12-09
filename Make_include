@@ -1,0 +1,20 @@
+# shared build settings (included from FFTlib/, fdelmodc/ and utils/)
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+B = $(ROOT)/bin
+I = $(ROOT)/include
+L = $(ROOT)/lib
+
+CC ?= cc
+OPTC ?= -O2
+LDFLAGS ?= -O2
+LIBS = -L$L -lgenfft -lm
+
+CFLAGS = -I$I -I.
+
+AR = ar
+ARFLAGS = rv
+RANLIB = ar -s
+
+.SUFFIXES : .o .c .a
+.c.o	:
+	$(CC) -c $(CFLAGS) $(OPTC) $<
