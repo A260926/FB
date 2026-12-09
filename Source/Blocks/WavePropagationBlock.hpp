@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "Block.hpp"
 
 #ifdef WITH_SOLVER_HYBRID
@@ -51,6 +53,11 @@ namespace Blocks {
    * Possible wave propagation solvers are:
    *  F-Wave, Approximate Augmented Riemann, Hybrid (f-wave + augmented).
    *  (details can be found in the corresponding source files)
+   *
+   * Memory layout: the block only stores the four unknown arrays inherited
+   * from Blocks::Block (h, hu, hv, b). The edge net-updates are not stored
+   * for the whole grid; instead, updateUnknowns() recomputes them row by row
+   * and accumulates them in two rolling row buffers (see updateUnknowns).
    */
   class WavePropagationBlock: public Block {
   private:
@@ -65,25 +72,35 @@ namespace Blocks {
     Solvers::AugRieSolver<RealType> wavePropagationSolver_;
 #endif
 
-    //! net-updates for the heights of the cells on the left sides of the vertical edges.
-    Tools::Float2D<RealType> hNetUpdatesLeft_;
-    //! net-updates for the heights of the cells on the right sides of the vertical edges.
-    Tools::Float2D<RealType> hNetUpdatesRight_;
+    //! Rolling row buffers (current/next row) for the accumulated net-updates
+    //! of the water height; indexed [rowBuffer][column], size nx_+2 each.
+    std::vector<RealType> hNetUpdates_[2];
+    //! Rolling row buffers for the accumulated net-updates of the x-momentum.
+    std::vector<RealType> huNetUpdates_[2];
+    //! Rolling row buffers for the accumulated net-updates of the y-momentum.
+    std::vector<RealType> hvNetUpdates_[2];
 
-    //! net-updates for the x-momentums of the cells on the left sides of the vertical edges.
-    Tools::Float2D<RealType> huNetUpdatesLeft_;
-    //! net-updates for the x-momentums of the cells on the right sides of the vertical edges.
-    Tools::Float2D<RealType> huNetUpdatesRight_;
+    /**
+     * Computes the net-updates of all vertical (x-direction) edges of grid
+     * row j and accumulates them (scaled with dt/dx) into the given row buffer.
+     *
+     * @param j grid row whose edges are processed.
+     * @param dt time step width.
+     * @param cur index (0/1) of the row buffer that accumulates row j.
+     */
+    void accumulateXFluxes(int j, RealType dt, int cur);
 
-    //! net-updates for the heights of the cells below the horizontal edges.
-    Tools::Float2D<RealType> hNetUpdatesBelow_;
-    //! net-updates for the heights of the cells above the horizontal edges.
-    Tools::Float2D<RealType> hNetUpdatesAbove_;
-
-    //! net-updates for the y-momentums of the cells below the horizontal edges.
-    Tools::Float2D<RealType> hvNetUpdatesBelow_;
-    //! net-updates for the y-momentums of the cells above the horizontal edges.
-    Tools::Float2D<RealType> hvNetUpdatesAbove_;
+    /**
+     * Computes the net-updates of all horizontal (y-direction) edges between
+     * grid rows j and j+1 and accumulates them (scaled with dt/dy) into the
+     * given row buffers.
+     *
+     * @param j grid row; edges between rows j and j+1 are processed.
+     * @param dt time step width.
+     * @param cur index (0/1) of the row buffer that accumulates row j.
+     * @param nxt index (0/1) of the row buffer that accumulates row j+1.
+     */
+    void accumulateYFluxes(int j, RealType dt, int cur, int nxt);
 
   public:
     /**
@@ -94,41 +111,8 @@ namespace Blocks {
      *     -> computational domain is [1,..,nx]*[1,..,ny]
      *     -> plus ghost cell layer
      *
-     *   net-updates are defined for edges with indices [0,..,nx]*[0,..,ny-1]
-     *   or [0,..,nx-1]*[0,..,ny] (for horizontal/vertical edges)
-     *
-     *   A left/right net update with index (i-1,j-1) is located on the edge between
-     *   cells with index (i-1,j) and (i,j):
-     * <pre>
-     *   *********************
-     *   *         *         *
-     *   * (i-1,j) *  (i,j)  *
-     *   *         *         *
-     *   *********************
-     *
-     *             *
-     *            ***
-     *           *****
-     *             *
-     *             *
-     *   NetUpdatesLeft(i-1,j-1)
-     *             or
-     *   NetUpdatesRight(i-1,j-1)
-     * </pre>
-     *
-     *   A below/above net update with index (i-1, j-1) is located on the edge between
-     *   cells with index (i, j-1) and (i,j):
-     * <pre>
-     *   ***********
-     *   *         *
-     *   * (i, j)  *   *
-     *   *         *  **  NetUpdatesBelow(i-1,j-1)
-     *   *********** *****         or
-     *   *         *  **  NetUpdatesAbove(i-1,j-1)
-     *   * (i,j-1) *   *
-     *   *         *
-     *   ***********
-     * </pre>
+     *   net-updates are only kept in two rolling row buffers of size nx+2
+     *   (see updateUnknowns), not for the whole grid.
      */
     WavePropagationBlock(int nx, int ny, RealType dx, RealType dy);
     WavePropagationBlock(
@@ -140,14 +124,24 @@ namespace Blocks {
     ~WavePropagationBlock() override = default;
 
     /**
-     * Compute net updates for the block.
-     * The member variable #maxTimestep will be updated with the
-     * maximum allowed time step size
+     * Updates the member variable #maxTimestep with the maximum allowed time
+     * step size (CFL condition, estimated from the cell states).
+     *
+     * The actual edge fluxes are computed inside updateUnknowns() (fused with
+     * the conservative update to keep the memory footprint small); the
+     * calling convention computeNumericalFluxes() -> getMaxTimeStep() ->
+     * updateUnknowns(dt) is unchanged.
      */
     void computeNumericalFluxes() override;
 
     /**
-     * Updates the unknowns with the already computed net-updates.
+     * Updates the unknowns with the net-updates of all edges.
+     *
+     * The net-updates are computed row by row from the current (old) cell
+     * states and accumulated in two rolling row buffers; each row is updated
+     * as soon as all its edge contributions are complete. This is exactly
+     * equivalent to the classic "compute all net-updates, then update"
+     * formulation, but needs only O(nx) instead of O(nx*ny) extra memory.
      *
      * @param dt time step width used in the update.
      */
