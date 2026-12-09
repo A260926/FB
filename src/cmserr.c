@@ -111,7 +111,7 @@ long int CMSEXPORT cmsfilelength(FILE* f)
 //
 // This is the interface to low-level memory management routines. By default a simple
 // wrapping to malloc/free/realloc is provided, although there is a limit on the max
-// amount of memory that can be reclaimed. This is mostly as a safety feature to prevent 
+// amount of memory that can be reclaimed. This is mostly as a safety feature to prevent
 // bogus or evil code to allocate huge blocks that otherwise lcms would never need.
 
 #ifdef CMS_LARGE_FILE_SUPPORT
@@ -119,6 +119,39 @@ long int CMSEXPORT cmsfilelength(FILE* f)
 #else
 #   define MAX_MEMORY_FOR_ALLOC  ((cmsUInt32Number)(1024U*1024U*512U))
 #endif
+
+// Per-thread ceiling on a SINGLE allocation performed while a tag type handler is
+// decoding one tag.  A malformed tag can carry count fields that imply tables of
+// hundreds of megabytes even when the directory registers a few hundred bytes.  The
+// registered tag size is the contract: a well-formed decoded representation only
+// expands the on-disk data by a small factor (8->16 bit widening, wchar_t sizing,
+// struct overhead).  cmsReadTag arms this ceiling for the duration of the handler
+// call; zero means no ceiling.  The check is a backstop alongside the explicit
+// per-reader size validation and the bounded tag IO window.
+#if defined(_MSC_VER)
+#   define _CMS_TAG_TLS __declspec(thread)
+#elif defined(__GNUC__) || defined(__clang__)
+#   define _CMS_TAG_TLS __thread
+#else
+#   define _CMS_TAG_TLS
+#endif
+
+static _CMS_TAG_TLS cmsUInt64Number _cmsTagAllocLimit = 0;
+
+void _cmsTagDecodeSetLimit(cmsUInt32Number tagSize)
+{
+    _cmsTagAllocLimit = (cmsUInt64Number) tagSize * 16U + (256U * 1024U);
+}
+
+void _cmsTagDecodeClearLimit(void)
+{
+    _cmsTagAllocLimit = 0;
+}
+
+static cmsBool _cmsTagAllocWithinLimit(cmsUInt64Number bytes)
+{
+    return (_cmsTagAllocLimit == 0 || bytes <= _cmsTagAllocLimit) ? TRUE : FALSE;
+}
 
 // User may override this behaviour by using a memory plug-in, which basically replaces
 // the default memory management functions. In this case, no check is performed and it
@@ -307,6 +340,8 @@ cmsBool  _cmsRegisterMemHandlerPlugin(cmsContext ContextID, cmsPluginBase *Data)
 // Generic allocate
 void* CMSEXPORT _cmsMalloc(cmsContext ContextID, cmsUInt32Number size)
 {
+    if (!_cmsTagAllocWithinLimit((cmsUInt64Number) size)) return NULL;
+
     _cmsMemPluginChunkType* ptr = (_cmsMemPluginChunkType*) _cmsContextGetClientChunk(ContextID, MemPlugin);
     return ptr ->MallocPtr(ContextID, size);
 }
@@ -314,6 +349,8 @@ void* CMSEXPORT _cmsMalloc(cmsContext ContextID, cmsUInt32Number size)
 // Generic allocate & zero
 void* CMSEXPORT _cmsMallocZero(cmsContext ContextID, cmsUInt32Number size)
 {
+    if (!_cmsTagAllocWithinLimit((cmsUInt64Number) size)) return NULL;
+
     _cmsMemPluginChunkType* ptr = (_cmsMemPluginChunkType*) _cmsContextGetClientChunk(ContextID, MemPlugin);
     return ptr->MallocZeroPtr(ContextID, size);
 }
@@ -321,6 +358,10 @@ void* CMSEXPORT _cmsMallocZero(cmsContext ContextID, cmsUInt32Number size)
 // Generic calloc
 void* CMSEXPORT _cmsCalloc(cmsContext ContextID, cmsUInt32Number num, cmsUInt32Number size)
 {
+    cmsUInt64Number total = (cmsUInt64Number) num * size;
+
+    if (!_cmsTagAllocWithinLimit(total)) return NULL;
+
     _cmsMemPluginChunkType* ptr = (_cmsMemPluginChunkType*) _cmsContextGetClientChunk(ContextID, MemPlugin);
     return ptr->CallocPtr(ContextID, num, size);
 }
@@ -328,6 +369,8 @@ void* CMSEXPORT _cmsCalloc(cmsContext ContextID, cmsUInt32Number num, cmsUInt32N
 // Generic reallocate
 void* CMSEXPORT _cmsRealloc(cmsContext ContextID, void* Ptr, cmsUInt32Number size)
 {
+    if (!_cmsTagAllocWithinLimit((cmsUInt64Number) size)) return NULL;
+
     _cmsMemPluginChunkType* ptr = (_cmsMemPluginChunkType*) _cmsContextGetClientChunk(ContextID, MemPlugin);
     return ptr->ReallocPtr(ContextID, Ptr, size);
 }
@@ -344,6 +387,8 @@ void CMSEXPORT _cmsFree(cmsContext ContextID, void* Ptr)
 // Generic block duplication
 void* CMSEXPORT _cmsDupMem(cmsContext ContextID, const void* Org, cmsUInt32Number size)
 {
+    if (!_cmsTagAllocWithinLimit((cmsUInt64Number) size)) return NULL;
+
     _cmsMemPluginChunkType* ptr = (_cmsMemPluginChunkType*) _cmsContextGetClientChunk(ContextID, MemPlugin);
     return ptr ->DupPtr(ContextID, Org, size);
 }

@@ -1816,6 +1816,110 @@ cmsBool  CMSEXPORT cmsCloseProfile(cmsHPROFILE hProfile)
 // -------------------------------------------------------------------------------------------------------------------
 
 
+// -------------------------------------------------------------------------------------------------------------------
+// Bounded tag I/O window
+//
+// While a tag is being decoded, every access must remain inside the directory
+// entry that registers the tag ([TagOffset, TagOffset + TagSize)).  The type
+// handlers receive the raw profile IO handler and several of them follow
+// internal offsets (for instance the sub-tables of a LutAtoB tag) without
+// cross-checking those offsets against the directory size.  A malformed tag
+// could therefore make the library read and decode bytes that belong to other
+// tags or lie past the registered length, and count fields inside the tag could
+// drive allocations far larger than the tag itself.
+//
+// This wrapper enforces the window for the whole decode.  It is a stack local
+// object, it never owns or closes the underlying handler and it adds no I/O of
+// its own: every accepted call is forwarded unchanged.
+
+typedef struct {
+    cmsIOHANDLER* Raw;
+    cmsUInt32Number Start;
+    cmsUInt32Number End;          // Exclusive end of the registered tag range
+    cmsBool Violated;             // A read/seek attempted to leave the window
+} BoundedTagIO;
+
+static
+cmsUInt32Number BoundedTagRead(cmsIOHANDLER* io, void* Buffer, cmsUInt32Number Size, cmsUInt32Number Count)
+{
+    BoundedTagIO* b = (BoundedTagIO*) io->stream;
+    cmsUInt32Number pos;
+    cmsUInt64Number Total;
+
+    if (Size == 0 || Count == 0) return 0;
+    if (Count > (cmsUInt32Number) (0xFFFFFFFFU / Size)) { b->Violated = TRUE; return 0; }  // size*count overflow
+
+    Total = (cmsUInt64Number) Size * Count;
+
+    pos = b->Raw->Tell(b->Raw);
+    if (pos < b->Start || pos > b->End) { b->Violated = TRUE; return 0; }
+    if (Total > (cmsUInt64Number) (b->End - pos)) { b->Violated = TRUE; return 0; }         // would read past tag end
+
+    return b->Raw->Read(b->Raw, Buffer, Size, Count);
+}
+
+static
+cmsBool BoundedTagSeek(cmsIOHANDLER* io, cmsUInt32Number Offset)
+{
+    BoundedTagIO* b = (BoundedTagIO*) io->stream;
+
+    if (Offset < b->Start || Offset > b->End) { b->Violated = TRUE; return FALSE; }
+    return b->Raw->Seek(b->Raw, Offset);
+}
+
+static
+cmsUInt32Number BoundedTagTell(cmsIOHANDLER* io)
+{
+    BoundedTagIO* b = (BoundedTagIO*) io->stream;
+    return b->Raw->Tell(b->Raw);
+}
+
+static
+cmsBool BoundedTagWrite(cmsIOHANDLER* io, cmsUInt32Number Size, const void* Ptr)
+{
+    (void) io;
+    (void) Size;
+    (void) Ptr;
+    return FALSE;
+}
+
+static
+cmsBool BoundedTagClose(cmsIOHANDLER* io)
+{
+    (void) io;
+    return TRUE;          // The wrapper is stack allocated; the raw handler stays alive
+}
+
+// Returns the registered window size for a bounded tag IO, UINT_MAX otherwise.
+cmsUInt32Number _cmsTagWindowSize(cmsIOHANDLER* io)
+{
+    if (io != NULL && io->Read == BoundedTagRead && io->stream != NULL) {
+        BoundedTagIO* b = (BoundedTagIO*) io->stream;
+        return b->End - b->Start;
+    }
+    return 0xFFFFFFFFU;
+}
+
+// Validate a count-driven payload against both 32-bit multiplication overflow
+// and the size of the tag window currently being decoded.
+cmsBool _cmsTagPayloadFits(cmsIOHANDLER* io, cmsUInt32Number Count, cmsUInt32Number ElemSize, cmsUInt32Number* Bytes)
+{
+    cmsUInt64Number Total;
+    cmsUInt32Number Window;
+
+    if (ElemSize == 0) return FALSE;
+    if (Count > (cmsUInt32Number) (0xFFFFFFFFU / ElemSize)) return FALSE;
+
+    Total = (cmsUInt64Number) Count * ElemSize;
+    if (Total > 0xFFFFFFFFU) return FALSE;
+
+    Window = _cmsTagWindowSize(io);
+    if (Window != 0xFFFFFFFFU && Total > (cmsUInt64Number) Window) return FALSE;
+
+    if (Bytes != NULL) *Bytes = (cmsUInt32Number) Total;
+    return TRUE;
+}
+
 // Returns TRUE if a given tag is supported by a plug-in
 static
 cmsBool IsTypeSupported(cmsTagDescriptor* TagDescriptor, cmsTagTypeSignature Type)
@@ -1839,6 +1943,9 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
     _cmsICCPROFILE* Icc = (_cmsICCPROFILE*)hProfile;
     cmsBool avoidCheck;
     cmsIOHANDLER* io;
+    cmsIOHANDLER* tagio;
+    cmsIOHANDLER BoundedIO;
+    BoundedTagIO Bnd;
     cmsTagTypeHandler* TypeHandler;
     cmsTagTypeHandler LocalTypeHandler;
     cmsTagDescriptor* TagDescriptor = NULL;
@@ -1855,6 +1962,15 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
     if (n < 0)
     {
         // Not found, return NULL
+        _cmsUnlockMutex(Icc->ContextID, Icc->UsrMutex);
+        return NULL;
+    }
+
+    // A previous decode of this exact directory entry already failed.  The
+    // profile storage is immutable for readers, so retrying would repeat the
+    // same reads and allocations and can only waste resources.
+    if (Icc->TagReadFailed[n]) {
+
         _cmsUnlockMutex(Icc->ContextID, Icc->UsrMutex);
         return NULL;
     }
@@ -1886,6 +2002,7 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
     TagSize = Icc->TagSizes[n];
 
     if (TagSize < 8) goto Error;
+    if (TagSize > 0xFFFFFFFFU - Offset) goto Error;   // Range would wrap
 
     io = Icc->IOhandler;
 
@@ -1895,8 +2012,31 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
         goto Error;
     }
 
+    // Install the bounded window that confines every read of this tag to the
+    // length registered in the tag directory.  All type handlers (including the
+    // internal offset-following ones) receive this handler.
+    Bnd.Raw   = io;
+    Bnd.Start  = Offset;
+    Bnd.End    = Offset + TagSize;
+    Bnd.Violated = FALSE;
+
+    memset(&BoundedIO, 0, sizeof(BoundedIO));
+    BoundedIO.stream        = &Bnd;
+    BoundedIO.ContextID     = io->ContextID;
+    // ReportedSize is paired with the absolute positions returned by Tell():
+    // the window ends at Bnd.End, so ReportedSize - Tell() is the bytes left.
+    BoundedIO.ReportedSize  = Bnd.End;
+    BoundedIO.Read          = BoundedTagRead;
+    BoundedIO.Seek          = BoundedTagSeek;
+    BoundedIO.Tell          = BoundedTagTell;
+    BoundedIO.Write         = BoundedTagWrite;
+    BoundedIO.Close         = BoundedTagClose;
+    memcpy(BoundedIO.PhysicalFile, io->PhysicalFile, sizeof(BoundedIO.PhysicalFile));
+
+    tagio = &BoundedIO;
+
     // Seek to its location
-    if (!io->Seek(io, Offset))
+    if (!tagio->Seek(tagio, Offset))
         goto Error;
 
     if (!avoidCheck) {
@@ -1915,7 +2055,7 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
     }
 
     // if supported, get type and check if in list
-    BaseType = _cmsReadTypeBase(io);
+    BaseType = _cmsReadTypeBase(tagio);
     if (BaseType == 0) goto Error;
 
     if (!avoidCheck) {
@@ -1935,7 +2075,11 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
 
     LocalTypeHandler.ContextID = Icc->ContextID;
     LocalTypeHandler.ICCVersion = Icc->Version;
-    Icc->TagPtrs[n] = LocalTypeHandler.ReadPtr(&LocalTypeHandler, io, &ElemCount, TagSize);
+
+    // Arm the allocation backstop for the duration of the type handler only.
+    _cmsTagDecodeSetLimit(Icc->TagSizes[n]);
+    Icc->TagPtrs[n] = LocalTypeHandler.ReadPtr(&LocalTypeHandler, tagio, &ElemCount, TagSize);
+    _cmsTagDecodeClearLimit();
 
     // The tag type is supported, but something wrong happened and we cannot read the tag.
     // let know the user about this (although it is just a warning)
@@ -1945,6 +2089,20 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
 
         _cmsTagSignature2String(String, sig);
         cmsSignalError(Icc->ContextID, cmsERROR_CORRUPTION_DETECTED, "Corrupted tag '%s'", String);
+        goto Error;
+    }
+
+    // The decoder returned an object, but it tried to read or seek outside the
+    // range registered for this tag.  The result is not trustworthy and the tag
+    // must be reported as a read failure even if the handler swallowed the I/O
+    // error and returned a partial structure.
+    if (Bnd.Violated) {
+
+        char String[5];
+
+        _cmsTagSignature2String(String, sig);
+        cmsSignalError(Icc->ContextID, cmsERROR_CORRUPTION_DETECTED,
+                       "Tag '%s' data exceeds the length registered in the directory", String);
         goto Error;
     }
 
@@ -1963,6 +2121,7 @@ void* CMSEXPORT cmsReadTag(cmsHPROFILE hProfile, cmsTagSignature sig)
     }
 
     // Return the data
+    Icc->TagReadFailed[n] = FALSE;
     _cmsUnlockMutex(Icc->ContextID, Icc->UsrMutex);
     return Icc->TagPtrs[n];
 
@@ -1972,6 +2131,7 @@ Error:
 
     freeOneTag(Icc, n);
     Icc->TagPtrs[n] = NULL;
+    Icc->TagReadFailed[n] = TRUE;
 
     _cmsUnlockMutex(Icc->ContextID, Icc->UsrMutex);
     return NULL;
@@ -2022,6 +2182,7 @@ cmsBool CMSEXPORT cmsWriteTag(cmsHPROFILE hProfile, cmsTagSignature sig, const v
              // Use zero as a mark of deleted 
              _cmsDeleteTagByPos(Icc, i);
              Icc ->TagNames[i] = (cmsTagSignature) 0;
+             Icc ->TagReadFailed[i] = FALSE;
              _cmsUnlockMutex(Icc->ContextID, Icc ->UsrMutex);
              return TRUE;
          }
@@ -2030,6 +2191,9 @@ cmsBool CMSEXPORT cmsWriteTag(cmsHPROFILE hProfile, cmsTagSignature sig, const v
     }
 
     if (!_cmsNewTag(Icc, sig, &i)) goto Error;
+
+    // The slot now holds freshly supplied data; any earlier read failure is stale.
+    Icc ->TagReadFailed[i] = FALSE;
 
     // This cannot be RAW
     if (Icc->TagSaveAsRaw[i]) {

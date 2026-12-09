@@ -855,6 +855,10 @@ typedef struct _cms_iccprofile_struct {
     cmsTagTypeHandler*       TagTypeHandlers[MAX_TABLE_TAG];     // Same structure may be serialized on different types
                                                                  // depending on profile version, so we keep track of the
                                                                  // type handler for each tag in the list.
+    // True once a cooked read of this directory entry has failed.  The storage is
+    // immutable while the profile is open for reading, so a retry cannot succeed and
+    // re-parsing would only re-read the same bytes (and re-allocate the same buffers).
+    cmsBool                  TagReadFailed[MAX_TABLE_TAG];
     // Special
     cmsBool                  IsWrite;
 
@@ -871,6 +875,21 @@ typedef struct _cms_iccprofile_struct {
 cmsBool              _cmsReadHeader(_cmsICCPROFILE* Icc);
 cmsBool              _cmsWriteHeader(_cmsICCPROFILE* Icc, cmsUInt32Number UsedSpace);
 int                  _cmsSearchTag(_cmsICCPROFILE* Icc, cmsTagSignature sig, cmsBool lFollowLinks);
+
+// For an IO handler that is the bounded window installed while decoding a tag,
+// returns the directory-registered tag size in bytes.  Returns UINT_MAX for any
+// ordinary IO handler.  Type readers use this to reject count-driven arrays that
+// cannot possibly fit inside the tag they are decoding.
+cmsUInt32Number      _cmsTagWindowSize(cmsIOHANDLER* io);
+
+// Checked multiplication of two 32-bit counts and test against the tag window.
+// On success *Bytes (if non-NULL) receives the byte count.  Returns FALSE on
+// overflow or when the requested payload exceeds the registered tag length.
+cmsBool              _cmsTagPayloadFits(cmsIOHANDLER* io, cmsUInt32Number Count, cmsUInt32Number ElemSize, cmsUInt32Number* Bytes);
+
+// Per-thread single-allocation ceiling used while a tag type handler runs.
+void                 _cmsTagDecodeSetLimit(cmsUInt32Number tagSize);
+void                 _cmsTagDecodeClearLimit(void);
 
 // Tag types
 cmsTagTypeHandler*   _cmsGetTagTypeHandler(cmsContext ContextID, cmsTagTypeSignature sig);

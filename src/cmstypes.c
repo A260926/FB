@@ -1717,6 +1717,11 @@ void *Type_MLU_Read(struct _cms_typehandler_struct* self, cmsIOHANDLER* io, cmsU
         return NULL;
     }
 
+    // The record directory alone is 12 bytes per entry; a count whose directory
+    // cannot fit inside the registered tag length is an attack and must fail
+    // before allocating the entry array.
+    if (!_cmsTagPayloadFits(io, Count, 12, NULL)) return NULL;
+
     mlu = cmsMLUalloc(self ->ContextID, Count);
     if (mlu == NULL) return NULL;
 
@@ -2077,7 +2082,11 @@ void *Type_LUT8_Read(struct _cms_typehandler_struct* self, cmsIOHANDLER* io, cms
     if (nTabSize > 0) {
 
         cmsUInt16Number *PtrW, *T;
-       
+
+        // On disk the 8-bit CLUT occupies nTabSize bytes; never widen and
+        // allocate a table for a count the registered tag length cannot hold.
+        if (!_cmsTagPayloadFits(io, nTabSize, sizeof(cmsUInt8Number), NULL)) goto Error;
+
         PtrW = T  = (cmsUInt16Number*) _cmsCalloc(self ->ContextID, nTabSize, sizeof(cmsUInt16Number));
         if (T  == NULL) goto Error;
 
@@ -2272,6 +2281,11 @@ cmsBool  Read16bitTables(cmsContext ContextID, cmsIOHANDLER* io, cmsPipeline* lu
     if (nEntries < 2) return FALSE;
     if (nChannels > cmsMAXCHANNELS) return FALSE;
 
+    // The whole table set is nChannels arrays of nEntries 16-bit samples and
+    // those bytes must be present inside the tag registered in the directory.
+    if (!_cmsTagPayloadFits(io, nEntries, sizeof(cmsUInt16Number) * nChannels, NULL))
+        return FALSE;
+
     // Init table to zero
     memset(Tables, 0, sizeof(Tables));
 
@@ -2386,6 +2400,10 @@ void *Type_LUT16_Read(struct _cms_typehandler_struct* self, cmsIOHANDLER* io, cm
     if (nTabSize > 0) {
 
         cmsUInt16Number *T;
+
+        // nTabSize is the number of 16-bit CLUT samples; the declared table
+        // must fit inside the tag directory entry before allocating it.
+        if (!_cmsTagPayloadFits(io, nTabSize, sizeof(cmsUInt16Number), NULL)) goto Error;
 
         T  = (cmsUInt16Number*) _cmsCalloc(self ->ContextID, nTabSize, sizeof(cmsUInt16Number));
         if (T  == NULL) goto Error;
@@ -2642,6 +2660,29 @@ cmsStage* ReadCLUT(struct _cms_typehandler_struct* self, cmsIOHANDLER* io,
     if (!_cmsReadUInt8Number(io, NULL)) return NULL;
     if (!_cmsReadUInt8Number(io, NULL)) return NULL;
     if (!_cmsReadUInt8Number(io, NULL)) return NULL;
+
+    // Guard the cube size and the on-disk payload against the registered tag
+    // length before allocating the widened 16-bit table.  The arithmetic here
+    // mirrors cmsStageAllocCLut16bitGranular()/CubeSize().
+    {
+        cmsUInt64Number nEntries64 = OutputChannels;
+        cmsUInt32Number k;
+
+        for (k = 0; k < InputChannels; k++) {
+            nEntries64 *= GridPoints[k];
+            if (nEntries64 > 0xFFFFFFFFULL) return NULL;
+        }
+
+        if (Precision == 1) {
+            if (!_cmsTagPayloadFits(io, (cmsUInt32Number) nEntries64, sizeof(cmsUInt8Number), NULL))
+                return NULL;
+        }
+        else if (Precision == 2) {
+            if (!_cmsTagPayloadFits(io, (cmsUInt32Number) nEntries64, sizeof(cmsUInt16Number), NULL))
+                return NULL;
+        }
+        // Other precision values are rejected by the switch below.
+    }
 
     CLUT = cmsStageAllocCLut16bitGranular(self ->ContextID, GridPoints, InputChannels, OutputChannels, NULL);
     if (CLUT == NULL) return NULL;
@@ -3407,16 +3448,25 @@ void *Type_NamedColor_Read(struct _cms_typehandler_struct* self, cmsIOHANDLER* i
 
     prefix[31] = suffix[31] = 0;
 
+    if (nDeviceCoords > cmsMAXCHANNELS) {
+        cmsSignalError(self->ContextID, cmsERROR_RANGE, "Too many device coordinates '%d'", nDeviceCoords);
+        return NULL;
+    }
+
+    // Each record is a 32-byte name plus 3 PCS words plus nDeviceCoords words;
+    // the whole array must fit inside the tag registered in the directory.
+    {
+        cmsUInt32Number recordBytes = 32 + 3 * sizeof(cmsUInt16Number)
+                                    + nDeviceCoords * sizeof(cmsUInt16Number);
+        if (!_cmsTagPayloadFits(io, count, recordBytes, NULL)) return NULL;
+    }
+
     v = cmsAllocNamedColorList(self ->ContextID, count, nDeviceCoords, prefix, suffix);
     if (v == NULL) {
         cmsSignalError(self->ContextID, cmsERROR_RANGE, "Too many named colors '%d'", count);
         return NULL;
     }
 
-    if (nDeviceCoords > cmsMAXCHANNELS) {
-        cmsSignalError(self->ContextID, cmsERROR_RANGE, "Too many device coordinates '%d'", nDeviceCoords);
-        goto Error;
-    }
     for (i=0; i < count; i++) {
 
         cmsUInt16Number PCS[3];
@@ -4311,6 +4361,10 @@ cmsToneCurve* ReadSegmentedCurve(struct _cms_typehandler_struct* self, cmsIOHAND
 
                if (!_cmsReadUInt32Number(io, &Count)) goto Error;
 
+               // The sampled table ships Count float32 values (the first grid
+               // point is implicit); reject counts that cannot fit the tag.
+               if (!_cmsTagPayloadFits(io, Count, sizeof(cmsFloat32Number), NULL)) goto Error;
+
                // The first point is implicit in the last stage, we allocate an extra note to be populated latter on
                Count++;
                Segments[i].nGridPoints = Count;
@@ -4661,7 +4715,19 @@ void *Type_MPEclut_Read(struct _cms_typehandler_struct* self, cmsIOHANDLER* io, 
         if (Dimensions8[i] == 1) goto Error; // Impossible value, 0 for no CLUT and then 2 at least
         GridPoints[i] = (cmsUInt32Number)Dimensions8[i];
     }
-    
+
+    // Reject grid sizes whose float table cannot be contained in the tag before
+    // allocating the (widened) CLUT.
+    {
+        cmsUInt64Number nEntries64 = OutputChans;
+        for (i = 0; i < nMaxGrids; i++) {
+            nEntries64 *= GridPoints[i];
+            if (nEntries64 > 0xFFFFFFFFULL) goto Error;
+        }
+        if (!_cmsTagPayloadFits(io, (cmsUInt32Number) nEntries64, sizeof(cmsFloat32Number), NULL))
+            goto Error;
+    }
+
     // Allocate the true CLUT
     mpe = cmsStageAllocCLutFloatGranular(self ->ContextID, GridPoints, InputChans, OutputChans, NULL);
     if (mpe == NULL) goto Error;
