@@ -3,39 +3,74 @@ try:
 except ImportError:  # shapely / geohash2 are only needed for sowd_grid
     trajectory_set_grid = None
 
-from .cydist.sspd import c_e_sspd, c_g_sspd
-from .cydist.dtw import c_e_dtw, c_g_dtw
-from .cydist.erp import c_e_erp, c_g_erp
-from .cydist.edr import c_e_edr, c_g_edr
-from .cydist.lcss import c_e_lcss, c_g_lcss
-from .cydist.hausdorff import c_e_hausdorff, c_g_hausdorff
-from .cydist.discret_frechet import c_discret_frechet
-from .cydist.frechet import c_frechet
-from .cydist.sowd import c_sowd_grid
+import warnings
 
 import numpy as np
 
-import warnings
+# Hand-written C extension: dtype-agnostic (float64/float32/int32/int64) and
+# threaded, backs the euclidean sspd / hausdorff / discrete Frechet metrics.
+from .cydist.fastdist import (
+    c_e_sspd as _fast_sspd,
+    c_e_hausdorff as _fast_hausdorff,
+    c_discret_frechet as _fast_discret_frechet,
+    cdist_batch as _fast_cdist,
+    pdist_batch as _fast_pdist,
+)
+
+# Every other metric still runs on the original Cython kernels.  They are
+# imported lazily so that an environment without Cython keeps working for the
+# three fast euclidean metrics instead of failing at import time.
+try:
+    from .cydist.sspd import c_g_sspd
+    from .cydist.dtw import c_e_dtw, c_g_dtw
+    from .cydist.erp import c_e_erp, c_g_erp
+    from .cydist.edr import c_e_edr, c_g_edr
+    from .cydist.lcss import c_e_lcss, c_g_lcss
+    from .cydist.hausdorff import c_g_hausdorff
+    from .cydist.frechet import c_frechet
+    from .cydist.sowd import c_sowd_grid
+    _HAS_CYTHON = True
+except ImportError:
+    _HAS_CYTHON = False
 
 __all__ = ["pdist", "cdist", "sspd", "sowd_grid", "frechet", "discret_frechet", "hausdorff", "dtw", "lcss", "edr",
            "erp"]
 
-METRIC_DIC = {"spherical": {"sspd": c_g_sspd,
-                            "dtw": c_g_dtw,
-                            "lcss": c_g_lcss,
-                            "hausdorff": c_g_hausdorff,
-                            "sowd_grid": c_sowd_grid,
-                            "erp": c_g_erp,
-                            "edr": c_g_edr},
-              "euclidean": {"sspd": c_e_sspd,
-                            "dtw": c_e_dtw,
-                            "lcss": c_e_lcss,
-                            "hausdorff": c_e_hausdorff,
-                            "discret_frechet": c_discret_frechet,
-                            "frechet": c_frechet,
-                            "sowd_grid": c_sowd_grid,
-                            "erp": c_e_erp,
-                            "edr": c_e_edr}}
+# Metrics served by fastdist, both for single pairs and for cdist/pdist.
+_FAST_METRICS = frozenset(["sspd", "hausdorff", "discret_frechet"])
+
+if _HAS_CYTHON:
+    METRIC_DIC = {"spherical": {"sspd": c_g_sspd,
+                                "dtw": c_g_dtw,
+                                "lcss": c_g_lcss,
+                                "hausdorff": c_g_hausdorff,
+                                "sowd_grid": c_sowd_grid,
+                                "erp": c_g_erp,
+                                "edr": c_g_edr},
+                  "euclidean": {"sspd": _fast_sspd,
+                                "dtw": c_e_dtw,
+                                "lcss": c_e_lcss,
+                                "hausdorff": _fast_hausdorff,
+                                "discret_frechet": _fast_discret_frechet,
+                                "frechet": c_frechet,
+                                "sowd_grid": c_sowd_grid,
+                                "erp": c_e_erp,
+                                "edr": c_e_edr}}
+else:
+    METRIC_DIC = {"spherical": {},
+                  "euclidean": {"sspd": _fast_sspd,
+                                "hausdorff": _fast_hausdorff,
+                                "discret_frechet": _fast_discret_frechet}}
+
+
+def _metric_func(type_d, metric):
+    try:
+        return METRIC_DIC[type_d][metric]
+    except KeyError:
+        raise ImportError(
+            "metric '%s' (%s) is not available: rebuild the Cython extensions "
+            "(requires numpy and Cython)" % (metric, type_d)
+        )
 
 
 # #################
@@ -72,7 +107,7 @@ def sspd(traj_1, traj_2, type_d="euclidean"):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["sspd"]
+    dist_func = _metric_func(type_d, "sspd")
     dist = dist_func(traj_1, traj_2)
     return dist
 
@@ -134,7 +169,7 @@ def sowd_grid(traj_1, traj_2, type_d="euclidean", converted=None, precision=None
         cells_list_, _, _, _, _ = trajectory_set_grid([traj_1, traj_2], precision)
         cells_list = [np.array(cells_list_[0])[:, :2], np.array(cells_list_[1])[:, :2]]
 
-    dist_func = METRIC_DIC[type_d]["sowd_grid"]
+    dist_func = _metric_func(type_d, "sowd_grid")
     dist = dist_func(cells_list[0], cells_list[1])
     return dist
 
@@ -170,7 +205,7 @@ def frechet(traj_1, traj_2, type_d="euclidean"):
     if type_d != "euclidean":
         raise ValueError("The type_d argument should be 'euclidean'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["frechet"]
+    dist_func = _metric_func(type_d, "frechet")
     dist = dist_func(traj_1, traj_2)
     return dist
 
@@ -205,7 +240,7 @@ def discret_frechet(traj_1, traj_2, type_d="euclidean"):
     if type_d != "euclidean":
         raise ValueError("The type_d argument should be 'euclidean'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["discret_frechet"]
+    dist_func = _metric_func(type_d, "discret_frechet")
     dist = dist_func(traj_1, traj_2)
     return dist
 
@@ -247,7 +282,7 @@ def hausdorff(traj_1, traj_2, type_d="euclidean"):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["hausdorff"]
+    dist_func = _metric_func(type_d, "hausdorff")
     dist = dist_func(traj_1, traj_2)
     return dist
 
@@ -285,7 +320,7 @@ def dtw(traj_1, traj_2, type_d="euclidean"):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["dtw"]
+    dist_func = _metric_func(type_d, "dtw")
     dist = dist_func(traj_1, traj_2)
     return dist
 
@@ -323,7 +358,7 @@ def lcss(traj_1, traj_2, type_d="euclidean", eps=200):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["lcss"]
+    dist_func = _metric_func(type_d, "lcss")
     dist = dist_func(traj_1, traj_2, eps)
     return dist
 
@@ -362,7 +397,7 @@ def edr(traj_1, traj_2, type_d="euclidean", eps=200):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["edr"]
+    dist_func = _metric_func(type_d, "edr")
     dist = dist_func(traj_1, traj_2, eps)
     return dist
 
@@ -410,7 +445,7 @@ def erp(traj_1, traj_2, type_d="euclidean", g=None):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["erp"]
+    dist_func = _metric_func(type_d, "erp")
     dist = dist_func(traj_1, traj_2, g)
     return dist
 
@@ -522,8 +557,12 @@ def pdist(traj_list, metric="sspd", type_d="euclidean", converted=None, precisio
 
     if verbose:
        print(("Computing " + type_d + " distance " + metric + " for %d trajectories" % nb_traj))
+    if type_d == "euclidean" and metric in _FAST_METRICS:
+        # Threaded, dtype-agnostic fast path: float32/int32/int64 arrays are
+        # accepted directly and the condensed return layout is unchanged.
+        return _fast_pdist(traj_list, metric=metric)
     M = np.zeros(sum(range(nb_traj)))
-    dist = METRIC_DIC[type_d][metric]
+    dist = _metric_func(type_d, metric)
     if metric.startswith("sowd_grid"):
         if converted is None:
             warnings.warn("converted parameter should be specified for metric sowd_grid. Default "
@@ -690,8 +729,11 @@ def cdist(traj_list_1, traj_list_2, metric="sspd", type_d="euclidean", converted
 
     if verbose:
         print(("Computing " + type_d + " distance " + metric + " for %d and %d trajectories" % (nb_traj_1, nb_traj_2)))
+    if type_d == "euclidean" and metric in _FAST_METRICS:
+        # Threaded, dtype-agnostic fast path; returns the same nT1 x nT2 matrix.
+        return _fast_cdist(traj_list_1, traj_list_2, metric=metric)
     M = np.zeros((nb_traj_1, nb_traj_2))
-    dist = METRIC_DIC[type_d][metric]
+    dist = _metric_func(type_d, metric)
     if metric.startswith("sowd_grid"):
         if converted is None:
             warnings.warn("converted parameter should be specified for metric sowd_grid. Default "

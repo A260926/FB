@@ -90,6 +90,24 @@ The time required to compute pairwise distance between 100 trajectories (4950 di
 
 See `traj_dist/benchmark.py` to generate this benchmark on your computer.
 
+## Fast euclidean metrics (SSPD, Hausdorff, Discrete Frechet)
+
+The euclidean `sspd`, `hausdorff` and `discret_frechet` metrics are backed by
+the hand-written CPython extension `traj_dist.cydist.fastdist`:
+
+* **Mixed dtypes**: `float64`, `float32`, `int32` and `int64` n x 2 arrays are
+  accepted directly. Coordinates are widened to `double` before any
+  arithmetic, so results are identical to converting the array to `float64`
+  yourself first; `float64` inputs keep their previous values.
+* **Threaded batches**: `cdist` and `pdist` distribute the pair work over a
+  pool of native worker threads (the GIL is released for the compute). Small
+  jobs run inline, so thread wake-up is only paid when there is enough work.
+  Set `TRAJ_DIST_NUM_THREADS` to cap the worker count.
+* **Bounded memory**: the discrete Frechet DP keeps two rolling rows instead
+  of an (n+1) x (m+1) matrix, so comparing long routes uses O(m) extra memory.
+* The spherical variants and the other metrics (DTW, LCSS, EDR, ERP,
+  continuous Frechet, SOWD) are unchanged and still use the Cython modules.
+
 ## References
 
 1.  *P.  Besse,  B.  Guillouet,  J.-M.  Loubes,  and  R.  Francois,  “Review  and perspective   for   distance based trajectory clustering,”
