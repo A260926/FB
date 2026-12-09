@@ -68,6 +68,10 @@ typedef struct {
     int32_t magneticRecoveryTrigger;
     int32_t magneticRecoveryThreshold;
     bool magnetometerIgnored;
+
+    // Gyroscope integration accumulator
+    FusionVector halfAngle; // accumulated half-angle increment (radians)
+    uint32_t halfAngleState; // low 16 bits: accumulated samples; high 16 bits: commit sample limit
 } FusionAhrs;
 
 /**

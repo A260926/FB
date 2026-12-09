@@ -25,10 +25,52 @@
  */
 #define STARTUP_PERIOD (3.0f)
 
+/**
+ * @brief Accumulated half-angle magnitude (radians) at which the gyroscope
+ * integration is committed to the quaternion. At ordinary angular rates the
+ * per-sample increment exceeds this limit so the quaternion is updated every
+ * sample, matching a conventional per-sample integrator. During very slow
+ * rotation the small increments are accumulated until this limit is reached,
+ * which both keeps each commit well above single-precision quantisation of
+ * the quaternion and limits the number of commits (and hence accumulated
+ * per-commit rounding) over a long run. The corresponding maximum uncommitted
+ * attitude is twice this value, about 0.012 degrees.
+ */
+#define HALF_ANGLE_THRESHOLD (1.0e-4f)
+
+/**
+ * @brief Maximum time (seconds) between quaternion integration commits. Acts
+ * as a fallback for near-stationary rotation whose increments would otherwise
+ * take a long time to reach the angle threshold.
+ */
+#define HALF_ANGLE_PERIOD (2.0f)
+
+// The accumulator sample count and the commit limit share one word: the low
+// half-word holds the number of samples accumulated and the high half-word the
+// limit.
+#define SAMPLE_COUNT_MASK (0x0000FFFFu)
+#define SAMPLE_LIMIT_SHIFT (16u)
+#define SAMPLE_LIMIT_MAX (0xFFFFu)
+
+static FUSION_INLINE uint32_t HalfAngleSampleCount(const FusionAhrs *const ahrs) {
+    return ahrs->halfAngleState & SAMPLE_COUNT_MASK;
+}
+
+static FUSION_INLINE uint32_t HalfAngleSampleLimit(const FusionAhrs *const ahrs) {
+    return ahrs->halfAngleState >> SAMPLE_LIMIT_SHIFT;
+}
+
+static FUSION_INLINE void HalfAngleReset(FusionAhrs *const ahrs) {
+    ahrs->halfAngle = FUSION_VECTOR_ZERO;
+    ahrs->halfAngleState &= ~SAMPLE_COUNT_MASK;
+}
+
 //------------------------------------------------------------------------------
 // Function declarations
 
-static FUSION_INLINE void Integrate(FusionAhrs *const ahrs, const FusionVector halfAngularRate);
+static FUSION_INLINE void Integrate(FusionAhrs *const ahrs, const FusionVector halfAngle);
+
+static FUSION_INLINE void FlushHalfAngle(FusionAhrs *const ahrs);
 
 static FUSION_INLINE void Overrange(FusionAhrs *const ahrs, const FusionVector gyroscope);
 
@@ -95,6 +137,15 @@ void FusionAhrsSetSettings(FusionAhrs *const ahrs, const FusionAhrsSettings *con
     ahrs->accelerationRecoveryThreshold = ahrs->rejectionTimeout;
     ahrs->magneticRecoveryThreshold = ahrs->rejectionTimeout;
 
+    uint32_t halfAngleLimit = (uint32_t) (settings->sampleRate * HALF_ANGLE_PERIOD);
+    if (halfAngleLimit == 0) {
+        halfAngleLimit = 1;
+    }
+    if (halfAngleLimit > SAMPLE_LIMIT_MAX) {
+        halfAngleLimit = SAMPLE_LIMIT_MAX;
+    }
+    ahrs->halfAngleState = halfAngleLimit << SAMPLE_LIMIT_SHIFT;
+
     if ((settings->gain == 0.0f) || (settings->rejectionTimeout == 0.0f)) {
         ahrs->accelerationRejection = FLT_MAX; // disable acceleration and magnetic rejection features if gain is zero
         ahrs->magneticRejection = FLT_MAX;
@@ -134,6 +185,8 @@ void FusionAhrsRestart(FusionAhrs *const ahrs) {
     ahrs->magneticRecoveryTrigger = 0;
     ahrs->magneticRecoveryThreshold = ahrs->rejectionTimeout;
     ahrs->magnetometerIgnored = false;
+
+    HalfAngleReset(ahrs);
 }
 
 /**
@@ -169,35 +222,73 @@ void FusionAhrsUpdate(FusionAhrs *const ahrs, const FusionVector gyroscope, cons
 
     const FusionVector halfAngularRate = FusionVectorAdd(halfGyroscope, FusionVectorScale(halfFeedback, gain));
 
-    Integrate(ahrs, halfAngularRate);
+    // Accumulate the half-angle increment. Small increments are batched so
+    // that slow rotation is not lost to single-precision quantisation of the
+    // quaternion. At normal angular rates the threshold is reached within one
+    // sample, in which case behaviour is identical to per-sample integration.
+    ahrs->halfAngle = FusionVectorAdd(ahrs->halfAngle, FusionVectorScale(halfAngularRate, ahrs->samplePeriod));
+    // Increment only the sample-count field so it cannot carry into the limit.
+    ahrs->halfAngleState = (ahrs->halfAngleState & ~SAMPLE_COUNT_MASK) |
+                           ((HalfAngleSampleCount(ahrs) + 1u) & SAMPLE_COUNT_MASK);
+
+    if ((FusionVectorNormSquared(ahrs->halfAngle) >= HALF_ANGLE_THRESHOLD * HALF_ANGLE_THRESHOLD) ||
+        (HalfAngleSampleCount(ahrs) >= HalfAngleSampleLimit(ahrs))) {
+        FlushHalfAngle(ahrs);
+    }
 }
 
 /**
- * @brief Rotates the quaternion by the angle travelled during one sample
- * period using the closed-form quaternion exponential.
+ * @brief Commits any accumulated half-angle increment to the quaternion.
  * @param ahrs AHRS structure.
- * @param halfAngularRate Half angular rate in radians per second.
  */
-static FUSION_INLINE void Integrate(FusionAhrs *const ahrs, const FusionVector halfAngularRate) {
-    const double x = (double) halfAngularRate.axis.x * (double) ahrs->samplePeriod;
-    const double y = (double) halfAngularRate.axis.y * (double) ahrs->samplePeriod;
-    const double z = (double) halfAngularRate.axis.z * (double) ahrs->samplePeriod;
-    const double halfAngle = sqrt(x * x + y * y + z * z);
-    const double c = cos(halfAngle);
-    const double s = halfAngle > 1e-12 ? sin(halfAngle) / halfAngle : 1.0;
-    const double qw = ahrs->quaternion.element.w;
-    const double qx = ahrs->quaternion.element.x;
-    const double qy = ahrs->quaternion.element.y;
-    const double qz = ahrs->quaternion.element.z;
-    double w = qw * c - (qx * x + qy * y + qz * z) * s;
-    double i = qx * c + (qw * x + qy * z - qz * y) * s;
-    double j = qy * c + (qw * y - qx * z + qz * x) * s;
-    double k = qz * c + (qw * z + qx * y - qy * x) * s;
-    const double inverseNorm = 1.0 / sqrt(w * w + i * i + j * j + k * k);
-    ahrs->quaternion.element.w = (float) (w * inverseNorm);
-    ahrs->quaternion.element.x = (float) (i * inverseNorm);
-    ahrs->quaternion.element.y = (float) (j * inverseNorm);
-    ahrs->quaternion.element.z = (float) (k * inverseNorm);
+static FUSION_INLINE void FlushHalfAngle(FusionAhrs *const ahrs) {
+    if (HalfAngleSampleCount(ahrs) == 0) {
+        return;
+    }
+    if (FusionVectorIsZero(ahrs->halfAngle) == false) {
+        Integrate(ahrs, ahrs->halfAngle);
+    }
+    HalfAngleReset(ahrs);
+}
+
+/**
+ * @brief Rotates the quaternion by the accumulated half-angle using the
+ * closed-form quaternion exponential. All calculations use single precision.
+ * @param ahrs AHRS structure.
+ * @param halfAngle Accumulated half-angle in radians.
+ */
+static FUSION_INLINE void Integrate(FusionAhrs *const ahrs, const FusionVector halfAngle) {
+    const float x = halfAngle.axis.x;
+    const float y = halfAngle.axis.y;
+    const float z = halfAngle.axis.z;
+    const float halfAngleMagnitude = sqrtf(x * x + y * y + z * z);
+    const float c = cosf(halfAngleMagnitude);
+    const float s = halfAngleMagnitude > 1e-12f ? sinf(halfAngleMagnitude) / halfAngleMagnitude : 1.0f;
+    const float qw = ahrs->quaternion.element.w;
+    const float qx = ahrs->quaternion.element.x;
+    const float qy = ahrs->quaternion.element.y;
+    const float qz = ahrs->quaternion.element.z;
+    const float w = qw * c - (qx * x + qy * y + qz * z) * s;
+    const float i = qx * c + (qw * x + qy * z - qz * y) * s;
+    const float j = qy * c + (qw * y - qx * z + qz * x) * s;
+    const float k = qz * c + (qw * z + qx * y - qy * x) * s;
+    const float normSquared = w * w + i * i + j * j + k * k;
+    // The quaternion exponential preserves unit length, so the result is always
+    // close to unit. A first-order inverse-square-root refinement around one
+    // (one Newton step from an initial guess of one) is far more accurate here
+    // than 1/sqrtf, whose single-precision result carries a full ULP error that
+    // would otherwise accumulate into a systematic heading bias over the many
+    // small commits made during slow rotation.
+    float inverseNorm;
+    if (fabsf(normSquared - 1.0f) < 1.0e-4f) {
+        inverseNorm = 0.5f * (3.0f - normSquared);
+    } else {
+        inverseNorm = 1.0f / sqrtf(normSquared);
+    }
+    ahrs->quaternion.element.w = w * inverseNorm;
+    ahrs->quaternion.element.x = i * inverseNorm;
+    ahrs->quaternion.element.y = j * inverseNorm;
+    ahrs->quaternion.element.z = k * inverseNorm;
 }
 
 /**
@@ -511,6 +602,7 @@ FusionQuaternion FusionAhrsGetQuaternion(const FusionAhrs *const ahrs) {
  */
 void FusionAhrsSetQuaternion(FusionAhrs *const ahrs, const FusionQuaternion quaternion) {
     ahrs->quaternion = quaternion;
+    HalfAngleReset(ahrs);
 }
 
 /**
@@ -599,6 +691,7 @@ FusionAhrsFlags FusionAhrsGetFlags(const FusionAhrs *const ahrs) {
  * @param heading Heading in degrees.
  */
 void FusionAhrsSetHeading(FusionAhrs *const ahrs, const float heading) {
+    FlushHalfAngle(ahrs);
 #define Q ahrs->quaternion.element
     const float yaw = atan2f(Q.w * Q.z + Q.x * Q.y, 0.5f - Q.y * Q.y - Q.z * Q.z);
 #undef Q

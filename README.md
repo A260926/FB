@@ -84,7 +84,7 @@ The `FusionAhrsSetSamplePeriod` function may be called before each algorithm upd
 
 The bias algorithm provides run-time estimation of the gyroscope offset to compensate for variations in temperature and fine-tune existing offset calibration that may already be in place. This algorithm may be used to improve gyroscope measurements before providing them to the AHRS algorithm.
 
-The algorithm estimates the gyroscope offset by identifying the stationary periods that occur naturally in many applications. Stationary periods are detected as the gyroscope measurement remaining below a threshold for a period of time. The gyroscope offset is then updated using a high-pass filter with a very low cutoff frequency.
+The algorithm estimates the gyroscope offset by identifying the stationary periods that occur naturally in many applications. Stationary periods are detected as the gyroscope measurement remaining below a threshold for a period of time. While stationary, the corrected gyroscope measurements are accumulated into blocks of one stationary period and the offset is corrected by each block mean; averaging over a block rejects uncorrelated noise in proportion to the square root of the block length, so a constant offset is removed within the first few blocks. Once an offset has been established, a stationary block whose mean indicates genuine slow rotation is discarded without changing the offset, so slow turns are not mistaken for bias.
 
 ### Settings
 

@@ -30,10 +30,10 @@ typedef struct {
  */
 typedef struct {
     FusionBiasSettings settings;
-    float filterCoefficient;
     uint32_t timeout;
-    uint32_t timer;
+    uint32_t timer; // stationary counter; the most significant bit is the slow-motion lock flag
     FusionVector offset;
+    FusionVector sum; // accumulated gyroscope measurements during stationary block
 } FusionBias;
 
 //------------------------------------------------------------------------------
