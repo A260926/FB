@@ -513,6 +513,9 @@ void lwm2m_handle_packet(lwm2m_context_t *contextP, uint8_t *buffer, size_t leng
             uint32_t block_num = 0;
             uint16_t block_size = lwm2m_get_coap_block_size();
             uint32_t block_offset = 0;
+            char * block1_uri = NULL;
+            lwm2m_block_data_t ** block1_head = NULL;
+            bool block1_completed = false;
 
             /* prepare response */
             if (message->type == COAP_TYPE_CON)
@@ -584,7 +587,7 @@ void lwm2m_handle_packet(lwm2m_context_t *contextP, uint8_t *buffer, size_t leng
                     uint8_t  block1_more;
                     uint16_t block1_size;
                     uint8_t * complete_buffer = NULL;
-                    size_t complete_buffer_size;
+                    size_t complete_buffer_size = 0;
 
                     // parse block1 header
                     coap_get_header_block1(message, &block1_num, &block1_more, &block1_size, NULL);
@@ -596,12 +599,11 @@ void lwm2m_handle_packet(lwm2m_context_t *contextP, uint8_t *buffer, size_t leng
                         coap_error_code = COAP_500_INTERNAL_SERVER_ERROR;
                     } else {
                     // handle block 1
-#ifdef LWM2M_RAW_BLOCK1_REQUESTS
-                        coap_error_code = coap_block1_handler(&peerP->blockData, uri, message->mid, message->payload, message->payload_len, block1_size, block1_num, block1_more, &complete_buffer, &complete_buffer_size);
-#else
-                        coap_error_code = coap_block1_handler(&peerP->blockData, uri, message->payload, message->payload_len, block1_size, block1_num, block1_more, &complete_buffer, &complete_buffer_size);
-#endif
-                        lwm2m_free(uri);
+                    coap_error_code = coap_block1_handler(&peerP->blockData, uri, message->mid, message->payload,
+                                                           message->payload_len, block1_size, block1_num, block1_more,
+                                                           &complete_buffer, &complete_buffer_size);
+                        block1_uri = uri;
+                        block1_head = &peerP->blockData;
                     }
 #ifndef LWM2M_RAW_BLOCK1_REQUESTS
                     // if payload is complete, replace it in the coap message.
@@ -609,7 +611,10 @@ void lwm2m_handle_packet(lwm2m_context_t *contextP, uint8_t *buffer, size_t leng
                     {
                         message->payload = complete_buffer;
                         message->payload_len = complete_buffer_size;
+                        block1_completed = true;
                     }
+#else
+                    block1_completed = (coap_error_code == NO_ERROR && block1_more == 0);
 #endif
                     block1_size = MIN(block1_size, lwm2m_get_coap_block_size());
                     coap_set_header_block1(response, block1_num, block1_more, block1_size);
@@ -681,6 +686,19 @@ void lwm2m_handle_packet(lwm2m_context_t *contextP, uint8_t *buffer, size_t leng
                 {
                     coap_error_code = message_send(contextP, response, fromSessionH);
                 }
+            }
+            // A completed block1 transfer keeps only a tombstone from here on:
+            // the reassembled payload has been handed over and can be released,
+            // retransmissions of the last block are answered from the tombstone.
+            if (block1_uri != NULL)
+            {
+                if (block1_completed)
+                {
+                    block1_release_payload(block1_head, block1_uri);
+                }
+                lwm2m_free(block1_uri);
+                block1_uri = NULL;
+                block1_head = NULL;
             }
         }
         else
@@ -833,6 +851,13 @@ void lwm2m_handle_packet(lwm2m_context_t *contextP, uint8_t *buffer, size_t leng
                             prv_send_get_next_block2(contextP, fromSessionH, peerP->blockData, message->mid, block2_num, block2_size);
                             transaction_handleResponse(contextP, fromSessionH, message, NULL);
                             coap_error_code = NO_ERROR;
+                        }
+                        else
+                        {
+                            /* Out-of-sequence, malformed or duplicated block2 response of an
+                             * already finished or unknown transfer: no payload can be assembled
+                             * and no error must be sent back to the server. */
+                            coap_error_code = COAP_IGNORE;
                         }
                     }
                 } else if (message->code == COAP_413_ENTITY_TOO_LARGE) {

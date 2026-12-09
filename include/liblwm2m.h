@@ -614,9 +614,7 @@ struct _lwm2m_block_data_
     uint8_t *                       blockBuffer;        // data buffer
     size_t                          blockBufferSize;    // buffer size
     uint32_t                        blockNum;           // block num of the last message received
-#ifdef LWM2M_RAW_BLOCK1_REQUESTS
     uint16_t                        mid;                // mid of the last message received
-#endif
 };
 
 
