@@ -68,9 +68,67 @@ def dust(
   invert:bool,
   return_N:Literal[True],
 ) -> tuple[NDArray[typing.Any],int]: ...
+# Number of voxels processed per slab when applying the dust mask.
+# The only sizable per-slab allocation is a boolean removal array, so
+# bounding the slab keeps peak memory independent of the component
+# count while staying large enough that the per-slab numpy call
+# overhead is tiny.
+_DUST_SLAB_VOXELS = 1 << 22
+
+def _voxel_counts(
+  cc_labels:NDArray[typing.Any], N:int
+) -> NDArray[np.integer]:
+  # bincount is a single tight C pass and allocates just the count
+  # table, whereas statistics() also builds bounding boxes and
+  # centroids that dust does not need. uint64 label images and
+  # non-contiguous views (only reachable via precomputed_ccl) would
+  # force an oversized allocation or a flattening copy here, so keep
+  # statistics() as the conservative fallback for those rare cases.
+  if cc_labels.size == 0:
+    return np.zeros(N + 1, dtype=np.uint32)
+  contiguous = (
+    cc_labels.flags.c_contiguous or cc_labels.flags.f_contiguous
+  )
+  if (
+    not contiguous
+    or cc_labels.dtype == np.uint64
+    or not np.issubdtype(cc_labels.dtype, np.integer)
+  ):
+    stats = statistics(cc_labels, no_slice_conversion=True)
+    return stats["voxel_counts"]
+  # order='K' flattens in memory order, which is a view for both C and
+  # F contiguous arrays (a default ravel() would copy the F case).
+  return np.bincount(
+    np.reshape(cc_labels, -1, order="K"), minlength=N + 1
+  )
+
+def _zero_masked_voxels(
+  img:NDArray[typing.Any],
+  cc_labels:NDArray[typing.Any],
+  remove_flag:NDArray[np.bool_],
+) -> None:
+  # Walk axis-0 slabs so every slice is a view even when the image is
+  # Fortran ordered or a non-contiguous strided view. putmask writes
+  # through the boolean slab in place, so the only sizable temporary
+  # is the slab-sized boolean array (never a full volume index list).
+  voxels = int(cc_labels.size)
+  if voxels == 0:
+    return
+
+  trailing = 1
+  for dim in cc_labels.shape[1:]:
+    trailing *= int(dim)
+  slab_rows = max(1, _DUST_SLAB_VOXELS // trailing)
+
+  for start in range(0, cc_labels.shape[0], slab_rows):
+    end = min(start + slab_rows, cc_labels.shape[0])
+    label_slab = cc_labels[start:end]
+    remove = remove_flag[label_slab]
+    np.putmask(img[start:end], remove, 0)
+
 def dust(
-  img:NDArray[typing.Any], 
-  threshold:Union[int,float,tuple[int,int],tuple[float,float],list[int],list[float]], 
+  img:NDArray[typing.Any],
+  threshold:Union[int,float,tuple[int,int],tuple[float,float],list[int],list[float]],
   connectivity:Literal[4,6,8,18,26] = 26,
   in_place:bool = False,
   binary_image:bool = False,
@@ -79,12 +137,12 @@ def dust(
   return_N:bool = False,
 ) -> Union[NDArray[typing.Any],tuple[NDArray[typing.Any],int]]:
   """Remove from the input image connected components smaller than threshold ("dust").
-  
+
   The name of the function can be read as a verb "to dust" the image.
 
   Args:
     img: A 2D or 3D image.
-    threshold: 
+    threshold:
       (int) discard components smaller than this in voxels
       (tuple/list) discard components outside this range [lower, upper)
     connectivity: A cc3d connectivity to use.
@@ -107,47 +165,51 @@ def dust(
 
   if precomputed_ccl:
     cc_labels = img
-    N = np.max(cc_labels)
+    N = int(np.max(cc_labels))
   else:
     cc_labels, N = connected_components(
-      img, connectivity=connectivity, 
+      img, connectivity=connectivity,
       return_N=True, binary_image=bool(binary_image),
     )
-  
-  stats = statistics(cc_labels, no_slice_conversion=True)
-  mask_sizes = stats["voxel_counts"]
-  del stats
+
+  mask_sizes = _voxel_counts(cc_labels, N)
 
   if isinstance(threshold, (tuple, list)):
-    to_mask = [ 
-      i for i in range(1, N+1) if not (threshold[0] <= mask_sizes[i] < threshold[1])
-    ]
+    keep_flag = (mask_sizes >= threshold[0]) & (mask_sizes < threshold[1])
   else:
-    to_mask = [ 
-      i for i in range(1, N+1) if mask_sizes[i] < threshold 
-    ]
+    keep_flag = mask_sizes >= threshold
 
   if invert:
-    dust_N = len(to_mask)
-    if dust_N and to_mask[0] == 0:
-      dust_N -= 1
-  else:
-    dust_N = N - len(to_mask)
-    if len(to_mask) and to_mask[0] == 0:
-      dust_N += 1
+    keep_flag = ~keep_flag
 
-  if len(to_mask) == 0:
-    if invert:
-      img = np.zeros(img.shape, dtype=img.dtype, order="F")
+  # Background (label 0) is never counted as a surviving component
+  # and is never written to.
+  keep_flag[0] = False
+  del mask_sizes
 
+  # With dense CCL labels every index 1..N exists, so this is the
+  # number of components left in the image. It also matches the
+  # historical count when precomputed_ccl inputs contain label gaps.
+  dust_N = int(np.count_nonzero(keep_flag))
+
+  if dust_N == N:
+    # Every foreground component survives: nothing to write, so skip
+    # the slab scan and hand the image back (already a fresh copy when
+    # in_place is False).
+    img = img.view(orig_dtype)
     if return_N:
       return (img, dust_N)
-    else:
-      return img
+    return img
 
-  mask = np.isin(cc_labels, to_mask, assume_unique=True, invert=invert)
-  del cc_labels
-  img[mask] = 0
+  if not np.any(keep_flag):
+    # Everything (foreground) goes: a single memset is cheaper than
+    # slab-wise fancy indexing, and this also covers empty images.
+    img.fill(0)
+  else:
+    remove_flag = ~keep_flag
+    remove_flag[0] = False
+    _zero_masked_voxels(img, cc_labels, remove_flag)
+
   img = img.view(orig_dtype)
 
   if return_N:

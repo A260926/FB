@@ -1288,6 +1288,230 @@ def test_dust_random(dtype, connectivity):
   assert filtered_recov == filtered_orig
   assert N == N_measured
 
+@pytest.mark.parametrize("dtype", (np.int8, np.int16, np.int32, np.int64))
+def test_dust_signed_dtype_retain_all(dtype):
+  # Nothing is small enough to remove: the signed dtype and the
+  # original (negative) values must survive the early return.
+  labels = np.zeros((32, 32, 4), dtype=dtype)
+  labels[2:12, 2:12, :] = -7
+  labels[20:30, 20:30, :] = 9
+
+  recovered, N = cc3d.dust(
+    labels, threshold=10, connectivity=26, return_N=True
+  )
+
+  assert recovered.dtype == dtype
+  assert N == 2
+  assert np.array_equal(recovered, labels)
+  assert int(recovered.min()) == -7
+
+@pytest.mark.parametrize("dtype", (np.int8, np.int16, np.int32, np.int64))
+def test_dust_signed_dtype_invert_removes_all(dtype):
+  # Inverted scalar threshold removes components >= threshold, so with a
+  # threshold smaller than every component nothing survives: the result
+  # must be all zeros but still the signed dtype, never an unsigned
+  # reinterpretation.
+  labels = np.zeros((32, 32, 4), dtype=dtype)
+  labels[2:5, 2:5, :] = -7
+  labels[20:23, 20:23, :] = 9
+
+  recovered, N = cc3d.dust(
+    labels, threshold=5, connectivity=26,
+    invert=True, return_N=True,
+  )
+
+  assert recovered.dtype == dtype
+  assert N == 0
+  assert not np.any(recovered)
+
+def test_dust_signed_dtype_partial_removal():
+  labels = np.zeros((40, 40, 4), dtype=np.int32)
+  labels[2:20, 2:20, :] = -7
+  labels[30:32, 30:32, :] = -3
+
+  recovered, N = cc3d.dust(
+    labels, threshold=100, connectivity=26, return_N=True
+  )
+
+  assert recovered.dtype == np.int32
+  assert N == 1
+  assert np.all(recovered[labels == -7] == -7)
+  assert not np.any(recovered[labels == -3])
+
+def test_dust_signed_dtype_no_return_N():
+  labels = np.zeros((16, 16, 2), dtype=np.int64)
+  labels[2:10, 2:10, :] = -123456789012
+
+  recovered = cc3d.dust(labels, threshold=5, connectivity=6)
+
+  assert recovered.dtype == np.int64
+  assert int(recovered.min()) == -123456789012
+
+@pytest.mark.parametrize("dtype", (np.uint8, np.int32, np.float32, bool))
+def test_dust_preserves_dtype_and_fortran_order(dtype):
+  labels = np.zeros((32, 32, 4), dtype=dtype, order="F")
+  labels[2:20, 2:20, :] = 1
+  labels[25:27, 25:27, :] = 1
+
+  recovered, N = cc3d.dust(
+    labels, threshold=100, connectivity=26, return_N=True
+  )
+
+  assert recovered.dtype == dtype
+  assert recovered.flags.f_contiguous
+  assert N == 1
+  assert not np.any(recovered[25:27, 25:27, :])
+
+@pytest.mark.parametrize("dtype", (np.float32, np.float64))
+def test_dust_float_dtype(dtype):
+  labels = np.zeros((32, 32, 4), dtype=dtype)
+  labels[2:20, 2:20, :] = 3.5
+  labels[25:27, 25:27, :] = 7.25
+
+  recovered, N = cc3d.dust(
+    labels, threshold=100, connectivity=26, return_N=True
+  )
+
+  assert recovered.dtype == dtype
+  assert N == 1
+  assert np.all(recovered[labels == 3.5] == 3.5)
+  assert not np.any(recovered[labels == 7.25])
+
+def test_dust_bool_dtype():
+  labels = np.zeros((32, 32, 4), dtype=bool)
+  labels[2:20, 2:20, :] = True
+  labels[25:27, 25:27, :] = True
+
+  recovered, N = cc3d.dust(
+    labels, threshold=100, connectivity=26, return_N=True
+  )
+
+  assert recovered.dtype == bool
+  assert N == 1
+  assert recovered.sum() == labels[2:20, 2:20, :].size
+
+@pytest.mark.parametrize("connectivity", (4, 8))
+def test_dust_2d(connectivity):
+  labels = np.zeros((50, 50), dtype=np.uint8)
+  labels[5:25, 5:25] = 1
+  labels[40:42, 40:42] = 2
+
+  recovered, N = cc3d.dust(
+    labels, threshold=50, connectivity=connectivity, return_N=True
+  )
+
+  assert N == 1
+  assert np.all(recovered[labels == 1] == 1)
+  assert not np.any(recovered[labels == 2])
+
+def test_dust_strided_view():
+  labels = np.zeros((64, 64, 8), dtype=np.uint8)
+  labels[2:20, 2:20, :] = 5
+  labels[40:42, 40:42, :] = 6
+
+  view = labels[::2, ::2, ::2]
+  assert not view.flags.c_contiguous
+  assert not view.flags.f_contiguous
+
+  recovered, N = cc3d.dust(
+    view, threshold=50, connectivity=26, return_N=True
+  )
+  reference, ref_N = cc3d.dust(
+    np.ascontiguousarray(view),
+    threshold=50, connectivity=26, return_N=True,
+  )
+
+  assert N == ref_N
+  assert np.array_equal(recovered, reference)
+  # the non in-place call must not touch the backing array
+  assert np.all(labels[40:42, 40:42, :] == 6)
+
+def test_dust_strided_view_in_place():
+  labels = np.zeros((64, 64, 8), dtype=np.uint8)
+  labels[2:20, 2:20, :] = 5
+  labels[40:42, 40:42, :] = 6
+
+  view = labels[::2, ::2, ::2]
+  reference, _ = cc3d.dust(
+    np.ascontiguousarray(view),
+    threshold=50, connectivity=26, return_N=True,
+  )
+
+  recovered, N = cc3d.dust(
+    view, threshold=50, connectivity=26,
+    in_place=True, return_N=True,
+  )
+
+  assert N == 1
+  assert np.shares_memory(recovered, labels)
+  assert np.array_equal(labels[::2, ::2, ::2], reference)
+
+def test_dust_in_place_mutation():
+  labels = np.zeros((40, 40, 4), dtype=np.uint8)
+  labels[2:20, 2:20, :] = 5
+  labels[30:32, 30:32, :] = 6
+  snapshot = labels.copy()
+
+  out = cc3d.dust(
+    labels, threshold=100, connectivity=26, in_place=False
+  )
+  assert np.array_equal(labels, snapshot)
+  assert not np.shares_memory(out, labels)
+
+  out = cc3d.dust(
+    labels, threshold=100, connectivity=26, in_place=True
+  )
+  assert np.shares_memory(out, labels)
+  assert not np.any(labels == 6)
+  assert np.all(labels[2:20, 2:20, :] == 5)
+
+def test_dust_precomputed_ccl_matches_full_run():
+  labels = np.random.randint(0, 5, size=(64, 64, 8)).astype(np.uint8)
+  ccl, _ = cc3d.connected_components(
+    labels, connectivity=26, return_N=True
+  )
+
+  pre, pre_N = cc3d.dust(
+    ccl, threshold=50, connectivity=26,
+    precomputed_ccl=True, return_N=True,
+  )
+  full, full_N = cc3d.dust(
+    ccl, threshold=50, connectivity=26, return_N=True
+  )
+
+  assert pre_N == full_N
+  assert np.array_equal(pre, full)
+
+def test_dust_slab_processing_matches_single_pass(monkeypatch):
+  rng = np.random.default_rng(1)
+  labels = (rng.random((48, 48, 8)) < 0.3).astype(np.uint8)
+  labels[:8, :8, :] = 1
+
+  reference, ref_N = cc3d.dust(
+    labels, threshold=20, connectivity=6, return_N=True
+  )
+
+  monkeypatch.setattr(cc3d, "_DUST_SLAB_VOXELS", 512)
+  recovered, N = cc3d.dust(
+    labels, threshold=20, connectivity=6, return_N=True
+  )
+
+  assert N == ref_N
+  assert np.array_equal(recovered, reference)
+
+def test_dust_empty():
+  labels = np.zeros((0, 0, 0), dtype=np.int32)
+
+  recovered = cc3d.dust(labels, threshold=5, connectivity=6)
+  assert recovered.dtype == np.int32
+  assert recovered.shape == (0, 0, 0)
+
+  recovered, N = cc3d.dust(
+    labels, threshold=5, connectivity=6, return_N=True
+  )
+  assert recovered.dtype == np.int32
+  assert N == 0
+
 @pytest.mark.parametrize("k", (0,1,2,3,4,5,6,100,1000))
 def test_largest_k(k):
   threshold = 20
