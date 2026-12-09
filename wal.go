@@ -227,6 +227,19 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 	// don't need to jump through the mutateState hoops yet!
 	w.s.Store(&newState)
 
+	// A recovered tail may already contain a fully committed seal index frame:
+	// the segment filled and its sealing batch was fsynced (so the final
+	// StoreLogs could even have returned), but the power was cut before the
+	// background rotation committed the sealed metadata and created the next
+	// segment. Recovery deliberately returns such a tail reporting
+	// Sealed()==true and its Writer refuses further Appends. Finish that
+	// interrupted rotation now, synchronously, so the reopened WAL comes back
+	// with a fresh appendable tail instead of being stuck returning ErrSealed
+	// for the rest of its life (and across every later restart).
+	if err := w.completeRecoveredRotation(); err != nil {
+		return nil, err
+	}
+
 	// Delete any unused segment files left over after a crash.
 	w.deleteSegments(toDelete)
 
@@ -234,6 +247,30 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 	go w.runRotate()
 
 	return w, nil
+}
+
+// completeRecoveredRotation checks the recovered tail and, if recovery found a
+// committed seal that the persisted metadata does not yet know about, performs
+// the rotation exactly as the normal background path would: persist the tail
+// as sealed with its recovered index offset and last index, allocate the next
+// segment and create its file. It must be called before the WAL is published
+// and before runRotate starts.
+func (w *WAL) completeRecoveredRotation() error {
+	s := w.loadState()
+	if s.tail == nil {
+		return nil
+	}
+	sealed, indexStart, err := s.tail.Sealed()
+	if err != nil {
+		return err
+	}
+	if !sealed {
+		return nil
+	}
+
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	return w.rotateSegmentLocked(indexStart)
 }
 
 // stateTxn represents a transaction body that mutates the state under the

@@ -175,7 +175,10 @@ func TestFrameCodecFuzz(t *testing.T) {
 	// Allocate an extra frameHeaderLen here because some lengths might end up
 	// needing padding which takes them just over the buffer size.
 	var buf [math.MaxUint16 + frameHeaderLen + frameHeaderLen]byte
-	var val = []byte(strings.Repeat("A Value!", math.MaxUint16/8))
+	// The fuzzed length can be any uint16 value, so the payload backing array
+	// must be at least math.MaxUint16 bytes or writeFrame's payload slice can
+	// panic for the handful of lengths above the previous repeated-string size.
+	var val = []byte(strings.Repeat("A", math.MaxUint16))
 	var fh frameHeader
 	for i := 0; i < 1000; i++ {
 		fuzz.Fuzz(&len)
