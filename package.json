@@ -1,0 +1,16 @@
+{
+  "name": "@xterm/parser-core",
+  "private": true,
+  "version": "6.1.0",
+  "description": "Escape sequence parser core of xterm.js (VT500 state machine, UTF-8 input decoding, OSC/DCS/APC sub-parsers)",
+  "license": "MIT",
+  "repository": "https://github.com/xtermjs/xterm.js",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^6.0.3"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "replay": "npm run build && node --expose-gc scripts/replay.js"
+  }
+}
