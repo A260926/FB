@@ -956,6 +956,39 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return data;
     }
 
+    /*
+     * Bulk counterpart of getDataByLabel: resolves `num_labels` labels given
+     * in C (row-major) order and copies the stored vectors into the
+     * caller-provided `out` buffer, which must hold `num_labels * dim`
+     * data_t values.
+     *
+     * Every label goes through the same per-label operation lock and the same
+     * label lookup / deleted check as getDataByLabel, so the result and the
+     * "Label not found" failure (thrown as std::runtime_error, like
+     * getDataByLabel) are identical to fetching the labels one by one.
+     * Unlike the per-label path this performs no per-vector heap allocation
+     * and no element-wise conversion, which is what makes large batches
+     * (e.g. the flattened output of knn_query) fast and memory-bounded.
+     */
+    template<typename data_t>
+    void getDataByLabelsBulk(const labeltype* labels, size_t num_labels, data_t* out) const {
+        const size_t dim = *reinterpret_cast<const size_t*>(dist_func_param_);
+        for (size_t i = 0; i < num_labels; ++i) {
+            const labeltype label = labels[i];
+
+            // lock all operations with element by label (same as getDataByLabel)
+            std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
+
+            const tableint internalId = getInternalIdByLabel(label);
+            if (internalId == kInvalidInternalId) {
+                HNSWLIB_THROW_RUNTIME_ERROR("Label not found");
+            }
+
+            const data_t* data_ptr = reinterpret_cast<const data_t*>(getDataByInternalId(internalId));
+            std::memcpy(out + i * dim, data_ptr, dim * sizeof(data_t));
+        }
+    }
+
     void markDelete(labeltype label) {
         Status status = markDeleteNoExceptions(label);
         if (!status.ok()) {

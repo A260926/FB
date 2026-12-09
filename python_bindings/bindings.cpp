@@ -1,4 +1,5 @@
 #include <iostream>
+#include <cstring>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
@@ -141,6 +142,94 @@ inline std::vector<size_t> get_input_ids_and_check_shapes(const py::object& ids_
     }
 
     return ids;
+}
+
+
+// Flattens the `ids` argument of Index::get_items into a contiguous vector of
+// hnswlib::labeltype in C (row-major) order.
+//
+// Accepted inputs:
+//   * None                       -> empty vector (the historical no-ids result)
+//   * numpy ndarray with >=1 dim -> every element in C order; any integer
+//                                  dtype is cast to labeltype. Passing the 2D
+//                                  label matrix returned by knn_query is thus
+//                                  exactly equivalent to flattening it
+//                                  row-wise and passing the result.
+//   * list/tuple/other sequence  -> each element converted to an integer id;
+//                                  plain Python ints, numpy integer scalars
+//                                  and labels wider than 32 bits all work.
+//
+// A single scalar integer (Python int/bool, a numpy integer scalar or a 0-d
+// ndarray) keeps the historical rejection: std::invalid_argument, which
+// pybind11 maps to ValueError, with the original message.
+inline std::vector<hnswlib::labeltype> parse_get_item_labels(const py::object& ids_) {
+    std::vector<hnswlib::labeltype> labels;
+    if (ids_.is_none()) {
+        return labels;
+    }
+
+    PyObject* obj = ids_.ptr();
+
+    // Scalar inputs reproduce the old binding's ndim == 0 branch.
+    if (PyLong_Check(obj) || PyArray_CheckScalar(obj) ||
+        (PyArray_Check(obj) && PyArray_NDIM(reinterpret_cast<PyArrayObject*>(obj)) == 0)) {
+        throw std::invalid_argument("get_items accepts a list of indices and returns a list of vectors");
+    }
+
+    if (PyArray_Check(obj)) {
+        // One conversion to a C-contiguous array of labeltype-sized unsigned
+        // integers handles every integer dtype and non-contiguous layouts.
+        PyArray_Descr* descr = PyArray_DescrFromType(NPY_UINTP);
+        if (descr == nullptr) {
+            throw py::error_already_set();
+        }
+        PyObject* arr_obj = PyArray_FromAny(
+            obj, descr, 0, 0, NPY_ARRAY_C_CONTIGUOUS | NPY_ARRAY_FORCECAST, nullptr);
+        Py_DECREF(descr);
+        if (arr_obj == nullptr) {
+            throw py::error_already_set();
+        }
+
+        py::array_t<hnswlib::labeltype> arr =
+            py::reinterpret_steal<py::array_t<hnswlib::labeltype>>(arr_obj);
+        const py::buffer_info info = arr.request();
+        labels.resize(static_cast<size_t>(info.size));
+        if (info.size > 0) {
+            std::memcpy(labels.data(), info.ptr,
+                        static_cast<size_t>(info.size) * sizeof(hnswlib::labeltype));
+        }
+        return labels;
+    }
+
+    // Generic Python sequence (list, tuple, range, ...). PySequence_Fast gives
+    // a fast sequence (possibly a new list); its items are borrowed refs.
+    PyObject* fast = PySequence_Fast(
+        obj, "get_items ids must be a list of integer labels, a numpy array of labels, or None");
+    if (fast == nullptr) {
+        throw py::error_already_set();
+    }
+
+    const Py_ssize_t n = PySequence_Fast_GET_SIZE(fast);
+    labels.reserve(static_cast<size_t>(n));
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        PyObject* item = PySequence_Fast_GET_ITEM(fast, i);
+        // PyNumber_Index accepts plain ints/bools and numpy integer scalars
+        // (they implement __index__), while rejecting floats and strings.
+        PyObject* index_obj = PyNumber_Index(item);
+        if (index_obj == nullptr) {
+            Py_DECREF(fast);
+            throw py::error_already_set();
+        }
+        const unsigned long long value = PyLong_AsUnsignedLongLong(index_obj);
+        Py_DECREF(index_obj);
+        if (value == static_cast<unsigned long long>(-1) && PyErr_Occurred()) {
+            Py_DECREF(fast);
+            throw py::error_already_set();
+        }
+        labels.push_back(static_cast<hnswlib::labeltype>(value));
+    }
+    Py_DECREF(fast);
+    return labels;
 }
 
 
@@ -311,32 +400,54 @@ class Index {
         if (std::find(std::begin(return_types), std::end(return_types), return_type) == std::end(return_types)) {
             throw std::invalid_argument("return_type should be \"numpy\" or \"list\"");
         }
-        std::vector<size_t> ids;
-        if (!ids_.is_none()) {
-            py::array_t < size_t, py::array::c_style | py::array::forcecast > items(ids_);
-            auto ids_numpy = items.request();
 
-            if (ids_numpy.ndim == 0) {
-                throw std::invalid_argument("get_items accepts a list of indices and returns a list of vectors");
-            } else {
-                std::vector<size_t> ids1(ids_numpy.shape[0]);
-                for (size_t i = 0; i < ids1.size(); i++) {
-                    ids1[i] = items.data()[i];
-                }
-                ids.swap(ids1);
-            }
-        }
+        // Accepts 1D/2D numpy label matrices, Python lists/tuples of integer
+        // ids (including >32-bit labels and numpy integer scalars) and None.
+        // 2D input is flattened in C order, i.e. exactly like the caller
+        // flattening the knn_query label matrix before calling get_items.
+        const std::vector<hnswlib::labeltype> ids = parse_get_item_labels(ids_);
+        const size_t num_ids = ids.size();
+        const size_t vec_dim = static_cast<size_t>(dim);
 
-        std::vector<std::vector<data_t>> data;
-        for (auto id : ids) {
-            data.push_back(appr_alg->template getDataByLabel<data_t>(id));
-        }
         if (return_type == "list") {
-            return py::cast(data);
+            // Gather every vector into one contiguous buffer with the bulk
+            // lookup, then materialize the historical list-of-lists-of-floats
+            // contract. The per-label std::vector allocations of the old path
+            // are gone; Python float objects are only created for the list
+            // return type that explicitly requires them.
+            std::vector<float> vectors(num_ids * vec_dim);
+            if (num_ids > 0) {
+                appr_alg->template getDataByLabelsBulk<float>(ids.data(), num_ids, vectors.data());
+            }
+
+            py::list result(num_ids);
+            for (size_t i = 0; i < num_ids; ++i) {
+                py::list row(vec_dim);
+                const float* row_data = vectors.data() + i * vec_dim;
+                for (size_t j = 0; j < vec_dim; ++j) {
+                    row[j] = py::float_(static_cast<double>(row_data[j]));
+                }
+                result[i] = row;
+            }
+            return result;
         }
-        if (return_type == "numpy") {
-            return py::array_t< data_t, py::array::c_style | py::array::forcecast >(py::cast(data));
+
+        // numpy return: allocate the single contiguous float32 result array
+        // and copy the stored vectors straight into it. No nested Python
+        // lists and no per-element Python floats are created on this path, so
+        // CPU time and peak extra memory stay proportional to the returned
+        // array itself (the old implementation round-tripped through
+        // list-of-list-of-Python-float, which spiked RSS by hundreds of MiB).
+        std::vector<size_t> out_shape{num_ids, vec_dim};
+        py::array_t<float> result(out_shape);
+        float* output = result.mutable_data();
+        if (num_ids > 0) {
+            // On a missing/deleted label this throws std::runtime_error
+            // ("Label not found") exactly like the previous per-label path;
+            // `result` is released by pybind during stack unwinding.
+            appr_alg->template getDataByLabelsBulk<float>(ids.data(), num_ids, output);
         }
+        return result;
     }
 
 

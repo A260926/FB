@@ -109,7 +109,7 @@ For other spaces use the nmslib library https://github.com/nmslib/nmslib.
 
 * `set_num_threads(num_threads)` set the default number of cpu threads used during data insertion/querying.
   
-* `get_items(ids, return_type = 'numpy')` - returns a numpy array (shape:`N*dim`) of vectors that have integer identifiers specified in `ids` numpy vector (shape:`N`) if `return_type` is `list` return list of lists. Note that for cosine similarity it currently returns **normalized** vectors.
+* `get_items(ids, return_type = 'numpy')` - returns a numpy array (shape:`N*dim`) of vectors that have integer identifiers specified in `ids` if `return_type` is `list` return list of lists. `ids` can be a 1D numpy vector (shape:`N`), a 2D numpy label matrix such as the one returned by `knn_query` (it is flattened in C/row-major order, so passing the matrix directly is equivalent to passing `labels.reshape(-1)`), or a Python list/tuple of integer ids (including labels wider than 32 bits and numpy integer scalars). A single scalar integer is rejected with `ValueError`; a missing or deleted label raises `RuntimeError("Label not found")`. Note that for cosine similarity it currently returns **normalized** vectors.
   
 * `get_ids_list()`  - returns a list of all elements' ids.
 
