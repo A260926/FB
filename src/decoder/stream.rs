@@ -1800,21 +1800,26 @@ impl StreamingDecoder {
             }
         };
 
-        match fdeflate::decompress_to_vec_bounded(&compressed_data, self.limits.bytes) {
-            Ok(profile) => {
+        let profile_name = decode_iso_8859_1(keyword_slice);
+
+        // Decompress with bounds derived from the ICC header's declared size
+        // and validate the length.  Corrupt or inconsistent profiles are
+        // discarded (see `icc::decode_iccp`) instead of failing the image.
+        match super::icc::decode_iccp(compressed_data, self.limits.bytes) {
+            super::icc::IccOutcome::Keep(profile) => {
                 self.limits.reserve_bytes(profile.len())?;
-                info.icc_profile_name = Some(decode_iso_8859_1(keyword_slice));
+                info.icc_profile_name = Some(profile_name);
                 info.icc_profile = Some(Cow::Owned(profile));
             }
-            Err(fdeflate::BoundedDecompressionError::DecompressionError { inner: err }) => {
-                return Err(DecodingError::Format(
-                    FormatErrorInner::CorruptFlateStream { err }.into(),
-                ))
-            }
-            Err(fdeflate::BoundedDecompressionError::OutputTooLarge { .. }) => {
-                return Err(DecodingError::LimitsExceeded);
+            super::icc::IccOutcome::Discard => {
+                // Do not attach the bad profile; `icc_profile` stays `None`.
             }
         }
+
+        // The chunk's accumulated payload (which may be several MiB for a
+        // large profile) is no longer needed.  Replace the buffer so its
+        // capacity is released rather than retained for the rest of the decode.
+        self.current_chunk.raw_bytes = Vec::new();
 
         Ok(())
     }

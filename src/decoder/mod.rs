@@ -1,3 +1,4 @@
+mod icc;
 mod interlace_info;
 mod read_decoder;
 pub(crate) mod stream;
@@ -63,14 +64,25 @@ impl OutputInfo {
 #[derive(Clone, Copy, Debug)]
 /// Limits on the resources the `Decoder` is allowed too use
 pub struct Limits {
-    /// maximum number of bytes the decoder is allowed to allocate, default is 64Mib
+    /// Maximum number of bytes a single decoder buffer (a row buffer, a chunk
+    /// payload or a decompressed metadata blob such as an ICC profile) may
+    /// require. Default is 64 MiB.
+    ///
+    /// This is a ceiling checked at each allocation site, not a cumulative
+    /// budget: buffers are reused while decoding the frames of an APNG, so
+    /// reserving a per-frame row buffer for every frame must not consume the
+    /// limit once and for all.
     pub bytes: usize,
 }
 
 impl Limits {
-    pub(crate) fn reserve_bytes(&mut self, bytes: usize) -> Result<(), DecodingError> {
-        if self.bytes >= bytes {
-            self.bytes -= bytes;
+    /// Checks that an allocation of `bytes` fits within the configured limit.
+    ///
+    /// The check is against the configured ceiling and does not subtract
+    /// `bytes` from the limit, because the corresponding buffers are either
+    /// short-lived or reused across frames/chunks.
+    pub(crate) fn reserve_bytes(&self, bytes: usize) -> Result<(), DecodingError> {
+        if bytes <= self.bytes {
             Ok(())
         } else {
             Err(DecodingError::LimitsExceeded)

@@ -9,6 +9,20 @@
 
 ### Fixes
 
+* Long APNG animations with many frames no longer fail with
+  `limits are exceeded` under the default `Limits`. `Limits::bytes` is now
+  enforced as a per-buffer ceiling at each allocation site instead of a
+  cumulative budget that was decremented by one row reservation per frame and
+  never refunded, even though frame buffers are reused. Every legal frame of a
+  long animation is now decoded with the default 64 MiB limit, with the same
+  frame count and pixels as an unlimited decode.
+* `iCCP` profiles are now decompressed with a bound derived from the profile's
+  self-declared length in the ICC header and validated against the actual
+  decompressed length. Corrupt compressed data, a declared length that does not
+  match the content, or a declared length above the configured limit causes the
+  profile to be discarded while the image still decodes successfully. Legal
+  profiles (including multi-MiB ones) are preserved byte-for-byte, and bad
+  profiles can no longer trigger tens of MiB of decompression allocations.
 * Reject `Encoder::with_info` calls whose `info.interlaced` is `true` with
   a clear `InterlacedEncodingUnsupported` format error. Previously the IHDR
   was written with `interlace_method = 1` but `write_image_data` wrote
