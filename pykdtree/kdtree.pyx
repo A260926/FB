@@ -18,12 +18,76 @@
 import numpy as np
 cimport numpy as np
 from libc.stdint cimport uint64_t, uint32_t, int8_t, uint8_t, UINT32_MAX
+from libc.math cimport sqrt
 cimport cython
 
 np.import_array()
 
 # Number of query points handed to the C search per call
 QUERY_BLOCK_SIZE = 8192
+
+
+# Finalize one block of results in place: apply the distance upper bound and
+# convert squared distances to Euclidean distances.  Keeping this in a scalar
+# loop avoids allocating temporary arrays the size of the result.
+cdef void _finalize_float_uint32(float *closest_dist, uint32_t *closest_idx,
+                                 uint64_t count, bint have_dub, float dub,
+                                 bint do_sqrt, uint32_t out_idx,
+                                 double inf_value) nogil:
+    cdef uint64_t i
+    if not have_dub and not do_sqrt:
+        return
+    for i in range(count):
+        if have_dub and closest_dist[i] >= dub:
+            closest_dist[i] = <float>inf_value
+            closest_idx[i] = out_idx
+        if do_sqrt:
+            closest_dist[i] = <float>sqrt(<double>closest_dist[i])
+
+
+cdef void _finalize_float_uint64(float *closest_dist, uint64_t *closest_idx,
+                                 uint64_t count, bint have_dub, float dub,
+                                 bint do_sqrt, uint64_t out_idx,
+                                 double inf_value) nogil:
+    cdef uint64_t i
+    if not have_dub and not do_sqrt:
+        return
+    for i in range(count):
+        if have_dub and closest_dist[i] >= dub:
+            closest_dist[i] = <float>inf_value
+            closest_idx[i] = out_idx
+        if do_sqrt:
+            closest_dist[i] = <float>sqrt(<double>closest_dist[i])
+
+
+cdef void _finalize_double_uint32(double *closest_dist, uint32_t *closest_idx,
+                                  uint64_t count, bint have_dub, double dub,
+                                  bint do_sqrt, uint32_t out_idx,
+                                  double inf_value) nogil:
+    cdef uint64_t i
+    if not have_dub and not do_sqrt:
+        return
+    for i in range(count):
+        if have_dub and closest_dist[i] >= dub:
+            closest_dist[i] = inf_value
+            closest_idx[i] = out_idx
+        if do_sqrt:
+            closest_dist[i] = sqrt(closest_dist[i])
+
+
+cdef void _finalize_double_uint64(double *closest_dist, uint64_t *closest_idx,
+                                  uint64_t count, bint have_dub, double dub,
+                                  bint do_sqrt, uint64_t out_idx,
+                                  double inf_value) nogil:
+    cdef uint64_t i
+    if not have_dub and not do_sqrt:
+        return
+    for i in range(count):
+        if have_dub and closest_dist[i] >= dub:
+            closest_dist[i] = inf_value
+            closest_idx[i] = out_idx
+        if do_sqrt:
+            closest_dist[i] = sqrt(closest_dist[i])
 
 # Node structure
 cdef struct node_float_int32_t:
