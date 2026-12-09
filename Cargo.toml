@@ -1,0 +1,11 @@
+[package]
+name = "adwin-kernel"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+description = "ADWIN drift-detection kernel extracted from river (rust_src/adwin.rs)"
+
+[dependencies]
+
+[profile.release]
+codegen-units = 1
