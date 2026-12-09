@@ -90,6 +90,7 @@ pub fn is_combining_mark(c: char) -> bool {
     )
 }
 
+#[allow(dead_code)] // superseded by the precomputed fast_tables data
 pub fn stream_safe_trailing_nonstarters(c: char) -> usize {
     mph_lookup(
         c.into(),

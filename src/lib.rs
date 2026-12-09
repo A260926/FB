@@ -50,6 +50,12 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate core;
 
+// Test-only modules need std even when the crate itself is built no_std; the
+// test harness always links it.
+#[cfg(test)]
+#[macro_use]
+extern crate std;
+
 extern crate tinyvec;
 
 pub use crate::decompose::Decompositions;
@@ -65,6 +71,7 @@ pub use crate::tables::UNICODE_VERSION;
 use core::{option, str::Chars};
 
 mod decompose;
+mod fast_tables;
 mod lookups;
 mod normalize;
 mod perfect_hash;
@@ -72,10 +79,18 @@ mod quick_check;
 mod recompose;
 mod replace;
 mod stream_safe;
+// Some generated MPH tables (e.g. stream-safe nonstarter counts) now have
+// faster precomputed equivalents in `fast_tables`; keep the generated data for
+// the exhaustive cross-check tests and Unicode-version regeneration.
+#[allow(dead_code)]
 mod tables;
 
 #[doc(hidden)]
 pub mod __test_api;
+#[cfg(test)]
+mod fast_tables_tests;
+#[cfg(test)]
+mod gen_tables;
 #[cfg(test)]
 mod test;
 

@@ -9,11 +9,15 @@
 // except according to those terms.
 
 use crate::decompose::Decompositions;
+use crate::fast_tables;
 use core::{
     fmt::{self, Write},
     iter::FusedIterator,
 };
 use tinyvec::TinyVec;
+
+const COMPOSITION_SECOND: u8 = 1 << 4;
+const STARTER: u8 = 1 << 5;
 
 #[derive(Clone)]
 enum RecompositionState {
@@ -74,8 +78,38 @@ impl<I: Iterator<Item = char>> Iterator for Recompositions<I> {
         loop {
             match self.state {
                 Composing => {
+                    // Passthrough fast path: in steady state the composee is a
+                    // plain starter with no buffered marks. A run of characters
+                    // that neither decompose nor can be composition components
+                    // can then bypass the whole decomposition pipeline; the
+                    // iterator simply advances its one-character lag.
+                    if self.last_ccc.is_none() && self.buffer.is_empty() && self.iter.is_steady() {
+                        if let Some(k) = self.composee {
+                            match self.iter.pull_raw() {
+                                Some(ch) if self.iter.is_passthrough(ch) => {
+                                    self.composee = Some(ch);
+                                    return Some(k);
+                                }
+                                Some(ch) => self.iter.push_raw(ch),
+                                None => {
+                                    self.state = Finished(0);
+                                    return self.composee.take();
+                                }
+                            }
+                        }
+                    }
                     for ch in self.iter.by_ref() {
-                        let ch_class = super::char::canonical_combining_class(ch);
+                        let props = if ch <= '\x7f' {
+                            STARTER as u32
+                        } else {
+                            fast_tables::props(ch)
+                        };
+                        let flags = props as u8;
+                        let ch_class = if flags & STARTER != 0 {
+                            0
+                        } else {
+                            (props >> 8) as u8
+                        };
                         let k = match self.composee {
                             None => {
                                 if ch_class != 0 {
@@ -86,8 +120,19 @@ impl<I: Iterator<Item = char>> Iterator for Recompositions<I> {
                             }
                             Some(k) => k,
                         };
+                        // A starter that cannot be the second component of any
+                        // composition never composes, so the MPH lookup (plus
+                        // the Hangul checks) can be skipped outright.
+                        let try_compose = ch_class != 0 || flags & COMPOSITION_SECOND != 0;
+                        let do_compose = || {
+                            if try_compose {
+                                super::char::compose(k, ch)
+                            } else {
+                                None
+                            }
+                        };
                         match self.last_ccc {
-                            None => match super::char::compose(k, ch) {
+                            None => match do_compose() {
                                 Some(r) => {
                                     self.composee = Some(r);
                                     continue;
@@ -114,7 +159,7 @@ impl<I: Iterator<Item = char>> Iterator for Recompositions<I> {
                                     self.last_ccc = Some(ch_class);
                                     continue;
                                 }
-                                match super::char::compose(k, ch) {
+                                match do_compose() {
                                     Some(r) => {
                                         self.composee = Some(r);
                                         continue;

@@ -1,11 +1,8 @@
 use core::iter::FusedIterator;
 
-use crate::lookups::{
-    canonical_combining_class, canonical_fully_decomposed, compatibility_fully_decomposed,
-    stream_safe_trailing_nonstarters,
-};
-use crate::normalize::{hangul_decomposition_length, is_hangul_syllable};
-use crate::tables::stream_safe_leading_nonstarters;
+use crate::fast_tables;
+use crate::normalize::hangul_decomposition_length;
+use crate::normalize::is_hangul_syllable;
 
 pub(crate) const MAX_NONSTARTERS: usize = 30;
 const COMBINING_GRAPHEME_JOINER: char = '\u{034F}';
@@ -175,21 +172,21 @@ pub(crate) fn classify_nonstarters(c: char) -> Decomposition {
             decomposition_len: hangul_decomposition_length(c),
         };
     }
-    let decomp = compatibility_fully_decomposed(c).or_else(|| canonical_fully_decomposed(c));
-    match decomp {
-        Some(decomp) => Decomposition {
-            leading_nonstarters: stream_safe_leading_nonstarters(c),
-            trailing_nonstarters: stream_safe_trailing_nonstarters(c),
-            decomposition_len: decomp.len(),
-        },
-        None => {
-            let is_nonstarter = canonical_combining_class(c) != 0;
-            let nonstarter = if is_nonstarter { 1 } else { 0 };
-            Decomposition {
-                leading_nonstarters: nonstarter,
-                trailing_nonstarters: nonstarter,
-                decomposition_len: 1,
-            }
+    // Characters whose NFKD nonstarter counts differ from the generic
+    // ccc-based default are enumerated in the precomputed table.
+    if let Some((leading, trailing, len)) = fast_tables::stream_safe_special(c) {
+        Decomposition {
+            leading_nonstarters: leading as usize,
+            trailing_nonstarters: trailing as usize,
+            decomposition_len: len as usize,
+        }
+    } else {
+        let is_nonstarter = fast_tables::ccc(c) != 0;
+        let nonstarter = if is_nonstarter { 1 } else { 0 };
+        Decomposition {
+            leading_nonstarters: nonstarter,
+            trailing_nonstarters: nonstarter,
+            decomposition_len: 1,
         }
     }
 }
