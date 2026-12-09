@@ -34,6 +34,7 @@ using std::endl;
 #include <cassert>
 
 #include "CheckProblem.hpp"
+#include "StructuredStencil.hpp"
 
 
 /*!
@@ -70,6 +71,38 @@ void CheckProblem(SparseMatrix & A, Vector * b, Vector * x, Vector * xexact) {
   if (b!=0) bv = b->values; // Only compute exact solution if requested
   if (x!=0) xv = x->values; // Only compute exact solution if requested
   if (xexact!=0) xexactv = xexact->values; // Only compute exact solution if requested
+
+  if (A.structuredStencil) {
+    // Validate the memory-light structured representation against the same
+    // 27-point stencil oracle used to build it.  This runs before TestCG
+    // temporarily scales diagonals, so the diagonal must still be 26.0.
+    local_int_t structuredNumberOfNonzeros = 0;
+    for (local_int_t iz=0; iz<nz; iz++) {
+      for (local_int_t iy=0; iy<ny; iy++) {
+        for (local_int_t ix=0; ix<nx; ix++) {
+          local_int_t currentLocalRow = iz*nx*ny+iy*nx+ix;
+          global_int_t currentGlobalRow = ((global_int_t)(giz0+iz))*gnx*gny
+                                        + ((global_int_t)(giy0+iy))*gnx
+                                        + (gix0+ix);
+          assert(A.localToGlobalMap[currentLocalRow] == currentGlobalRow);
+          char numberOfNonzerosInRow = (char) hpcg_structured::RowNnz(*A.geom, iz, iy, ix);
+          assert(A.nonzerosInRow[currentLocalRow] == numberOfNonzerosInRow);
+          assert(A.stencilDiag[currentLocalRow] == 26.0);
+          assert(A.matrixDiagonal[currentLocalRow] == &A.stencilDiag[currentLocalRow]);
+          structuredNumberOfNonzeros += numberOfNonzerosInRow;
+          if (b!=0)      assert(bv[currentLocalRow] == 26.0 - ((double) (numberOfNonzerosInRow-1)));
+          if (x!=0)      assert(xv[currentLocalRow] == 0.0);
+          if (xexact!=0) assert(xexactv[currentLocalRow] == 1.0);
+        }
+      }
+    }
+    assert(A.localNumberOfRows == localNumberOfRows);
+    assert(A.localNumberOfColumns == localNumberOfRows);
+    assert(A.localNumberOfNonzeros == structuredNumberOfNonzeros);
+    assert(A.totalNumberOfRows == totalNumberOfRows);
+    assert(A.totalNumberOfNonzeros == (global_int_t) structuredNumberOfNonzeros);
+    return;
+  }
 
   local_int_t localNumberOfNonzeros = 0;
   // TODO:  This triply nested loop could be flattened or use nested parallelism

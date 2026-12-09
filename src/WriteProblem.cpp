@@ -20,6 +20,7 @@
 
 #include <cstdio>
 #include "WriteProblem.hpp"
+#include "StructuredStencil.hpp"
 
 
 /*!
@@ -67,6 +68,42 @@ int WriteProblem( const Geometry & geom, const SparseMatrix & A,
     if (fx) fclose(fx);
     if (fA) fclose(fA);
     return -1;
+  }
+
+  if (A.structuredStencil) {
+    // Dump the implicit structured stencil in the same row/col/val format.
+    const Geometry & g = *A.geom;
+    const global_int_t planeGlobal = g.gnx*g.gny;
+    for (local_int_t iz=0; iz<g.nz; ++iz) {
+      global_int_t giz = g.giz0+iz;
+      for (local_int_t iy=0; iy<g.ny; ++iy) {
+        global_int_t giy = g.giy0+iy;
+        for (local_int_t ix=0; ix<g.nx; ++ix) {
+          global_int_t gix = g.gix0+ix;
+          local_int_t row = iz*g.nx*g.ny+iy*g.nx+ix;
+          global_int_t globalRow = giz*planeGlobal+giy*g.gnx+gix;
+          for (int sz=-1; sz<=1; ++sz) {
+            if (!(giz+sz>-1 && giz+sz<g.gnz)) continue;
+            for (int sy=-1; sy<=1; ++sy) {
+              if (!(giy+sy>-1 && giy+sy<g.gny)) continue;
+              for (int sx=-1; sx<=1; ++sx) {
+                if (!(gix+sx>-1 && gix+sx<g.gnx)) continue;
+                global_int_t curCol = globalRow + (global_int_t)sz*planeGlobal
+                                    + (global_int_t)sy*g.gnx + sx;
+                double val = (curCol==globalRow) ? A.stencilDiag[row] : -1.0;
+                fprintf(fA, " %lld %lld %22.16e\n",
+                        (long long)(globalRow+1), (long long)(curCol+1), val);
+              }
+            }
+          }
+          fprintf(fx, "%22.16e\n",x.values[row]);
+          fprintf(fxexact, "%22.16e\n",xexact.values[row]);
+          fprintf(fb, "%22.16e\n",b.values[row]);
+        }
+      }
+    }
+    fclose(fA); fclose(fx); fclose(fxexact); fclose(fb);
+    return 0;
   }
 
   for (global_int_t i=0; i< nrow; i++) {

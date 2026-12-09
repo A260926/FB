@@ -22,9 +22,8 @@
 #include "ExchangeHalo.hpp"
 #endif
 #include "ComputeSYMGS_ref.hpp"
+#include "StructuredStencil.hpp"
 #include <cassert>
-#include <algorithm>
-#include <vector>
 
 /*!
   Computes one step of symmetric Gauss-Seidel:
@@ -57,6 +56,11 @@ int ComputeSYMGS_ref( const SparseMatrix & A, const Vector & r, Vector & x) {
 
   assert(x.localLength==A.localNumberOfColumns); // Make sure x contain space for halo values
 
+  if (A.structuredStencil) {
+    hpcg_structured::SymGS(A, r, x);
+    return 0;
+  }
+
 #ifndef HPCG_NO_MPI
   ExchangeHalo(A,x);
 #endif
@@ -84,39 +88,6 @@ int ComputeSYMGS_ref( const SparseMatrix & A, const Vector & r, Vector & x) {
   }
 
   // Now the back sweep.
-
-  const local_int_t plane = A.geom->nx*A.geom->ny;
-  if (plane >= 2048 && nrow % plane == 0 && nrow > plane) {
-    // Sweep back plane by plane, keeping the neighbouring plane in a small
-    // contiguous buffer so the stencil reads stay in cache.
-    const local_int_t nplanes = nrow/plane;
-    std::vector<double> next(plane), cur(plane);
-    std::copy(xv+nrow-plane, xv+nrow, cur.begin());
-    for (local_int_t k=nplanes-1; k>=0; k--) {
-      const local_int_t first = k*plane;
-      const local_int_t last = first+plane;
-      for (local_int_t i=last-1; i>=first; i--) {
-        const double * const currentValues = A.matrixValues[i];
-        const local_int_t * const currentColIndices = A.mtxIndL[i];
-        const int currentNumberOfNonzeros = A.nonzerosInRow[i];
-        const double  currentDiagonal = matrixDiagonal[i][0]; // Current diagonal value
-        double sum = rv[i]; // RHS value
-
-        for (int j = 0; j< currentNumberOfNonzeros; j++) {
-          local_int_t curCol = currentColIndices[j];
-          double xc = (curCol >= last) ? next[curCol-last] : xv[curCol];
-          sum -= currentValues[j]*xc;
-        }
-        sum += xv[i]*currentDiagonal; // Remove diagonal contribution from previous loop
-
-        xv[i] = sum/currentDiagonal;
-      }
-      next.swap(cur);
-      if (k > 0) std::copy(xv+first-plane, xv+first, cur.begin());
-    }
-    return 0;
-  }
-
   for (local_int_t i=nrow-1; i>=0; i--) {
     const double * const currentValues = A.matrixValues[i];
     const local_int_t * const currentColIndices = A.mtxIndL[i];

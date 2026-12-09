@@ -63,6 +63,17 @@ struct SparseMatrix_STRUCT {
   mutable MGData * mgData; // Pointer to the coarse level data for this fine matrix
   void * optimizationData;  // pointer that can be used to store implementation-specific data
 
+  /*!
+   Memory-light structured 27-point stencil storage (serial regular box).
+   When structuredStencil is true the matrix does not allocate matrixValues,
+   mtxIndL or mtxIndG: the adjacency is implicit in geom and the per-row
+   diagonal values are stored in stencilDiag.  matrixDiagonal[i] points at
+   stencilDiag[i] so the legacy diagonal accessors (CopyMatrixDiagonal /
+   ReplaceMatrixDiagonal) keep working.
+   */
+  bool structuredStencil;
+  double * stencilDiag; //!< per-row diagonal coefficient (owned when structuredStencil)
+
 #ifndef HPCG_NO_MPI
   local_int_t numberOfExternalValues; //!< number of entries that are external to this process
   int numberOfSendNeighbors; //!< number of neighboring processes that will be send local data
@@ -114,6 +125,8 @@ inline void InitializeSparseMatrix(SparseMatrix & A, Geometry * geom) {
 #endif
   A.mgData = 0; // Fine-to-coarse grid transfer initially not defined.
   A.Ac =0;
+  A.structuredStencil = false;
+  A.stencilDiag = 0;
   return;
 }
 
@@ -150,17 +163,25 @@ inline void ReplaceMatrixDiagonal(SparseMatrix & A, Vector & diagonal) {
  */
 inline void DeleteMatrix(SparseMatrix & A) {
 
+  if (A.structuredStencil) {
+    // Lean structured storage: only the per-row diagonal array is owned.
+    // matrixDiagonal is a pointer array whose entries alias stencilDiag,
+    // so it is released as a pointer array below without freeing pointees.
+    delete [] A.stencilDiag;
+    A.stencilDiag = 0;
+  } else {
 #ifndef HPCG_CONTIGUOUS_ARRAYS
-  for (local_int_t i = 0; i< A.localNumberOfRows; ++i) {
-    delete [] A.matrixValues[i];
-    delete [] A.mtxIndG[i];
-    delete [] A.mtxIndL[i];
-  }
+    for (local_int_t i = 0; i< A.localNumberOfRows; ++i) {
+      delete [] A.matrixValues[i];
+      delete [] A.mtxIndG[i];
+      delete [] A.mtxIndL[i];
+    }
 #else
-  delete [] A.matrixValues[0];
-  delete [] A.mtxIndG[0];
-  delete [] A.mtxIndL[0];
+    delete [] A.matrixValues[0];
+    delete [] A.mtxIndG[0];
+    delete [] A.mtxIndL[0];
 #endif
+  }
   if (A.title)                  delete [] A.title;
   if (A.nonzerosInRow)             delete [] A.nonzerosInRow;
   if (A.mtxIndG) delete [] A.mtxIndG;

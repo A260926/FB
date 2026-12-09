@@ -34,6 +34,92 @@ using std::endl;
 #include <cassert>
 
 #include "GenerateProblem_ref.hpp"
+#include "StructuredStencil.hpp"
+
+
+/*!
+  Memory-light construction of the same HPCG 27-point Poisson problem for the
+  serial single-process regular box configuration.
+
+  The discretized matrix, RHS and exact solution are produced with exactly the
+  same coefficients and formulas as GenerateProblem_ref; only the physical
+  storage changes: the implicit regular stencil needs no per-row index/value
+  arrays or global-to-local hash map, and the per-row diagonal is stored in
+  SparseMatrix::stencilDiag with SparseMatrix::matrixDiagonal[i] aliasing it.
+*/
+#ifdef HPCG_NO_MPI
+static void GenerateProblemStructured_ref(SparseMatrix & A, Vector * b, Vector * x, Vector * xexact) {
+
+  global_int_t nx = A.geom->nx;
+  global_int_t ny = A.geom->ny;
+  global_int_t nz = A.geom->nz;
+  global_int_t gnx = A.geom->gnx;
+  global_int_t gny = A.geom->gny;
+  global_int_t gnz = A.geom->gnz;
+  global_int_t gix0 = A.geom->gix0;
+  global_int_t giy0 = A.geom->giy0;
+  global_int_t giz0 = A.geom->giz0;
+
+  local_int_t localNumberOfRows = (local_int_t)(nx*ny*nz);
+  assert(localNumberOfRows>0);
+  global_int_t totalNumberOfRows = gnx*gny*gnz;
+  assert(totalNumberOfRows>0);
+
+  if (b!=0) InitializeVector(*b, localNumberOfRows);
+  if (x!=0) InitializeVector(*x, localNumberOfRows);
+  if (xexact!=0) InitializeVector(*xexact, localNumberOfRows);
+  double * bv = (b!=0) ? b->values : 0;
+  double * xv = (x!=0) ? x->values : 0;
+  double * xexactv = (xexact!=0) ? xexact->values : 0;
+
+  A.localToGlobalMap.resize(localNumberOfRows);
+  A.nonzerosInRow = new char[localNumberOfRows];
+  A.stencilDiag = new double[localNumberOfRows];
+  A.matrixDiagonal = new double *[localNumberOfRows];
+
+  local_int_t localNumberOfNonzeros = 0;
+  for (local_int_t iz=0; iz<nz; iz++) {
+    global_int_t giz = giz0+iz;
+    for (local_int_t iy=0; iy<ny; iy++) {
+      global_int_t giy = giy0+iy;
+      for (local_int_t ix=0; ix<nx; ix++) {
+        global_int_t gix = gix0+ix;
+        local_int_t currentLocalRow = iz*(local_int_t)nx*ny+iy*(local_int_t)nx+ix;
+        global_int_t currentGlobalRow = giz*gnx*gny+giy*gnx+gix;
+
+        local_int_t numberOfNonzerosInRow = hpcg_structured::RowNnz(*A.geom, iz, iy, ix);
+        assert(numberOfNonzerosInRow>0 && numberOfNonzerosInRow<=27);
+
+        A.nonzerosInRow[currentLocalRow] = (char)numberOfNonzerosInRow;
+        A.stencilDiag[currentLocalRow] = 26.0;
+        A.matrixDiagonal[currentLocalRow] = &A.stencilDiag[currentLocalRow];
+        A.localToGlobalMap[currentLocalRow] = currentGlobalRow;
+        localNumberOfNonzeros += numberOfNonzerosInRow;
+
+        // Identical RHS / initial guess / exact solution as the reference builder.
+        if (b!=0)      bv[currentLocalRow] = 26.0 - ((double) (numberOfNonzerosInRow-1));
+        if (x!=0)      xv[currentLocalRow] = 0.0;
+        if (xexact!=0) xexactv[currentLocalRow] = 1.0;
+      }
+    }
+  }
+
+  A.title = 0;
+  A.totalNumberOfRows = totalNumberOfRows;
+  A.totalNumberOfNonzeros = (global_int_t) localNumberOfNonzeros;
+  A.localNumberOfRows = localNumberOfRows;
+  A.localNumberOfColumns = localNumberOfRows;
+  A.localNumberOfNonzeros = localNumberOfNonzeros;
+  A.structuredStencil = true;
+  // The legacy sparse arrays stay null; StructuredStencil.hpp evaluates the
+  // operator directly from the geometry and stencilDiag.
+  A.mtxIndG = 0;
+  A.mtxIndL = 0;
+  A.matrixValues = 0;
+
+  return;
+}
+#endif // HPCG_NO_MPI
 
 
 /*!
@@ -48,6 +134,15 @@ using std::endl;
 */
 
 void GenerateProblem_ref(SparseMatrix & A, Vector * b, Vector * x, Vector * xexact) {
+
+#ifdef HPCG_NO_MPI
+  // Use the memory-light structured representation for the serial regular
+  // box integration; all other configurations keep the general sparse build.
+  if (A.geom->size==1 && A.geom->npx==1 && A.geom->npy==1 && A.geom->npz==1 && A.geom->pz==0) {
+    GenerateProblemStructured_ref(A, b, x, xexact);
+    return;
+  }
+#endif
 
   // Make local copies of geometry information.  Use global_int_t since the RHS products in the calculations
   // below may result in global range values.

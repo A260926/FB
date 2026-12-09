@@ -19,6 +19,7 @@
  */
 
 #include "ComputeSPMV_ref.hpp"
+#include "StructuredStencil.hpp"
 
 #ifndef HPCG_NO_MPI
 #include "ExchangeHalo.hpp"
@@ -48,6 +49,11 @@ int ComputeSPMV_ref( const SparseMatrix & A, Vector & x, Vector & y) {
 
   assert(x.localLength>=A.localNumberOfColumns); // Test vector lengths
   assert(y.localLength>=A.localNumberOfRows);
+
+  if (A.structuredStencil) {
+    hpcg_structured::SpMV(A, x, y);
+    return 0;
+  }
 
 #ifndef HPCG_NO_MPI
     ExchangeHalo(A,x);

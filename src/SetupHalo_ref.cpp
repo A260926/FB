@@ -56,6 +56,12 @@ void SetupHalo_ref(SparseMatrix & A) {
   local_int_t ** mtxIndL = A.mtxIndL;
 
 #ifdef HPCG_NO_MPI  // In the non-MPI case we simply copy global indices to local index storage
+  if (A.structuredStencil) {
+    // The structured representation has no explicit index arrays: local
+    // column ids are implicit in the regular grid (global == local for the
+    // single-process box), so there is nothing to convert.
+    return;
+  }
 #ifndef HPCG_NO_OPENMP
   #pragma omp parallel for
 #endif
