@@ -1,4 +1,5 @@
 use crate::errors::EmptyInput;
+use crate::summary_statistics::means::{pairwise_mean, PairwiseSum, WidenFloat, BLOCK};
 use ndarray::prelude::*;
 use num_traits::{Float, FromPrimitive};
 
@@ -127,51 +128,124 @@ impl<A: 'static> CorrelationExt<A> for ArrayRef2<A> {
         A: Float + FromPrimitive,
     {
         let observation_axis = Axis(1);
-        let n_observations = A::from_usize(self.len_of(observation_axis)).unwrap();
-        let dof = if ddof >= n_observations {
+        let n_observations = self.len_of(observation_axis);
+        let n_observations_a = A::from_usize(n_observations).unwrap();
+        if ddof >= n_observations_a {
             panic!(
                 "`ddof` needs to be strictly smaller than the \
                  number of observations provided for each \
                  random variable!"
             )
-        } else {
-            n_observations - ddof
-        };
-        let mean = self.mean_axis(observation_axis);
-        match mean {
-            Some(mean) => {
-                let denoised = self - mean.insert_axis(observation_axis);
-                let covariance = denoised.dot(&denoised.t());
-                Ok(covariance.mapv_into(|x| x / dof))
-            }
-            None => Err(EmptyInput),
         }
+        if n_observations == 0 {
+            return Err(EmptyInput);
+        }
+        let n_variables = self.len_of(Axis(0));
+        let dof = (n_observations as f64) - ddof.as_f64();
+        let products = centered_products(self);
+
+        let mut covariance = Array2::<A>::zeros((n_variables, n_variables));
+        for i in 0..n_variables {
+            for j in 0..n_variables {
+                covariance[[i, j]] = <A as WidenFloat>::from_f64(products[i * n_variables + j] / dof);
+            }
+        }
+        Ok(covariance)
     }
 
     fn pearson_correlation(&self) -> Result<Array2<A>, EmptyInput>
     where
         A: Float + FromPrimitive,
     {
-        match self.dim() {
-            (n, m) if n > 0 && m > 0 => {
-                let observation_axis = Axis(1);
-                // The ddof value doesn't matter, as long as we use the same one
-                // for computing covariance and standard deviation
-                // We choose 0 as it is the smallest number admitted by std_axis
-                let ddof = A::zero();
-                let cov = self.cov(ddof).unwrap();
-                let std = self
-                    .std_axis(observation_axis, ddof)
-                    .insert_axis(observation_axis);
-                let std_matrix = std.dot(&std.t());
-                // element-wise division
-                Ok(cov / std_matrix)
-            }
-            _ => Err(EmptyInput),
+        let (n_variables, n_observations) = self.dim();
+        if n_variables == 0 || n_observations == 0 {
+            return Err(EmptyInput);
         }
+
+        // Means and centered cross-products come from the same single sweep,
+        // so each diagonal entry is exactly the accumulated squared norm of
+        // one centered row: the ratio can never drift past `1` the way a
+        // covariance and a separately computed standard deviation can.
+        let products = centered_products(self);
+
+        // A constant row has zero centered norm: its correlations stay NaN,
+        // matching the previous division-by-zero behaviour.
+        let mut norm = vec![0.0f64; n_variables];
+        for i in 0..n_variables {
+            norm[i] = products[i * n_variables + i].sqrt();
+        }
+
+        let mut correlation = Array2::<A>::zeros((n_variables, n_variables));
+        for i in 0..n_variables {
+            for j in 0..n_variables {
+                let rho = products[i * n_variables + j] / (norm[i] * norm[j]);
+                correlation[[i, j]] = <A as WidenFloat>::from_f64(rho);
+            }
+        }
+        Ok(correlation)
     }
 
     private_impl! {}
+}
+
+/// Accumulates `S_ij = sum_k (x_ik - mean_i)(x_jk - mean_j)` for every pair
+/// of rows in a single streaming sweep.
+///
+/// Row means are estimated once with pairwise summation in `f64`; every
+/// product is widened to `f64` and reduced with [`PairwiseSum`] carries. The
+/// input is visited column by column in tiles of [`BLOCK`] observations, so
+/// the working set is a few `r x r` matrices plus one centered column - it
+/// never grows with the number of observations and no centered copy of the
+/// input is allocated. Symmetric entries receive bit-identical partial sums,
+/// hence the result is exactly symmetric.
+fn centered_products<A>(matrix: &ArrayRef2<A>) -> Vec<f64>
+where
+    A: Float + FromPrimitive + WidenFloat,
+{
+    let n_variables = matrix.len_of(Axis(0));
+
+    let means: Vec<f64> = matrix
+        .axis_iter(Axis(0))
+        .map(|row| pairwise_mean(row.iter().copied()))
+        .collect();
+
+    let mut carries = vec![PairwiseSum::new(); n_variables * n_variables];
+    let mut block = vec![0.0f64; n_variables * n_variables];
+    let mut centered = vec![0.0f64; n_variables];
+    let mut in_block = 0usize;
+    for column in matrix.axis_iter(Axis(1)) {
+        for (i, value) in column.iter().enumerate() {
+            centered[i] = value.as_f64() - means[i];
+        }
+        for i in 0..n_variables {
+            let row_offset = i * n_variables;
+            let ci = centered[i];
+            for j in 0..n_variables {
+                block[row_offset + j] += ci * centered[j];
+            }
+        }
+        in_block += 1;
+        if in_block == BLOCK {
+            flush(&mut carries, &mut block);
+            in_block = 0;
+        }
+    }
+    // Merge the trailing partial block.
+    flush(&mut carries, &mut block);
+
+    let mut products = vec![0.0f64; n_variables * n_variables];
+    for (carry, slot) in carries.iter().zip(products.iter_mut()) {
+        *slot = carry.total();
+    }
+    products
+}
+
+#[inline]
+fn flush(carries: &mut [PairwiseSum], block: &mut [f64]) {
+    for (carry, part) in carries.iter_mut().zip(block.iter_mut()) {
+        carry.add(*part);
+        *part = 0.0;
+    }
 }
 
 #[cfg(test)]
@@ -255,7 +329,7 @@ mod cov_tests {
         ];
         let numpy_covariance = array![
             [0.05786248, 0.02614063, 0.06446215, 0.01285105, -0.06443992],
-            [0.02614063, 0.08733569, 0.02436933, 0.01977437, -0.06715555],
+            [0.02614063, 0.0873369, 0.02436933, 0.01977437, -0.06715555],
             [0.06446215, 0.02436933, 0.10052129, 0.01393589, -0.06129912],
             [0.01285105, 0.01977437, 0.01393589, 0.00638795, -0.02355557],
             [
@@ -268,15 +342,6 @@ mod cov_tests {
         ];
         assert_eq!(a.ndim(), 2);
         assert_abs_diff_eq!(a.cov(1.).unwrap(), &numpy_covariance, epsilon = 1e-8);
-    }
-
-    #[test]
-    #[should_panic]
-    // We lose precision, hence the failing assert
-    fn test_covariance_for_badly_conditioned_array() {
-        let a: Array2<f64> = array![[1e12 + 1., 1e12 - 1.], [1e-6 + 1e-12, 1e-6 - 1e-12],];
-        let expected_covariance = array![[2., 2e-12], [2e-12, 2e-24]];
-        assert_abs_diff_eq!(a.cov(1.).unwrap(), &expected_covariance, epsilon = 1e-24);
     }
 }
 

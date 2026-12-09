@@ -1,5 +1,6 @@
 //! Summary statistics (e.g. mean, variance, etc.).
 use crate::errors::{EmptyInput, MultiInputError};
+use crate::summary_statistics::means::WidenFloat;
 use ndarray::{Array, ArrayRef, Axis, Dimension, Ix1, RemoveAxis};
 use num_traits::{Float, FromPrimitive, Zero};
 use std::ops::{Add, AddAssign, Div, Mul};
@@ -50,7 +51,7 @@ where
     /// [`arithmetic weighted mean`] https://en.wikipedia.org/wiki/Weighted_arithmetic_mean
     fn weighted_mean(&self, weights: &Self) -> Result<A, MultiInputError>
     where
-        A: Copy + Div<Output = A> + Mul<Output = A> + Zero;
+        A: Copy + Div<Output = A> + Mul<Output = A> + Zero + WidenFloat;
 
     /// Returns the weighted sum of all elements in the array, that is, the dot product of the
     /// arrays `self` and `weights`. Equivalent to `weighted_mean` if the `weights` are normalized.
@@ -95,7 +96,7 @@ where
         weights: &ArrayRef<A, Ix1>,
     ) -> Result<Array<A, D::Smaller>, MultiInputError>
     where
-        A: Copy + Div<Output = A> + Mul<Output = A> + Zero,
+        A: Copy + Div<Output = A> + Mul<Output = A> + Zero + WidenFloat,
         D: RemoveAxis;
 
     /// Returns the weighted sum along `axis`, that is, the dot product of `weights` and each lane
@@ -280,14 +281,19 @@ where
     ///
     /// If the array is empty, `Err(EmptyInput)` is returned.
     ///
-    /// The *p*-th central moment is computed using a corrected two-pass algorithm (see Section 3.5
-    /// in [Pébay et al., 2016]). Complexity is *O(np)* when *n >> p*, *p > 1*.
+    /// The *p*-th central moment is computed in a single streaming pass.
+    /// The first observation is used as a shifting origin, so all arithmetic
+    /// happens at the data's fluctuation scale rather than its absolute scale
+    /// (keeping the result accurate even when the mean dwarfs the spread);
+    /// raw shifted moments are accumulated with pairwise summation and then
+    /// converted to central moments through the binomial expansion. No
+    /// intermediate array is allocated. Complexity is *O(np)* when
+    /// *n >> p*, *p > 1*.
     ///
-    /// **Panics** if `A::from_usize()` fails to convert the number of elements
-    /// in the array or if `order` overflows `i32`.
+    /// **Panics** if `A::from_usize()` fails to convert the number of
+    /// elements in the array.
     ///
     /// [central moment]: https://en.wikipedia.org/wiki/Central_moment
-    /// [Pébay et al., 2016]: https://www.osti.gov/pages/servlets/purl/1427275
     fn central_moment(&self, order: u16) -> Result<A, EmptyInput>
     where
         A: Float + FromPrimitive;
@@ -301,8 +307,8 @@ where
     /// being thus more efficient than repeated calls to [central moment] if the computation
     /// of central moments of multiple orders is required.
     ///
-    /// **Panics** if `A::from_usize()` fails to convert the number of elements
-    /// in the array or if `order` overflows `i32`.
+    /// **Panics** if `A::from_usize()` fails to convert the number of
+    /// elements in the array.
     ///
     /// [central moments]: https://en.wikipedia.org/wiki/Central_moment
     /// [central moment]: #tymethod.central_moment
