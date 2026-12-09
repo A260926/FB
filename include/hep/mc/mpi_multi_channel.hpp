@@ -79,6 +79,9 @@ inline Checkpoint mpi_multi_channel(
 
         generator.discard(usage * discard_after(calls, sub_calls, rank, world));
 
+        // store the engine state of the next iteration to make resuming cost-independent
+        chkpt.generator(generator);
+
         auto const result = multi_channel_result<T>{allreduce_result(communicator, sub_result,
             buffer, sub_result.adjustment_data(), calls), buffer, weights};
 

@@ -75,6 +75,9 @@ inline Checkpoint mpi_plain(
 
         generator.discard(usage * discard_after(calls, sub_calls, rank, world));
 
+        // store the engine state of the next iteration to make resuming cost-independent
+        chkpt.generator(generator);
+
         auto const& new_result = allreduce_result(
             communicator,
             result,

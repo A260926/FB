@@ -107,7 +107,7 @@ public:
         for (std::size_t i = 0; i != channel_weights_.size(); ++i)
         {
             out << '\n' << std::scientific
-                << std::setprecision(std::numeric_limits<T>::max_digits10 - 1)
+                << std::setprecision(std::numeric_limits<T>::max_digits10)
                 << adjustment_data_.at(i) << ' ' << channel_weights_.at(i);
         }
     }

@@ -143,7 +143,7 @@ public:
     virtual void serialize(std::ostream& out) const
     {
         out << calls_ << ' ' << non_zero_calls_ << ' ' << finite_calls_ << ' ' << std::scientific
-            << std::setprecision(std::numeric_limits<T>::max_digits10 - 1) << sum_ << ' '
+            << std::setprecision(std::numeric_limits<T>::max_digits10) << sum_ << ' '
             << sum_of_squares_;
     }
 

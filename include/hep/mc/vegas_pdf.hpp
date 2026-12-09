@@ -118,7 +118,7 @@ public:
         for (std::size_t i = 0; i != x.size(); ++i)
         {
             out << ' ' << std::scientific
-                << std::setprecision(std::numeric_limits<T>::max_digits10 - 1) << x.at(i);
+                << std::setprecision(std::numeric_limits<T>::max_digits10) << x.at(i);
         }
     }
 

@@ -122,7 +122,7 @@ public:
         out << name_ << '\n';
 
         out << bins_x_ << ' ' << std::scientific
-            << std::setprecision(std::numeric_limits<T>::max_digits10 - 1) << x_min_ << ' '
+            << std::setprecision(std::numeric_limits<T>::max_digits10) << x_min_ << ' '
             << bin_size_x_ << ' ' << bins_y_ << ' ' << y_min_ << ' ' << bin_size_y_;
     }
 

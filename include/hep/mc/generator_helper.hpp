@@ -30,6 +30,67 @@ namespace hep
 
 /// \cond INTERNAL
 
+/// Wrapper around a random number engine that forwards every call to the wrapped engine and counts
+/// how many random numbers were drawn. Counting the draws exactly (instead of estimating them from
+/// the number of `std::generate_canonical` calls) keeps the checkpoint's random number bookkeeping
+/// independent of the standard library's implementation of `std::generate_canonical`.
+template <typename R>
+class counting_engine
+{
+public:
+    /// Type of the random numbers produced by the wrapped engine.
+    using result_type = typename R::result_type;
+
+    /// Constructor. The wrapped engine is copied.
+    explicit counting_engine(R const& engine)
+        : engine_(engine)
+        , count_(0)
+    {
+    }
+
+    /// Smallest value the wrapped engine can produce.
+    static constexpr result_type min()
+    {
+        return R::min();
+    }
+
+    /// Largest value the wrapped engine can produce.
+    static constexpr result_type max()
+    {
+        return R::max();
+    }
+
+    /// Returns the next random number of the wrapped engine and increments the draw counter.
+    result_type operator()()
+    {
+        ++count_;
+        return engine_();
+    }
+
+    /// Advances the wrapped engine by `n` random numbers, counting them as draws.
+    void discard(unsigned long long n)
+    {
+        engine_.discard(n);
+        count_ += n;
+    }
+
+    /// Returns the number of random numbers drawn so far.
+    unsigned long long count() const
+    {
+        return count_;
+    }
+
+    /// Returns the wrapped engine, advanced to the position corresponding to the draws made so far.
+    R const& engine() const
+    {
+        return engine_;
+    }
+
+private:
+    R engine_;
+    unsigned long long count_;
+};
+
 template <typename T, typename R>
 inline std::size_t random_number_usage()
 {

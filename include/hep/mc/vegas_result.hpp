@@ -104,7 +104,7 @@ public:
 
         for (std::size_t i = 0; i != adjustment_data_.size(); ++i)
         {
-            out << std::scientific << std::setprecision(std::numeric_limits<T>::max_digits10 - 1)
+            out << std::scientific << std::setprecision(std::numeric_limits<T>::max_digits10)
                 << adjustment_data_.at(i) << ' ';
         }
     }

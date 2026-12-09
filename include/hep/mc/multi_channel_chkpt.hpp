@@ -106,6 +106,23 @@ public:
             (this->results().back().channel_weights().size() == channels) );
     }
 
+    void rollback(std::size_t iteration) override
+    {
+        // the first result records the channel weights that were used for the very first iteration
+        if (iteration == 0 && !this->results().empty())
+        {
+            initial_channel_weights_ = this->results().front().channel_weights();
+        }
+
+        chkpt<multi_channel_result<T>>::rollback(iteration);
+
+        // going back to the beginning must also restore the initial channel weights
+        if (this->results().empty() && !initial_channel_weights_.empty())
+        {
+            first_channel_weights_ = initial_channel_weights_;
+        }
+    }
+
     /// Returns the parameter \f$ \beta \f$ used to refine the weights with \ref
     /// multi_channel_refine_weights.
     T beta() const
@@ -125,7 +142,7 @@ public:
         chkpt<multi_channel_result<T>>::serialize(out);
 
         out << '\n' << std::scientific
-            << std::setprecision(std::numeric_limits<T>::max_digits10 - 1) << beta_ << ' '
+            << std::setprecision(std::numeric_limits<T>::max_digits10) << beta_ << ' '
             << min_weight_;
 
         if (this->results().empty())
@@ -135,7 +152,7 @@ public:
             for (auto const weight : first_channel_weights_)
             {
                 out << ' ' << std::scientific
-                    << std::setprecision(std::numeric_limits<T>::max_digits10 - 1) << weight;
+                    << std::setprecision(std::numeric_limits<T>::max_digits10) << weight;
             }
         }
     }
@@ -144,6 +161,7 @@ private:
     T beta_;
     T min_weight_;
     std::vector<T> first_channel_weights_;
+    std::vector<T> initial_channel_weights_;
 };
 
 /// Multi channel checkpoint with random number generators.

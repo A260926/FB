@@ -21,6 +21,7 @@
 
 #include "hep/mc/accumulator.hpp"
 #include "hep/mc/callback.hpp"
+#include "hep/mc/generator_helper.hpp"
 #include "hep/mc/integrand.hpp"
 #include "hep/mc/vegas_chkpt.hpp"
 #include "hep/mc/vegas_pdf.hpp"
@@ -112,9 +113,14 @@ inline Checkpoint vegas(
     for (auto const calls : iteration_calls)
     {
         auto const& pdf = chkpt.pdf();
-        auto const& result = vegas_iteration(integrand, calls, pdf, generator);
 
-        chkpt.add(result, calls * integrand.dimensions());
+        // count the random numbers exactly; see `plain` for the rationale
+        counting_engine<decltype(generator)> counting_generator(generator);
+        auto const& result = vegas_iteration(integrand, calls, pdf, counting_generator);
+
+        generator = counting_generator.engine();
+        chkpt.generator(generator);
+        chkpt.add(result, counting_generator.count());
 
         if (!callback(chkpt))
         {

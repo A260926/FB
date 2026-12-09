@@ -21,6 +21,7 @@
 
 #include "hep/mc/accumulator.hpp"
 #include "hep/mc/callback.hpp"
+#include "hep/mc/generator_helper.hpp"
 #include "hep/mc/integrand.hpp"
 #include "hep/mc/mc_point.hpp"
 #include "hep/mc/plain_chkpt.hpp"
@@ -88,9 +89,18 @@ inline Checkpoint plain(
     // perform iterations
     for (auto const calls : iteration_calls)
     {
-        auto const result = plain_iteration(integrand, calls, generator);
+        // count the random numbers exactly, so that the checkpoint can reconstruct the engine state
+        // of any earlier iteration independently of the standard library's implementation of
+        // `std::generate_canonical`
+        counting_engine<decltype(generator)> counting_generator(generator);
 
-        chkpt.add(result, calls * integrand.dimensions());
+        auto const result = plain_iteration(integrand, calls, counting_generator);
+
+        // the checkpoint stores the engine state of the next iteration; this keeps the cost of
+        // resuming a checkpoint independent of how many iterations were already performed
+        generator = counting_generator.engine();
+        chkpt.generator(generator);
+        chkpt.add(result, counting_generator.count());
 
         if (!callback(chkpt))
         {

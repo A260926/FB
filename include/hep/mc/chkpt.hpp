@@ -103,7 +103,7 @@ public:
     virtual void serialize(std::ostream& out) const
     {
         // write header containing version and numeric type info
-        out << "# " << result_type::result_name() << " 1 "
+        out << "# " << result_type::result_name() << " 2 "
             << std::numeric_limits<typename Result::numeric_type>::max_digits10 << '\n';
 
         std::size_t const size = results_.size();
@@ -123,6 +123,12 @@ protected:
 
 /// Class representing a checkpoint together with a random number generators which were used to
 /// generate the results.
+///
+/// The checkpoint stores the exact state of the random number engine that is to be used for the
+/// next iteration. Consequently resuming from a checkpoint never replays random numbers and its
+/// cost is independent from the number of iterations that were already performed. Additionally the
+/// state of the engine at the very beginning is stored, so that \ref rollback can reconstruct the
+/// engine state belonging to an earlier iteration.
 template <typename RandomNumberEngine, typename Checkpoint>
 class chkpt_with_rng : public Checkpoint
 {
@@ -131,6 +137,7 @@ public:
     template <typename... Args>
     explicit chkpt_with_rng(RandomNumberEngine const& generator, Args&&... args)
         : Checkpoint(std::forward<Args>(args)...)
+        , initial_generator_(generator)
         , generator_(generator)
         , draws_{0}
     {
@@ -140,6 +147,7 @@ public:
     explicit chkpt_with_rng(std::istream& in)
         : Checkpoint(in)
     {
+        in >> initial_generator_;
         in >> generator_;
 
         std::size_t const size = this->results().size() + 1;
@@ -154,8 +162,10 @@ public:
     }
 
     /// Adds a result to this checkpoint. The argument `result` must correspond to the result created
-    /// with the random number generator returned previously with \ref generator.
-    void add(typename Checkpoint::result_type const& result, std::size_t draws)
+    /// with the random number generator returned previously with \ref generator. The argument
+    /// `draws` is the number of random numbers the engine has advanced by while creating `result`;
+    /// it is used to reconstruct the engine state when the checkpoint is rolled back.
+    void add(typename Checkpoint::result_type const& result, unsigned long long draws)
     {
         this->results_.push_back(result);
         draws_.push_back(draws_.back() + draws);
@@ -164,15 +174,28 @@ public:
     /// Returns the random number generator which will be used in the next iteration.
     RandomNumberEngine generator() const
     {
-        RandomNumberEngine generator = generator_;
-        generator.discard(draws_.back());
-        return generator;
+        return generator_;
+    }
+
+    /// Sets the random number generator which will be used in the next iteration. Integrators call
+    /// this after each iteration with the engine they have advanced, so that a checkpoint that is
+    /// written at any time captures the exact engine state of the next iteration.
+    void generator(RandomNumberEngine const& generator)
+    {
+        generator_ = generator;
     }
 
     void rollback(std::size_t iteration) override
     {
+        // let the wrapped checkpoint remove its results first; this also validates `iteration`
         Checkpoint::rollback(iteration);
-        draws_.erase(draws_.begin() + iteration, draws_.end());
+
+        // keep the cumulative draw count that belongs to `iteration` results
+        draws_.erase(draws_.begin() + iteration + 1, draws_.end());
+
+        // reconstruct the engine state belonging to the next iteration
+        generator_ = initial_generator_;
+        generator_.discard(draws_.back());
     }
 
     void serialize(std::ostream& out) const override
@@ -181,6 +204,7 @@ public:
 
         assert( draws_.size() == (this->results().size() + 1) );
 
+        out << '\n' << initial_generator_;
         out << '\n' << generator_;
 
         for (auto const draws : draws_)
@@ -190,6 +214,7 @@ public:
     }
 
 private:
+    RandomNumberEngine initial_generator_;
     RandomNumberEngine generator_;
     std::vector<unsigned long long> draws_;
 };

@@ -89,6 +89,31 @@ public:
             (this->results().back().pdf().dimensions() == dimensions) );
     }
 
+    void rollback(std::size_t iteration) override
+    {
+        // the first result records the PDF that was used for the very first iteration; this is the
+        // PDF that must be restored when rolling back to the beginning
+        if (iteration == 0 && !this->results().empty())
+        {
+            initial_pdf_.clear();
+            initial_pdf_.push_back(this->results().front().pdf());
+        }
+
+        chkpt<vegas_result<T>>::rollback(iteration);
+
+        if (this->results().empty())
+        {
+            if (pdf_.empty() && !initial_pdf_.empty())
+            {
+                pdf_.emplace_back(initial_pdf_.front());
+            }
+            else if (!pdf_.empty() && !initial_pdf_.empty())
+            {
+                pdf_.front() = initial_pdf_.front();
+            }
+        }
+    }
+
     /// Returns the PDF which is used for the next iteration.
     vegas_pdf<T> pdf() const
     {
@@ -106,7 +131,7 @@ public:
     {
         chkpt<vegas_result<T>>::serialize(out);
 
-        out << std::scientific << std::setprecision(std::numeric_limits<T>::max_digits10 - 1)
+        out << std::scientific << std::setprecision(std::numeric_limits<T>::max_digits10)
             << '\n' << alpha_;
 
         if (this->results().empty())
@@ -120,6 +145,7 @@ private:
     T alpha_;
     std::size_t bins_;
     std::vector<vegas_pdf<T>> pdf_;
+    std::vector<vegas_pdf<T>> initial_pdf_;
 };
 
 /// Checkpoint with random number generators created by using the \ref plain_group.

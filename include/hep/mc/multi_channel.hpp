@@ -22,6 +22,7 @@
 #include "hep/mc/accumulator.hpp"
 #include "hep/mc/callback.hpp"
 #include "hep/mc/discrete_distribution.hpp"
+#include "hep/mc/generator_helper.hpp"
 #include "hep/mc/integrand.hpp"
 #include "hep/mc/multi_channel_chkpt.hpp"
 #include "hep/mc/multi_channel_map.hpp"
@@ -156,9 +157,15 @@ inline Checkpoint multi_channel(
     for (auto const calls : iteration_calls)
     {
         auto const& weights = chkpt.channel_weights();
-        auto const& result = multi_channel_iteration(integrand, calls, weights, generator);
 
-        chkpt.add(result, calls * (integrand.dimensions() + 1));
+        // count the random numbers exactly; see `plain` for the rationale
+        counting_engine<decltype(generator)> counting_generator(generator);
+        auto const& result = multi_channel_iteration(integrand, calls, weights,
+            counting_generator);
+
+        generator = counting_generator.engine();
+        chkpt.generator(generator);
+        chkpt.add(result, counting_generator.count());
 
         if (!callback(chkpt))
         {
