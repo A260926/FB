@@ -32,7 +32,14 @@ pub struct Filter {
     /// BS.1770 filter coefficients (denominator).
     a: [f64; 5],
     /// One filter state per channel.
-    filter_state: Box<[[f32; 5]]>,
+    ///
+    /// The state is kept in f64 rather than f32: at high sample rates the
+    /// K-weighting biquads have poles very close to z=1 (the RLB high-pass
+    /// sits at ~38 Hz), and truncating the recursive state to f32 turns the
+    /// near-cancelling coefficient sums into a growing quantization-driven
+    /// oscillation at 96/192 kHz, which grossly over-estimates low-frequency
+    /// content. f64 state keeps the response accurate at every supported rate.
+    filter_state: Box<[[f64; 5]]>,
 
     /// Whether to run the K-weighting biquad and write filtered samples to `dest`.
     /// Set false for peak-only modes where no loudness energy is ever read.
@@ -230,16 +237,16 @@ impl Filter {
                     let filter_state = &mut filter_state[c];
 
                     src.foreach_sample_zipped(c, dest[dest_index..].iter_mut(), |src, dest| {
-                        filter_state[0] = ((*src).to_sample::<f64>()
-                            - a[1] * filter_state[1] as f64
-                            - a[2] * filter_state[2] as f64
-                            - a[3] * filter_state[3] as f64
-                            - a[4] * filter_state[4] as f64) as f32;
-                        *dest = b[0] * filter_state[0] as f64
-                            + b[1] * filter_state[1] as f64
-                            + b[2] * filter_state[2] as f64
-                            + b[3] * filter_state[3] as f64
-                            + b[4] * filter_state[4] as f64;
+                        filter_state[0] = (*src).to_sample::<f64>()
+                            - a[1] * filter_state[1]
+                            - a[2] * filter_state[2]
+                            - a[3] * filter_state[3]
+                            - a[4] * filter_state[4];
+                        *dest = b[0] * filter_state[0]
+                            + b[1] * filter_state[1]
+                            + b[2] * filter_state[2]
+                            + b[3] * filter_state[3]
+                            + b[4] * filter_state[4];
 
                         filter_state[4] = filter_state[3];
                         filter_state[3] = filter_state[2];
@@ -248,8 +255,8 @@ impl Filter {
                     });
 
                     if ftz.is_none() {
-                        for v in filter_state {
-                            if v.abs() < f32::MIN_POSITIVE {
+                        for v in filter_state.iter_mut() {
+                            if v.abs() < f64::MIN_POSITIVE {
                                 *v = 0.0;
                             }
                         }
@@ -290,11 +297,11 @@ impl Filter {
                     let filter_state = &mut filter_state[c];
 
                     src.foreach_sample(c, |src| {
-                        filter_state[0] = ((*src).to_sample::<f64>()
-                            - a[1] * filter_state[1] as f64
-                            - a[2] * filter_state[2] as f64
-                            - a[3] * filter_state[3] as f64
-                            - a[4] * filter_state[4] as f64) as f32;
+                        filter_state[0] = (*src).to_sample::<f64>()
+                            - a[1] * filter_state[1]
+                            - a[2] * filter_state[2]
+                            - a[3] * filter_state[3]
+                            - a[4] * filter_state[4];
 
                         filter_state[4] = filter_state[3];
                         filter_state[3] = filter_state[2];
@@ -303,8 +310,8 @@ impl Filter {
                     });
 
                     if ftz.is_none() {
-                        for v in filter_state {
-                            if v.abs() < f32::MIN_POSITIVE {
+                        for v in filter_state.iter_mut() {
+                            if v.abs() < f64::MIN_POSITIVE {
                                 *v = 0.0;
                             }
                         }

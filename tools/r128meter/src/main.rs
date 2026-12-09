@@ -35,8 +35,12 @@ fn main() {
         Box::new(std::fs::File::open(&args[3]).expect("open input"))
     };
 
-    // Long sessions run for hours: keep the gating history bounded.
-    let mut meter = EbuR128::new(channels, rate, Mode::I | Mode::LRA | Mode::HISTOGRAM)
+    // Long sessions run for hours: the library keeps the exact 400ms/3s block
+    // energy histories (a few f64 values per second of audio) and answers the
+    // per-refresh I/LRA queries from incremental/cached aggregates, so the
+    // 100ms logging cadence stays cheap without the 0.1 LU histogram
+    // quantization.
+    let mut meter = EbuR128::new(channels, rate, Mode::I | Mode::LRA)
         .expect("create meter");
 
     let step_frames = (rate as usize + 5) / 10;

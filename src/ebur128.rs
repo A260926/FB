@@ -193,6 +193,23 @@ pub struct EbuR128 {
     /// The maximum window duration in ms.
     window: usize,
     history: usize,
+
+    /// Per-channel square sums of the filtered samples in each of the 30
+    /// 100ms block slots that make up the 3s short-term window. Slot `i`
+    /// holds the sum for the block currently stored at sample-ring position
+    /// `i * samples_in_100ms`. This lets the 400ms/3s window energies be
+    /// assembled from 4/30 block sums instead of re-summing every sample on
+    /// every 100ms refresh.
+    block_slot_sums: Box<[Vec<f64>]>,
+
+    /// Whether [`Self::block_slot_sums`] exactly tracks the sample ring.
+    ///
+    /// The fast block path is only used while all processed segments are
+    /// exactly one `samples_in_100ms` block at a 100ms-aligned ring position
+    /// and the ring stride equals 30 blocks (the standard 44.1/48/96/192 kHz
+    /// configuration). Any other feeding pattern transparently falls back to
+    /// the direct sample-wise calculation.
+    block_ring_valid: bool,
 }
 
 impl fmt::Debug for EbuR128 {
@@ -340,6 +357,11 @@ impl EbuR128 {
         // the first block needs 400ms of audio data
         let needed_frames = samples_in_100ms * 4;
 
+        let block_slot_sums = (0..channels)
+            .map(|_| vec![0.0f64; 30])
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+
         Ok(Self {
             mode,
             rate,
@@ -357,6 +379,8 @@ impl EbuR128 {
             true_peak: true_peak.into_boxed_slice(),
             window,
             history,
+            block_slot_sums,
+            block_ring_valid: true,
         })
     }
 
@@ -493,6 +517,12 @@ impl EbuR128 {
         // reset short term frame counter
         self.short_term_frame_counter = 0;
 
+        self.block_slot_sums = (0..self.channels)
+            .map(|_| vec![0.0f64; 30])
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        self.block_ring_valid = true;
+
         Ok(())
     }
 
@@ -528,6 +558,11 @@ impl EbuR128 {
         self.audio_data_index = 0;
         // reset short term frame counter
         self.short_term_frame_counter = 0;
+
+        for slots in self.block_slot_sums.iter_mut() {
+            slots.fill(0.0);
+        }
+        self.block_ring_valid = true;
 
         Ok(())
     }
@@ -579,6 +614,11 @@ impl EbuR128 {
         self.true_peak.fill(0.0);
         self.sample_peak.fill(0.0);
 
+        for slots in self.block_slot_sums.iter_mut() {
+            slots.fill(0.0);
+        }
+        self.block_ring_valid = true;
+
         self.filter.reset();
         self.block_energy_history.reset();
         self.short_term_block_energy_history.reset();
@@ -610,12 +650,15 @@ impl EbuR128 {
             if num_frames >= self.needed_frames {
                 let (current, next) = src.split_at(self.needed_frames);
 
+                let write_index = self.audio_data_index;
+                let write_frames = self.needed_frames;
                 self.filter.process(
                     current,
                     &mut self.audio_data,
                     self.audio_data_index,
                     &self.channel_map,
                 );
+                self.record_block_sums(write_index, write_frames);
 
                 src = next;
                 if store_audio_data {
@@ -623,12 +666,16 @@ impl EbuR128 {
                 }
 
                 if self.mode.contains(Mode::I) {
-                    let energy = crate::filter::Filter::calc_gating_block(
-                        self.samples_in_100ms * 4,
-                        &self.audio_data,
-                        self.audio_data_index,
-                        &self.channel_map,
-                    );
+                    let energy = self
+                        .fixed_window_energy(4, self.audio_data_index)
+                        .unwrap_or_else(|| {
+                            crate::filter::Filter::calc_gating_block(
+                                self.samples_in_100ms * 4,
+                                &self.audio_data,
+                                self.audio_data_index,
+                                &self.channel_map,
+                            )
+                        });
                     self.block_energy_history.add(energy);
                 }
 
@@ -652,12 +699,14 @@ impl EbuR128 {
             } else {
                 let (current, next) = src.split_at(num_frames);
 
+                let write_index = self.audio_data_index;
                 self.filter.process(
                     current,
                     &mut self.audio_data,
                     self.audio_data_index,
                     &self.channel_map,
                 );
+                self.record_block_sums(write_index, num_frames);
 
                 if store_audio_data {
                     self.audio_data_index += num_frames;
@@ -694,6 +743,99 @@ impl EbuR128 {
 
     fn seed_frames<'a, T: Sample + 'a, S: crate::Samples<'a, T>>(&mut self, src: S) {
         self.filter.seed(src, &self.channel_map);
+    }
+
+    /// Record the square sum of a freshly written 100ms block in the per-channel
+    /// block-sum ring. The ring is only used for the regular 100ms-aligned
+    /// feeding pattern; anything else disables the fast path permanently until
+    /// the next reset/parameter change.
+    fn record_block_sums(&mut self, write_index: usize, write_frames: usize) {
+        if !self.block_ring_valid {
+            return;
+        }
+
+        let block = self.samples_in_100ms;
+        let stride_frames = self.audio_data.len() / self.channels as usize;
+        if write_frames != block
+            || write_index % block != 0
+            || stride_frames != block * 30
+        {
+            self.block_ring_valid = false;
+            return;
+        }
+
+        let slot = (write_index / block) % 30;
+        for (c, channel) in self.channel_map.iter().enumerate() {
+            if *channel == Channel::Unused {
+                continue;
+            }
+
+            let plane_start = c * stride_frames;
+            let mut block_sum = 0.0;
+            for frame in &self.audio_data[plane_start + write_index..plane_start + write_index + block]
+            {
+                block_sum += *frame * *frame;
+            }
+            self.block_slot_sums[c][slot] = block_sum;
+        }
+    }
+
+    /// Energy of a fixed window of `blocks` 100ms blocks ending at ring index
+    /// `index`, assembled from the block-sum ring. This mirrors
+    /// [`crate::filter::Filter::calc_gating_block`] at 100ms block granularity
+    /// (including the zero-padding/wrap behaviour at the start of the stream
+    /// and after the ring wraps). Returns `None` when the block ring cannot
+    /// represent the requested window.
+    fn fixed_window_energy(&self, blocks: usize, index: usize) -> Option<f64> {
+        if !self.block_ring_valid {
+            return None;
+        }
+
+        let block = self.samples_in_100ms;
+        let window_frames = blocks * block;
+        let ring_blocks = 30usize;
+
+        let mut total = 0.0;
+        for (c, channel) in self.channel_map.iter().enumerate() {
+            if *channel == Channel::Unused {
+                continue;
+            }
+
+            let mut channel_sum = 0.0;
+            if index < window_frames {
+                // Frames [0, index) are at the start of the ring; the rest of
+                // the window wraps to the end of the 30-block ring.
+                let prefix_blocks = index / block;
+                for slot in 0..prefix_blocks {
+                    channel_sum += self.block_slot_sums[c][slot];
+                }
+                let suffix_start = ring_blocks - blocks + prefix_blocks;
+                for slot in suffix_start..ring_blocks {
+                    channel_sum += self.block_slot_sums[c][slot];
+                }
+            } else {
+                let start_slot = (index - window_frames) / block;
+                let end_slot = index / block;
+                for slot in start_slot..end_slot {
+                    channel_sum += self.block_slot_sums[c][slot];
+                }
+            }
+
+            match channel {
+                Channel::LeftSurround
+                | Channel::RightSurround
+                | Channel::Mp060
+                | Channel::Mm060
+                | Channel::Mp090
+                | Channel::Mm090 => channel_sum *= 1.41,
+                Channel::DualMono => channel_sum *= 2.0,
+                _ => {}
+            }
+
+            total += channel_sum;
+        }
+
+        Some(total / window_frames as f64)
     }
 
     /// Add interleaved frames to be processed.
@@ -847,9 +989,31 @@ impl EbuR128 {
         ))
     }
 
+    fn energy_momentary(&self) -> Result<f64, Error> {
+        if !self.mode.contains(Mode::M) {
+            return Err(Error::InvalidMode);
+        }
+
+        let interval_frames = self.samples_in_100ms * 4;
+        if let Some(energy) = self.fixed_window_energy(4, self.audio_data_index) {
+            return Ok(energy);
+        }
+
+        if interval_frames > self.audio_data.len() / self.channels as usize {
+            return Err(Error::InvalidMode);
+        }
+
+        Ok(crate::filter::Filter::calc_gating_block(
+            interval_frames,
+            &self.audio_data,
+            self.audio_data_index,
+            &self.channel_map,
+        ))
+    }
+
     /// Get momentary loudness (last 400ms) in LUFS.
     pub fn loudness_momentary(&self) -> Result<f64, Error> {
-        let energy = self.energy_in_interval(self.samples_in_100ms * 4)?;
+        let energy = self.energy_momentary()?;
 
         if energy <= 0.0 {
             return Ok(-f64::INFINITY);
@@ -859,7 +1023,12 @@ impl EbuR128 {
     }
 
     fn energy_shortterm(&self) -> Result<f64, Error> {
-        self.energy_in_interval(self.samples_in_100ms * 30)
+        let interval_frames = self.samples_in_100ms * 30;
+        if let Some(energy) = self.fixed_window_energy(30, self.audio_data_index) {
+            return Ok(energy);
+        }
+
+        self.energy_in_interval(interval_frames)
     }
 
     /// Get short-term loudness (last 3s) in LUFS.

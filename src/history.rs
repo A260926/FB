@@ -21,6 +21,7 @@
 
 use crate::{energy_to_loudness, Error};
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
 
@@ -156,10 +157,133 @@ impl Histogram {
     }
 }
 
+/// Sorted copy of a [`Queue`]'s energies, cached so that repeated
+/// `loudness_range` queries (the logger refreshes every 100ms while a new
+/// short-term block only arrives every second) do not re-sort the whole
+/// history on every line.
+#[derive(Debug)]
+struct LraSortedCache {
+    version: u64,
+    sorted: Vec<f64>,
+    has_nan: bool,
+}
+
+/// Append-only index over a [`Queue`]'s energies that answers the two-stage
+/// gating query (`count/sum of energies >= threshold`) in roughly
+/// `O(sqrt(n) * log B)` instead of scanning the whole history on every
+/// refresh. Each arrival-order bucket keeps its raw values and, once full, a
+/// sorted copy with prefix sums for exact suffix aggregation.
+#[derive(Debug, Default)]
+struct EnergyIndex {
+    bucket_size: usize,
+    /// Raw energies per bucket, in arrival order. The last bucket may still
+    /// be open (fewer than `bucket_size` entries).
+    raw: Vec<Vec<f64>>,
+    /// Sorted copy of each finalized bucket.
+    sorted: Vec<Vec<f64>>,
+    /// Prefix sums of `sorted` (`prefix[i]` = sum of `sorted[..i]`).
+    prefix: Vec<Vec<f64>>,
+    /// Sum of all indexed energies (kept in arrival order).
+    total_sum: f64,
+    /// Whether any indexed energy is NaN (tracked incrementally).
+    has_nan: bool,
+}
+
+impl EnergyIndex {
+    const BUCKET_SIZE: usize = 256;
+
+    fn new() -> Self {
+        EnergyIndex {
+            bucket_size: Self::BUCKET_SIZE,
+            raw: Vec::new(),
+            sorted: Vec::new(),
+            prefix: Vec::new(),
+            total_sum: 0.0,
+            has_nan: false,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.raw.clear();
+        self.sorted.clear();
+        self.prefix.clear();
+        self.total_sum = 0.0;
+        self.has_nan = false;
+    }
+
+    fn rebuild(&mut self, queue: &VecDeque<f64>) {
+        self.clear();
+        for energy in queue.iter() {
+            self.push(*energy);
+        }
+    }
+
+    fn push(&mut self, energy: f64) {
+        if energy.is_nan() {
+            self.has_nan = true;
+        }
+        self.total_sum += energy;
+
+        if self.raw.is_empty() || self.raw.last().unwrap().len() >= self.bucket_size {
+            self.raw.push(Vec::with_capacity(self.bucket_size));
+            self.sorted.push(Vec::new());
+            self.prefix.push(Vec::new());
+        }
+        let last = self.raw.len() - 1;
+        self.raw[last].push(energy);
+
+        if self.raw[last].len() == self.bucket_size {
+            let mut sorted = self.raw[last].clone();
+            sorted.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let mut prefix = Vec::with_capacity(sorted.len() + 1);
+            prefix.push(0.0);
+            let mut acc = 0.0;
+            for v in &sorted {
+                acc += *v;
+                prefix.push(acc);
+            }
+            self.sorted[last] = sorted;
+            self.prefix[last] = prefix;
+        }
+    }
+
+    /// Count and sum of energies greater than or equal to `threshold`.
+    fn count_sum_ge(&self, threshold: f64) -> (u64, f64) {
+        let mut count = 0u64;
+        let mut sum = 0.0;
+
+        for (b, raw_bucket) in self.raw.iter().enumerate() {
+            let finalized = self.sorted.get(b).map_or(false, |s| s.len() == raw_bucket.len());
+            if finalized {
+                let sorted = &self.sorted[b];
+                let prefix = &self.prefix[b];
+                let p = sorted.partition_point(|&v| v < threshold);
+                count += (sorted.len() - p) as u64;
+                sum += prefix[sorted.len()] - prefix[p];
+            } else {
+                for &v in raw_bucket {
+                    if v >= threshold {
+                        count += 1;
+                        sum += v;
+                    }
+                }
+            }
+        }
+
+        (count, sum)
+    }
+}
+
 /// History of measured energies with a configurable maximum size.
 pub struct Queue {
     queue: VecDeque<f64>,
     max: usize,
+    /// Bumped on every insertion/reset/size change so the sorted cache can
+    /// tell whether it is still current.
+    version: u64,
+    lra_sorted: RefCell<Option<LraSortedCache>>,
+    /// Accelerates the per-refresh two-stage gated loudness query.
+    index: EnergyIndex,
 }
 
 impl Queue {
@@ -167,6 +291,9 @@ impl Queue {
         Queue {
             queue: VecDeque::with_capacity(std::cmp::min(max, 5000)),
             max,
+            version: 0,
+            lra_sorted: RefCell::new(None),
+            index: EnergyIndex::new(),
         }
     }
 
@@ -174,8 +301,15 @@ impl Queue {
         // Remove last element to keep the size
         if self.max == self.queue.len() {
             self.queue.pop_front();
+            // The append-only index cannot represent the dropped front block;
+            // rebuild it from the remaining queue.
+            self.queue.push_back(energy);
+            self.index.rebuild(&self.queue);
+        } else {
+            self.queue.push_back(energy);
+            self.index.push(energy);
         }
-        self.queue.push_back(energy);
+        self.version = self.version.wrapping_add(1);
     }
 
     fn set_max_size(&mut self, max: usize) {
@@ -185,10 +319,76 @@ impl Queue {
             self.queue.shrink_to_fit();
         }
         self.max = max;
+        self.index.rebuild(&self.queue);
+        self.version = self.version.wrapping_add(1);
     }
 
     fn reset(&mut self) {
         self.queue.clear();
+        self.index.clear();
+        self.version = self.version.wrapping_add(1);
+    }
+
+    /// Exact BS.1770 two-stage gated loudness for this queue, using the
+    /// block index instead of scanning the whole history on every call.
+    fn gated_loudness_fast(&self) -> f64 {
+        let n = self.queue.len();
+        if n == 0 {
+            return f64::NEG_INFINITY;
+        }
+
+        // Preserve the generic path's NaN propagation for pathological input.
+        if self.index.has_nan {
+            return f64::NAN;
+        }
+
+        // Stage-1 relative gate: -10 LU below the mean of all stored blocks
+        // (the absolute -70 LU gate was applied when blocks were inserted).
+        let threshold = (self.index.total_sum / n as f64) * f64::powf(10.0, -10.0 / 10.0);
+        let (count, gated_sum) = self.index.count_sum_ge(threshold);
+        if count == 0 {
+            return f64::NEG_INFINITY;
+        }
+        energy_to_loudness(gated_sum / count as f64)
+    }
+
+    /// Exact EBU 3342 LRA for this queue, using a cached sorted copy.
+    fn loudness_range_cached(&self) -> f64 {
+        let mut cache = self.lra_sorted.borrow_mut();
+        let up_to_date = cache
+            .as_ref()
+            .map(|c| c.version == self.version && c.sorted.len() == self.queue.len())
+            .unwrap_or(false);
+
+        if !up_to_date {
+            let mut sorted = Vec::with_capacity(self.queue.len());
+            let (front, back) = self.queue.as_slices();
+            sorted.extend_from_slice(front);
+            sorted.extend_from_slice(back);
+
+            let mut has_nan = false;
+            sorted.sort_unstable_by(|a, b| {
+                if let Some(ord) = a.partial_cmp(b) {
+                    ord
+                } else {
+                    has_nan = true;
+                    a.is_nan().cmp(&b.is_nan())
+                }
+            });
+
+            *cache = Some(LraSortedCache {
+                version: self.version,
+                sorted,
+                has_nan,
+            });
+        }
+
+        let cached = cache.as_ref().expect("cache was just populated");
+        if cached.has_nan {
+            return f64::NAN;
+        }
+
+        Queue::loudness_range(&cached.sorted)
     }
 
     fn calc_relative_threshold(&self) -> (u64, f64) {
@@ -294,7 +494,12 @@ impl History {
     }
 
     pub fn gated_loudness(&self) -> f64 {
-        Self::gated_loudness_multiple(&[self])
+        match self {
+            // Single-queue logging uses the block index so that every 100ms
+            // refresh does not re-scan the whole growing history.
+            History::Queue(q) => q.gated_loudness_fast(),
+            History::Histogram(_) => Self::gated_loudness_multiple(&[self]),
+        }
     }
 
     /// Returns an Iterator over (gating_block_count, loudness) tuples.
@@ -417,9 +622,12 @@ impl History {
     }
 
     pub fn loudness_range(&self) -> f64 {
-        // This can only fail if multiple histories are passed
-        // and have a mix of histograms and queues
-        Self::loudness_range_multiple(&[self]).unwrap()
+        match self {
+            // Single-queue logging (the r128meter pattern) uses the cached
+            // sorted history instead of re-sorting on every refresh.
+            History::Queue(q) => q.loudness_range_cached(),
+            History::Histogram(h) => Histogram::loudness_range(&h.0),
+        }
     }
 
     pub fn loudness_range_multiple(s: &[&Self]) -> Result<f64, Error> {
