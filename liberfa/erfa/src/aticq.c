@@ -67,7 +67,7 @@ void eraAticq(double ri, double di, eraASTROM *astrom,
 {
    int j, i;
    double pi[3], ppr[3], pnat[3], pco[3], w, d[3], before[3], r2, r,
-          after[3], dd;
+          after[3], dd, ddmax;
 
 
 /* CIRS RA,Dec to Cartesian. */
@@ -103,9 +103,14 @@ void eraAticq(double ri, double di, eraASTROM *astrom,
       }
    }
 
-/* Light deflection by the Sun, giving BCRS coordinate direction. */
+/* Light deflection by the Sun, giving BCRS coordinate direction.
+** The Picard inversion of the explicit eraLdsun map is iterated to
+** round-off (the previous 1e-9 component-change cutoff could leave
+** ~1e-10 rad residuals for targets close to the Sun). */
    eraZp(d);
-   for (j = 0; j < 5; j++) {
+   dd = 0.0;
+   for (j = 0; j < 12; j++) {
+      ddmax = 0.0;
       r2 = 0.0;
       for (i = 0; i < 3; i++) {
          w = pnat[i] - d[i];
@@ -120,7 +125,7 @@ void eraAticq(double ri, double di, eraASTROM *astrom,
       r2 = 0.0;
       for (i = 0; i < 3; i++) {
          w = after[i] - before[i];
-         dd = fabs(w - d[i]);
+         if (fabs(w - d[i]) > ddmax) ddmax = fabs(w - d[i]);
          d[i] = w;
          w = pnat[i] - d[i];
          pco[i] = w;
@@ -130,7 +135,8 @@ void eraAticq(double ri, double di, eraASTROM *astrom,
       for (i = 0; i < 3; i++) {
          pco[i] /= r;
       }
-      if ( dd < 1e-9 ) break;
+      dd = ddmax;
+      if ( dd < 1.0e-14 ) break;
    }
 
 /* ICRS astrometric RA,Dec. */

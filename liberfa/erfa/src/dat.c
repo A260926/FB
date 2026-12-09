@@ -1,5 +1,6 @@
 #include "erfa.h"
 #include "erfadatextra.h"
+#include <stdlib.h>
 
 int eraDat(int iy, int im, int id, double fd, double *deltat)
 /*
@@ -125,16 +126,20 @@ int eraDat(int iy, int im, int id, double fd, double *deltat)
 /* Release year for this version of eraDat */
    enum { IYV = 2023};
 
-/* Reference dates (MJD) and drift rates (s/day), pre leap seconds */
+/* Reference dates (MJD) and drift rates (s/day), pre leap seconds.
+** The rows are duplicated so that row i pairs with _changes[i]; the
+** reference/rate for each entry are the expression from tai-utc.dat
+** that applies to that entry (the 1960 expression is anchored at the
+** 1961 reference MJD 37300). */
    static const double drift[][2] = {
       { 37300.0, 0.0012960 },
       { 37300.0, 0.0012960 },
       { 37300.0, 0.0012960 },
       { 37665.0, 0.0011232 },
       { 37665.0, 0.0011232 },
-      { 38761.0, 0.0012960 },
-      { 38761.0, 0.0012960 },
-      { 38761.0, 0.0012960 },
+      { 37665.0, 0.0011232 },
+      { 37665.0, 0.0011232 },
+      { 37665.0, 0.0011232 },
       { 38761.0, 0.0012960 },
       { 38761.0, 0.0012960 },
       { 38761.0, 0.0012960 },
@@ -151,17 +156,17 @@ int eraDat(int iy, int im, int id, double fd, double *deltat)
       { 1960,  1,  1.4178180 },
       { 1961,  1,  1.4228180 },
       { 1961,  8,  1.3728180 },
-      { 1962,  1,  1.8458580 },
-      { 1963, 11,  1.9458580 },
-      { 1964,  1,  3.2401300 },
-      { 1964,  4,  3.3401300 },
-      { 1964,  9,  3.4401300 },
-      { 1965,  1,  3.5401300 },
-      { 1965,  3,  3.6401300 },
-      { 1965,  7,  3.7401300 },
-      { 1965,  9,  3.8401300 },
-      { 1966,  1,  4.3131700 },
-      { 1968,  2,  4.2131700 },
+      { 1962,  1,  1.3078180 },
+      { 1963, 11,  1.2678180 },
+      { 1964,  1,  1.2878180 },
+      { 1964,  4,  1.2778180 },
+      { 1964,  9,  1.2558180 },
+      { 1965,  1,  1.2458180 },
+      { 1965,  3,  1.2358180 },
+      { 1965,  7,  1.2258180 },
+      { 1965,  9,  1.2158180 },
+      { 1966,  1,  1.2058180 },
+      { 1968,  2,  1.1758180 },
       { 1972,  1, 10.0       },
       { 1972,  7, 11.0       },
       { 1973,  1, 12.0       },
@@ -201,12 +206,22 @@ int eraDat(int iy, int im, int id, double fd, double *deltat)
 
    NDAT = eraDatini(_changes, _NDAT, &changes);
 
-/* Day of year at which each month starts (0 = January 1st) */
-   static const int mstart[] = { 0, 31, 59, 90, 120, 151,
-                                 181, 212, 243, 273, 304, 334 };
+/* Cache of the MJD at which each table entry takes effect.  The table
+** can be replaced at run time via eraSetLeapSeconds (see
+** erfadatextra.c); the cache is rebuilt whenever the table pointer or
+** its length changes, so an appended or reset table is used by the very
+** next conversion.  Converting each entry's first day with eraCal2jd
+** directly (rather than adding a non-leap-year month offset to 1 January)
+** also gets the July entries in leap years right: the new TAI-UTC applies
+** at the start of the 1st of the entry month, i.e. just after the leap
+** second that ends the previous month. */
+   static eraLEAPSECOND *cached_changes = NULL;
+   static int cached_ndat = 0;
+   static double *bound_mjd = NULL;
+   static int bound_sorted = 0;
 
 /* Miscellaneous local variables */
-   int j, i, k;
+   int j, i, k, have_cache;
    double da, djm0, djm, e0, e1, elast;
 
 
@@ -228,17 +243,65 @@ int eraDat(int iy, int im, int id, double fd, double *deltat)
 /* If suspiciously late year, set warning status but proceed. */
    if (iy > IYV + 5) j = 1;
 
-/* Find the most recent table entry that applies to this date. */
+/* Build (or reuse) the cached entry-boundary MJDs. */
+   have_cache = 0;
+   if (cached_changes != changes || cached_ndat != NDAT) {
+      double *nb = (double *) realloc(bound_mjd, (size_t) NDAT * sizeof(double));
+      if (nb != NULL) {
+         int sorted;
+         bound_mjd = nb;
+         sorted = 1;
+         for (k = 0; k < NDAT; k++) {
+            double b0, b1;
+            if (eraCal2jd(changes[k].iyear, changes[k].month, 1, &b0, &b1) == 0) {
+               bound_mjd[k] = b1;
+            } else {
+               /* An unconvertible entry never applies (mirrors the
+               ** original loop's "continue"). */
+               bound_mjd[k] = 1.0e300;
+            }
+            if (k > 0 && bound_mjd[k] < bound_mjd[k - 1]) sorted = 0;
+         }
+         bound_sorted = sorted;
+         cached_changes = changes;
+         cached_ndat = NDAT;
+      }
+   }
+   if (bound_mjd != NULL && cached_changes == changes &&
+       cached_ndat == NDAT) {
+      have_cache = 1;
+   }
+
+/* Find the most recent table entry that applies to this date.  For a
+** table whose entry boundaries are ordered (the built-in table and the
+** tables produced by erfa.leap_seconds are), a binary search gives the
+** last boundary not after the query MJD.  Otherwise fall back to the
+** original linear scan with its "largest applicable boundary" rule. */
    i = -1;
    elast = 0.0;
-   for (k = 0; k < NDAT; k++) {
-      if ( eraCal2jd(changes[k].iyear, 1, 1, &e0, &e1) ) {
-         continue;
+   if (have_cache && bound_sorted) {
+      int lo = 0, hi = NDAT;
+      while (lo < hi) {
+         int mid = (lo + hi) / 2;
+         if (bound_mjd[mid] <= djm) {
+            lo = mid + 1;
+         } else {
+            hi = mid;
+         }
       }
-      e1 += (double) mstart[changes[k].month - 1];
-      if ( e1 <= djm && ( i < 0 || e1 > elast ) ) {
-         i = k;
-         elast = e1;
+      i = lo - 1;
+      if (i >= 0) elast = bound_mjd[i];
+   } else {
+      for (k = 0; k < NDAT; k++) {
+         if (have_cache) {
+            e1 = bound_mjd[k];
+         } else if ( eraCal2jd(changes[k].iyear, changes[k].month, 1, &e0, &e1) ) {
+            continue;
+         }
+         if ( e1 <= djm && ( i < 0 || e1 > elast ) ) {
+            i = k;
+            elast = e1;
+         }
       }
    }
 

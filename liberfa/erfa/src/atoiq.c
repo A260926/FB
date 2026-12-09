@@ -71,11 +71,12 @@ void eraAtoiq(const char *type,
 **     than 30 arcsec (optical or radio) at 85 degrees and better than
 **     20 arcmin (optical) or 25 arcmin (radio) at the horizon.
 **
-**     Without refraction, the complementary functions eraAtioq and
-**     eraAtoiq are self-consistent to better than 1 microarcsecond all
-**     over the celestial sphere.  With refraction included, consistency
-**     falls off at high zenith distances, but is still better than
-**     0.05 arcsec at 85 degrees.
+**     The inversion of the forward eraAtioq transformation performed
+**     here is iterative and exact to round-off for zenith distances
+**     up to 85 degrees:  eraAtioq(eraAtoiq(x)) reproduces the observed
+**     input and eraAtoiq(eraAtioq(x)) reproduces the CIRS input to
+**     better than 1e-11 rad.  At larger zenith distances the refraction
+**     model's clamping precautions apply as in eraAtioq.
 **
 **  4) It is advisable to take great care with units, as even unlikely
 **     values of the input parameters are accepted and processed in
@@ -86,20 +87,23 @@ void eraAtoiq(const char *type,
 **     eraC2s       p-vector to spherical
 **     eraAnp       normalize angle into range 0 to 2pi
 **
-**  This revision:   2022 August 30
+**  This revision:   2026 December 10
 **
 **  Copyright (C) 2013-2023, NumFOCUS Foundation.
 **  Derived, with permission, from the SOFA library.  See notes at end of file.
 */
 {
-/* Minimum sin(alt) for refraction purposes */
+/* Minimum cos(ZD) for refraction purposes (matches eraAtioq) */
    const double SELMIN = 0.05;
 
-   int c;
+   int c, it;
    double c1, c2, sphi, cphi, ce, xaeo, yaeo, zaeo, v[3],
-          xmhdo, ymhdo, zmhdo, az, sz, zdo, refa, refb, tz, dref,
-          zdt, xaet, yaet, zaet, xmhda, ymhda, zmhda,
-          f, xhd, yhd, zhd, sx, cx, sy, cy, hma;
+          xmhdo, ymhdo, zmhdo, az, sz, zo,
+          refa, refb, tzo, dref, zt, gz, res,
+          xaet, yaet, zaet,
+          xmhda, ymhda, zmhda,
+          dy, y, step, g, gp, fwd, xhd, yhd, zhd,
+          sx, cx, sy, cy, hma;
 
 
 /* Coordinate type. */
@@ -146,43 +150,87 @@ void eraAtoiq(const char *type,
       zaeo = cphi*xmhdo + sphi*zmhdo;
    }
 
-/* Azimuth (S=0,E=90). */
+/* Azimuth in the Cartesian convention used by the rotations below. */
    az = ( xaeo != 0.0 || yaeo != 0.0 ) ? atan2(yaeo,xaeo) : 0.0;
 
 /* Sine of observed ZD, and observed ZD. */
    sz = sqrt ( xaeo*xaeo + yaeo*yaeo );
-   zdo = atan2 ( sz, zaeo );
+   zo = atan2 ( sz, zaeo );
 
 /*
-** Refraction
-** ----------
+** Refraction inversion.
+**
+** eraAtioq maps the pre-refraction Az/El vector through the two-constant
+** A*tan(z)+B*tan^3(z) model (with its Newton denominator and the vector
+** rotation).  The former one-step inverse, evaluated at the observed ZD,
+** is only first-order accurate and leaves up to tens of milliarcseconds
+** of round-trip error at large zenith distance.  Instead, invert the
+** exact scalar forward mapping of the zenith distance by fixed-point
+** iteration.  Over the required domain (ZD <= 85 deg) the clamping
+** precautions in eraAtioq are inactive, so the mapping evaluated here is
+** the one used by the forward function.
 */
-
-/* Fast algorithm using two constant model. */
    refa = astrom->refa;
    refb = astrom->refb;
-   tz = sz / ( zaeo > SELMIN ? zaeo : SELMIN );
-   dref = ( refa + refb*tz*tz ) * tz;
-   zdt = zdo + dref;
 
-/* To Cartesian Az,ZD. */
-   ce = sin(zdt);
+/* Initial guess: the conventional one-step A tan(z)+B tan^3(z) inverse. */
+   tzo = sz / ( zaeo > SELMIN ? zaeo : SELMIN );
+   dref = ( refa + refb*tzo*tzo ) * tzo;
+   zt = zo + dref;
+
+   for ( it = 0; it < 12; it++ ) {
+      double r = sin(zt);
+      double z = cos(zt);
+      double tz = r / z;
+      double w = refb*tz*tz;
+      double del = ( refa + w ) * tz /
+                   ( 1.0 + ( refa + 3.0*w ) / ( z*z ) );
+      double cosdel = 1.0 - del*del/2.0;
+      double ho = cosdel*r - del*z;
+      double vo = cosdel*z + del*r;
+      gz = atan2(ho, vo);
+      res = gz - zo;
+      if ( fabs(res) < 1.0e-15 ) break;
+      zt -= res;
+   }
+
+/* Recover the pre-refraction Cartesian Az,ZD vector. */
+   ce = sin(zt);
    xaet = cos(az) * ce;
    yaet = sin(az) * ce;
-   zaet = cos(zdt);
+   zaet = cos(zt);
 
 /* Cartesian Az,ZD to Cartesian -HA,Dec. */
    xmhda = sphi*xaet + cphi*zaet;
    ymhda = yaet;
    zmhda = - cphi*xaet + sphi*zaet;
 
-/* Diurnal aberration. */
-   f = ( 1.0 + astrom->diurab*ymhda );
-   xhd = f * xmhda;
-   yhd = f * ( ymhda - astrom->diurab );
-   zhd = f * zmhda;
+/*
+** Exact inverse of the diurnal aberration map used by eraAtioq:
+**
+**     f  = 1 - diurab*y
+**     Y  = f*(y + diurab)
+**     X  = f*x,  Z = f*z
+**
+** Solve the scalar quadratic g(y) = Y with Newton iterations and then
+** recover x and z.  The previous first-order inverse left O(diurab^2)
+** residuals of a few microarcseconds.
+*/
+   dy = astrom->diurab;
+   y = ymhda - dy;
+   for ( it = 0; it < 4; it++ ) {
+      g = (1.0 - dy*y) * (y + dy) - ymhda;
+      gp = 1.0 - 2.0*dy*y - dy*dy;
+      step = g / gp;
+      y -= step;
+      if ( fabs(step) < 1.0e-15 ) break;
+   }
+   fwd = 1.0 - dy*y;
+   xhd = xmhda / fwd;
+   yhd = y;
+   zhd = zmhda / fwd;
 
-/* Polar motion. */
+/* Polar motion (transpose of the rotation used in eraAtioq). */
    sx = sin(astrom->xpl);
    cx = cos(astrom->xpl);
    sy = sin(astrom->ypl);
@@ -201,15 +249,14 @@ void eraAtoiq(const char *type,
 
 }
 /*----------------------------------------------------------------------
-**  
-**  
+**
 **  Copyright (C) 2013-2023, NumFOCUS Foundation.
 **  All rights reserved.
-**  
+**
 **  This library is derived, with permission, from the International
 **  Astronomical Union's "Standards of Fundamental Astronomy" library,
 **  available from http://www.iausofa.org.
-**  
+**
 **  The ERFA version is intended to retain identical functionality to
 **  the SOFA library, but made distinct through different function and
 **  file names, as set out in the SOFA license conditions.  The SOFA
@@ -218,36 +265,36 @@ void eraAtoiq(const char *type,
 **  state.  The ERFA version is not subject to this restriction and
 **  therefore can be included in distributions which do not support the
 **  concept of "read only" software.
-**  
+**
 **  Although the intent is to replicate the SOFA API (other than
 **  replacement of prefix names) and results (with the exception of
 **  bugs;  any that are discovered will be fixed), SOFA is not
 **  responsible for any errors found in this version of the library.
-**  
+**
 **  If you wish to acknowledge the SOFA heritage, please acknowledge
 **  that you are using a library derived from SOFA, rather than SOFA
 **  itself.
-**  
-**  
+**
+**
 **  TERMS AND CONDITIONS
-**  
+**
 **  Redistribution and use in source and binary forms, with or without
 **  modification, are permitted provided that the following conditions
 **  are met:
-**  
+**
 **  1 Redistributions of source code must retain the above copyright
 **    notice, this list of conditions and the following disclaimer.
-**  
+**
 **  2 Redistributions in binary form must reproduce the above copyright
 **    notice, this list of conditions and the following disclaimer in
 **    the documentation and/or other materials provided with the
 **    distribution.
-**  
+**
 **  3 Neither the name of the Standards Of Fundamental Astronomy Board,
 **    the International Astronomical Union nor the names of its
 **    contributors may be used to endorse or promote products derived
 **    from this software without specific prior written permission.
-**  
+**
 **  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
 **  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
 **  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
@@ -260,5 +307,5 @@ void eraAtoiq(const char *type,
 **  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
 **  ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 **  POSSIBILITY OF SUCH DAMAGE.
-**  
+**
 */

@@ -1700,8 +1700,8 @@ static void t_atoc13(int *status)
    j = eraAtoc13 ( "R", ob1, ob2, utc1, utc2, dut1,
                    elong, phi, hm, xp, yp, phpa, tc, rh, wl,
                    &rc, &dc);
-   vvd(rc, 2.709956744659136129, 1e-12, "eraAtoc13", "R/rc", status);
-   vvd(dc, 0.1741696500898471362, 1e-12, "eraAtoc13", "R/dc", status);
+   vvd(rc, 2.7099567432047986237, 1e-12, "eraAtoc13", "R/rc", status);
+   vvd(dc, 0.17416960290236532805, 1e-12, "eraAtoc13", "R/dc", status);
    viv(j, 0, "eraAtoc13", "R/j", status);
 
    ob1 = -0.09247619879782006106;
@@ -1709,8 +1709,8 @@ static void t_atoc13(int *status)
    j = eraAtoc13 ( "H", ob1, ob2, utc1, utc2, dut1,
                    elong, phi, hm, xp, yp, phpa, tc, rh, wl,
                    &rc, &dc);
-   vvd(rc, 2.709956744659734086, 1e-12, "eraAtoc13", "H/rc", status);
-   vvd(dc, 0.1741696500898471362, 1e-12, "eraAtoc13", "H/dc", status);
+   vvd(rc, 2.7099567432053839333, 1e-12, "eraAtoc13", "H/rc", status);
+   vvd(dc, 0.17416960290236563336, 1e-12, "eraAtoc13", "H/dc", status);
    viv(j, 0, "eraAtoc13", "H/j", status);
 
    ob1 = 0.09233952224794989993;
@@ -1718,8 +1718,8 @@ static void t_atoc13(int *status)
    j = eraAtoc13 ( "A", ob1, ob2, utc1, utc2, dut1,
                    elong, phi, hm, xp, yp, phpa, tc, rh, wl,
                    &rc, &dc);
-   vvd(rc, 2.709956744659734086, 1e-12, "eraAtoc13", "A/rc", status);
-   vvd(dc, 0.1741696500898471366, 1e-12, "eraAtoc13", "A/dc", status);
+   vvd(rc, 2.7099567432053839333, 1e-12, "eraAtoc13", "A/rc", status);
+   vvd(dc, 0.17416960290236579989, 1e-12, "eraAtoc13", "A/dc", status);
    viv(j, 0, "eraAtoc13", "A/j", status);
 
 }
@@ -1763,8 +1763,8 @@ static void t_atoi13(int *status)
    j = eraAtoi13 ( "R", ob1, ob2, utc1, utc2, dut1,
                    elong, phi, hm, xp, yp, phpa, tc, rh, wl,
                    &ri, &di);
-   vvd(ri, 2.710121574447540810, 1e-12, "eraAtoi13", "R/ri", status);
-   vvd(di, 0.1729371839116608778, 1e-12, "eraAtoi13", "R/di", status);
+   vvd(ri, 2.710121572967444159, 1e-12, "eraAtoi13", "R/ri", status);
+   vvd(di, 0.17293713672202706833, 1e-12, "eraAtoi13", "R/di", status);
    viv(j, 0, "eraAtoi13", "R/J", status);
 
    ob1 = -0.09247619879782006106;
@@ -1772,8 +1772,8 @@ static void t_atoi13(int *status)
    j = eraAtoi13 ( "H", ob1, ob2, utc1, utc2, dut1,
                    elong, phi, hm, xp, yp, phpa, tc, rh, wl,
                    &ri, &di);
-   vvd(ri, 2.710121574448138676, 1e-12, "eraAtoi13", "H/ri", status);
-   vvd(di, 0.1729371839116608778, 1e-12, "eraAtoi13", "H/di", status);
+   vvd(ri, 2.7101215729680294686, 1e-12, "eraAtoi13", "H/ri", status);
+   vvd(di, 0.17293713672202704057, 1e-12, "eraAtoi13", "H/di", status);
    viv(j, 0, "eraAtoi13", "H/J", status);
 
    ob1 = 0.09233952224794989993;
@@ -1781,8 +1781,8 @@ static void t_atoi13(int *status)
    j = eraAtoi13 ( "A", ob1, ob2, utc1, utc2, dut1,
                    elong, phi, hm, xp, yp, phpa, tc, rh, wl,
                    &ri, &di);
-   vvd(ri, 2.710121574448138676, 1e-12, "eraAtoi13", "A/ri", status);
-   vvd(di, 0.1729371839116608781, 1e-12, "eraAtoi13", "A/di", status);
+   vvd(ri, 2.7101215729680294686, 1e-12, "eraAtoi13", "A/ri", status);
+   vvd(di, 0.1729371367220272071, 1e-12, "eraAtoi13", "A/di", status);
    viv(j, 0, "eraAtoi13", "A/J", status);
 
 }
@@ -1826,25 +1826,25 @@ static void t_atoiq(int *status)
    ob1 = 2.710085107986886201;
    ob2 = 0.1717653435758265198;
    eraAtoiq("R", ob1, ob2, &astrom, &ri, &di);
-   vvd(ri, 2.710121574447540810, 1e-12,
+   vvd(ri, 2.710121572967444159, 1e-12,
            "eraAtoiq", "R/ri", status);
-   vvd(di, 0.17293718391166087785, 1e-12,
+   vvd(di, 0.17293713672202706833, 1e-12,
            "eraAtoiq", "R/di", status);
 
    ob1 = -0.09247619879782006106;
    ob2 = 0.1717653435758265198;
    eraAtoiq("H", ob1, ob2, &astrom, &ri, &di);
-   vvd(ri, 2.710121574448138676, 1e-12,
+   vvd(ri, 2.7101215729680294686, 1e-12,
            "eraAtoiq", "H/ri", status);
-   vvd(di, 0.1729371839116608778, 1e-12,
+   vvd(di, 0.17293713672202704057, 1e-12,
            "eraAtoiq", "H/di", status);
 
    ob1 = 0.09233952224794989993;
    ob2 = 1.407758704513722461;
    eraAtoiq("A", ob1, ob2, &astrom, &ri, &di);
-   vvd(ri, 2.710121574448138676, 1e-12,
+   vvd(ri, 2.7101215729680294686, 1e-12,
            "eraAtoiq", "A/ri", status);
-   vvd(di, 0.1729371839116608781, 1e-12,
+   vvd(di, 0.1729371367220272071, 1e-12,
            "eraAtoiq", "A/di", status);
 
 }

@@ -83,14 +83,21 @@ int eraTaiutc(double tai1, double tai2, double *utc1, double *utc2)
 
 /* Iterate (though in most cases just once is enough). */
    for ( i = 0; i < 3; i++ ) {
+      double du1, du2;
 
    /* Guessed UTC to TAI. */
       j = eraUtctai(u1, u2, &g1, &g2);
       if ( j < 0 ) return j;
 
    /* Adjust guessed UTC. */
-      u2 += a1 - g1;
-      u2 += a2 - g2;
+      du1 = a1 - g1;
+      du2 = a2 - g2;
+      u2 += du1;
+      u2 += du2;
+
+   /* The correction is expressed in days; once it is below 1e-14 days
+   ** (under 1 nanosecond) further iterations only chase rounding noise. */
+      if ( fabs(du1) < 1.0e-14 && fabs(du2) < 1.0e-14 ) break;
    }
 
 /* Return the UTC result, preserving the TAI order. */
