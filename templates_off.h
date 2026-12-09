@@ -92,6 +92,14 @@
 #undef UNSIGNED
 #undef ABS
 
+#ifdef UBASE
+#undef UBASE
+#endif
+
+#ifdef UBASE_SELECT
+#undef UBASE_SELECT
+#endif
+
 #ifdef FP
 #undef FP
 #endif

@@ -108,6 +108,8 @@
 #define ONE 1UL
 #define UNSIGNED 1
 #define ABS(x) (x)
+#define UBASE unsigned long
+#define UBASE_SELECT gsl_stats_ulong_select
 
 #elif defined(BASE_LONG)
 #define BASE long
@@ -120,6 +122,8 @@
 #define ZERO 0L
 #define ONE 1L
 #define ABS(x) ( (x) < 0 ? -(x) : (x) )
+#define UBASE unsigned long
+#define UBASE_SELECT gsl_stats_ulong_select
 
 #elif defined(BASE_UINT)
 #define BASE unsigned int
@@ -133,6 +137,8 @@
 #define ONE 1U
 #define UNSIGNED 1
 #define ABS(x) (x)
+#define UBASE unsigned int
+#define UBASE_SELECT gsl_stats_uint_select
 
 #elif defined(BASE_INT)
 #define BASE int
@@ -145,6 +151,8 @@
 #define ZERO 0
 #define ONE 1
 #define ABS(x) ( (x) < 0 ? -(x) : (x) )
+#define UBASE unsigned int
+#define UBASE_SELECT gsl_stats_uint_select
 
 #elif defined(BASE_USHORT)
 #define BASE unsigned short
@@ -158,6 +166,8 @@
 #define ONE 1U
 #define UNSIGNED 1
 #define ABS(x) (x)
+#define UBASE unsigned short
+#define UBASE_SELECT gsl_stats_ushort_select
 
 #elif defined(BASE_SHORT)
 #define BASE short
@@ -170,6 +180,8 @@
 #define ZERO 0
 #define ONE 1
 #define ABS(x) ( (x) < 0 ? -(x) : (x) )
+#define UBASE unsigned short
+#define UBASE_SELECT gsl_stats_ushort_select
 
 #elif defined(BASE_UCHAR)
 #define BASE unsigned char
@@ -183,6 +195,8 @@
 #define ONE 1U
 #define UNSIGNED 1
 #define ABS(x) (x)
+#define UBASE unsigned char
+#define UBASE_SELECT gsl_stats_uchar_select
 
 #elif defined(BASE_CHAR)
 #define BASE char
@@ -198,6 +212,8 @@
 #define UNSIGNED 1
 #endif
 #define ABS(x) ( (x) < 0 ? -(x) : (x) )
+#define UBASE unsigned char
+#define UBASE_SELECT gsl_stats_uchar_select
 
 #else
 #error unknown BASE_ directive in source.h

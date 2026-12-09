@@ -52,6 +52,35 @@ Note by MM: We have explicit permission from P.Rousseeuw to
 licence it under the GNU Public Licence.
 */
 
+/* The Sn statistic is built from the pairwise differences
+ * |x_i - x_j|, so the algorithm below works entirely on differences
+ * of two BASE values.
+ *
+ * For floating point types the differences are computed in BASE
+ * arithmetic, exactly as before (the medA/medB temporaries stay
+ * double, as in the original code).
+ *
+ * For integer types a difference of two BASE values can exceed the
+ * BASE range (e.g. SHRT_MAX - SHRT_MIN), which used to overflow the
+ * BASE workspace and corrupt the result.  Every such difference does
+ * fit into the unsigned counterpart UBASE (e.g. unsigned short for
+ * short), so for integer types differences are computed and compared
+ * as UBASE and kept as bit patterns in the BASE workspace.  All
+ * differences handled here are exact, hence the result agrees with
+ * the double version. */
+
+#ifdef FP
+#define SN_MED_T double
+#define SN_DIFF(x, y) ((x) - (y))
+#define SN_SELECT(data, nn, kk) FUNCTION(gsl_stats,select) ((data), 1, (nn), (kk))
+#define SN_TO_DOUBLE(x) ((double) (x))
+#else
+#define SN_MED_T UBASE
+#define SN_DIFF(x, y) ((UBASE) ((UBASE) (x) - (UBASE) (y)))
+#define SN_SELECT(data, nn, kk) UBASE_SELECT ((UBASE *) (data), 1, (nn), (kk))
+#define SN_TO_DOUBLE(x) ((double) (UBASE) (x))
+#endif
+
 /*
 gsl_stats_Sn0_from_sorted_data()
   Efficient algorithm for the scale estimator:
@@ -78,12 +107,12 @@ FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
                                           BASE work[])
 {
   /* Local variables */
-  double medA, medB;
+  SN_MED_T medA, medB;
   int i, diff, half, Amin, Amax, even, length;
   int leftA, leftB, nA, nB, tryA, tryB, rightA, rightB;
   int np1_2 = (n + 1) / 2;
 
-  work[0] = sorted_data[n / 2 * stride] - sorted_data[0];
+  work[0] = SN_DIFF (sorted_data[n / 2 * stride], sorted_data[0]);
 
   /* first half for() loop : */
   for (i = 2; i <= np1_2; ++i)
@@ -117,8 +146,8 @@ FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
                 }
               else
                 {
-                  medA = sorted_data[(i - 1) * stride] - sorted_data[(i - tryA + Amin - 2) * stride];
-                  medB = sorted_data[(tryB + i - 1) * stride] - sorted_data[(i - 1) * stride];
+                  medA = SN_DIFF (sorted_data[(i - 1) * stride], sorted_data[(i - tryA + Amin - 2) * stride]);
+                  medB = SN_DIFF (sorted_data[(tryB + i - 1) * stride], sorted_data[(i - 1) * stride]);
                   if (medA >= medB)
                     {
                       rightA = tryA;
@@ -135,12 +164,12 @@ FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
 
       if (leftA > Amax)
         {
-          work[i - 1] = sorted_data[(leftB + i - 1) * stride] - sorted_data[(i - 1) * stride];
+          work[i - 1] = SN_DIFF (sorted_data[(leftB + i - 1) * stride], sorted_data[(i - 1) * stride]);
         }
       else
         {
-          medA = sorted_data[(i - 1) * stride] - sorted_data[(i - leftA + Amin - 2) * stride];
-          medB = sorted_data[(leftB + i - 1) * stride] - sorted_data[(i - 1) * stride];
+          medA = SN_DIFF (sorted_data[(i - 1) * stride], sorted_data[(i - leftA + Amin - 2) * stride]);
+          medB = SN_DIFF (sorted_data[(leftB + i - 1) * stride], sorted_data[(i - 1) * stride]);
           work[i - 1] = GSL_MIN(medA, medB);
         }
     }
@@ -178,8 +207,8 @@ FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
                 }
               else
                 {
-                  medA = sorted_data[(i + tryA - Amin) * stride] - sorted_data[(i - 1) * stride];
-                  medB = sorted_data[(i - 1) * stride] - sorted_data[(i - tryB - 1) * stride];
+                  medA = SN_DIFF (sorted_data[(i + tryA - Amin) * stride], sorted_data[(i - 1) * stride]);
+                  medB = SN_DIFF (sorted_data[(i - 1) * stride], sorted_data[(i - tryB - 1) * stride]);
                   if (medA >= medB)
                     {
                       rightA = tryA;
@@ -196,22 +225,20 @@ FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
 
       if (leftA > Amax)
         {
-          work[i - 1] = sorted_data[(i - 1) * stride] - sorted_data[(i - leftB - 1) * stride];
+          work[i - 1] = SN_DIFF (sorted_data[(i - 1) * stride], sorted_data[(i - leftB - 1) * stride]);
         }
       else
         {
-          medA = sorted_data[(i + leftA - Amin) * stride] - sorted_data[(i - 1) * stride];
-          medB = sorted_data[(i - 1) * stride] - sorted_data[(i - leftB - 1) * stride];
+          medA = SN_DIFF (sorted_data[(i + leftA - Amin) * stride], sorted_data[(i - 1) * stride]);
+          medB = SN_DIFF (sorted_data[(i - 1) * stride], sorted_data[(i - leftB - 1) * stride]);
           work[i - 1] = GSL_MIN(medA, medB);
         }
     }
 
-  work[n - 1] = sorted_data[(n - 1) * stride] - sorted_data[(np1_2 - 1) * stride];
+  work[n - 1] = SN_DIFF (sorted_data[(n - 1) * stride], sorted_data[(np1_2 - 1) * stride]);
 
-  /* sort work array */
-  TYPE (gsl_sort) (work, 1, n);
-
-  return work[np1_2 - 1];
+  /* select the (np1_2 - 1)-th smallest difference */
+  return (BASE) SN_SELECT (work, n, np1_2 - 1);
 }
 
 /*
@@ -242,7 +269,7 @@ FUNCTION(gsl_stats,Sn_from_sorted_data) (const BASE sorted_data[],
                                          BASE work[])
 {
   const double scale = 1.1926; /* asymptotic consistency for sigma^2 */
-  double Sn0 = (double) FUNCTION(gsl_stats,Sn0_from_sorted_data)(sorted_data, stride, n, work);
+  double Sn0 = SN_TO_DOUBLE (FUNCTION(gsl_stats,Sn0_from_sorted_data)(sorted_data, stride, n, work));
   double cn = 1.0;
   double Sn;
 
@@ -267,3 +294,8 @@ FUNCTION(gsl_stats,Sn_from_sorted_data) (const BASE sorted_data[],
 
   return Sn;
 }
+
+#undef SN_MED_T
+#undef SN_DIFF
+#undef SN_SELECT
+#undef SN_TO_DOUBLE

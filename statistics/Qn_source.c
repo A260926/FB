@@ -56,7 +56,43 @@ licence it under the GNU Public Licence.
 #define int64_t long int
 #endif
 
-static BASE FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int * w_cand);
+/* The Qn statistic is an order statistic of the pairwise differences
+ * |x_i - x_j|, so the algorithm below works entirely on differences
+ * of two BASE values.
+ *
+ * For floating point types the differences are computed in BASE
+ * arithmetic, exactly as before.
+ *
+ * For integer types a difference of two BASE values can exceed the
+ * BASE range (e.g. SHRT_MAX - SHRT_MIN), which used to overflow the
+ * BASE workspace and either corrupt the result, crash, or loop
+ * forever.  Every such difference does fit into the unsigned
+ * counterpart UBASE (e.g. unsigned short for short), so for integer
+ * types differences are computed and compared as UBASE and kept as
+ * bit patterns in the BASE workspace.  All differences handled here
+ * are exact, hence the result agrees with the double version. */
+
+#ifdef FP
+#define QN_DIFF_T BASE
+#define QN_DIFF(x, y) ((x) - (y))
+#define QN_LT(x, y) ((x) < (y))
+#define QN_GT(x, y) ((x) > (y))
+#define QN_DIFF_LT(x, y, t) (((double) ((x) - (y))) < (t))
+#define QN_DIFF_GT(x, y, t) (((double) ((x) - (y))) > (t))
+#define QN_SELECT(data, nn, kk) FUNCTION(gsl_stats,select) ((data), 1, (nn), (kk))
+#define QN_TO_DOUBLE(x) ((double) (x))
+#else
+#define QN_DIFF_T UBASE
+#define QN_DIFF(x, y) ((UBASE) ((UBASE) (x) - (UBASE) (y)))
+#define QN_LT(x, y) ((UBASE) (x) < (UBASE) (y))
+#define QN_GT(x, y) ((UBASE) (x) > (UBASE) (y))
+#define QN_DIFF_LT(x, y, t) ((x) < (y) || QN_DIFF (x, y) < (t))
+#define QN_DIFF_GT(x, y, t) ((x) >= (y) && QN_DIFF (x, y) > (t))
+#define QN_SELECT(data, nn, kk) UBASE_SELECT ((UBASE *) (data), 1, (nn), (kk))
+#define QN_TO_DOUBLE(x) ((double) (UBASE) (x))
+#endif
+
+static QN_DIFF_T FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int * w_cand);
 
 /*
 gsl_stats_Qn0_from_sorted_data()
@@ -94,7 +130,7 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
   int *q = &work_int[3*n];
   int *weight = &work_int[4*n];
 
-  BASE trial = (BASE) 0.0;
+  QN_DIFF_T trial = (QN_DIFF_T) 0;
   int found = 0;
 
   int h, i, j, jh;
@@ -132,7 +168,7 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
             {
               weight[j] = right[i] - left[i] + 1;
               jh = left[i] + weight[j] / 2;
-              work[j] = sorted_data[i * stride] - sorted_data[(ni - jh) * stride];
+              work[j] = QN_DIFF (sorted_data[i * stride], sorted_data[(ni - jh) * stride]);
               ++j;
             }
         }
@@ -142,7 +178,7 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
       j = 0;
       for (i = ni - 1; i >= 0; --i)
         {
-          while (j < ni && ((double)(sorted_data[i * stride] - sorted_data[(ni - j - 1) * stride])) < trial)
+          while (j < ni && QN_DIFF_LT (sorted_data[i * stride], sorted_data[(ni - j - 1) * stride], trial))
             ++j;
 
           p[i] = j;
@@ -151,7 +187,7 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
       j = ni + 1;
       for (i = 0; i < ni; ++i)
         {
-          while ((double)(sorted_data[i * stride] - sorted_data[(ni - j + 1) * stride]) > trial)
+          while (QN_DIFF_GT (sorted_data[i * stride], sorted_data[(ni - j + 1) * stride], trial))
             --j;
 
           q[i] = j;
@@ -188,10 +224,12 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
 
   if (found)
     {
-      return trial;
+      return (BASE) trial;
     }
   else
     {
+      QN_DIFF_T result;
+
       j = 0;
       for (i = 1; i < ni; ++i)
         {
@@ -199,7 +237,7 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
 
           for (jj = left[i]; jj <= right[i]; ++jj)
             {
-              work[j] = sorted_data[i * stride] - sorted_data[(ni - jj) * stride];
+              work[j] = QN_DIFF (sorted_data[i * stride], sorted_data[(ni - jj) * stride]);
               j++;
             }/* j will be = sum_{i=2}^n (right[i] - left[i] + 1)_{+}  */
         }
@@ -207,10 +245,10 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
       /* return pull(work, j - 1, knew - nl)	: */
       knew -= (nl + 1); /* -1: 0-indexing */
 
-      /* sort work array */
-      TYPE (gsl_sort) (work, 1, j);
+      /* select the (knew)-th smallest difference */
+      result = QN_SELECT (work, j, knew);
 
-      return (work[knew]);
+      return (BASE) result;
     }
 }
 
@@ -243,7 +281,7 @@ FUNCTION(gsl_stats,Qn_from_sorted_data) (const BASE sorted_data[],
                                          int work_int[])
 {
   const double scale = 2.21914; /* asymptotic consistency for sigma^2 */
-  double Qn0 = (double) FUNCTION(gsl_stats,Qn0_from_sorted_data)(sorted_data, stride, n, work, work_int);
+  double Qn0 = QN_TO_DOUBLE (FUNCTION(gsl_stats,Qn0_from_sorted_data)(sorted_data, stride, n, work, work_int));
   double dn = 1.0;
   double Qn;
 
@@ -292,14 +330,14 @@ FUNCTION(gsl_stats,Qn_from_sorted_data) (const BASE sorted_data[],
   w: array of (int/double) weights of the observations.
 */
 
-static BASE
+static QN_DIFF_T
 FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int * w_cand)
 {
   int n2, i, kcand;
   /* sum of weights: `int' do overflow when  n ~>= 1e5 */
   int64_t wleft, wmid, wright, w_tot, wrest;
 
-  BASE trial;
+  QN_DIFF_T trial;
 
   w_tot = 0;
   for (i = 0; i < n; ++i)
@@ -314,8 +352,7 @@ FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int *
         a_srt[i] = a[i];
 
       n2 = n/2; /* =^= n/2 +1 with 0-indexing */
-      TYPE (gsl_sort) (a_srt, 1, n);
-      trial = a_srt[n2];
+      trial = QN_SELECT (a_srt, n, n2);
 
       wleft = 0;
       wmid = 0;
@@ -323,9 +360,9 @@ FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int *
 
       for (i = 0; i < n; ++i)
         {
-          if (a[i] < trial)
+          if (QN_LT (a[i], trial))
             wleft += w[i];
-          else if (a[i] > trial)
+          else if (QN_GT (a[i], trial))
             wright += w[i];
           else
             wmid += w[i];
@@ -340,7 +377,7 @@ FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int *
         {
           for (i = 0; i < n; ++i)
             {
-              if (a[i] < trial)
+              if (QN_LT (a[i], trial))
                 {
                   a_cand[kcand] = a[i];
                   w_cand[kcand] = w[i];
@@ -352,7 +389,7 @@ FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int *
         {
           for (i = 0; i < n; ++i)
             {
-              if (a[i] > trial)
+              if (QN_GT (a[i], trial))
                 {
                   a_cand[kcand] = a[i];
                   w_cand[kcand] = w[i];
@@ -375,3 +412,12 @@ FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int *
         }
     } while(1);
 }
+
+#undef QN_DIFF_T
+#undef QN_DIFF
+#undef QN_LT
+#undef QN_GT
+#undef QN_DIFF_LT
+#undef QN_DIFF_GT
+#undef QN_SELECT
+#undef QN_TO_DOUBLE
