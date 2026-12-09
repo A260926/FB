@@ -5,6 +5,74 @@ use std::io::{self, BufRead, BufReader, Read, Seek, Take};
 
 pub use crate::tags::ByteOrder;
 
+use crate::{TiffError, TiffFormatError, TiffResult};
+
+/// Classify an [`io::Error`] raised while reading TIFF structure or encoded
+/// chunk data into the crate's error taxonomy.
+///
+/// `UnexpectedEof` (a `read_exact` that ran past the end of the available
+/// bytes) and `InvalidData` (a decompressor or bitstream parser rejecting the
+/// content) describe a problem with the *file*: truncation, a declared length
+/// that exceeds the data actually present, or a corrupt compressed stream.
+/// They become [`TiffError::FormatError`].
+///
+/// Every other IO error is treated as a fault of the underlying reader
+/// (storage read timeout, connection reset/interrupt, ...) and is propagated
+/// as [`TiffError::IoError`] carrying the original error value unchanged.
+pub(crate) fn classify_io(err: io::Error) -> TiffError {
+    match err.kind() {
+        io::ErrorKind::UnexpectedEof => {
+            TiffError::FormatError(TiffFormatError::TruncatedData(err.to_string()))
+        }
+        io::ErrorKind::InvalidData => {
+            TiffError::FormatError(TiffFormatError::CompressedDataCorrupt(err.to_string()))
+        }
+        _ => TiffError::IoError(err),
+    }
+}
+
+/// Apply [`classify_io`] to an IO result from the decoding path.
+#[inline]
+pub(crate) fn io_result<T>(result: io::Result<T>) -> TiffResult<T> {
+    result.map_err(classify_io)
+}
+
+/// Current length of the underlying seekable stream in bytes.
+///
+/// This issues a `SeekFrom::End` probe; callers that need the stream position
+/// preserved should use [`check_stream_range`] instead.
+pub(crate) fn stream_len<R: Read + Seek>(reader: &mut EndianReader<R>) -> TiffResult<u64> {
+    io_result(reader.inner().seek(io::SeekFrom::End(0)))
+}
+
+/// Verify that the half-open byte range `[offset, offset + len)` is backed by
+/// the underlying stream.
+///
+/// The stream position is restored to where it was before the probe so callers
+/// can continue reading at their current offset. A range past the end means the
+/// header declares offsets/lengths the file does not contain, which is a
+/// format error rather than an IO failure. A seek error from the reader itself
+/// is propagated as [`TiffError::IoError`].
+pub(crate) fn check_stream_range<R: Read + Seek>(
+    reader: &mut EndianReader<R>,
+    offset: u64,
+    len: u64,
+) -> TiffResult<()> {
+    let position = io_result(reader.inner().stream_position())?;
+    let end = io_result(reader.inner().seek(io::SeekFrom::End(0)))?;
+    io_result(reader.inner().seek(io::SeekFrom::Start(position)))?;
+
+    let range_end = offset
+        .checked_add(len)
+        .ok_or_else(|| TiffError::FormatError(TiffFormatError::InconsistentSizesEncountered))?;
+    if range_end > end {
+        return Err(TiffError::FormatError(TiffFormatError::TruncatedData(
+            format!("declared byte range {offset}..{range_end} exceeds stream length {end}"),
+        )));
+    }
+    Ok(())
+}
+
 /// Reader that is aware of the byte order.
 #[derive(Debug)]
 pub struct EndianReader<R> {
@@ -175,13 +243,27 @@ impl<R: Read> LZWReader<R> {
 #[cfg(feature = "lzw")]
 impl<R: Read> Read for LZWReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+
         loop {
-            let result = self.decoder.decode_bytes(self.reader.fill_buf()?, buf);
+            let input = self.reader.fill_buf()?;
+            let result = self.decoder.decode_bytes(input, buf);
             self.reader.consume(result.consumed_in);
 
             match result.status {
                 Ok(weezl::LzwStatus::Ok) => {
                     if result.consumed_out == 0 {
+                        if result.consumed_in == 0 {
+                            // Neither input nor output made progress: the
+                            // compressed stream ended without a terminating
+                            // code. Report EOF instead of spinning forever.
+                            return Err(io::Error::new(
+                                io::ErrorKind::UnexpectedEof,
+                                "truncated LZW stream: no end code found",
+                            ));
+                        }
                         continue;
                     } else {
                         return Ok(result.consumed_out);
@@ -329,7 +411,10 @@ impl<R: Read> Read for Group4Reader<R> {
         if self.line_buf.position() as usize == self.line_buf.get_ref().len()
             && self.y < self.height
         {
-            let next = self.decoder.advance().map_err(std::io::Error::other)?;
+            let next = self
+                .decoder
+                .advance()
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
             match next {
                 fax34::decoder::DecodeStatus::End => (),
@@ -426,7 +511,7 @@ impl Group3Reader {
 
         // Buffer all compressed data and apply FillOrder bit reversal
         let mut compressed = vec![0u8; compressed_length as usize];
-        reader.take(compressed_length).read_exact(&mut compressed)?;
+        io_result(reader.take(compressed_length).read_exact(&mut compressed))?;
         if fill_order == 2 {
             for b in &mut compressed {
                 *b = b.reverse_bits();
@@ -542,14 +627,13 @@ impl WebPReader {
     ) -> crate::TiffResult<Self> {
         let mut decoder =
             image_webp::WebPDecoder::new(io::BufReader::new(reader.take(compressed_length)))
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                .map_err(|e| classify_io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
 
         if !(samples == 4 || (samples == 3 && !decoder.has_alpha())) {
-            return Err(io::Error::new(
+            return Err(classify_io(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "bad sample count for WebP compressed data",
-            )
-            .into());
+            )));
         }
 
         let total_bytes =
@@ -558,7 +642,7 @@ impl WebPReader {
 
         decoder
             .read_image(&mut data)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            .map_err(|e| classify_io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
 
         // Add a fully opaque alpha channel if needed
         if samples == 4 && !decoder.has_alpha() {

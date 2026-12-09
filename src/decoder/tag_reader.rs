@@ -103,3 +103,50 @@ impl<'a, R: EntryDecoder + ?Sized> TagReader<'a, R> {
             .transpose()
     }
 }
+
+impl<'a, R: Read + Seek> TagReader<'a, ValueReader<R>> {
+    /// Read an unsigned-integer tag array as compact `u64`s, bypassing the
+    /// `Value` representation. See [`Entry::read_unsigned_vec`].
+    pub(crate) fn read_u64_vec(&mut self, tag: Tag) -> TiffResult<Option<Vec<u64>>> {
+        let Some(entry) = self.ifd.get(tag).cloned() else {
+            return Ok(None);
+        };
+
+        let limits = &self.decoder.limits;
+        let bigtiff = self.decoder.bigtiff;
+        let reader = &mut self.decoder.reader;
+        entry.read_unsigned_vec(limits, bigtiff, reader).map(Some)
+    }
+
+    /// Read a tag array of 16-bit unsigned values.
+    pub(crate) fn read_u16_vec(&mut self, tag: Tag) -> TiffResult<Option<Vec<u16>>> {
+        self.read_u64_vec(tag)?
+            .map(|values| {
+                values
+                    .into_iter()
+                    .map(|v| {
+                        u16::try_from(v).map_err(|_| {
+                            TiffError::FormatError(TiffFormatError::InvalidTagValueType(tag))
+                        })
+                    })
+                    .collect::<TiffResult<Vec<u16>>>()
+            })
+            .transpose()
+    }
+
+    /// Read a tag array of 8-bit unsigned values.
+    pub(crate) fn read_u8_vec(&mut self, tag: Tag) -> TiffResult<Option<Vec<u8>>> {
+        self.read_u64_vec(tag)?
+            .map(|values| {
+                values
+                    .into_iter()
+                    .map(|v| {
+                        u8::try_from(v).map_err(|_| {
+                            TiffError::FormatError(TiffFormatError::InvalidTagValueType(tag))
+                        })
+                    })
+                    .collect::<TiffResult<Vec<u8>>>()
+            })
+            .transpose()
+    }
+}

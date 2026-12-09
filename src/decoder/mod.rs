@@ -11,7 +11,7 @@ use crate::{
 };
 
 use self::image::Image;
-use self::stream::EndianReader;
+use self::stream::{io_result, EndianReader};
 
 mod buffer;
 mod cycles;
@@ -778,7 +778,7 @@ fn fix_endianness(buf: &mut [u8], byte_order: ByteOrder, bit_depth: u8) {
 impl TiffHeader {
     pub fn parse<R: Read + Seek>(mut r: R) -> TiffResult<Self> {
         let mut endianess = Vec::with_capacity(2);
-        (&mut r).take(2).read_to_end(&mut endianess)?;
+        io_result((&mut r).take(2).read_to_end(&mut endianess))?;
         let byte_order = match &*endianess {
             b"II" => ByteOrder::LittleEndian,
             b"MM" => ByteOrder::BigEndian,
@@ -791,17 +791,17 @@ impl TiffHeader {
 
         let mut reader = EndianReader::new(r, byte_order);
 
-        let bigtiff = match reader.read_u16()? {
+        let bigtiff = match io_result(reader.read_u16())? {
             42 => false,
             43 => {
                 // Read bytesize of offsets (in bigtiff it's alway 8 but provide a way to move to 16 some day)
-                if reader.read_u16()? != 8 {
+                if io_result(reader.read_u16())? != 8 {
                     return Err(TiffError::FormatError(
                         TiffFormatError::TiffSignatureNotFound,
                     ));
                 }
                 // This constant should always be 0
-                if reader.read_u16()? != 0 {
+                if io_result(reader.read_u16())? != 0 {
                     return Err(TiffError::FormatError(
                         TiffFormatError::TiffSignatureNotFound,
                     ));
@@ -816,9 +816,9 @@ impl TiffHeader {
         };
 
         let next_ifd = IfdPointer(if bigtiff {
-            reader.read_u64()?
+            io_result(reader.read_u64())?
         } else {
-            u64::from(reader.read_u32()?)
+            u64::from(io_result(reader.read_u32())?)
         });
 
         Ok(TiffHeader {
@@ -968,6 +968,22 @@ impl<R: Read + Seek> Decoder<R> {
 
     fn ensure_image(&mut self) -> TiffResult<&mut Image> {
         Ok(self.ensure_image_and_reader()?.0)
+    }
+
+    /// Validate all chunk declarations of the current image against the
+    /// underlying stream and the layout before allocating a full-image output
+    /// buffer.
+    ///
+    /// This makes truncated or internally inconsistent files fail as
+    /// [`TiffError::FormatError`] without first allocating a buffer sized from
+    /// untrusted dimensions (which could otherwise be many times the file
+    /// size).
+    fn preflight_image_chunks(&mut self) -> TiffResult<()> {
+        let (image, value_reader, _scratch) = self.ensure_image_and_reader()?;
+        image.check_all_chunk_ranges(&mut value_reader.reader)?;
+        let readout = image.readout_for_image()?;
+        image.check_uncompressed_chunk_sizes(&readout)?;
+        Ok(())
     }
 
     /// Change to another reader in a new decoder, taking with it parsed data and limits.
@@ -1395,7 +1411,7 @@ impl<R: Read> Decoder<R> {
     #[inline]
     pub fn read_string(&mut self, length: usize) -> TiffResult<String> {
         let mut out = vec![0; length];
-        self.value_reader.reader.inner().read_exact(&mut out)?;
+        io_result(self.value_reader.reader.inner().read_exact(&mut out))?;
         // Strings may be null-terminated, so we trim anything downstream of the null byte
         if let Some(first) = out.iter().position(|&b| b == 0) {
             out.truncate(first);
@@ -1412,7 +1428,7 @@ impl<R: Read> Decoder<R> {
             ));
         }
         let mut val = [0; 4];
-        self.value_reader.reader.inner().read_exact(&mut val)?;
+        io_result(self.value_reader.reader.inner().read_exact(&mut val))?;
         Ok(val)
     }
 
@@ -1580,7 +1596,7 @@ impl<R: Read + Seek> Decoder<R> {
     ) -> TiffResult<()> {
         let (image, value_reader, scratch) = self.ensure_image_and_reader()?;
         let offset = image.chunk_file_range(chunk_index)?.0;
-        value_reader.reader.goto_offset(offset)?;
+        io_result(value_reader.reader.goto_offset(offset))?;
         image.expand_chunk(value_reader, buffer, layout, chunk_index, scratch)?;
         Ok(())
     }
@@ -1759,7 +1775,7 @@ impl<R: Read + Seek> Decoder<R> {
         for (idx, &plane_offset) in plane_offsets[..used_plane_offsets].iter().enumerate() {
             let chunk = slice.0 + idx as u32 * readout.chunks_per_plane;
             let offset = image.chunk_offsets[chunk as usize];
-            value_reader.reader.goto_offset(offset)?;
+            io_result(value_reader.reader.goto_offset(offset))?;
             image.expand_chunk(
                 value_reader,
                 &mut buffer[plane_offset..],
@@ -1843,6 +1859,8 @@ impl<R: Read + Seek> Decoder<R> {
     /// replaced, to ensure that existing code will not run into unexpectedly large allocations
     /// that will error on limits instead.
     pub fn read_image(&mut self) -> TiffResult<DecodingSampleBuffer> {
+        self.preflight_image_chunks()?;
+
         let image = self.ensure_image()?;
         let readout = image.readout_for_image()?;
 
@@ -1906,6 +1924,8 @@ impl<R: Read + Seek> Decoder<R> {
         &mut self,
         result: &mut DecodingSampleBuffer,
     ) -> TiffResult<BufferLayoutPreference> {
+        self.preflight_image_chunks()?;
+
         let readout = self.ensure_image()?.readout_for_image()?;
         let planes = readout.to_plane_layout()?;
 
@@ -1963,7 +1983,7 @@ impl<R: Read + Seek> Decoder<R> {
             for (idx, &plane_offset) in plane_offsets[..used_plane_offsets].iter().enumerate() {
                 let chunk = chunk + idx as u32 * readout.chunks_per_plane;
                 let offset = image.chunk_offsets[chunk as usize];
-                value_reader.reader.goto_offset(offset)?;
+                io_result(value_reader.reader.goto_offset(offset))?;
 
                 image.expand_chunk(
                     value_reader,
@@ -2104,27 +2124,27 @@ impl<R: Seek + Read> ValueReader<R> {
         reader: &mut EndianReader<R>,
         bigtiff: bool,
     ) -> TiffResult<Option<(Tag, ifd::Entry)>> {
-        let tag = Tag::from_u16_exhaustive(reader.read_u16()?);
-        let type_ = match Type::from_u16(reader.read_u16()?) {
+        let tag = Tag::from_u16_exhaustive(io_result(reader.read_u16())?);
+        let type_ = match Type::from_u16(io_result(reader.read_u16())?) {
             Some(t) => t,
             None => {
                 // Unknown type. Skip this entry according to spec.
-                reader.read_u32()?;
-                reader.read_u32()?;
+                io_result(reader.read_u32())?;
+                io_result(reader.read_u32())?;
                 return Ok(None);
             }
         };
         let entry = if bigtiff {
             let mut offset = [0; 8];
 
-            let count = reader.read_u64()?;
-            reader.inner().read_exact(&mut offset)?;
+            let count = io_result(reader.read_u64())?;
+            io_result(reader.inner().read_exact(&mut offset))?;
             ifd::Entry::new_u64(type_, count, offset)
         } else {
             let mut offset = [0; 4];
 
-            let count = reader.read_u32()?;
-            reader.inner().read_exact(&mut offset)?;
+            let count = io_result(reader.read_u32())?;
+            io_result(reader.inner().read_exact(&mut offset))?;
             ifd::Entry::new(type_, count, offset)
         };
         Ok(Some((tag, entry)))
@@ -2136,14 +2156,14 @@ impl<R: Seek + Read> ValueReader<R> {
         bigtiff: bool,
         ifd_location: IfdPointer,
     ) -> TiffResult<Directory> {
-        reader.goto_offset(ifd_location.0)?;
+        io_result(reader.goto_offset(ifd_location.0))?;
 
         let mut entries: BTreeMap<_, _> = BTreeMap::new();
 
         let num_tags = if bigtiff {
-            reader.read_u64()?
+            io_result(reader.read_u64())?
         } else {
-            reader.read_u16()?.into()
+            u64::from(io_result(reader.read_u16())?)
         };
 
         for _ in 0..num_tags {
@@ -2158,9 +2178,9 @@ impl<R: Seek + Read> ValueReader<R> {
         }
 
         let next_ifd = if bigtiff {
-            reader.read_u64()?
+            io_result(reader.read_u64())?
         } else {
-            reader.read_u32()?.into()
+            u64::from(io_result(reader.read_u32())?)
         };
 
         let next_ifd = core::num::NonZeroU64::new(next_ifd);

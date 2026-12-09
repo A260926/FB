@@ -5,7 +5,7 @@ use std::io::{self, Read, Seek};
 use std::mem;
 use std::str;
 
-use super::stream::{ByteOrder, EndianReader};
+use super::stream::{io_result, ByteOrder, EndianReader};
 use crate::tags::{IfdPointer, Tag, Type, ValueBuffer};
 use crate::{TiffError, TiffFormatError, TiffResult};
 
@@ -467,29 +467,29 @@ impl Entry {
                     }
                 }
                 Type::LONG8 => {
-                    reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into())?;
-                    UnsignedBig(reader.read_u64()?)
+                    io_result(reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into()))?;
+                    UnsignedBig(io_result(reader.read_u64())?)
                 }
                 Type::SLONG8 => {
-                    reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into())?;
-                    SignedBig(reader.read_i64()?)
+                    io_result(reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into()))?;
+                    SignedBig(io_result(reader.read_i64())?)
                 }
                 Type::DOUBLE => {
-                    reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into())?;
-                    Double(reader.read_f64()?)
+                    io_result(reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into()))?;
+                    Double(io_result(reader.read_f64())?)
                 }
                 Type::RATIONAL => {
-                    reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into())?;
-                    Rational(reader.read_u32()?, reader.read_u32()?)
+                    io_result(reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into()))?;
+                    Rational(io_result(reader.read_u32())?, io_result(reader.read_u32())?)
                 }
                 Type::SRATIONAL => {
-                    reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into())?;
-                    SRational(reader.read_i32()?, reader.read_i32()?)
+                    io_result(reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into()))?;
+                    SRational(io_result(reader.read_i32())?, io_result(reader.read_i32())?)
                 }
                 Type::IFD => Ifd(self.offset_field_reader(bo).read_u32()?),
                 Type::IFD8 => {
-                    reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into())?;
-                    IfdBig(reader.read_u64()?)
+                    io_result(reader.goto_offset(self.offset_field_reader(bo).read_u32()?.into()))?;
+                    IfdBig(io_result(reader.read_u64())?)
                 }
             });
         }
@@ -724,7 +724,7 @@ impl Entry {
                 }
 
                 let mut out = vec![0; n];
-                reader.inner().read_exact(&mut out)?;
+                io_result(reader.inner().read_exact(&mut out))?;
                 // Strings may be null-terminated, so we trim anything downstream of the null byte
                 if let Some(first) = out.iter().position(|&b| b == 0) {
                     out.truncate(first);
@@ -767,7 +767,7 @@ impl Entry {
         buf.assume_type(self.type_, 0, reader.byte_order);
         let target = &mut buf.raw_bytes_mut()[..value_bytes];
         // FIXME: if the read fails we have already grown to full size, which is not great.
-        reader.inner().read_exact(target)?;
+        io_result(reader.inner().read_exact(target))?;
         buf.assume_type(self.type_, self.count, reader.byte_order);
 
         Ok(())
@@ -811,7 +811,7 @@ impl Entry {
             .min(buf.len());
 
         let target = &mut buf[..len];
-        reader.inner().read_exact(target)?;
+        io_result(reader.inner().read_exact(target))?;
 
         // Design note: in a previous draft we would consume the rest of the bytes of this value
         // here (into a stack buffer if need be) to verify the stream itself. But in the end we
@@ -867,6 +867,87 @@ impl Entry {
         Ok(Vec::with_capacity(value_count))
     }
 
+    /// Read an array of unsigned integers of this entry's type into a compact
+    /// `Vec<u64>`.
+    ///
+    /// Unlike [`Entry::val`] this never materializes a `Vec<Value>` (whose
+    /// per-element size can be an order of magnitude larger than the raw tag
+    /// bytes), so a tag with a large declared count cannot blow the memory
+    /// budget before the count is validated against the image geometry. The
+    /// raw byte length is bounded by `Limits::ifd_value_size` (raising
+    /// [`TiffError::LimitsExceeded`], as for the `Value` path), and out-of-line
+    /// data is range-checked against the stream before allocation/read so a
+    /// declared count/offset past EOF is a [`TiffError::FormatError`].
+    pub(crate) fn read_unsigned_vec<R: Read + Seek>(
+        &self,
+        limits: &super::Limits,
+        bigtiff: bool,
+        reader: &mut EndianReader<R>,
+    ) -> TiffResult<Vec<u64>> {
+        if self.count == 0 {
+            return Ok(Vec::new());
+        }
+
+        let value_bytes = self.type_.value_bytes(self.count)?;
+        let raw_len = usize::try_from(value_bytes).map_err(|_| TiffError::LimitsExceeded)?;
+        if raw_len > limits.ifd_value_size {
+            return Err(TiffError::LimitsExceeded);
+        }
+
+        let inline_limit = if bigtiff { 8 } else { 4 };
+
+        // For out-of-line values validate the declared range against the
+        // stream BEFORE allocating the raw buffer, so a header that declares
+        // a huge count/length past EOF fails as a format error without a
+        // memory spike proportional to the declared count.
+        let mut raw = if value_bytes <= inline_limit {
+            let mut raw = vec![0u8; raw_len];
+            raw.copy_from_slice(&self.offset[..raw_len]);
+            raw
+        } else {
+            let start = self.value_pointer(bigtiff, reader.byte_order)?;
+            super::stream::check_stream_range(reader, start, value_bytes)?;
+
+            let mut raw = vec![0u8; raw_len];
+            super::stream::io_result(reader.goto_offset(start))?;
+            super::stream::io_result(reader.inner().read_exact(&mut raw))?;
+            raw
+        };
+
+        // Convert from the file's byte order to native, in place.
+        let class = self.type_.endian_bytes();
+        reader
+            .byte_order
+            .convert_endian_bytes(class, &mut raw, ByteOrder::native());
+
+        let width = usize::from(self.type_.byte_len());
+        let mut out = Vec::with_capacity(usize::try_from(self.count)?);
+        for chunk in raw.chunks_exact(width) {
+            let value = match width {
+                1 => u64::from(chunk[0]),
+                2 => u64::from(u16::from_ne_bytes(chunk.try_into().unwrap())),
+                4 => u64::from(u32::from_ne_bytes(chunk.try_into().unwrap())),
+                8 => u64::from(u64::from_ne_bytes(chunk.try_into().unwrap())),
+                _ => return Err(TiffError::FormatError(TiffFormatError::InvalidTypeForTag)),
+            };
+            out.push(value);
+        }
+        Ok(out)
+    }
+
+    /// Decode the offset/pointer stored in the entry's value field.
+    fn value_pointer(&self, bigtiff: bool, byte_order: ByteOrder) -> TiffResult<u64> {
+        if bigtiff {
+            let mut offset = self.offset;
+            byte_order.convert(Type::IFD8, &mut offset[..], ByteOrder::native());
+            Ok(u64::from_ne_bytes(offset))
+        } else {
+            let mut offset = *self.offset.first_chunk::<4>().unwrap();
+            byte_order.convert(Type::IFD, &mut offset[..], ByteOrder::native());
+            Ok(u32::from_ne_bytes(offset) as u64)
+        }
+    }
+
     /// Seek to an offset within a value stored in the offset defined by this entry.
     fn set_reader_offset_relative<R>(
         &self,
@@ -893,7 +974,7 @@ impl Entry {
             TiffFormatError::InconsistentSizesEncountered,
         ))?;
 
-        reader.goto_offset(offset)?;
+        io_result(reader.goto_offset(offset))?;
 
         Ok(())
     }
@@ -925,7 +1006,7 @@ impl Entry {
             total_bytes -= now;
 
             let buffer = &mut buffer[..now as usize];
-            reader.inner().read_exact(buffer)?;
+            io_result(reader.inner().read_exact(buffer))?;
 
             reader.byte_order.convert_endian_bytes(cls, buffer, native);
             collect(buffer);

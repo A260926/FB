@@ -1,5 +1,5 @@
 use super::ifd::Value;
-use super::stream::PackBitsReader;
+use super::stream::{io_result, PackBitsReader};
 use super::tag_reader::TagReader;
 use super::ChunkType;
 use super::{predict_f16, predict_f32, predict_f64, ValueReader};
@@ -213,10 +213,9 @@ impl Image {
             return Err(TiffFormatError::SamplesPerPixelIsZero.into());
         }
 
-        let extra_samples = match tag_reader.find_tag(Tag::ExtraSamples)? {
-            Some(n) => n.into_u16_vec()?,
-            None => vec![],
-        };
+        let extra_samples = tag_reader
+            .read_u16_vec(Tag::ExtraSamples)?
+            .unwrap_or_default();
 
         let extra_samples = extra_samples
             .into_iter()
@@ -232,7 +231,7 @@ impl Image {
             Some(n) => n as u16,
         };
 
-        let sample_format = match tag_reader.find_tag_uint_vec(Tag::SampleFormat)? {
+        let sample_format = match tag_reader.read_u16_vec(Tag::SampleFormat)? {
             Some(vals) => {
                 let sample_format: Vec<_> = vals
                     .into_iter()
@@ -253,7 +252,7 @@ impl Image {
         };
 
         let bits_per_sample: Vec<u8> = tag_reader
-            .find_tag_uint_vec(Tag::BitsPerSample)?
+            .read_u8_vec(Tag::BitsPerSample)?
             .unwrap_or_else(|| vec![1]);
 
         // Technically bits_per_sample.len() should be *equal* to samples, but libtiff also allows
@@ -293,7 +292,7 @@ impl Image {
             .transpose()?
             .unwrap_or(PlanarConfiguration::Chunky);
 
-        let ycbcr_subsampling = tag_reader.find_tag_uint_vec::<u16>(Tag::ChromaSubsampling)?;
+        let ycbcr_subsampling = tag_reader.read_u16_vec(Tag::ChromaSubsampling)?;
 
         let chroma_subsampling = if let Some(subsamples) = &ycbcr_subsampling {
             let [a, b] = subsamples.as_slice() else {
@@ -341,14 +340,18 @@ impl Image {
         if !is_tiled && has_strips {
             chunk_type = ChunkType::Strip;
 
-            chunk_offsets = tag_reader
-                .find_tag(Tag::StripOffsets)?
-                .unwrap()
-                .into_u64_vec()?;
-            chunk_bytes = tag_reader
-                .find_tag(Tag::StripByteCounts)?
-                .unwrap()
-                .into_u64_vec()?;
+            chunk_offsets =
+                tag_reader
+                    .read_u64_vec(Tag::StripOffsets)?
+                    .ok_or(TiffError::FormatError(
+                        TiffFormatError::RequiredTagNotFound(Tag::StripOffsets),
+                    ))?;
+            chunk_bytes =
+                tag_reader
+                    .read_u64_vec(Tag::StripByteCounts)?
+                    .ok_or(TiffError::FormatError(
+                        TiffFormatError::RequiredTagNotFound(Tag::StripByteCounts),
+                    ))?;
             let rows_per_strip = tag_reader
                 .find_tag(Tag::RowsPerStrip)?
                 .map(Value::into_u32)
@@ -407,8 +410,16 @@ impl Image {
                 tile_length,
             });
 
-            chunk_offsets = tag_reader.find_tag(tag_offsets)?.unwrap().into_u64_vec()?;
-            chunk_bytes = tag_reader.find_tag(tag_counts)?.unwrap().into_u64_vec()?;
+            chunk_offsets = tag_reader
+                .read_u64_vec(tag_offsets)?
+                .ok_or(TiffError::FormatError(
+                    TiffFormatError::RequiredTagNotFound(tag_offsets),
+                ))?;
+            chunk_bytes = tag_reader
+                .read_u64_vec(tag_counts)?
+                .ok_or(TiffError::FormatError(
+                    TiffFormatError::RequiredTagNotFound(tag_counts),
+                ))?;
 
             let tile = tile_attributes.as_ref().unwrap();
 
@@ -453,9 +464,8 @@ impl Image {
 
         // Read ColorMap for palette images. The tag contains 3 * 2^BitsPerSample u16 entries.
         let color_map = if photometric_interpretation == PhotometricInterpretation::RGBPalette {
-            match tag_reader.find_tag(Tag::ColorMap)? {
-                Some(v) => {
-                    let map = v.into_u16_vec()?;
+            match tag_reader.read_u16_vec(Tag::ColorMap)? {
+                Some(map) => {
                     let expected_len = 1usize
                         .checked_shl(bits_per_sample as u32)
                         .and_then(|n| n.checked_mul(3))
@@ -700,7 +710,10 @@ impl Image {
         #[cfg_attr(not(feature = "fax"), allow(unused_variables))] fill_order: u16,
     ) -> TiffResult<Box<dyn Read + 'r>> {
         Ok(match compression_method {
-            CompressionMethod::None => Box::new(reader),
+            // Bound every chunk reader to the declared chunk byte count so
+            // that decompressor read-ahead can never pull bytes belonging to
+            // another chunk or the IFD/metadata from the storage reader.
+            CompressionMethod::None => Box::new(reader.take(compressed_length)),
             CompressionMethod::SgiLog => match samples {
                 1 => Box::new(super::logluv::LogLuv16::new(
                     reader,
@@ -731,14 +744,16 @@ impl Image {
                 usize::try_from(compressed_length)?,
             )),
             #[cfg(feature = "zstd")]
-            CompressionMethod::ZSTD => Box::new(zstd::Decoder::new(reader)?),
+            CompressionMethod::ZSTD => {
+                Box::new(zstd::Decoder::new(reader.take(compressed_length))?)
+            }
             #[cfg(all(not(feature = "zstd"), feature = "zstd-safe-rust"))]
             CompressionMethod::ZSTD => Box::new(zrip_decode::streaming::FrameDecoder::new(reader)),
             CompressionMethod::PackBits => Box::new(PackBitsReader::new(reader, compressed_length)),
             #[cfg(feature = "deflate")]
-            CompressionMethod::Deflate | CompressionMethod::OldDeflate => {
-                Box::new(super::stream::DeflateReader::new(reader))
-            }
+            CompressionMethod::Deflate | CompressionMethod::OldDeflate => Box::new(
+                super::stream::DeflateReader::new(reader.take(compressed_length)),
+            ),
             #[cfg(feature = "jpeg")]
             CompressionMethod::ModernJPEG => {
                 use zune_jpeg::zune_core;
@@ -762,7 +777,7 @@ impl Image {
                 let mut jpeg_reader = match jpeg_tables {
                     Some(jpeg_tables) => {
                         let mut reader = reader.take(compressed_length);
-                        reader.read_exact(&mut [0; 2])?;
+                        io_result(reader.read_exact(&mut [0; 2]))?;
 
                         Box::new(
                             Cursor::new(&jpeg_tables[..jpeg_tables.len() - 2])
@@ -773,7 +788,7 @@ impl Image {
                 };
 
                 let mut jpeg_data = Vec::new();
-                jpeg_reader.read_to_end(&mut jpeg_data)?;
+                io_result(jpeg_reader.read_to_end(&mut jpeg_data))?;
 
                 let mut decoder =
                     zune_jpeg::JpegDecoder::new(zune_core::bytestream::ZCursor::new(jpeg_data));
@@ -866,6 +881,86 @@ impl Image {
                 ))?;
 
         Ok((*file_offset, *compressed_bytes))
+    }
+
+    /// Verify that the declared file range of one chunk is backed by the
+    /// underlying stream. The stream position is preserved.
+    pub(crate) fn check_chunk_range<R: Read + Seek>(
+        &self,
+        reader: &mut super::stream::EndianReader<R>,
+        chunk: u32,
+    ) -> TiffResult<()> {
+        let (offset, compressed_bytes) = self.chunk_file_range(chunk)?;
+        super::stream::check_stream_range(reader, offset, compressed_bytes)
+    }
+
+    /// Verify every chunk offset/count pair against the length of the stream.
+    ///
+    /// This is used before allocating a whole-image output buffer so that a
+    /// file whose header declares chunk data past EOF is rejected as a
+    /// format error without first allocating a buffer proportional to the
+    /// declared (possibly inflated) dimensions.
+    pub(crate) fn check_all_chunk_ranges<R: Read + Seek>(
+        &self,
+        reader: &mut super::stream::EndianReader<R>,
+    ) -> TiffResult<()> {
+        let end = super::stream::stream_len(reader)?;
+        for (i, &offset) in self.chunk_offsets.iter().enumerate() {
+            let compressed_bytes =
+                self.chunk_bytes
+                    .get(i)
+                    .copied()
+                    .ok_or(TiffError::FormatError(
+                        TiffFormatError::InconsistentSizesEncountered,
+                    ))?;
+            let range_end = offset
+                .checked_add(compressed_bytes)
+                .ok_or(TiffError::FormatError(
+                    TiffFormatError::InconsistentSizesEncountered,
+                ))?;
+            if range_end > end {
+                return Err(TiffError::FormatError(TiffFormatError::TruncatedData(
+                    format!("chunk {i} range {offset}..{range_end} exceeds stream length {end}"),
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Cross-check the declared chunk byte counts against the raw payload the
+    /// layout requires for uncompressed chunks.
+    ///
+    /// For `CompressionMethod::None` the chunk payload is raw pixels, so
+    /// `StripByteCounts`/`TileByteCounts` must cover the bytes the decoder
+    /// reads for the chunk rectangle. A smaller count means the dimension /
+    /// rows-per-strip tags contradict the declared strip lengths (and hence
+    /// the actual data); reject it before allocating the image buffer.
+    pub(crate) fn check_uncompressed_chunk_sizes(&self, layout: &ReadoutLayout) -> TiffResult<()> {
+        if self.compression_method != CompressionMethod::None {
+            return Ok(());
+        }
+
+        for chunk in 0..self.chunk_offsets.len() as u32 {
+            let data_dims = self.chunk_data_dimensions(chunk)?;
+            let rows = data_dims.1 as usize;
+            let needed = layout
+                .tiff_row_bytes
+                .checked_mul(rows)
+                .ok_or(TiffError::LimitsExceeded)? as u64;
+            let declared =
+                self.chunk_bytes
+                    .get(chunk as usize)
+                    .copied()
+                    .ok_or(TiffError::FormatError(
+                        TiffFormatError::InconsistentSizesEncountered,
+                    ))?;
+            if declared < needed {
+                return Err(TiffError::FormatError(
+                    TiffFormatError::InconsistentSizesEncountered,
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn chunk_dimensions(&self) -> TiffResult<(u32, u32)> {
@@ -1164,9 +1259,33 @@ impl Image {
         let chunk_row_bytes: usize = layout.tiff_row_bytes;
         let data_row_bytes: usize = layout.chunk_row_bytes(data_dims.0)?;
 
-        // TODO: Should these return errors instead?
-        assert!(layout.minimum_row_stride >= data_row_bytes);
-        assert!(buf.len() >= layout.row_stride * (data_dims.1 as usize - 1) + data_row_bytes);
+        // Fail fast on a declared chunk range that the stream does not back,
+        // and on uncompressed chunks whose declared byte count is smaller than
+        // the layout requires. This runs before any decompressor or per-row
+        // scratch buffer is set up and turns the mismatch into a format error
+        // instead of an IO error or a large speculative allocation.
+        self.check_chunk_range(reader, chunk_index)?;
+        if self.compression_method == CompressionMethod::None {
+            let needed = chunk_row_bytes
+                .checked_mul(data_dims.1 as usize)
+                .ok_or(TiffError::LimitsExceeded)? as u64;
+            if *compressed_bytes < needed {
+                return Err(TiffError::FormatError(
+                    TiffFormatError::InconsistentSizesEncountered,
+                ));
+            }
+        }
+
+        // These are layout invariants established when the output buffer was
+        // sized; report rather than panic if a malformed combination violates
+        // them.
+        if layout.minimum_row_stride < data_row_bytes
+            || buf.len() < layout.row_stride * (data_dims.1 as usize - 1) + data_row_bytes
+        {
+            return Err(TiffError::FormatError(
+                TiffFormatError::InconsistentSizesEncountered,
+            ));
+        }
 
         let is_all_bits = samples == data_samples;
         let is_output_chunk_rows = layout.row_stride == chunk_row_bytes;
@@ -1204,7 +1323,7 @@ impl Image {
             let mut packed = vec![0u8; chunk_row_bytes];
 
             for row in buf.chunks_mut(layout.row_stride).take(data_dims.1 as usize) {
-                reader.read_exact(&mut packed)?;
+                io_result(reader.read_exact(&mut packed))?;
 
                 let out_row = &mut row[..data_row_bytes];
                 unpack_bits(&packed, out_row, tiff_bps, samples_per_data_row, out_bps);
@@ -1238,7 +1357,7 @@ impl Image {
         } else if is_output_chunk_rows && is_all_bits {
             // Here we can read directly into the output buffer itself.
             let tile = &mut buf[..chunk_row_bytes * data_dims.1 as usize];
-            reader.read_exact(tile)?;
+            io_result(reader.read_exact(tile))?;
 
             for row in tile.chunks_mut(chunk_row_bytes) {
                 super::fix_endianness_and_predict(
@@ -1272,7 +1391,7 @@ impl Image {
             // this case is handled specially when needed.
             let mut encoded = vec![0u8; chunk_row_bytes];
             for row in buf.chunks_mut(layout.row_stride).take(data_dims.1 as usize) {
-                reader.read_exact(&mut encoded)?;
+                io_result(reader.read_exact(&mut encoded))?;
 
                 let row = &mut row[..data_row_bytes];
                 match color_type.bit_depth() {
@@ -1308,11 +1427,11 @@ impl Image {
                 // Two ways how we get here: we have more bytes in our chunk data than in the image
                 // we are to read. Then we need to skip the rest of the data. Or we have a bigger
                 // row stride than the chunk contains data, then we  need to fill only the front.
-                reader.read_exact(&mut row[..used])?;
+                io_result(reader.read_exact(&mut row[..used]))?;
                 // Skip horizontal padding
                 if chunk_row_bytes > data_row_bytes {
                     let len = u64::try_from(chunk_row_bytes - data_row_bytes)?;
-                    io::copy(&mut reader.by_ref().take(len), &mut io::sink())?;
+                    io_result(io::copy(&mut reader.by_ref().take(len), &mut io::sink()))?;
                 }
 
                 super::fix_endianness_and_predict(
@@ -1370,7 +1489,7 @@ impl Image {
                 // width, and writing their horizontal padding would spill into the following
                 // output row (and predict/invert would run past the chunk's own columns).
                 let row = &mut row[..data_row_bytes];
-                reader.read_exact(&mut encoded)?;
+                io_result(reader.read_exact(&mut encoded))?;
 
                 Self::compact_photometric_bytes(&mut encoded, row, &photo_range);
 

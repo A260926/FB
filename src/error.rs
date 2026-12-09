@@ -109,6 +109,12 @@ quick_error! {
         CompressedDataCorrupt(message: String) {
             display("compressed data is corrupt: {message}")
         }
+        /// The input ended before a structure or chunk declared by the header
+        /// could be read completely (a truncated file or a declared length /
+        /// offset that runs past the end of the available data).
+        TruncatedData(message: String) {
+            display("truncated TIFF data: {message}")
+        }
     }
 }
 

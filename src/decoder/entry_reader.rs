@@ -1,7 +1,11 @@
 use std::io::{self, Cursor, Read, Seek};
 
 use crate::{
-    decoder::{ifd::Entry, stream::EndianReader, ValueReader},
+    decoder::{
+        ifd::Entry,
+        stream::{io_result, EndianReader},
+        ValueReader,
+    },
     tags::{ByteOrder, IfdPointer, Type},
     TiffResult,
 };
@@ -77,7 +81,7 @@ impl<'lt, R> EntryBytesReader<'lt, R> {
                 IfdPointer(u64::from(offset))
             };
 
-            inner.reader.goto_offset(pointer.0)?;
+            io_result(inner.reader.goto_offset(pointer.0))?;
 
             Ok(EntryBytesReader {
                 inner: &mut inner.reader,
