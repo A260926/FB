@@ -267,7 +267,10 @@ static uint8_t rar_decode_audio(struct AudioState *state, int8_t *channeldelta, 
     predbyte = ((8 * state->lastbyte + state->weight[0] * state->delta[0] + state->weight[1] * state->delta[1] + state->weight[2] * state->delta[2] + state->weight[3] * state->delta[3] + state->weight[4] * *channeldelta) >> 3) & 0xFF;
     byte = (predbyte - delta) & 0xFF;
 
-    prederror = delta << 3;
+    /* delta is a signed 8-bit value; shifting a negative value left is
+     * undefined behavior, while multiplication by 8 yields the same value
+     * (the range [-128, 127] cannot overflow an int). */
+    prederror = (int)delta * 8;
     state->error[0] += abs(prederror);
     state->error[1] += abs(prederror - state->delta[0]); state->error[2] += abs(prederror + state->delta[0]);
     state->error[3] += abs(prederror - state->delta[1]); state->error[4] += abs(prederror + state->delta[1]);
@@ -487,6 +490,10 @@ static bool rar_parse_codes(ar_archive_rar *rar)
             if (!br_check(rar, 8))
                 return false;
             max_alloc = ((uint8_t)br_bits(rar, 8) + 1) << 20;
+            if (max_alloc > RAR_PPMD_MAX_ALLOC) {
+                warn("PPMd memory size %" PRIu32 " exceeds the supported limit", max_alloc);
+                return false;
+            }
         }
         if ((ppmd_flags & 0x40)) {
             if (!br_check(rar, 8))

@@ -130,6 +130,13 @@ static inline bool rar_is_leaf_node(struct huffman_code *code, int node) { retur
 #define LZSS_WINDOW_SIZE   0x400000
 #define LZSS_OVERFLOW_SIZE 288
 
+/* The PPMd block header encodes the model arena as (byte + 1) MiB, i.e. up
+ * to 256 MiB.  A malformed block could otherwise force a huge live heap
+ * allocation; the RAR4 PPMd integration sample needs 15 MiB.  Capping the
+ * arena keeps the window (4 MiB), the RAR VM (256 KiB) and this arena
+ * together well below the scanner's per-archive heap budget. */
+#define RAR_PPMD_MAX_ALLOC (24u << 20)
+
 #define MAINCODE_SIZE      299
 #define OFFSETCODE_SIZE    60
 #define LOWOFFSETCODE_SIZE 17
@@ -229,6 +236,12 @@ struct ar_archive_rar_solid {
     size_t size_total;
     bool part_done;
     bool restart;
+    /* Set once a member of the shared solid decompression chain has failed.
+     * Later solid members then fail fast instead of triggering a full
+     * prefix replay per member.  Any out-of-order entry parse tears down
+     * the decompressor state and zeroes this structure, so random access
+     * to an earlier member rebuilds the chain from scratch. */
+    bool broken;
 };
 
 struct ar_archive_rar_s {

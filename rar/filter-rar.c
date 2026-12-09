@@ -174,7 +174,18 @@ static struct RARProgramCode *rar_compile_program(const uint8_t *bytes, size_t l
     prog->fingerprint = ar_crc32(0, bytes, length) | ((uint64_t)length << 32);
 
     if (br_bits(&br, 1)) {
-        prog->staticdatalen = br_next_rarvm_number(&br) + 1;
+        uint64_t staticdatalen = (uint64_t)br_next_rarvm_number(&br) + 1;
+        /* The static data bytes are embedded in the program bytecode buffer
+         * of 'length' bytes (and the program length itself is capped by the
+         * caller), so a larger length can only come from a malformed filter
+         * stream.  Trusting the 32-bit value here allowed a crafted filter
+         * to request a ~100 MiB allocation and then loop over it. */
+        if (staticdatalen > length || staticdatalen > 0x10000) {
+            warn("Invalid RARVM static data length");
+            rar_delete_program(prog);
+            return NULL;
+        }
+        prog->staticdatalen = (uint32_t)staticdatalen;
         prog->staticdata = malloc(prog->staticdatalen);
         if (!prog->staticdata) {
             rar_delete_program(prog);
@@ -410,7 +421,9 @@ static bool rar_execute_filter_audio(struct RARFilter *filter, RARVirtualMachine
             state.delta[0] = state.lastdelta;
             predbyte = ((8 * state.lastbyte + state.weight[0] * state.delta[0] + state.weight[1] * state.delta[1] + state.weight[2] * state.delta[2]) >> 3) & 0xFF;
             byte = (predbyte - delta) & 0xFF;
-            prederror = delta << 3;
+            /* Avoid the undefined behavior of shifting a negative int8_t
+             * left; multiplication by 8 is value-identical in this range. */
+            prederror = (int)delta * 8;
             state.error[0] += abs(prederror);
             state.error[1] += abs(prederror - state.delta[0]); state.error[2] += abs(prederror + state.delta[0]);
             state.error[3] += abs(prederror - state.delta[1]); state.error[4] += abs(prederror + state.delta[1]);

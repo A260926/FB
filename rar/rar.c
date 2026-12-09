@@ -162,6 +162,16 @@ static bool rar_restart_solid(ar_archive *ar)
     return true;
 }
 
+static void rar_mark_solid_broken(ar_archive_rar *rar)
+{
+    /* Only a member that actually belongs to the shared solid stream can
+     * poison the state of its successors.  Independent (non-solid or
+     * stored) entries tear the decompressor state down at their next
+     * parse and must not leave the latch behind. */
+    if (rar->entry.solid)
+        rar->solid.broken = true;
+}
+
 static bool rar_uncompress(ar_archive *ar, void *buffer, size_t count)
 {
     ar_archive_rar *rar = (ar_archive_rar *)ar;
@@ -169,7 +179,21 @@ static bool rar_uncompress(ar_archive *ar, void *buffer, size_t count)
         warn("Requesting too much data (%" PRIuPTR " < %" PRIuPTR ")", ar->entry_size_uncompressed - rar->progress.bytes_done, count);
         return false;
     }
+
+    /* A failed member invalidates the shared solid decompression state.
+     * In a sequential scan every later solid member would otherwise ask
+     * rar_restart_solid() to replay the whole prefix (and re-hit the bad
+     * member) for each and every member, turning a small malformed
+     * archive into quadratic CPU work.  Fail those dependents immediately;
+     * random access via ar_parse_entry_at() takes the out-of-order
+     * teardown path which clears the latch and rebuilds the state. */
+    if (rar->entry.solid && rar->solid.broken)
+        return false;
+
     if (rar->entry.method == METHOD_STORE) {
+        /* Stored entries never touch the shared decompressor state; their
+         * parse already tore the solid state down, so a failure here keeps
+         * the original restart/replay behaviour for following entries. */
         if (!rar_copy_stored(rar, buffer, count))
             return false;
     }
@@ -178,10 +202,13 @@ static bool rar_uncompress(ar_archive *ar, void *buffer, size_t count)
              rar->entry.method == METHOD_BEST) {
         if (rar->solid.restart && !rar_restart_solid(ar)) {
             warn("Failed to produce the required solid decompression state");
+            rar_mark_solid_broken(rar);
             return false;
         }
-        if (!rar_uncompress_part(rar, buffer, count))
+        if (!rar_uncompress_part(rar, buffer, count)) {
+            rar_mark_solid_broken(rar);
             return false;
+        }
     }
     else {
         warn("Unknown compression method %#02x", rar->entry.method);
@@ -197,6 +224,7 @@ static bool rar_uncompress(ar_archive *ar, void *buffer, size_t count)
     rar->solid.size_total += rar->progress.bytes_done;
     if (rar->progress.crc != rar->entry.crc) {
         warn("Checksum of extracted data doesn't match");
+        rar_mark_solid_broken(rar);
         return false;
     }
     return true;
