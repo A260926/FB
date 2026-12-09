@@ -25,6 +25,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace boost {
 namespace histogram {
@@ -238,6 +239,8 @@ public:
           std::invalid_argument("forward transform of start or stop invalid"));
     if (delta_ == 0)
       BOOST_THROW_EXCEPTION(std::invalid_argument("range of axis is zero"));
+    // The reported edge table is the single source of truth for bin lookup.
+    rebuild_edge_cache();
   }
 
   /** Construct n bins over real range [start, stop).
@@ -294,11 +297,27 @@ public:
 
   /// Constructor used by algorithm::reduce to shrink and rebin (not for users).
   regular(const regular& src, index_type begin, index_type end, unsigned merge)
-      : regular(src.transform(), (end - begin) / merge, src.value(begin), src.value(end),
-                src.metadata()) {
+      : transform_type(src.transform())
+      , metadata_base(metadata_type{src.metadata()})
+      , size_(static_cast<index_type>((end - begin) / merge))
+      , min_(src.min_)
+      , delta_(src.delta_) {
     assert((end - begin) % merge == 0);
     if (options_type::test(option::circular) && !(begin == 0 && end == src.size()))
       BOOST_THROW_EXCEPTION(std::invalid_argument("cannot shrink circular axis"));
+    if (!(begin == 0 && end == src.size())) {
+      // A sub-range shrink/rebin re-grids the kept interval from the reported
+      // outer edges (the historical behavior). A full-range integer rebin
+      // instead keeps the source transformed grid below, so every merged edge
+      // is exactly the corresponding source edge and the result is bitwise
+      // identical to a directly constructed coarse axis.
+      min_ = this->forward(detail::get_scale(src.value(begin)));
+      delta_ = this->forward(detail::get_scale(src.value(end))) - min_;
+    }
+    if (!std::isfinite(min_) || !std::isfinite(delta_) || delta_ == 0)
+      BOOST_THROW_EXCEPTION(
+          std::invalid_argument("forward transform of start or stop invalid"));
+    rebuild_edge_cache();
   }
 
   /// Return instance of the transform type.
@@ -307,31 +326,51 @@ public:
   /// Return index for value argument.
   index_type index(value_type x) const noexcept {
     // Runs in hot loop, please measure impact of changes
-    auto z = (this->forward(x / unit_type{}) - min_) / delta_;
-    if (options_type::test(option::circular)) {
-      if (std::isfinite(z)) {
-        z -= std::floor(z);
-        return static_cast<index_type>(z * size());
-      }
-    } else {
-      if (z < 1) {
-        if (z >= 0) {
-          auto i = static_cast<index_type>(z * size());
-          if (i > 0 && x < value(i)) --i;
-          return i;
-        } else
-          return -1;
-      }
-      // upper edge of last bin is inclusive if overflow bin is not present
-      if (!options_type::test(option::overflow) && z == 1) return size() - 1;
-    }
-    return size(); // also returned if x is NaN
+    if (std::isnan(x)) return size(); // NaN is reported at the overflow coordinate
+    const auto& e = edge_table();
+    if (options_type::test(option::circular)) return index_circular(x, e);
+
+    // The transformed coordinate is only used as an O(1) anchor; the final
+    // bucket is decided by exact comparisons against the reported edges.
+    const auto z = normalized_coordinate(x);
+    if (!std::isfinite(z)) return z < 0 ? -1 : size(); // transform produced +/-inf/NaN
+    index_type hint;
+    if (z < 0.0)
+      hint = -1;
+    else if (z >= 1.0)
+      hint = size_;
+    else
+      hint = static_cast<index_type>(z * size());
+    return bracket_edges(e, x, hint, e[static_cast<std::size_t>(size_)] >= e[0]);
   }
 
   /// Returns index and shift (if axis has grown) for the passed argument.
   std::pair<index_type, index_type> update(value_type x) noexcept {
     assert(options_type::test(option::growth));
-    const auto z = (this->forward(x / unit_type{}) - min_) / delta_;
+    const auto& e = edge_table();
+    const index_type n = size_;
+    // Values inside the currently reported edge range are already covered by
+    // the axis; they must never make a growth axis expand. Classify them with
+    // the same edge-exact rule as index().
+    if (!std::isnan(x) && x >= e[0] &&
+        x <= e[static_cast<std::size_t>(n)]) {
+      const auto z = normalized_coordinate(x);
+      if (std::isfinite(z)) {
+        index_type hint;
+        if (z < 0.0)
+          hint = -1;
+        else if (z >= 1.0)
+          hint = n;
+        else
+          hint = static_cast<index_type>(z * n);
+        return {bracket_edges(e, x, hint,
+                              e[static_cast<std::size_t>(n)] >= e[0]),
+                0};
+      }
+      return {z < 0 ? -1 : n, 0};
+    }
+
+    const auto z = normalized_coordinate(x);
     if (z < 1) { // don't use i here!
       if (z >= 0) {
         const auto i = static_cast<axis::index_type>(z * size());
@@ -343,6 +382,7 @@ public:
         min_ += i * (delta_ / size());
         delta_ = stop - min_;
         size_ -= i;
+        rebuild_edge_cache();
         return {0, -i};
       }
       // z is -infinity
@@ -351,11 +391,12 @@ public:
     // z either beyond range, infinite, or NaN
     if (z < std::numeric_limits<internal_value_type>::infinity()) {
       const auto i = static_cast<axis::index_type>(z * size());
-      const auto n = i - size() + 1;
+      const auto n_grow = i - size() + 1;
       delta_ /= size();
-      delta_ *= size() + n;
-      size_ += n;
-      return {i, -n};
+      delta_ *= size() + n_grow;
+      size_ += n_grow;
+      rebuild_edge_cache();
+      return {i, -n_grow};
     }
     // z either infinite or NaN
     return {size(), 0};
@@ -403,11 +444,100 @@ public:
     ar& make_nvp("meta", this->metadata());
     ar& make_nvp("min", min_);
     ar& make_nvp("delta", delta_);
+    // The edge table is derived state; rebuild it after loading (and refresh
+    // it on saving, which is a no-op for a live axis).
+    rebuild_edge_cache();
   }
 
 private:
   index_type size_{0};
   internal_value_type min_{0}, delta_{1};
+
+  // Bitwise copy of the reported edges value(0)..value(size()). Built once per
+  // construction / deserialization / growth step and only read afterwards, so
+  // concurrent fills on a shared axis are safe. Mutable so a default-created
+  // axis can materialize the table on first lookup as a defensive fallback.
+  mutable std::vector<value_type> edge_cache_;
+
+  // Transformed normalized coordinate used as the O(1) lookup anchor. Exactly
+  // one forward transform evaluation per lookup.
+  internal_value_type normalized_coordinate(value_type x) const noexcept {
+    return (this->forward(x / unit_type{}) - min_) / delta_;
+  }
+
+  // (Re)build the cached reported-edge table with the same arithmetic as
+  // value(), so axis.edges and the lookup table are bitwise identical.
+  void rebuild_edge_cache() const {
+    edge_cache_.resize(static_cast<std::size_t>(size_) + 1);
+    for (index_type i = 0; i <= size_; ++i)
+      edge_cache_[static_cast<std::size_t>(i)] = value(i);
+  }
+
+  const std::vector<value_type>& edge_table() const {
+    if (edge_cache_.empty()) rebuild_edge_cache();
+    return edge_cache_;
+  }
+
+  // Correct the fast-grid hint against the exact reported edge doubles using
+  // left-closed/right-open semantics along the axis order. The hint is
+  // normally within one bin; the loops converge to the unique bracket for any
+  // hint, making the result identical to an independent recount with edges.
+  index_type bracket_edges(const std::vector<value_type>& e, value_type x,
+                           index_type hint, bool increasing) const noexcept {
+    const index_type n = size_;
+    if (hint < 0) hint = 0;
+    if (hint > n) hint = n;
+    index_type i = hint;
+    if (increasing) {
+      while (i < n && x >= e[static_cast<std::size_t>(i) + 1]) ++i;
+      while (i > 0 && x < e[static_cast<std::size_t>(i)]) --i;
+      if (i == n) {
+        // Upper edge of the last bin is inclusive when overflow is absent.
+        if (!options_type::test(option::overflow) &&
+            x == e[static_cast<std::size_t>(n)])
+          return n - 1;
+        return n; // overflow coordinate; x == upper edge with overflow present
+      }
+      if (x < e[0]) return -1; // underflow coordinate
+      return i;
+    }
+    // Decreasing edge table (reversed range): index order runs from the high
+    // start edge e[0] to the low stop edge e[n].
+    while (i < n && x <= e[static_cast<std::size_t>(i) + 1]) ++i;
+    while (i > 0 && x > e[static_cast<std::size_t>(i)]) --i;
+    if (i == n) {
+      if (!options_type::test(option::overflow) &&
+          x == e[static_cast<std::size_t>(n)])
+        return n - 1;
+      return n;
+    }
+    if (x > e[0]) return -1;
+    return i;
+  }
+
+  // Circular lookup: wrap x into the edge-defined ring [e[0], e[n]) and apply
+  // the same edge-exact bracket; the seam e[n] is equivalent to e[0] (bin 0).
+  index_type index_circular(value_type x,
+                           const std::vector<value_type>& e) const noexcept {
+    const index_type n = size_;
+    const auto z = normalized_coordinate(x);
+    if (!std::isfinite(z)) return n; // mirrors the upstream fall-through
+    double w = z - std::floor(z);
+    index_type hint = static_cast<index_type>(w * n);
+    if (hint < 0) hint = 0;
+    if (hint >= n) hint = n - 1;
+
+    const value_type e0 = e[0];
+    const value_type period = e[static_cast<std::size_t>(n)] - e0;
+    value_type y = x;
+    if (period > 0) {
+      y = e0 + std::fmod(x - e0, period);
+      if (y < e0) y += period;
+      if (!(y < e[static_cast<std::size_t>(n)]))
+        y = std::nextafter(e[static_cast<std::size_t>(n)], e0);
+    }
+    return bracket_edges(e, y, hint, true);
+  }
 
   template <class V, class T, class M, class O>
   friend class regular;
