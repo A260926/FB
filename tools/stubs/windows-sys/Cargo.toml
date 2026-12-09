@@ -1,0 +1,12 @@
+[package]
+name = "windows-sys"
+version = "0.61.2"
+edition = "2021"
+publish = false
+description = "offline placeholder: only pulled in on Windows targets, never built here"
+
+[features]
+Win32_Foundation = []
+Win32_Storage_FileSystem = []
+Win32_System_Console = []
+Win32_System_SystemInformation = []

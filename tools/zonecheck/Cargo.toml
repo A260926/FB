@@ -1,0 +1,10 @@
+[package]
+name = "zonecheck"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Batch district assignment for trip tracks and GPS pings"
+
+[dependencies]
+geo = { path = "../../geo", default-features = false }
+wkt = { version = "0.14.0", features = ["geo-types"] }

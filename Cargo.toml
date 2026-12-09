@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+  "geo",
+  "geo-types",
+  "geo-test-fixtures",
+  "jts-test-runner",
+  "tools/zonecheck",
+]
+
+[patch.crates-io]
+geo = { path = "geo" }
+geo-types = { path = "geo-types" }
+# Windows-only transitive deps of the test logger; stubbed so the vendored tree stays small.
+winapi = { path = "tools/stubs/winapi" }
+windows-sys = { path = "tools/stubs/windows-sys" }

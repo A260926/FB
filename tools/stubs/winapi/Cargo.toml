@@ -1,0 +1,13 @@
+[package]
+name = "winapi"
+version = "0.3.9"
+edition = "2015"
+publish = false
+description = "offline placeholder: only pulled in on Windows targets, never built here"
+
+[features]
+consoleapi = []
+processenv = []
+minwinbase = []
+minwindef = []
+winbase = []
