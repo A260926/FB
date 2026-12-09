@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The RDP entry points (`simplify_coords`, `simplify_coords_idx`) now run an
+  iterative, marker-based RDP core directly over the input coordinate buffer.
+  C-contiguous float64 NumPy arrays are read zero-copy; the previous
+  per-point `RdpIndex` vector (24 bytes/point) and recursive result-vector
+  merges are gone, cutting call-time extra memory for a 2 M-point track to
+  roughly one byte per input point plus the output.
+- Step/state-like channels (binary switches, gears, counters and axis-aligned
+  raster contours) are detected from long runs of identical second coordinates
+  and simplified via a run-endpoint skeleton before RDP. The skeleton engine
+  uses a squared-distance hot loop, verifies the tolerance contract on the
+  original points and falls back to the exact engine; retained counts stay
+  within 1% (+2 points) of the historical RDP result.
+- GPS tracks and continuous analog channels keep the exact historical RDP
+  decisions: the same `geo` Euclidean point-to-segment distance, right-most
+  farthest tie break and strict epsilon split are used, so retained indices
+  and output coordinates are unchanged for all supported input layouts and
+  tolerance edge cases.
+- The Visvalingam–Whyatt entry points are unchanged.
+
 ## [2.0.0] - 2026-10-11
 
 ### Changed

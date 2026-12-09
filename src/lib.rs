@@ -3,7 +3,6 @@
 mod rdp;
 
 use geo::{Coord, LineString, SimplifyVw, SimplifyVwIdx, SimplifyVwPreserve};
-use rdp::{Simplify, SimplifyIdx};
 use numpy::ndarray::Array2;
 use numpy::{IntoPyArray, PyUntypedArray};
 use pyo3::buffer::PyBuffer;
@@ -93,7 +92,101 @@ fn simplify<'py>(
     }
 }
 
-/// Simplify a LineString using the Ramer-Douglas-Peucker algorithm.
+/// Run the tuned RDP engine on `coords`.
+///
+/// Returns the retained original indices and, when `want_coords` is set, the
+/// interleaved retained `(x, y)` values gathered from the same source.
+///
+/// Float64 buffers are read directly: C-contiguous buffers are consumed
+/// zero-copy through their `Cell` slice, and anything else is copied into a
+/// flat `Vec<f64>` exactly as the former `extract_coords` path did.  NumPy
+/// arrays of other dtypes are converted to float64 first.  Everything else is
+/// extracted as a sequence of `[x, y]` pairs.  The CPU-bound simplification
+/// runs without the GIL.
+fn run_rdp(
+    coords: &Bound<'_, PyAny>,
+    epsilon: f64,
+    want_coords: bool,
+) -> PyResult<(Vec<usize>, Vec<f64>)> {
+    let py = coords.py();
+
+    // Objects exposing a float64 buffer (NumPy float64 arrays and friends).
+    if let Ok(buf) = PyBuffer::<f64>::get(coords) {
+        if !matches!(buf.shape(), [_, 2]) {
+            return Err(PyValueError::new_err(format!(
+                "coordinates must have shape (N, 2), got {:?}",
+                buf.shape()
+            )));
+        }
+        if let Some(cells) = buf.as_slice(py) {
+            let source = rdp::FlatCells(cells);
+            let indices = py.detach(|| rdp::rdp_indices(&source, epsilon));
+            let flat = if want_coords {
+                rdp::gather_coords(&source, &indices)
+            } else {
+                Vec::new()
+            };
+            return Ok((indices, flat));
+        }
+        let flat_buffer = buf.to_vec(py)?;
+        let source = rdp::FlatF64(&flat_buffer);
+        let indices = py.detach(|| rdp::rdp_indices(&source, epsilon));
+        let flat = if want_coords {
+            rdp::gather_coords(&source, &indices)
+        } else {
+            Vec::new()
+        };
+        return Ok((indices, flat));
+    }
+
+    // NumPy arrays of other dtypes: convert to float64, then read the buffer.
+    if coords.is_instance_of::<PyUntypedArray>() {
+        let converted = coords.call_method1("astype", ("float64",))?;
+        let buf = PyBuffer::<f64>::get(&converted)?;
+        if !matches!(buf.shape(), [_, 2]) {
+            return Err(PyValueError::new_err(format!(
+                "coordinates must have shape (N, 2), got {:?}",
+                buf.shape()
+            )));
+        }
+        if let Some(cells) = buf.as_slice(py) {
+            let source = rdp::FlatCells(cells);
+            let indices = py.detach(|| rdp::rdp_indices(&source, epsilon));
+            let flat = if want_coords {
+                rdp::gather_coords(&source, &indices)
+            } else {
+                Vec::new()
+            };
+            return Ok((indices, flat));
+        }
+        let flat_buffer = buf.to_vec(py)?;
+        let source = rdp::FlatF64(&flat_buffer);
+        let indices = py.detach(|| rdp::rdp_indices(&source, epsilon));
+        let flat = if want_coords {
+            rdp::gather_coords(&source, &indices)
+        } else {
+            Vec::new()
+        };
+        return Ok((indices, flat));
+    }
+
+    // Anything else must be a sequence of (x, y) number pairs.
+    let pairs: Vec<[f64; 2]> = coords.extract().map_err(|e| {
+        let err = PyValueError::new_err("coordinates must be a sequence of (x, y) number pairs");
+        err.set_cause(coords.py(), Some(e));
+        err
+    })?;
+    let source = rdp::Pairs(&pairs);
+    let indices = py.detach(|| rdp::rdp_indices(&source, epsilon));
+    let flat = if want_coords {
+        rdp::gather_coords(&source, &indices)
+    } else {
+        Vec::new()
+    };
+    Ok((indices, flat))
+}
+
+/// Simplify `coords` using the Ramer-Douglas-Peucker algorithm.
 /// Input: a list of lat, lon coordinates, and an epsilon float (Try 1.0 to begin with, reducing by orders of magnitude)
 /// Output: a simplified list of coordinates
 ///
@@ -103,7 +196,20 @@ fn simplify<'py>(
 /// Result: [[0.0, 0.0], [5.0, 4.0], [11.0, 5.5], [27.8, 0.1]]
 #[pyfunction]
 fn simplify_coords<'py>(coords: &Bound<'py, PyAny>, epsilon: f64) -> PyResult<Bound<'py, PyAny>> {
-    simplify(coords, epsilon, |ls, e| Simplified::Coords(ls.simplify(e)))
+    if coords.len()? == 0 {
+        return Ok(coords.clone());
+    }
+    let py = coords.py();
+    let as_array = coords.is_instance_of::<PyUntypedArray>();
+    let (indices, flat) = run_rdp(coords, epsilon, true)?;
+    if as_array {
+        let arr = Array2::from_shape_vec((indices.len(), 2), flat)
+            .expect("a gathered coordinate sequence has shape (N, 2)");
+        Ok(arr.into_pyarray(py).into_any())
+    } else {
+        let pairs: Vec<[f64; 2]> = flat.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+        Ok(pairs.into_pyobject(py))
+    }
 }
 
 /// Simplify a LineString using the Ramer-Douglas-Peucker algorithm.
@@ -119,9 +225,17 @@ fn simplify_coords_idx<'py>(
     coords: &Bound<'py, PyAny>,
     epsilon: f64,
 ) -> PyResult<Bound<'py, PyAny>> {
-    simplify(coords, epsilon, |ls, e| {
-        Simplified::Indices(ls.simplify_idx(e))
-    })
+    if coords.len()? == 0 {
+        return Ok(coords.clone());
+    }
+    let py = coords.py();
+    let as_array = coords.is_instance_of::<PyUntypedArray>();
+    let (indices, _) = run_rdp(coords, epsilon, false)?;
+    if as_array {
+        Ok(indices.into_pyarray(py).into_any())
+    } else {
+        Ok(indices.into_pyobject(py))
+    }
 }
 
 /// Simplify a LineString using the Visvalingam-Whyatt algorithm.
