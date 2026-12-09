@@ -163,9 +163,12 @@ func readOptionalBool(r io.ByteReader, count uint64) ([]bool, error) {
 		return readBool(r, count)
 	}
 
-	defined := make([]bool, count)
-	for i := range defined {
-		defined[i] = true
+	// Grow from a small initial capacity rather than allocating the full
+	// count up front; the byte-budget checks at the call sites ensure a
+	// count this large is backed by actual header data.
+	defined := make([]bool, 0, min(count, 1024))
+	for range count {
+		defined = append(defined, true)
 	}
 
 	return defined, nil
@@ -229,6 +232,10 @@ func readPackInfo(r util.Reader) (*packInfo, error) {
 
 	p.streams, err = readUint64Bounded(r, true)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkCountBudget(r, p.streams, 1); err != nil {
 		return nil, err
 	}
 
@@ -317,6 +324,10 @@ func readFolder(r util.Reader) (*folder, error) {
 		return nil, err
 	}
 
+	if err := checkCountBudget(r, coders, 1); err != nil {
+		return nil, err
+	}
+
 	f.coder = make([]*coder, 0, min(coders, 16))
 
 	for range coders {
@@ -378,11 +389,18 @@ func readFolder(r util.Reader) (*folder, error) {
 			}
 		}
 	} else {
-		f.packed = make([]uint64, f.packedStreams)
-		for i := range f.packedStreams {
-			if f.packed[i], err = readUint64(r); err != nil {
+		// Grow from a small capacity so a huge declared packed-stream count
+		// cannot trigger an oversized allocation before the indices are read.
+		f.packed = make([]uint64, 0, min(f.packedStreams, 1024))
+		for range f.packedStreams {
+			var packed uint64
+
+			packed, err = readUint64(r)
+			if err != nil {
 				return nil, err
 			}
+
+			f.packed = append(f.packed, packed)
 		}
 	}
 
@@ -411,6 +429,10 @@ func readUnpackInfo(r util.Reader) (*unpackInfo, error) {
 
 	folders, err := readUint64Bounded(r, true)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkCountBudget(r, folders, 1); err != nil {
 		return nil, err
 	}
 
@@ -462,11 +484,19 @@ func readUnpackInfo(r util.Reader) (*unpackInfo, error) {
 			return nil, err
 		}
 
-		f.size = make([]uint64, total)
-		for i := range f.size {
-			if f.size[i], err = readUint64(r); err != nil {
+		// Append instead of allocating the full total up front so a
+		// malicious coder-output count cannot reserve gigabytes before
+		// the sizes are actually read.
+		f.size = make([]uint64, 0, min(total, 1024))
+		for range total {
+			var size uint64
+
+			size, err = readUint64(r)
+			if err != nil {
 				return nil, err
 			}
+
+			f.size = append(f.size, size)
 		}
 	}
 
@@ -562,13 +592,17 @@ func readSubStreamsInfo(r util.Reader, folder []*folder) (*subStreamsInfo, error
 		return nil, err
 	}
 
+	if err := checkCountBudget(r, files, 1); err != nil {
+		return nil, err
+	}
+
 	// Sizes are required if any folder has more than one stream
 	if id != idSize && slices.ContainsFunc(s.streams, func(v uint64) bool { return v > 1 }) {
 		return nil, errMissingSubStreamSizes
 	}
 
 	if id == idSize {
-		s.size = make([]uint64, 0, files)
+		s.size = make([]uint64, 0, min(files, 1024))
 
 		for i := range s.streams {
 			if s.size, err = readSubStreamSizes(r, s.size, s.streams[i], folder[i].unpackSize()); err != nil {
@@ -769,7 +803,7 @@ func readNames(r util.Reader, count, length uint64) ([]string, error) {
 	scanner := bufio.NewScanner(transform.NewReader(io.LimitReader(r, int64(length-1)), utf16le.NewDecoder())) //nolint:gosec,lll
 	scanner.Split(splitNull)
 
-	names, i := make([]string, 0, count), uint64(0)
+	names, i := make([]string, 0, min(count, 1024)), uint64(0)
 	for scanner.Scan() {
 		names = append(names, scanner.Text())
 		i++
@@ -835,6 +869,20 @@ func readFilesInfo(r util.Reader) (*filesInfo, error) {
 	files, err := readUint64Bounded(r, true)
 	if err != nil {
 		return nil, err
+	}
+
+	// Each file is represented by at least its name (UTF-16LE with a NUL
+	// terminator, two bytes minimum) and the surrounding property framing,
+	// so a declared file count that exceeds the header bytes still available
+	// is an inflated declaration and must fail before the FileHeader slice
+	// is allocated. The ceiling also guards against an oversized allocation
+	// or a runtime panic on malformed counts.
+	if err := checkCountBudget(r, files, 2); err != nil {
+		// Such a count can never be consistent with the declared streams,
+		// so retain the historical errStreamMismatch classification for
+		// callers and the Issue #491 regression test while the underlying
+		// budget error explains the precise cause.
+		return nil, errors.Join(errStreamMismatch, err)
 	}
 
 	f.file = make([]FileHeader, files)

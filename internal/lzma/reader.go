@@ -48,16 +48,62 @@ func (rc *readCloser) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// NewReader returns a new LZMA io.ReadCloser.
+// boundedDictCap limits the dictionary allocation to the amount of output
+// the coder can produce, mirroring the size-based dictionary shrink the
+// LZMA reader applies to a well-formed header. A valid stream never
+// references history beyond the bytes it has already emitted.
+func boundedDictCap(declared int, outputSize uint64) int {
+	const minCap = lzma.MinDictCap
+	maxCap := lzma.MaxDictCap
+
+	if declared > maxCap {
+		declared = maxCap
+	}
+
+	if outputSize > 0 && outputSize < uint64(declared) {
+		switch {
+		case outputSize <= uint64(minCap):
+			return minCap
+		case outputSize > uint64(maxCap):
+			return maxCap
+		default:
+			return int(outputSize) //nolint:gosec
+		}
+	}
+
+	return declared
+}
+
+// NewReader returns a new LZMA io.ReadCloser. The uncompressedSize is the
+// coder's declared output size and is used to bound the dictionary
+// allocation for archives that declare a far larger dictionary than their
+// actual content.
 func NewReader(p []byte, s uint64, readers []io.ReadCloser) (io.ReadCloser, error) {
 	if len(readers) != 1 {
 		return nil, errNeedOneReader
 	}
 
-	h := bytes.NewBuffer(p)
+	// The 7z LZMA properties are the first five bytes of a classic .lzma
+	// header: the encoded lc/lp/pb byte followed by the little-endian
+	// dictionary size. Use a private copy so the parsed coder properties
+	// are not mutated, and rewrite the dictionary to the bounded value.
+	props := append([]byte(nil), p...)
+
+	config := lzma.ReaderConfig{}
+
+	if len(props) >= 5 {
+		declared := int(binary.LittleEndian.Uint32(props[1:5]))
+		capped := boundedDictCap(declared, s)
+
+		binary.LittleEndian.PutUint32(props[1:5], uint32(capped))
+
+		config.DictCap = capped
+	}
+
+	h := bytes.NewBuffer(props)
 	_ = binary.Write(h, binary.LittleEndian, s)
 
-	lr, err := lzma.NewReader(multiReader(h, readers[0]))
+	lr, err := config.NewReader(multiReader(h, readers[0]))
 	if err != nil {
 		return nil, fmt.Errorf("lzma: error creating reader: %w", err)
 	}

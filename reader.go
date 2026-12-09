@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"io"
 	iofs "io/fs"
+	"math"
 	"path"
 	"path/filepath"
 	"sort"
@@ -442,6 +443,13 @@ func (z *Reader) init(r io.ReaderAt, size int64) (err error) {
 		return err
 	}
 
+	// The start header's offset and size are used as integer offsets and
+	// lengths into the archive. Reject values that cannot be represented as
+	// int64 before they are converted and used to size readers.
+	if start.Offset > uint64(math.MaxInt64) || start.Size > uint64(math.MaxInt64) {
+		return errUint64TooLarge
+	}
+
 	// Work out where we are in the file (32, avoiding magic numbers)
 	if z.start, err = sr.Seek(0, io.SeekCurrent); err != nil {
 		return fmt.Errorf("sevenzip: error seeking current position: %w", err)
@@ -460,23 +468,40 @@ func (z *Reader) init(r io.ReaderAt, size int64) (err error) {
 	// Bound bufio.Reader otherwise it can read trailing garbage which screws up the CRC check
 	br := bufio.NewReader(io.NewSectionReader(tra, z.end, int64(start.Size))) //nolint:gosec
 
+	// The parser's byte budget is the declared header length clamped to the
+	// bytes physically present from the header's absolute offset, so a
+	// header that declares millions of entries inside a few dozen bytes is
+	// rejected by the count checks instead of allocating proportionally.
+	headerAbs := uint64(off) + 32 + start.Offset
+	headerBudget := start.Size
+
+	if headerAbs <= uint64(size) {
+		if physical := uint64(size) - headerAbs; physical < headerBudget {
+			headerBudget = physical
+		}
+	} else {
+		headerBudget = 0
+	}
+
+	hr := newCountingReader(br, headerBudget)
+
 	var (
 		id          byte
 		header      *header
 		streamsInfo *streamsInfo
 	)
 
-	if id, err = br.ReadByte(); err != nil {
+	if id, err = hr.ReadByte(); err != nil {
 		return fmt.Errorf("sevenzip: error reading header id: %w", err)
 	}
 
 	switch id {
 	case idHeader:
-		if header, err = readHeader(br); err != nil {
+		if header, err = readHeader(hr); err != nil {
 			return err
 		}
 	case idEncodedHeader:
-		if streamsInfo, err = readStreamsInfo(br); err != nil {
+		if streamsInfo, err = readStreamsInfo(hr); err != nil {
 			return err
 		}
 	default:
@@ -519,7 +544,14 @@ func (z *Reader) init(r io.ReaderAt, size int64) (err error) {
 			err = errors.Join(err, fr.Close())
 		}()
 
-		if header, err = readEncodedHeader(util.ByteReadCloser(fr)); err != nil {
+		var encodedBudget uint64
+		if fr.Size() > 0 {
+			encodedBudget = uint64(fr.Size())
+		}
+
+		encodedReader := newCountingReader(util.ByteReadCloser(fr), encodedBudget)
+
+		if header, err = readEncodedHeader(encodedReader); err != nil {
 			return &ReadError{
 				Encrypted: fr.hasEncryption,
 				Err:       err,
