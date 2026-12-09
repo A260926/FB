@@ -115,7 +115,7 @@ func (h *hTree) insert(symbol uint32, code uint32, codeLength uint32) error {
 
 // codeLengthsToCodes returns the canonical Huffman codes implied by the
 // sequence of code lengths.
-func codeLengthsToCodes(codeLengths []uint32) ([]uint32, error) {
+func codeLengthsToCodes(limit *allocLimit, codeLengths []uint32) ([]uint32, error) {
 	maxCodeLength := uint32(0)
 	for _, cl := range codeLengths {
 		if maxCodeLength < cl {
@@ -135,7 +135,10 @@ func codeLengthsToCodes(codeLengths []uint32) ([]uint32, error) {
 		currCode = (currCode + histogram[cl-1]) << 1
 		nextCodes[cl] = currCode
 	}
-	codes := make([]uint32, len(codeLengths))
+	codes, err := limit.makeUint32(int64(len(codeLengths)))
+	if err != nil {
+		return nil, err
+	}
 	for symbol, cl := range codeLengths {
 		if cl > 0 {
 			codes[symbol] = nextCodes[cl]
@@ -145,8 +148,38 @@ func codeLengthsToCodes(codeLengths []uint32) ([]uint32, error) {
 	return codes, nil
 }
 
+// checkCompleteCode reports whether codeLengths define a complete prefix
+// code, i.e. the set of code words exactly fills the binary code space. The
+// check is the left-aligned (Kraft) integer test: walking each code length,
+// a complete code accumulates to 1<<(maxCodeLength+1); anything smaller is
+// under-complete and anything larger is over-subscribed.
+func checkCompleteCode(codeLengths []uint32) error {
+	const maxAllowedCodeLength = 15
+	var (
+		counts [maxAllowedCodeLength + 1]uint32
+		maxLen uint32
+	)
+	for _, cl := range codeLengths {
+		if cl > maxAllowedCodeLength {
+			return errInvalidHuffmanTree
+		}
+		if cl > maxLen {
+			maxLen = cl
+		}
+		counts[cl]++
+	}
+	code := uint32(0)
+	for level := uint32(1); level <= maxLen; level++ {
+		code = (code + counts[level]) << 1
+	}
+	if code != 1<<(maxLen+1) {
+		return errInvalidHuffmanTree
+	}
+	return nil
+}
+
 // build builds a canonical Huffman tree from the given code lengths.
-func (h *hTree) build(codeLengths []uint32) error {
+func (h *hTree) build(limit *allocLimit, codeLengths []uint32) error {
 	// Calculate the number of symbols.
 	var nSymbols, lastSymbol uint32
 	for symbol, cl := range codeLengths {
@@ -158,6 +191,9 @@ func (h *hTree) build(codeLengths []uint32) error {
 	if nSymbols == 0 {
 		return errInvalidHuffmanTree
 	}
+	if err := limit.take(int64(2*nSymbols-1) * int64(8)); err != nil {
+		return err
+	}
 	h.nodes = make([]hNode, 1, 2*nSymbols-1)
 	// Handle the trivial case.
 	if nSymbols == 1 {
@@ -166,8 +202,17 @@ func (h *hTree) build(codeLengths []uint32) error {
 		}
 		return h.insert(lastSymbol, 0, 0)
 	}
+	// With two or more symbols, a canonical Huffman code must be a complete
+	// prefix code: the assigned code words must exactly fill the code space.
+	// libwebp rejects streams whose code lengths are over-subscribed (two code
+	// words would collide) or under-complete (some code words are unassigned).
+	// Checking the Kraft equality also keeps an unassigned code word from
+	// reaching the tree walker, where it could loop without consuming data.
+	if err := checkCompleteCode(codeLengths); err != nil {
+		return err
+	}
 	// Handle the non-trivial case.
-	codes, err := codeLengthsToCodes(codeLengths)
+	codes, err := codeLengthsToCodes(limit, codeLengths)
 	if err != nil {
 		return err
 	}
@@ -182,7 +227,10 @@ func (h *hTree) build(codeLengths []uint32) error {
 }
 
 // buildSimple builds a Huffman tree with 1 or 2 symbols.
-func (h *hTree) buildSimple(nSymbols uint32, symbols [2]uint32, alphabetSize uint32) error {
+func (h *hTree) buildSimple(limit *allocLimit, nSymbols uint32, symbols [2]uint32, alphabetSize uint32) error {
+	if err := limit.take(int64(2*nSymbols-1) * int64(8)); err != nil {
+		return err
+	}
 	h.nodes = make([]hNode, 1, 2*nSymbols-1)
 	for i := uint32(0); i < nSymbols; i++ {
 		if symbols[i] >= alphabetSize {

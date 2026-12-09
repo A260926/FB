@@ -15,17 +15,19 @@ package riff // import "golang.org/x/image/riff"
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/ioutil"
 	"math"
 )
 
 var (
-	errMissingPaddingByte     = errors.New("riff: missing padding byte")
-	errMissingRIFFChunkHeader = errors.New("riff: missing RIFF chunk header")
+	errMissingPaddingByte     = fmt.Errorf("riff: missing padding byte: %w", io.ErrUnexpectedEOF)
+	errMissingRIFFChunkHeader = fmt.Errorf("riff: missing RIFF chunk header: %w", io.ErrUnexpectedEOF)
+	errInvalidRIFFHeader      = errors.New("riff: invalid RIFF header")
 	errListSubchunkTooLong    = errors.New("riff: list subchunk too long")
-	errShortChunkData         = errors.New("riff: short chunk data")
-	errShortChunkHeader       = errors.New("riff: short chunk header")
+	errShortChunkData         = fmt.Errorf("riff: short chunk data: %w", io.ErrUnexpectedEOF)
+	errShortChunkHeader       = fmt.Errorf("riff: short chunk header: %w", io.ErrUnexpectedEOF)
 	errStaleReader            = errors.New("riff: stale reader")
 )
 
@@ -53,7 +55,7 @@ func NewReader(r io.Reader) (formType FourCC, data *Reader, err error) {
 		return FourCC{}, nil, err
 	}
 	if buf[0] != 'R' || buf[1] != 'I' || buf[2] != 'F' || buf[3] != 'F' {
-		return FourCC{}, nil, errMissingRIFFChunkHeader
+		return FourCC{}, nil, errInvalidRIFFHeader
 	}
 	return NewListReader(u32(buf[4:]), r)
 }
@@ -103,9 +105,12 @@ func (z *Reader) Next() (chunkID FourCC, chunkLen uint32, chunkData io.Reader, e
 	if z.chunkLen != 0 {
 		want := z.chunkLen
 		var got int64
-		got, z.err = io.Copy(ioutil.Discard, z.chunkReader)
-		if z.err == nil && uint32(got) != want {
+		got, copyErr := io.Copy(ioutil.Discard, z.chunkReader)
+		if uint32(got) != want {
+			// The stream ended before the chunk's declared data: truncated.
 			z.err = errShortChunkData
+		} else if copyErr != nil {
+			z.err = copyErr
 		}
 		if z.err != nil {
 			return FourCC{}, 0, nil, z.err
@@ -186,6 +191,13 @@ func (c *chunkReader) Read(p []byte) (int, error) {
 	n, err := z.r.Read(p[:n])
 	z.totalLen -= uint32(n)
 	z.chunkLen -= uint32(n)
+	// A clean chunk ends with chunkLen == 0. If the underlying stream ends
+	// while the chunk still claims bytes, the data was truncated: remember it
+	// so a later Read (or a drain) reports io.ErrUnexpectedEOF instead of a
+	// benign io.EOF.
+	if err == io.EOF && z.chunkLen > 0 {
+		err = io.ErrUnexpectedEOF
+	}
 	if err != io.EOF {
 		z.err = err
 	}

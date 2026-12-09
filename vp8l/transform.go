@@ -37,6 +37,10 @@ type transform struct {
 	// pix is the tile values, for the predictor and cross-color
 	// transforms, and the color palette, for the color-index transform.
 	pix []byte
+	// scratch is used by the color-indexing inverse transform to hold one
+	// output row of palette indices while the pixel buffer is expanded
+	// in place. It is only set for that transform.
+	scratch []byte
 }
 
 var inverseTransforms = [nTransformTypes]func(*transform, []byte, int32) []byte{
@@ -244,25 +248,60 @@ func inverseColorIndexing(t *transform, pix []byte, h int32) []byte {
 		vMask, xMask = 0x01, 0x07
 	}
 
-	d, p, v, dst := 0, 0, uint32(0), make([]byte, 4*t.oldWidth*h)
-	for y := int32(0); y < h; y++ {
+	reducedWidth := nTiles(t.oldWidth, t.bits)
+	needed := 4 * t.oldWidth * h
+	if cap(pix) < int(needed) {
+		// Defensive fallback. Decode normally sizes the buffer to the final
+		// image, so this only triggers if a caller bypassed that sizing.
+		dst := make([]byte, needed)
+		d, p, v := 0, 0, uint32(0)
+		for y := int32(0); y < h; y++ {
+			for x := int32(0); x < t.oldWidth; x++ {
+				if x&xMask == 0 {
+					v = uint32(pix[p+1])
+					p += 4
+				}
+				i := 4 * (v & vMask)
+				dst[d+0] = t.pix[i+0]
+				dst[d+1] = t.pix[i+1]
+				dst[d+2] = t.pix[i+2]
+				dst[d+3] = t.pix[i+3]
+				d += 4
+				v >>= bitsPerPixel
+			}
+		}
+		return dst
+	}
+	pix = pix[:needed]
+
+	// Expand the reduced-width pixels back to the original width in place.
+	// Rows are handled bottom-up so that writing an expanded row can only
+	// overwrite already-expanded rows above it, never the reduced pixels of
+	// a lower row still to be read. One row's palette indices is staged in
+	// scratch, since the destination overlaps the source within a row.
+	idx := t.scratch[:t.oldWidth]
+	for y := h - 1; y >= 0; y-- {
+		p := 4 * y * reducedWidth
+		v := uint32(0)
 		for x := int32(0); x < t.oldWidth; x++ {
 			if x&xMask == 0 {
 				v = uint32(pix[p+1])
 				p += 4
 			}
-
-			i := 4 * (v & vMask)
-			dst[d+0] = t.pix[i+0]
-			dst[d+1] = t.pix[i+1]
-			dst[d+2] = t.pix[i+2]
-			dst[d+3] = t.pix[i+3]
-			d += 4
-
+			idx[x] = byte(v & vMask)
 			v >>= bitsPerPixel
 		}
+		dOff := 4 * y * t.oldWidth
+		for x := int32(0); x < t.oldWidth; x++ {
+			i := 4 * uint32(idx[x])
+			pix[dOff+0] = t.pix[i+0]
+			pix[dOff+1] = t.pix[i+1]
+			pix[dOff+2] = t.pix[i+2]
+			pix[dOff+3] = t.pix[i+3]
+			dOff += 4
+		}
 	}
-	return dst
+	return pix
 }
 
 func abs(x int32) int32 {

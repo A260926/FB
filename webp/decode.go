@@ -27,7 +27,79 @@ var (
 	fccWEBP = riff.FourCC{'W', 'E', 'B', 'P'}
 )
 
+// vp8lReader buffers a VP8L chunk while reporting the size of the complete
+// input file, so the vp8l package can bound its allocations relative to the
+// amount of data actually available. It also records whether the underlying
+// stream was cut off before the chunk's declared end, which lets the caller
+// tell a genuine truncation apart from a bitstream that simply ends early.
+// A negative size means the total input size is unknown, in which case the
+// decoder uses a conservative fixed budget.
+type vp8lReader struct {
+	*bufio.Reader
+	size      int64
+	truncated bool
+	bytesRead int
+}
+
+// vp8lHeaderSize is the fixed size of a VP8L chunk header (one magic byte,
+// 14-bit width and height, a one-bit alpha hint and a three-bit version).
+const vp8lHeaderSize = 5
+
+func (r *vp8lReader) VP8LInputSize() int64 { return r.size }
+
+func (r *vp8lReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.bytesRead += n
+	if err == io.ErrUnexpectedEOF {
+		r.truncated = true
+	}
+	return n, err
+}
+
+func (r *vp8lReader) ReadByte() (byte, error) {
+	b, err := r.Reader.ReadByte()
+	if err == nil {
+		r.bytesRead++
+	}
+	if err == io.ErrUnexpectedEOF {
+		r.truncated = true
+	}
+	return b, err
+}
+
+// inputSize reports the total size of r when it is one of the common,
+// in-memory or seekable readers. A plain streaming reader reports false, in
+// which case the decoder falls back to a fixed budget.
+func inputSize(r io.Reader) (int64, bool) {
+	if l, ok := r.(interface{ Len() int }); ok {
+		return int64(l.Len()), true
+	}
+	if s, ok := r.(io.Seeker); ok {
+		cur, err := s.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return 0, false
+		}
+		end, err := s.Seek(0, io.SeekEnd)
+		if err != nil {
+			return 0, false
+		}
+		if _, err := s.Seek(cur, io.SeekStart); err != nil {
+			return 0, false
+		}
+		return end - cur, true
+	}
+	return 0, false
+}
+
 func decode(r io.Reader, configOnly bool) (image.Image, image.Config, error) {
+	// Capture the total input size before any bytes are consumed, so that
+	// the lossless decoder can bound its allocations to the data available.
+	// A negative value means the reader cannot report its size; the decoder
+	// then falls back to a conservative fixed budget.
+	totalInputSize := int64(-1)
+	if n, ok := inputSize(r); ok {
+		totalInputSize = n
+	}
 	formType, riffReader, err := riff.NewReader(r)
 	if err != nil {
 		return nil, image.Config{}, err
@@ -66,6 +138,15 @@ func decode(r io.Reader, configOnly bool) (image.Image, image.Config, error) {
 					err = errInvalidFormat
 				}
 				return nil, image.Config{}, err
+			}
+			// With uncompressed alpha the chunk must actually hold one byte
+			// per pixel; reject a dimension header the data cannot back before
+			// allocating the alpha plane.
+			if compression := buf[0] & 0x03; compression == 0 {
+				alphaPixels := int64(widthMinusOne+1) * int64(heightMinusOne+1)
+				if alphaPixels > int64(chunkLen)-1 {
+					return nil, image.Config{}, errInvalidFormat
+				}
 			}
 			alpha, alphaStride, err = readAlpha(chunkData, widthMinusOne, heightMinusOne, buf[0]&0x03)
 			if err != nil {
@@ -143,9 +224,40 @@ func decode(r io.Reader, configOnly bool) (image.Image, image.Config, error) {
 					return nil, image.Config{}, errInvalidFormat
 				}
 			}
-			m, err := vp8l.Decode(chunkData)
+			// Hand the vp8l decoder a size-aware buffered reader so it can
+			// bound its allocations to the data actually present.
+			br, ok := chunkData.(*bufio.Reader)
+			if !ok {
+				br = bufio.NewReader(chunkData)
+			}
+			vr := &vp8lReader{Reader: br, size: totalInputSize}
+			m, err := vp8l.Decode(vr)
 			if err != nil {
+				if errors.Is(err, io.ErrUnexpectedEOF) {
+					switch {
+					case vr.truncated:
+						// The underlying stream was cut off before the
+						// chunk's declared end: re-fetching may complete it.
+					case vr.bytesRead < vp8lHeaderSize:
+						// The fixed VP8L header itself is only partly present,
+						// so more data could still produce a valid image.
+					default:
+						// Every declared byte was read, but the bitstream ends
+						// before the image is finished: malformed content.
+						return nil, image.Config{}, errInvalidFormat
+					}
+				}
 				return nil, image.Config{}, err
+			}
+			// The pixels decoded, but the download could still have been cut
+			// off right at the end of the chunk. Advance the RIFF reader to
+			// drain the remainder: a genuine cut surfaces as an error that
+			// wraps io.ErrUnexpectedEOF (short chunk data or a missing padding
+			// byte). A clean chunk reports io.EOF, and an odd-length final chunk
+			// whose optional padding byte is absent reports a non-truncation
+			// structural error, which is tolerated because the image is whole.
+			if _, _, _, derr := riffReader.Next(); errors.Is(derr, io.ErrUnexpectedEOF) {
+				return nil, image.Config{}, derr
 			}
 			return m, image.Config{}, nil
 

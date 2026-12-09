@@ -19,7 +19,44 @@ import (
 var (
 	errInvalidCodeLengths = errors.New("vp8l: invalid code lengths")
 	errInvalidHuffmanTree = errors.New("vp8l: invalid Huffman tree")
+	errTooLarge           = errors.New("vp8l: image too large")
 )
+
+// allocLimit bounds the total memory a single Decode can request. Every
+// sizeable allocation is charged against it up front, so that a malformed
+// header claiming huge dimensions (or a huge number of Huffman groups) is
+// rejected before the memory is actually touched.
+type allocLimit struct {
+	remaining int64
+}
+
+// take reserves n bytes, returning errTooLarge if the budget is exhausted.
+func (l *allocLimit) take(n int64) error {
+	if n < 0 || n > l.remaining {
+		return errTooLarge
+	}
+	l.remaining -= n
+	return nil
+}
+
+// makeBytes allocates a []byte of length n (and capacity cap) under the limit.
+func (l *allocLimit) makeBytes(n, cap int64) ([]byte, error) {
+	if cap < n {
+		cap = n
+	}
+	if err := l.take(cap); err != nil {
+		return nil, err
+	}
+	return make([]byte, n, cap), nil
+}
+
+// makeUint32 allocates a []uint32 of length n under the limit.
+func (l *allocLimit) makeUint32(n int64) ([]uint32, error) {
+	if err := l.take(n * 4); err != nil {
+		return nil, err
+	}
+	return make([]uint32, n), nil
+}
 
 // colorCacheMultiplier is the multiplier used for the color cache hash
 // function, specified in section 4.2.3.
@@ -61,6 +98,7 @@ type decoder struct {
 	r     io.ByteReader
 	bits  uint32
 	nBits uint32
+	limit *allocLimit
 }
 
 // read reads the next n bits from the decoder's bit-stream.
@@ -134,6 +172,16 @@ func (d *decoder) decodeTransform(w int32, h int32) (t transform, newWidth int32
 		// the argb color value should be set to 0x00000000 (transparent black)."
 		// We re-slice up to 256 4-byte pixels.
 		t.pix = pix[:4*256]
+		// When the palette is wide enough (bits == 0) the image width is
+		// unchanged and the inverse transform runs in place without scratch.
+		// Otherwise the transform expands reduced-width pixels back to the
+		// original width, staging one output row of indices here.
+		if t.bits != 0 {
+			t.scratch, err = d.limit.makeBytes(int64(t.oldWidth), int64(t.oldWidth))
+			if err != nil {
+				return transform{}, 0, err
+			}
+		}
 	}
 	return t, w, nil
 }
@@ -155,7 +203,7 @@ var (
 // encoded via a Huffman tree, specified in section 5.2.2.
 func (d *decoder) decodeCodeLengths(dst []uint32, codeLengthCodeLengths []uint32) error {
 	h := hTree{}
-	if err := h.build(codeLengthCodeLengths); err != nil {
+	if err := h.build(d.limit, codeLengthCodeLengths); err != nil {
 		return err
 	}
 
@@ -256,7 +304,7 @@ func (d *decoder) decodeHuffmanTree(h *hTree, alphabetSize uint32) error {
 		if h == nil {
 			return nil
 		}
-		return h.buildSimple(nSymbols, symbols, alphabetSize)
+		return h.buildSimple(d.limit, nSymbols, symbols, alphabetSize)
 	}
 
 	nCodes, err := d.read(4)
@@ -274,14 +322,17 @@ func (d *decoder) decodeHuffmanTree(h *hTree, alphabetSize uint32) error {
 			return err
 		}
 	}
-	codeLengths := make([]uint32, alphabetSize)
+	codeLengths, err := d.limit.makeUint32(int64(alphabetSize))
+	if err != nil {
+		return err
+	}
 	if err = d.decodeCodeLengths(codeLengths, codeLengthCodeLengths[:]); err != nil {
 		return err
 	}
 	if h == nil {
 		return nil
 	}
-	return h.build(codeLengths)
+	return h.build(d.limit, codeLengths)
 }
 
 const (
@@ -367,6 +418,9 @@ func (d *decoder) decodeHuffmanGroups(w int32, h int32, topLevel bool, ccBits ui
 			// The definition of "too large" matches the one used in libwebp
 			// (see src/dec/vp8l_dec.c).
 			if maxHGroupIndex >= 1000 || int32(maxHGroupIndex) >= numTiles {
+				if err := d.limit.take(int64(maxHGroupIndex+1) * 2); err != nil {
+					return nil, nil, 0, err
+				}
 				mapping = make([]int16, maxHGroupIndex+1)
 				for i := range mapping {
 					mapping[i] = -1
@@ -387,6 +441,14 @@ func (d *decoder) decodeHuffmanGroups(w int32, h int32, topLevel bool, ccBits ui
 		}
 	}
 
+	// Charge the full footprint of each hGroup up front: five hTree values,
+	// each a nodes slice header plus a fixed-size look-up table. The node
+	// arrays themselves are charged separately as the trees are built.
+	const hTreeBytes = int64((1<<lutSize)*4 + 24)
+	const hGroupBytes = int64(nHuff) * hTreeBytes
+	if err := d.limit.take(int64(numHGroups) * hGroupBytes); err != nil {
+		return nil, nil, 0, err
+	}
 	hGroups = make([]hGroup, numHGroups)
 	for i := range maxHGroupIndex + 1 {
 		var hg *hGroup
@@ -443,7 +505,10 @@ func (d *decoder) decodePix(w int32, h int32, minCap int32, topLevel bool) ([]by
 			return nil, errors.New("vp8l: invalid color cache parameters")
 		}
 		ccShift = 32 - ccBits
-		ccEntries = make([]uint32, 1<<ccBits)
+		ccEntries, err = d.limit.makeUint32(1 << ccBits)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Decode the Huffman groups.
@@ -456,11 +521,22 @@ func (d *decoder) decodePix(w int32, h int32, minCap int32, topLevel bool) ([]by
 		hMask, tilesPerRow = 1<<hBits-1, nTiles(w, hBits)
 	}
 
-	// Decode the pixels.
-	if minCap < 4*w*h {
-		minCap = 4 * w * h
+	// Decode the pixels. The slice length is always the number of bytes the
+	// pixel loop must fill (4*w*h). minCap only sets the capacity, so that a
+	// later inverse transform (color indexing expands a reduced-width image)
+	// can grow the slice in place without another allocation.
+	pixLen := int64(4) * int64(w) * int64(h)
+	pixCap := pixLen
+	if minCap64 := int64(minCap); pixCap < minCap64 {
+		pixCap = minCap64
 	}
-	pix := make([]byte, 4*w*h, minCap)
+	if pixLen < 0 || pixCap < 0 {
+		return nil, errTooLarge
+	}
+	pix, err := d.limit.makeBytes(pixLen, pixCap)
+	if err != nil {
+		return nil, err
+	}
 	p, cachedP := 0, 0
 	x, y := int32(0), int32(0)
 	hg, lookupHG := &hGroups[0], hMask != 0
@@ -579,13 +655,53 @@ func (d *decoder) lz77Param(symbol uint32) (uint32, error) {
 	return offset + n + 1, nil
 }
 
+// InputSizer is implemented by an io.Reader that knows the total number of
+// bytes it can supply. A caller that decodes untrusted, possibly truncated
+// data can wrap its reader in one so that Decode can bound the memory it
+// allocates to the size of the input. Readers that do not implement
+// InputSizer get a conservative, fixed budget instead.
+type InputSizer interface {
+	VP8LInputSize() int64
+}
+
+// fixedBudgetBytes is the decoding budget used when the input reader does not
+// implement InputSizer. It is large enough for ordinary images but still
+// prevents a dimension-only header from triggering a huge allocation.
+const fixedBudgetBytes = 64 << 20
+
+// budgetFor returns the allocation budget for an input of the given size. The
+// gateway policy caps total decoding memory at 4 MiB plus 64 bytes per input
+// byte. The dominant, potentially unbounded allocation is the pixel buffer,
+// which is charged against that cap directly. A fixed structural allowance
+// covers the decoder's small, bounded bookkeeping (Huffman trees, color
+// cache, transform scratch, buffering) so that a valid image whose pixels
+// nearly fill the cap still decodes; for any image under one million pixels
+// these bookkeeping allocations stay well under the 4 MiB floor's slack.
+func budgetFor(inputSize int64) int64 {
+	const (
+		baseBudget          = 4 << 20
+		structuralAllowance = 128 << 10
+		bytesPerByte        = 64
+	)
+	if inputSize < 0 {
+		inputSize = 0
+	}
+	return baseBudget + structuralAllowance + bytesPerByte*inputSize
+}
+
 // decodeHeader decodes the VP8L header from r.
 func decodeHeader(r io.Reader) (d *decoder, w int32, h int32, err error) {
 	rr, ok := r.(io.ByteReader)
 	if !ok {
 		rr = bufio.NewReader(r)
 	}
-	d = &decoder{r: rr}
+	budget := int64(fixedBudgetBytes)
+	if s, ok := r.(InputSizer); ok {
+		if n := s.VP8LInputSize(); n >= 0 {
+			budget = budgetFor(n)
+		}
+	}
+	d = &decoder{r: rr, limit: &allocLimit{remaining: budget}}
 	magic, err := d.read(8)
 	if err != nil {
 		return nil, 0, 0, err
@@ -663,8 +779,11 @@ func Decode(r io.Reader) (image.Image, error) {
 		transforms[nTransforms] = t
 		nTransforms++
 	}
-	// Decode the transformed pixels.
-	pix, err := d.decodePix(w, h, 0, true)
+	// Decode the transformed pixels. Allocate the buffer at the final image
+	// width up front: the color-indexing inverse transform expands the
+	// reduced-width pixels back to originalWidth, and growing in place avoids
+	// a second full-image allocation.
+	pix, err := d.decodePix(w, h, 4*originalW*h, true)
 	if err != nil {
 		return nil, err
 	}
