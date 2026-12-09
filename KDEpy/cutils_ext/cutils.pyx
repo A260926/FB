@@ -91,7 +91,67 @@ def iterate_data_1D(double[:] transformed_data, double[:] result):
 @cython.boundscheck(False)
 @cython.wraparound(False)
 @cython.cdivision(True)
-def iterate_data_2D_weighted(double[:, :] data, double[:] weights, 
+def linbin_1d_direct(double[:] data, double g0, double inv_dx, double[:] result):
+    """
+    1D linear binning with the grid-coordinate transform computed in-loop.
+
+    Unlike ``iterate_data_1D`` this does not require a precomputed
+    ``transformed_data`` array, so peak allocation stays O(n_grid) instead of
+    O(n_obs). The transform is ``(data[i] - g0) * inv_dx`` where ``inv_dx``
+    is the reciprocal grid spacing. Accumulates raw counts; the caller is
+    responsible for dividing by the number of observations for unweighted
+    data. ``result`` must have length ``n_grid + 1``.
+    """
+    cdef int obs, integral
+    cdef Py_ssize_t i
+    cdef double data_point, fractional
+
+    obs = data.shape[0]
+
+    for i in range(obs):
+        data_point = (data[i] - g0) * inv_dx
+        integral = <int> floor(data_point)
+        fractional = data_point - integral
+        result[integral] += 1.0 - fractional
+        result[integral + 1] += fractional
+
+    return result
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.cdivision(True)
+def linbin_1d_direct_weighted(double[:] data, double g0, double inv_dx,
+                             double[:] weights, double[:] result):
+    """
+    Weighted counterpart of :func:`linbin_1d_direct`.
+
+    ``weights`` must already sum to one (``BaseKDE.fit`` normalizes them);
+    no renormalization copy is made. ``result`` must have length
+    ``n_grid + 1``.
+    """
+    cdef int obs, integral
+    cdef Py_ssize_t i
+    cdef double data_point, weight, fractional, frac_times_weight
+
+    obs = data.shape[0]
+
+    for i in range(obs):
+        data_point = (data[i] - g0) * inv_dx
+        weight = weights[i]
+        integral = <int> floor(data_point)
+        fractional = data_point - integral
+        frac_times_weight = fractional * weight
+        result[integral + 1] += frac_times_weight
+        result[integral] += weight - frac_times_weight
+
+    return result
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.cdivision(True)
+def iterate_data_2D_weighted(double[:, :] data, double[:] weights,
                              double[:] result, long[:] grid_num, int obs_tot):
     """
     2D fast binning with weights. Faster than N-dimensional cython function

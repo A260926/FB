@@ -130,6 +130,12 @@ def autogrid(data, boundary_abs=3, num_points=None, boundary_rel=0.05):
         outside_borders = max(boundary_rel * rang, boundary_abs)
         list_of_grids.append(np.linspace(minimum - outside_borders, maximum + outside_borders, num=points))
 
+    # In one dimension the cartesian product is just the single equidistant
+    # grid; return it as a column view directly (the generic cartesian path
+    # would additionally allocate index and copy buffers).
+    if dims == 1:
+        return list_of_grids[0].reshape(-1, 1)
+
     return cartesian(list_of_grids)
 
 

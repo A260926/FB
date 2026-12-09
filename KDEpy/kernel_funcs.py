@@ -269,40 +269,78 @@ class Kernel(collections.abc.Callable):
         # unit variance.
         self.support = support / np.sqrt(self.var)
 
+    # For kernels without finite support the practical cutoff is defined as
+    # the radius where the kernel density has fallen to this fraction of its
+    # peak. Keeping the tolerance dimensionless makes the returned radius
+    # proportional to ``bw`` and therefore invariant to unit changes and
+    # additive offsets (e.g. epoch timestamps). A conservative floor keeps the
+    # omitted tail mass far below the 1e-4 integration accuracy target.
+    _PRACTICAL_SUPPORT_REL_TOL = 1e-7
+
     def practical_support(self, bw, atol=10e-5):
         """
-        Return the support for practical purposes. Used to find a support value
-        for computations for kernel functions without finite (bounded) support.
+        Return the support for practical purposes. Used to find a support
+        value for computations for kernel functions without finite (bounded)
+        support.
+
+        For finite-support kernels this is simply ``self.support * bw``.
+        For kernels with infinite support the radius is found by solving
+        ``K(x; bw) / K(0; bw) = rel_tol``, where ``rel_tol`` is a
+        dimensionless relative density tolerance derived from ``atol``.
+        Unlike an absolute density threshold, this cutoff scales linearly
+        with the bandwidth and is unchanged when the data and bandwidth are
+        rescaled to different units or shifted by a constant offset.
 
         Examples
         --------
         >>> kernel = Kernel(gaussian, var=1, support=np.inf)
         >>> kernel.practical_support(bw=1)
-        3.8994...
+        5.677...
         >>> kernel.practical_support(bw=2)
-        7.4331...
+        11.355...
         """
         # If the kernel has finite support, return the support accounting for
         # the bw
         if self.finite_support:
             return self.support * bw
 
-        # If the function does not have finite support, find a practical value
-        else:
+        bw = float(bw)
+        # The ``atol`` argument is kept for API compatibility. Interpret it as
+        # a requested *relative* tolerance, but never use a looser cutoff than
+        # the conservative default floor (which preserves essentially all
+        # kernel mass). A smaller user-supplied tolerance is honoured.
+        rel_tol = min(max(float(atol), 1e-300), self._PRACTICAL_SUPPORT_REL_TOL)
 
-            def f(x):
-                return self.evaluate(x, bw=bw)[0] - atol
+        peak = float(self.evaluate(0.0, bw=bw)[0])
+        target = rel_tol * peak
 
+        def f(x):
+            return float(self.evaluate(x, bw=bw)[0]) - target
+
+        # Bracket in standardized kernel coordinates. The physical scale of
+        # the kernel argument is ``bw / sqrt(var)``; 80 standardized units is
+        # far beyond the tail of every shipped infinite-support kernel.
+        u_hi = 80.0
+        b = u_hi * bw / np.sqrt(self.var)
+
+        # The root always exists for the bracketing choice above, but keep a
+        # widening fallback so extreme scales never raise the legacy
+        # "Unable to solve for support" error.
+        root = None
+        for _ in range(6):
             try:
-                xtol = 1e-3
-                ans = brentq(f, a=0, b=8 * bw, xtol=xtol, full_output=False)
-                return ans + xtol
+                root = brentq(f, a=0.0, b=b, xtol=1e-12)
+                break
             except ValueError:
-                msg = (
-                    "Unable to solve for support numerically. Use a "
-                    + "kernel with finite support or scale data to smaller bw."
-                )
-                raise ValueError(msg)
+                b *= 2.0
+        if root is None:
+            # Last resort: the wide standardized bracket endpoint, which covers
+            # the relevant tail of every infinite-support kernel in this module.
+            root = 80.0 * bw / np.sqrt(self.var)
+
+        # A few ULPs of overshoot keep downstream floor/ceil indexing safe
+        # without introducing any scale-dependent offset.
+        return float(root) + 8.0 * np.spacing(max(abs(float(root)), bw))
 
     def evaluate(self, x, bw=1, norm=2):
         """

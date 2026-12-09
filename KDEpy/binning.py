@@ -47,6 +47,114 @@ from KDEpy.utils import cartesian
 _use_Cython = True
 
 
+def equidistant_dx(grid_points):
+    """
+    Return the spacing ``dx`` of a 1D equidistant grid and verify that the
+    grid is equidistant up to the precision representable at its magnitude.
+
+    The original check compared every adjacent difference to the first one
+    with ``np.allclose`` (relative tolerance 1e-5). For grids at the scale of
+    epoch timestamps (``~1e12``) the floating-point spacing is already
+    ``~2e-4``, so adjacent differences of a perfectly regular ``linspace``
+    grid differ by a few ULPs and the check raised an ``AssertionError``.
+    The tolerance here is derived from the floating-point spacing of the
+    grid magnitude, while still rejecting genuinely non-equidistant grids.
+
+    Parameters
+    ----------
+    grid_points : array-like
+        One-dimensional, sorted, equidistant grid points.
+
+    Returns
+    -------
+    dx : float
+        The nominal spacing ``(grid[-1] - grid[0]) / (len(grid) - 1)``.
+    """
+    grid = np.asarray(grid_points, dtype=float).ravel()
+    n = grid.shape[0]
+    if n < 2:
+        return 0.0
+
+    diffs = np.diff(grid)
+    dx = float((grid[-1] - grid[0]) / (n - 1))
+
+    magnitude = max(float(np.max(np.abs(grid))), abs(dx), 1.0)
+    # A handful of ULPs of the grid magnitude plus a tight relative slack.
+    tolerance = max(1e-12 * abs(dx), 8.0 * np.spacing(magnitude))
+    if not np.all(np.abs(diffs - dx) <= tolerance):
+        raise ValueError("Grid points must be equidistant for linear binning.")
+    return dx
+
+
+def linbin_1d_chunked(data, grid_points, weights=None, chunk_size=4096):
+    """
+    Memory-efficient 1D linear binning with bounded temporary allocation.
+
+    This is the pure-NumPy fallback for the in-loop Cython direct binning
+    routines used by :class:`KDEpy.FFTKDE`. The coordinate transform and the
+    two corner weights are computed per chunk, so peak allocation is
+    ``O(chunk_size + n_grid)`` rather than ``O(n_data)``.
+
+    Parameters
+    ----------
+    data : array-like
+        Data points, shape ``(obs,)``.
+    grid_points : array-like
+        Equidistant grid, shape ``(points,)``.
+    weights : array-like or None
+        Per-point weights. When given they are assumed to already sum to one
+        (as :class:`KDEpy.BaseKDE` ensures after ``fit``). When ``None`` the
+        bin counts are divided by the number of observations.
+    chunk_size : int
+        Number of data points processed per chunk.
+
+    Returns
+    -------
+    result : ndarray
+        Bin mass at every grid point, shape ``(points,)``.
+    """
+    data = np.asarray_chkfinite(data, dtype=float).ravel()
+    grid = np.asarray_chkfinite(grid_points, dtype=float).ravel()
+    n_grid = grid.shape[0]
+    dx = equidistant_dx(grid)
+    g0 = float(grid[0])
+    inv_dx = 1.0 / dx
+
+    if weights is not None:
+        weights = np.asarray_chkfinite(weights, dtype=float).ravel()
+
+    result = np.zeros(n_grid, dtype=float)
+    n_obs = data.shape[0]
+
+    for start in range(0, n_obs, chunk_size):
+        stop = min(start + chunk_size, n_obs)
+        chunk = data[start:stop]
+        transformed = (chunk - g0) * inv_dx
+
+        integral = np.floor(transformed).astype(np.int64)
+        fractional = transformed - integral
+
+        if weights is None:
+            w = np.ones(chunk.shape[0], dtype=float)
+        else:
+            w = weights[start:stop]
+
+        left_values = w * (1.0 - fractional)
+        right_values = w * fractional
+
+        # Index n_grid can occur for a point landing exactly on the last grid
+        # node; bincount then has one extra slot which is discarded, matching
+        # the ``result[:-1]`` convention of the Cython routine.
+        indices = np.concatenate((integral, integral + 1))
+        values = np.concatenate((left_values, right_values))
+        counts = np.bincount(indices, weights=values, minlength=n_grid + 1)
+        result += counts[:n_grid]
+
+    if weights is None:
+        result /= n_obs
+    return result
+
+
 def linbin_cython(data, grid_points, weights=None):
     """
     1D Linear binning using Cython. Assigns weights to grid points from data.
@@ -85,9 +193,9 @@ def linbin_cython(data, grid_points, weights=None):
     assert len(data.shape) == 1
     assert len(grid_points.shape) == 1
 
-    # Verify that the grid is equidistant
-    diffs = np.diff(grid_points)
-    assert np.allclose(np.ones_like(diffs) * diffs[0], diffs)
+    # Verify that the grid is equidistant (scale-aware, so large offsets such
+    # as epoch timestamps do not trigger a spurious AssertionError).
+    equidistant_dx(grid_points)
 
     if weights is not None:
         assert len(weights.shape) == 1
@@ -154,9 +262,8 @@ def linbin_numpy(data, grid_points, weights=None):
     assert len(data.shape) == 1
     assert len(grid_points.shape) == 1
 
-    # Verify that the grid is equidistant
-    diffs = np.diff(grid_points)
-    assert np.allclose(np.ones_like(diffs) * diffs[0], diffs)
+    # Verify that the grid is equidistant (scale-aware check).
+    equidistant_dx(grid_points)
 
     if weights is None:
         weights = np.ones_like(data)
