@@ -2181,37 +2181,169 @@ aa_ret_object auto_arima1(double *y, int N, int *ordermax, int *seasonalmax,int 
 	return fit;
 }
 
+/*
+ * Shared input check for the AR routines. A series is fittable only when it
+ * has enough observations and every sample is finite. Returns 1 when the
+ * series can be fit, 0 otherwise.
+ */
+static int ar_input_ok(const double *x, int N) {
+	int i;
+
+	if (x == NULL || N < 3) {
+		return 0;
+	}
+
+	for (i = 0; i < N; ++i) {
+		if (!(isfinite(x[i]))) {
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * Returns 1 when an already-finite series has (numerically) zero variance.
+ * Used to short-circuit order selection so the MLE optimizer is never run
+ * on a constant series, where it would only generate overflow/NaN messages.
+ */
+static int ar_is_constant(double *x, int N) {
+	int i;
+	double m, s, scale, d;
+
+	m = mean(x, N);
+	s = 0.0;
+	scale = 0.0;
+	for (i = 0; i < N; ++i) {
+		d = x[i] - m;
+		s += d * d;
+		if (fabs(d) > scale) {
+			scale = fabs(d);
+		}
+	}
+	if (!(scale > 0.0)) {
+		return 1;
+	}
+
+	return sqrt(s / (double)N) <= scale * 1.0e-12;
+}
+
+/*
+ * Residuals of an AR(p) model with coefficients phi and intercept wmean:
+ * e_t = (x_t - m) - sum_j phi_j (x_{t-j} - m). The first p residuals are
+ * set to zero since the model cannot cover them. Every entry stays finite.
+ */
+static void ar_fill_resid(const double *x, int N, int p, const double *phi,
+	double wmean, double *res) {
+	int t, j;
+	double e;
+
+	for (t = 0; t < N; ++t) {
+		if (t < p) {
+			res[t] = 0.0;
+			continue;
+		}
+		e = x[t] - wmean;
+		for (j = 0; j < p; ++j) {
+			e -= phi[j] * (x[t - j - 1] - wmean);
+		}
+		res[t] = isfinite(e) ? e : 0.0;
+	}
+}
+
 void ar_exec(ar_object obj, double *inp) {
-	int p, N;
-	double loglik;
-	double *hess;
+	int p, N, i, ok;
+	double loglik, wmean;
+	double *hess, *centered;
 	N = obj->N;
+
+	/* Start from a clean, fully finite state so failures are visible. */
+	obj->retval = 0;
+	obj->p = 0;
+	obj->order = 0;
+	obj->mean = 0.0;
+	obj->var = 0.0;
+	obj->aic = 0.0;
+	for (i = 0; i < obj->ordermax; ++i) {
+		obj->params[i] = 0.0;
+	}
+	for (i = 0; i < N; ++i) {
+		obj->res[i] = 0.0;
+	}
+
+	if (!ar_input_ok(inp, N)) {
+		return;
+	}
 
 	obj->p = ar_estimate(inp, N, obj->method);
 	//printf("\n p %d \n", obj->p);
 	p = obj->p;
-	int cssml = 0;
+
+	if (p <= 0) {
+		obj->p = obj->order = 0;
+		return;
+	}
+
+	centered = (double*)malloc(sizeof(double) * N);
+	wmean = mean(inp, N);
+	for (i = 0; i < N; ++i) {
+		centered[i] = inp[i] - wmean;
+	}
+	obj->mean = wmean;
 
 	if (obj->method == 2) {
 		hess = (double*)malloc(sizeof(double)* (p + 1) * (p + 1));
-		obj->retval = as154(inp, obj->N, obj->optmethod, obj->p, 0, 0 , obj->params, NULL, &obj->mean, &obj->var, obj->params + p, &loglik,
-			hess,cssml);
+		obj->retval = as154(inp, obj->N, obj->optmethod, obj->p, 0, 0 , obj->params, NULL, &obj->mean, &obj->var, obj->res, &loglik,
+			hess,0);
+		free(hess);
+		if (obj->retval != 1 || !(isfinite(obj->var) && obj->var > 0.0)) {
+			obj->retval = 0;
+			obj->p = obj->order = 0;
+			obj->var = 0.0;
+			obj->mean = 0.0;
+			for (i = 0; i < obj->ordermax; ++i) {
+				obj->params[i] = 0.0;
+			}
+			for (i = 0; i < N; ++i) {
+				obj->res[i] = 0.0;
+			}
+			free(centered);
+			return;
+		}
 		loglik = -0.5 * (N * (2 * loglik + 1.0 + log(2 * 3.14159)));
 		obj->aic = -2.0 * loglik + 2.0 * (obj->p + 1) + 2.0;
-		free(hess);
 	}
 	else if (obj->method == 0) {
-		obj->mean = mean(inp, N);
-		ywalg2(inp, N, p, obj->params, &obj->var);
+		ok = ywalg2(centered, N, p, obj->params, &obj->var);
+		if (!ok || !(isfinite(obj->var) && obj->var > 0.0)) {
+			obj->p = obj->order = 0;
+			obj->var = 0.0;
+			obj->mean = 0.0;
+			free(centered);
+			return;
+		}
+		ar_fill_resid(inp, N, p, obj->params, obj->mean, obj->res);
 	}
 	else if (obj->method == 1) {
-		obj->mean = mean(inp, N);
-		burgalg(inp, N - 1, p, obj->params, &obj->var);
+		ok = burgalg(centered, N - 1, p, obj->params, &obj->var);
+		if (!ok || !(isfinite(obj->var) && obj->var > 0.0)) {
+			obj->p = obj->order = 0;
+			obj->var = 0.0;
+			obj->mean = 0.0;
+			free(centered);
+			return;
+		}
+		ar_fill_resid(inp, N, p, obj->params, obj->mean, obj->res);
+	}
+	else {
+		obj->p = obj->order = 0;
+		free(centered);
+		return;
 	}
 
+	free(centered);
 	obj->order = obj->p;
-
-
+	obj->retval = 1;
 }
 
 void arima_predict(arima_object obj,double *inp, int L,double *xpred,double *amse) {
@@ -2287,6 +2419,27 @@ void ar_predict(ar_object obj, double *inp, int L, double *xpred, double *amse) 
 	N = obj->N;
 	ip = obj->p;
 	iq = 0;
+
+	/*
+	 * A failed fit (retval 0) or an empty model cannot drive the Kalman
+	 * predictor. Fall back to predicting the sample mean with a finite,
+	 * non-negative variance so downstream consumers never see NaNs.
+	 */
+	if (obj->retval != 1 || ip <= 0) {
+		double m = 0.0;
+		if (ar_input_ok(inp, N)) {
+			m = mean(inp, N);
+			if (!isfinite(m)) {
+				m = 0.0;
+			}
+		}
+		for (i = 0; i < L; ++i) {
+			xpred[i] = m;
+			amse[i] = 0.0;
+		}
+		return;
+	}
+
 	delta = (double*)malloc(sizeof(double)* (d + 1));
 	W = (double*)malloc(sizeof(double)* N);
 	resid = (double*)malloc(sizeof(double)* N);
@@ -2315,7 +2468,8 @@ void ar_predict(ar_object obj, double *inp, int L, double *xpred, double *amse) 
 		if (d == 0) {
 			W[i] -= wmean;
 		}
-		resid[i] = obj->res[i];
+		/* Guard against an uninitialised residual array. */
+		resid[i] = isfinite(obj->res[i]) ? obj->res[i] : 0.0;
 	}
 	for (i = 0; i < ir; ++i) {
 		phi[i] = theta[i] = 0.0;
@@ -2333,6 +2487,12 @@ void ar_predict(ar_object obj, double *inp, int L, double *xpred, double *amse) 
 
 	for (i = 0; i < L; ++i) {
 		xpred[i] += wmean;
+		if (!isfinite(xpred[i])) {
+			xpred[i] = wmean;
+		}
+		if (!(isfinite(amse[i]) && amse[i] >= 0.0)) {
+			amse[i] = 0.0;
+		}
 	}
 
 	free(delta);
@@ -2351,18 +2511,53 @@ void ar(double *inp, int N, int p,int method,double *phi,double *var) {
 
 	double wmean,loglik;
 	double *resid,*hess;
-	int cssml = 0;
+	int cssml = 0, i, ok;
+
+	/* Keep every output finite even when the input is unusable. */
+	if (var != NULL) {
+		*var = 0.0;
+	}
+	if (phi != NULL && p > 0) {
+		for (i = 0; i < p; ++i) {
+			phi[i] = 0.0;
+		}
+	}
+
+	if (!ar_input_ok(inp, N) || p < 1 || p >= N) {
+		return;
+	}
+
+	/* A constant series has no estimable AR structure. */
+	if (ar_is_constant(inp, N)) {
+		return;
+	}
 
 	if (method == 0) {
-		ywalg2(inp, N, p, phi,var);
+		ok = ywalg2(inp, N, p, phi,var);
+		if (!ok && var != NULL) {
+			*var = 0.0;
+		}
 	}
 	else if (method == 1) {
-		burgalg(inp, N - 1, p, phi, var);
+		ok = burgalg(inp, N - 1, p, phi, var);
+		if (!ok && var != NULL) {
+			*var = 0.0;
+		}
 	}
 	else if (method == 2) {
 		resid = (double*)malloc(sizeof(double)* N);
 		hess = (double*)malloc(sizeof(double)* (p+1) * (p+1));
-		as154(inp,N,7,p,0,0,phi,NULL, &wmean, var, resid, &loglik,hess,cssml);
+		ok = as154(inp,N,7,p,0,0,phi,NULL, &wmean, var, resid, &loglik,hess,cssml);
+		if (ok != 1 || !(isfinite(*var) && *var > 0.0)) {
+			if (var != NULL) {
+				*var = 0.0;
+			}
+			if (phi != NULL) {
+				for (i = 0; i < p; ++i) {
+					phi[i] = 0.0;
+				}
+			}
+		}
 		free(resid);
 		free(hess);
 	}
@@ -4102,63 +4297,116 @@ void aa_ret_summary(aa_ret_object obj) {
 	}
 }
 
+/*
+ * Automatic AR order selection by AIC. The criterion is unchanged
+ * (log(innovation variance) + 2*p/N) but it is now evaluated on an equal
+ * footing for every candidate order 1..ordermax instead of hard-coding the
+ * order-1 value. Because both estimators centre the series internally and
+ * the AIC only compares orders through the scale-free drop in the
+ * innovation variance, the selected order is invariant under any positive
+ * scaling or additive shift of the data.
+ *
+ * Returns the selected order, or 0 on input error (no finite model can be
+ * fit). The default maximum order is still min(N-1, 10*log(N)), capped at
+ * 12 for MLE.
+ */
 int ar_estimate(double *x, int N, int method) {
 	int p, ordermax, logn, i;
-	double wmean, aic, loglik, var, lvar, aic0,cssml;
-	double *inp, *resid, *hess, *phi;
+	double wmean, aic, best_aic, loglik, var, cssml;
+	double *inp, *resid, *hess, *phi, *errs;
 
-	inp = (double*)malloc(sizeof(double)* N);
-	resid = (double*)malloc(sizeof(double)* N);
+	if (!ar_input_ok(x, N)) {
+		return 0;
+	}
+
+	/* A constant series has no estimable AR structure. */
+	if (ar_is_constant(x, N)) {
+		return 0;
+	}
 
 	logn = (int) (10.0 * log((double)N));
 	ordermax = imin(N - 1, logn);
+	if (ordermax < 1) {
+		return 0;
+	}
 
 	if (method == 2) {
 		ordermax = imin(ordermax, 12); // MLE
 	}
-	wmean = mean(x, N);
-	aic0 = 0.0;
+
+	/*
+	 * Yule-Walker and Burg obtain every per-order innovation variance in
+	 * one pass (one Levinson / lattice run), which keeps selection linear
+	 * in the series length.
+	 */
+	if (method == 0 || method == 1) {
+		errs = (double*)malloc(sizeof(double) * ordermax);
+		if (method == 0) {
+			if (!yw_order_errors(x, N, ordermax, errs)) {
+				free(errs);
+				return 0;
+			}
+		}
+		else {
+			/* burg_order_errors follows the burgalg N-1 convention. */
+			if (!burg_order_errors(x, N - 1, ordermax, errs)) {
+				free(errs);
+				return 0;
+			}
+		}
+
+		p = 0;
+		best_aic = 0.0;
+		for (i = 0; i < ordermax; ++i) {
+			if (!(errs[i] > 0.0)) {
+				continue;
+			}
+			aic = log(errs[i]) + 2.0 * (double)(i + 1) / (double)N;
+			if (p == 0 || aic < best_aic) {
+				best_aic = aic;
+				p = i + 1;
+			}
+		}
+
+		free(errs);
+		return p;
+	}
+
+	if (method != 2) {
+		printf("\n The code only accepts numerical values 0,1 and 2 \n");
+		printf("\n Method 0 : Yule-Walker \n");
+		printf("\n Method 1 : Burg \n");
+		printf("\n Method 2 : MLE \n");
+		return 0;
+	}
+
+	inp = (double*)malloc(sizeof(double)* N);
+	resid = (double*)malloc(sizeof(double)* N);
 	cssml = 0;
 
 	hess = (double*)malloc(sizeof(double)* (ordermax + 1) * (ordermax + 1));
 	phi = (double*)malloc(sizeof(double)* ordermax);
 
+	wmean = mean(x, N);
 	for (i = 0; i < N; ++i) {
 		inp[i] = x[i] - wmean;
 	}
 
+	p = 0;
+	best_aic = 0.0;
 	for (i = 0; i < ordermax; ++i) {
-		if (method == 0) {
-			ywalg2(inp, N, i + 1, phi, &var);
+		int ret;
+		ret = as154(inp, N, 7, i + 1, 0, 0, phi, NULL, &wmean, &var, resid,
+			&loglik, hess, cssml);
+		if (ret != 1 || !(isfinite(var) && var > 0.0)) {
+			continue;
 		}
-		else if (method == 1) {
-			burgalg(inp, N-1, i + 1, phi, &var);
-		}
-		else if (method == 2) {
-			as154(inp, N, 7, i + 1, 0, 0, phi, NULL, &wmean, &var, resid, &loglik, hess,cssml);
-		}
-		else {
-			printf("\n The code only accepts numerical values 0,1 and 2 \n");
-			printf("\n Method 0 : Yule-Walker \n");
-			printf("\n Method 1 : Burg \n");
-			printf("\n Method 2 : MLE \n");
-		}
-		lvar = log(var);
-		aic = lvar + 2 * (double)(i + 1) / N;
-		if (i == 0) {
-			aic = aic0;
-			p = 1;
-		}
-		else {
-			if (aic < aic0) {
-				aic0 = aic;
-				p = i + 1;
-			}
+		aic = log(var) + 2.0 * (double)(i + 1) / (double)N;
+		if (p == 0 || aic < best_aic) {
+			best_aic = aic;
+			p = i + 1;
 		}
 	}
-
-	printf("\n\n");
-	printf("AIC Estimate : p = %d \n", p);
 
 	free(inp);
 	free(resid);
@@ -4423,8 +4671,6 @@ void yw(double *x, int N, int p, double *phi, double *var) {
 
 void burg(double *x, int N, int p, double *phi, double *var) {
 	burgalg(x, N-1, p, phi, var);
-}
-
-void hr(double *x, int N, int p, int q, double *phi, double *theta, double *var) {
+}void hr(double *x, int N, int p, int q, double *phi, double *theta, double *var) {
 	hralg(x, N, p, q, phi, theta, var);
 }

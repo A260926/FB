@@ -94,3 +94,9 @@ set_target_properties(acftest arimatest artest artest2 pacftest sarimatest misct
 add_executable(arunits arunits.c)
 
 target_link_libraries(arunits ctsalib m)
+
+# Verification of the AR estimator requirements (scale invariance, long
+# series accuracy, PACF precision, input-error handling and timing).
+add_executable(arverify arverify.c)
+
+target_link_libraries(arverify ctsalib m)

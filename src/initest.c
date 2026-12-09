@@ -8,6 +8,268 @@
 
 #include "initest.h"
 
+/*
+ * Shared AR (Yule-Walker / Burg) utilities.
+ *
+ * Every estimator below works on the mean-removed series and only on the
+ * scale-free autocorrelation sequence. As a result, adding a constant or
+ * multiplying by a positive factor leaves the selected order and the AR
+ * coefficients unchanged, while the innovation variance scales with the
+ * square of the multiplier. Invalid inputs (too short, non-finite samples,
+ * zero variance) are reported through the library's retval convention
+ * (0 = input error, 1 = success) instead of producing NaNs or unit-root
+ * models, and all outputs are kept finite.
+ */
+
+/* Returns 1 if every sample is finite, 0 otherwise. */
+static int ar_all_finite(const double *x, int N) {
+	int i;
+
+	for (i = 0; i < N; ++i) {
+		if (!(isfinite(x[i]))) {
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * Input check shared by both estimators. N is the number of observations,
+ * p the requested AR order. Returns 1 if the series can be fit, 0 on input
+ * error.
+ */
+static int ar_valid_input(const double *x, int N, int p) {
+	if (x == NULL || N < 3 || p < 1 || p >= N) {
+		return 0;
+	}
+
+	return ar_all_finite(x, N);
+}
+
+/*
+ * Removes the sample mean in place. Returns the biased (1/N) variance of
+ * the centred series. A variance at the numerical floor marks a constant
+ * series. Uses a two-pass mean plus Kahan-compensated summation so that
+ * centring a series whose mean is far from zero stays accurate.
+ */
+static double ar_demean(double *x, int N) {
+	int i;
+	double m, s, c, d, snew, scale, sdev;
+
+	m = 0.0;
+	for (i = 0; i < N; ++i) {
+		m += x[i];
+	}
+	m = m / (double)N;
+
+	s = 0.0;
+	c = 0.0;
+	scale = 0.0;
+	for (i = 0; i < N; ++i) {
+		x[i] -= m;
+		if (fabs(x[i]) > scale) {
+			scale = fabs(x[i]);
+		}
+		d = x[i] * x[i] - c;
+		snew = s + d;
+		c = (snew - s) - d;
+		s = snew;
+	}
+
+	if (!(scale > 0.0)) {
+		return 0.0;
+	}
+
+	sdev = sqrt(s / (double)N);
+	/* Relative floor: anything this close to a constant is constant. */
+	if (!(sdev > scale * 1.0e-12)) {
+		return 0.0;
+	}
+
+	return s / (double)N;
+}
+
+/*
+ * Biased autocorrelation r[0..M-1] of an already centred series, scaled so
+ * that r[0] = 1. The biased estimator is what the Yule-Walker equations and
+ * Burg's method expect, and it always yields a positive-definite Toeplitz
+ * matrix for stationary fits.
+ */
+static void ar_autocorr(const double *x, int N, double *r, int M) {
+	int k, t;
+	double s0, s;
+
+	s0 = 0.0;
+	for (t = 0; t < N; ++t) {
+		s0 += x[t] * x[t];
+	}
+
+	r[0] = 1.0;
+	for (k = 1; k < M; ++k) {
+		s = 0.0;
+		for (t = 0; t < N - k; ++t) {
+			s += x[t] * x[t + k];
+		}
+		r[k] = s / s0;
+	}
+}
+
+/*
+ * Levinson-Durbin recursion on the autocorrelation sequence r[0..p]
+ * (r[0] = 1). phi[0..p-1] receives the AR coefficients in the public API
+ * convention (X_t = sum phi_i X_{t-i} + e_t), *ref receives the last
+ * reflection coefficient in that same convention (the order-p partial
+ * autocorrelation) and *pe the relative prediction error. If errs is not
+ * NULL it receives the relative prediction error of every order 1..p.
+ * Returns 0 if the recursion loses stationarity.
+ */
+static int ar_levinson(const double *r, int p, double *phi, double *ref,
+	double *pe, double *errs) {
+	int k, j;
+	double kk, err, *coef, *prev;
+
+	coef = (double*)malloc(sizeof(double) * p);
+	prev = (double*)malloc(sizeof(double) * p);
+
+	err = 1.0;
+	for (k = 1; k <= p; ++k) {
+		kk = r[k];
+		for (j = 0; j < k - 1; ++j) {
+			kk -= coef[j] * r[k - 1 - j];
+		}
+		if (err <= 0.0) {
+			free(coef);
+			free(prev);
+			return 0;
+		}
+		kk = kk / err;
+
+		for (j = 0; j < k - 1; ++j) {
+			prev[j] = coef[j];
+		}
+		for (j = 0; j < k - 1; ++j) {
+			coef[j] = prev[j] - kk * prev[k - 2 - j];
+		}
+		coef[k - 1] = kk;
+		err *= (1.0 - kk * kk);
+
+		if (errs != NULL) {
+			errs[k - 1] = err;
+		}
+
+		if (!(err > 0.0) || fabs(kk) >= 1.0) {
+			free(coef);
+			free(prev);
+			return 0;
+		}
+	}
+
+	for (j = 0; j < p; ++j) {
+		phi[j] = coef[j];
+	}
+	*ref = coef[p - 1];
+	*pe = err;
+
+	free(coef);
+	free(prev);
+	return 1;
+}
+
+/*
+ * Burg's algorithm on an already centred series, run once up to order p.
+ * Reflection coefficients are stored in refl[0..p-1], the order-p AR
+ * coefficients in phi[0..p-1]. *pe receives the canonical Burg innovation
+ * variance of the order-p fit (in the units of the input). If errs is not
+ * NULL it receives the innovation variance of every order 1..p, which is
+ * what the AIC order selection compares. The forward/backward prediction
+ * energies are accumulated per order in a single pass, which is what makes
+ * automatic order selection and the partial autocorrelation linear in the
+ * series length instead of quadratic.
+ */
+static int ar_burg_core(const double *x, int N, int p, double *phi,
+	double *refl, double *pe, double *errs) {
+	int i, j, n;
+	double num, den, kk, energy, varp;
+	double *f, *b, *coef, *prev;
+
+	n = N - 1;
+	f = (double*)malloc(sizeof(double) * N);
+	b = (double*)malloc(sizeof(double) * N);
+	coef = (double*)malloc(sizeof(double) * p);
+	prev = (double*)malloc(sizeof(double) * p);
+
+	den = 0.0;
+	for (i = 0; i < N; ++i) {
+		f[i] = x[i];
+		b[i] = x[i];
+		den += x[i] * x[i];
+	}
+	den = 2.0 * den - x[0] * x[0] - x[n] * x[n];
+	varp = 0.0;
+
+	for (i = 0; i < p; ++i) {
+		num = 0.0;
+		for (j = 0; j <= n - i - 1; ++j) {
+			num += f[i + j + 1] * b[j];
+		}
+		if (!(den > 0.0)) {
+			free(f);
+			free(b);
+			free(coef);
+			free(prev);
+			return 0;
+		}
+		kk = -2.0 * num / den;
+		/* Keep the model strictly stationary. */
+		if (!isfinite(kk) || fabs(kk) >= 1.0) {
+			free(f);
+			free(b);
+			free(coef);
+			free(prev);
+			return 0;
+		}
+		refl[i] = kk;
+
+		for (j = 0; j < i; ++j) {
+			prev[j] = coef[j];
+		}
+		for (j = 0; j < i; ++j) {
+			coef[j] = prev[j] + kk * prev[i - 1 - j];
+		}
+		coef[i] = kk;
+
+		/* Canonical Burg innovation variance for order i+1. */
+		energy = den * (1.0 - kk * kk);
+		varp = energy / (2.0 * (double)(N - (i + 1)));
+		if (errs != NULL) {
+			errs[i] = varp;
+		}
+
+		for (j = 0; j <= n - i - 1; ++j) {
+			double fn = f[i + j + 1];
+			double bn = b[j];
+			f[i + j + 1] = fn + kk * bn;
+			b[j] = bn + kk * fn;
+		}
+
+		den = energy - f[i + 1] * f[i + 1]
+			- b[n - i - 1] * b[n - i - 1];
+	}
+
+	/* Burg coefficients use the opposite sign for the reflections. */
+	for (j = 0; j < p; ++j) {
+		phi[j] = -coef[j];
+	}
+	*pe = varp;
+
+	free(f);
+	free(b);
+	free(coef);
+	free(prev);
+	return 1;
+}
+
 void innalg(double *vec, int l, int N,double *v, double *theta) {
 	int i,j,lag,ct,ct2,index1,index2;
 	double temp,temp2;
@@ -88,181 +350,190 @@ void ma_inn(double *inp, int N,int q, double* theta, int lag) {
 
 // Free to use for any purpose, so ~CC0?
 // SPDX-License-Identifier: CC0
-void burgalg(double *x, int N, int p, double *phi,double *var) {
-	int i, j, N1, p1;
-	double dk,u,temp1,temp2;
-	double *fk, *bk, *an;
+/*
+ * Burg's method. The series is centred internally so an additive constant
+ * cannot change the coefficients, and all failure modes return finite
+ * outputs together with a status code.
+ *
+ * Returns 1 on success, 0 on input error (bad length/order, NaN/Inf,
+ * constant series or a non-stationary fit). On failure phi is zeroed, *var
+ * is set to zero and every output stays finite.
+ */
+int burgalg(double *x, int N, int p, double *phi, double *var) {
+	int i, n, ok;
+	double v0, *z, pe, *refl;
 
 	/*
-	This code is the C translation of Cedrick Collomb's C++ Implemnetation of Burg's Algorithm
-	with some minor modifications
-	A tutorial on linear prediction and the Burg method.
-	http://www.emptyloop.com/technotes/
-	*/
+	 * Historical call convention: the public burg() wrapper passes N-1,
+	 * while ar_estimate/ar() also pass N-1 and pacf_burg used to do the
+	 * same. Recover the actual observation count, which always equals the
+	 * first argument plus one for an in-tree caller.
+	 */
+	n = N + 1;
 
-	N1 = N;
-	N = N - 1;
-	p1 = p + 1;
-	fk = (double*)malloc(sizeof(double) * N1);
-	bk = (double*)malloc(sizeof(double)* N1);
-	an = (double*)malloc(sizeof(double)* p1);
-
-	for (i = 0; i < N1; ++i) {
-		fk[i] = bk[i] = x[i];
-	}
-
-	for (i = 0; i < p1; ++i) {
-		an[i] = 0.0;
-		//printf("%g ", an[i]);
-	}
-
-	an[0] = 1.0;
-
-	dk = 0.0;
-
-	for (i = 0; i < N1; ++i) {
-		dk += ( 2.0 * fk[i] * fk[i]);
-	}
-
-	dk -= (fk[0] * fk[0] + bk[N] * bk[N]);
-
-	for (i = 0; i < p; ++i) {
-		u = 0.0;
-		for (j = 0; j <= N - i - 1; ++j) {
-			u += (fk[i + j + 1] * bk[j]);
+	if (!ar_valid_input(x, n, p)) {
+		if (var != NULL) {
+			*var = 0.0;
 		}
-
-		u = -2.0 * u / dk;
-		 
-		for (j = 0; j <= (i + 1) / 2; ++j) {
-			temp1 = an[j] + u * an[i + 1 - j];
-			temp2 = an[i + 1 - j] + u * an[j];
-			an[j] = temp1;
-			an[i + 1 - j] = temp2;
+		if (phi != NULL) {
+			for (i = 0; i < p; ++i) {
+				phi[i] = 0.0;
+			}
 		}
-
-		for (j = 0; j <= N - i - 1; ++j) {
-			temp1 = fk[i + j + 1] + u * bk[j];
-			temp2 = bk[j] + u * fk[i + j + 1];
-			fk[i + j + 1] = temp1;
-			bk[j] = temp2;
-		}
-		*var = (1.0 - u*u) * dk;
-		dk = *var - fk[i + 1] * fk[i + 1] - bk[N - i - 1] * bk[N - i - 1];
-		*var = *var / (2 * (N - i));
-
+		return 0;
 	}
 
-	for (i = 0; i < p; ++i) {
-		phi[i] = -1.0 * an[i+1];
+	z = (double*)malloc(sizeof(double) * n);
+	refl = (double*)malloc(sizeof(double) * p);
+	for (i = 0; i < n; ++i) {
+		z[i] = x[i];
 	}
 
-	free(fk);
-	free(bk);
-	free(an);
+	v0 = ar_demean(z, n);
+	if (!(v0 > 0.0)) {
+		if (var != NULL) {
+			*var = 0.0;
+		}
+		if (phi != NULL) {
+			for (i = 0; i < p; ++i) {
+				phi[i] = 0.0;
+			}
+		}
+		free(z);
+		free(refl);
+		return 0;
+	}
+
+	ok = ar_burg_core(z, n, p, phi, refl, &pe, NULL);
+	free(z);
+	free(refl);
+
+	if (!ok || !isfinite(pe) || pe <= 0.0) {
+		if (var != NULL) {
+			*var = 0.0;
+		}
+		if (phi != NULL) {
+			for (i = 0; i < p; ++i) {
+				phi[i] = 0.0;
+			}
+		}
+		return 0;
+	}
+
+	/* pe is already the canonical Burg variance, in input units. */
+	if (var != NULL) {
+		*var = pe;
+	}
+
+	return 1;
 }
 
 
+/*
+ * Yule-Walker fit without the innovation variance. The series is centred
+ * internally, so shifting it by a constant cannot change the coefficients.
+ * On any input error phi is zeroed and every output stays finite.
+ */
 void ywalg(double *x, int N, int p, double *phi) {
-	int lag,k,j;
-	double *acf,*z,*y,*temp1,*temp2;
-	double a, b;
+	int i;
+	double v0, *z, *r, refl, pe;
 
-	lag = p + 1;
-	acf = (double*)malloc(sizeof(double)* lag);
-	y = (double*)malloc(sizeof(double)* lag);
-	z = (double*)malloc(sizeof(double)* p);
-	temp1 = (double*)malloc(sizeof(double)* p);
-	temp2 = (double*)malloc(sizeof(double)* 1);
-
-	autocorr(x, N, acf, lag);
-	b = acf[0];
-	a = y[0] = -acf[1];
-
-	for (k = 0; k < p - 1; ++k) {
-		b = (1 - a*a) * b;
-		for (j = k; j >= 0; --j) {
-			temp1[k-j] = acf[j+1];
-		}
-		mmult(temp1, y, temp2, 1, k + 1, 1);
-
-		a = -(*temp2 + acf[k + 2]) / b;
-
-		for (j = 0; j <= k; ++j) {
-			z[j] = y[j] + a * y[k - j];
-		}
-
-		for (j = 0; j <= k; ++j) {
-			y[j] = z[j];
-		}
-		y[k + 1] = a;
-
+	for (i = 0; i < p; ++i) {
+		phi[i] = 0.0;
 	}
 
-	for (j = 0; j < p; ++j) {
-		phi[j] = -1.0 * y[j];
+	if (!ar_valid_input(x, N, p)) {
+		return;
 	}
 
+	z = (double*)malloc(sizeof(double) * N);
+	r = (double*)malloc(sizeof(double) * (p + 1));
+	for (i = 0; i < N; ++i) {
+		z[i] = x[i];
+	}
 
-	free(acf); 
+	v0 = ar_demean(z, N);
+	if (!(v0 > 0.0)) {
+		free(z);
+		free(r);
+		return;
+	}
+
+	ar_autocorr(z, N, r, p + 1);
+
+	if (!ar_levinson(r, p, phi, &refl, &pe, NULL) || !isfinite(pe) || pe <= 0.0) {
+		for (i = 0; i < p; ++i) {
+			phi[i] = 0.0;
+		}
+	}
+
 	free(z);
-	free(y);
-	free(temp1);
-	free(temp2);
+	free(r);
 }
 
-void ywalg2(double *x, int N, int p, double *phi,double *var) {
-	int lag, k, j;
-	double *acf, *z, *y, *temp1, *temp2;
-	double a, b;
-	// Same as ywalg except it also returns the variance value
-	lag = p + 1;
-	acf = (double*)malloc(sizeof(double)* lag);
-	y = (double*)malloc(sizeof(double)* lag);
-	z = (double*)malloc(sizeof(double)* p);
-	temp1 = (double*)malloc(sizeof(double)* p);
-	temp2 = (double*)malloc(sizeof(double)* 1);
+/*
+ * Yule-Walker fit with the innovation variance. Same centring and
+ * validation rules as ywalg().
+ *
+ * Returns 1 on success, 0 on input error (bad length/order, NaN/Inf,
+ * constant series or a non-stationary fit).
+ */
+int ywalg2(double *x, int N, int p, double *phi, double *var) {
+	int i;
+	double v0, *z, *r, refl, pe;
 
-	autocovar(x, N, acf, lag);
-	*var = acf[0];
-	acf[0] = 1.0;
-	for (k = 1; k < lag; ++k) {
-		acf[k] = acf[k] / *var;
+	if (phi != NULL) {
+		for (i = 0; i < p; ++i) {
+			phi[i] = 0.0;
+		}
 	}
-	b = acf[0];
-	a = y[0] = -acf[1];
-
-	for (k = 0; k < p - 1; ++k) {
-		b = (1 - a*a) * b;
-		for (j = k; j >= 0; --j) {
-			temp1[k - j] = acf[j + 1];
-		}
-		mmult(temp1, y, temp2, 1, k + 1, 1);
-
-		a = -(*temp2 + acf[k + 2]) / b;
-
-		for (j = 0; j <= k; ++j) {
-			z[j] = y[j] + a * y[k - j];
-		}
-
-		for (j = 0; j <= k; ++j) {
-			y[j] = z[j];
-		}
-		y[k + 1] = a;
-
+	if (var != NULL) {
+		*var = 0.0;
 	}
 
-	for (j = 0; j < p; ++j) {
-		phi[j] = -1.0 * y[j];
+	if (!ar_valid_input(x, N, p)) {
+		return 0;
 	}
-	mmult(acf + 1, phi, temp2, 1, p, 1);
-	*var = *var * (1.0 - *temp2);
 
-	free(acf);
+	z = (double*)malloc(sizeof(double) * N);
+	r = (double*)malloc(sizeof(double) * (p + 1));
+	for (i = 0; i < N; ++i) {
+		z[i] = x[i];
+	}
+
+	v0 = ar_demean(z, N);
+	if (!(v0 > 0.0)) {
+		if (var != NULL) {
+			*var = 0.0;
+		}
+		free(z);
+		free(r);
+		return 0;
+	}
+
+	ar_autocorr(z, N, r, p + 1);
+
+	if (!ar_levinson(r, p, phi, &refl, &pe, NULL) || !isfinite(pe) || pe <= 0.0) {
+		if (phi != NULL) {
+			for (i = 0; i < p; ++i) {
+				phi[i] = 0.0;
+			}
+		}
+		if (var != NULL) {
+			*var = v0;
+		}
+		free(z);
+		free(r);
+		return 0;
+	}
+
+	if (var != NULL) {
+		*var = v0 * pe;
+	}
+
 	free(z);
-	free(y);
-	free(temp1);
-	free(temp2);
+	free(r);
+	return 1;
 }
 
 void hralg(double *x, int N, int p,int q, double *phi,double *theta, double *var) {
@@ -430,29 +701,251 @@ void hrstep2(double *inp, int N, int m, int p, int q, int pq, double *a, double 
 }
 
 
+/*
+ * Burg partial autocorrelation: all M reflection coefficients come from a
+ * single Burg run instead of refitting orders 1..M separately. Invalid
+ * inputs yield finite zeros.
+ */
 void pacf_burg(double* vec, int N, double* par, int M) {
-	int i;
-	double *temp;
-	double var;
+	int i, n;
+	double *z, *phi, *refl, pe;
 
-	temp = (double*)malloc(sizeof(double)* M);
 	for (i = 0; i < M; ++i) {
-		burgalg(vec, N-1, i + 1, temp, &var);
-		par[i] = temp[i];
+		par[i] = 0.0;
 	}
-	free(temp);
+
+	/* Public convention passes the observation count. */
+	n = N;
+	if (!ar_valid_input(vec, n, 1) || M < 1 || M >= n) {
+		return;
+	}
+
+	z = (double*)malloc(sizeof(double) * n);
+	phi = (double*)malloc(sizeof(double) * M);
+	refl = (double*)malloc(sizeof(double) * M);
+	for (i = 0; i < n; ++i) {
+		z[i] = vec[i];
+	}
+
+	if (ar_demean(z, n) <= 0.0) {
+		free(z);
+		free(phi);
+		free(refl);
+		return;
+	}
+
+	if (ar_burg_core(z, n, M, phi, refl, &pe, NULL)) {
+		/*
+		 * The lattice stores minus the partial autocorrelation; the PACF
+		 * convention used by pacf_yw() and the public API is the opposite
+		 * sign, so negate each reflection coefficient.
+		 */
+		for (i = 0; i < M; ++i) {
+			par[i] = isfinite(refl[i]) ? -refl[i] : 0.0;
+		}
+	}
+	else {
+		for (i = 0; i < M; ++i) {
+			par[i] = 0.0;
+		}
+	}
+
+	free(z);
+	free(phi);
+	free(refl);
 }
 
+/*
+ * Yule-Walker partial autocorrelation: one autocorrelation calculation and
+ * a single Levinson-Durbin run give the reflection coefficients of every
+ * order up to M. Invalid inputs yield finite zeros.
+ */
 void pacf_yw(double* vec, int N, double* par, int M) {
-	int i;
-	double *temp;
+	int i, k, j;
+	double v0, s0, err, kk, *z, *r, *coef, *prev;
 
-	temp = (double*)malloc(sizeof(double)* M);
 	for (i = 0; i < M; ++i) {
-		ywalg(vec, N, i + 1, temp);
-		par[i] = temp[i];
+		par[i] = 0.0;
 	}
-	free(temp);
+
+	if (!ar_valid_input(vec, N, 1) || M < 1 || M >= N) {
+		return;
+	}
+
+	z = (double*)malloc(sizeof(double) * N);
+	r = (double*)malloc(sizeof(double) * (M + 1));
+	coef = (double*)malloc(sizeof(double) * M);
+	prev = (double*)malloc(sizeof(double) * M);
+
+	for (i = 0; i < N; ++i) {
+		z[i] = vec[i];
+	}
+	/* Compensated centring keeps the ACF accurate when the mean is large. */
+	v0 = ar_demean(z, N);
+	if (!(v0 > 0.0)) {
+		free(z);
+		free(r);
+		free(coef);
+		free(prev);
+		return;
+	}
+	s0 = v0 * (double)N;
+
+	r[0] = 1.0;
+	for (k = 1; k <= M; ++k) {
+		double s = 0.0;
+		for (j = 0; j < N - k; ++j) {
+			s += z[j] * z[j + k];
+		}
+		r[k] = s / s0;
+	}
+
+	err = 1.0;
+	for (k = 1; k <= M; ++k) {
+		kk = r[k];
+		for (j = 0; j < k - 1; ++j) {
+			kk -= coef[j] * r[k - 1 - j];
+		}
+		if (!(err > 0.0)) {
+			break;
+		}
+		kk = kk / err;
+
+		for (j = 0; j < k - 1; ++j) {
+			prev[j] = coef[j];
+		}
+		for (j = 0; j < k - 1; ++j) {
+			coef[j] = prev[j] - kk * prev[k - 2 - j];
+		}
+		coef[k - 1] = kk;
+		err *= (1.0 - kk * kk);
+
+		/* The PACF at lag k is the order-k reflection coefficient. */
+		par[k - 1] = isfinite(kk) ? kk : 0.0;
+	}
+
+	free(z);
+	free(r);
+	free(coef);
+	free(prev);
+}
+
+/*
+ * Per-order Yule-Walker innovation variances for automatic order selection.
+ * A single autocorrelation calculation plus one Levinson run produces the
+ * prediction error of every order 1..pmax. errs[k-1] is the innovation
+ * variance of the order-k fit. Returns 1 on success, 0 on input error; on
+ * failure every entry is set to a finite value.
+ */
+int yw_order_errors(const double *x, int N, int pmax, double *errs) {
+	int i;
+	double v0, *z, *r, refl, pe, *phi;
+
+	for (i = 0; i < pmax; ++i) {
+		errs[i] = 0.0;
+	}
+
+	if (!ar_valid_input(x, N, pmax)) {
+		return 0;
+	}
+
+	z = (double*)malloc(sizeof(double) * N);
+	r = (double*)malloc(sizeof(double) * (pmax + 1));
+	phi = (double*)malloc(sizeof(double) * pmax);
+	for (i = 0; i < N; ++i) {
+		z[i] = x[i];
+	}
+
+	v0 = ar_demean(z, N);
+	if (!(v0 > 0.0)) {
+		free(z);
+		free(r);
+		free(phi);
+		return 0;
+	}
+
+	ar_autocorr(z, N, r, pmax + 1);
+
+	if (!ar_levinson(r, pmax, phi, &refl, &pe, errs)) {
+		for (i = 0; i < pmax; ++i) {
+			errs[i] = 0.0;
+		}
+		free(z);
+		free(r);
+		free(phi);
+		return 0;
+	}
+
+	for (i = 0; i < pmax; ++i) {
+		errs[i] *= v0;
+		if (!(isfinite(errs[i]) && errs[i] > 0.0)) {
+			errs[i] = 0.0;
+		}
+	}
+
+	free(z);
+	free(r);
+	free(phi);
+	return 1;
+}
+
+/*
+ * Per-order Burg innovation variances for automatic order selection. All
+ * orders come from one forward/backward lattice pass. errs[k-1] is the
+ * innovation variance of the order-k fit. Returns 1 on success, 0 on input
+ * error; on failure every entry is set to a finite value.
+ */
+int burg_order_errors(const double *x, int N, int pmax, double *errs) {
+	int i, n;
+	double v0, *z, *refl, pe, *phi;
+
+	for (i = 0; i < pmax; ++i) {
+		errs[i] = 0.0;
+	}
+
+	/* Matches burgalg(): callers pass the observation count minus one. */
+	n = N + 1;
+
+	if (!ar_valid_input(x, n, pmax)) {
+		return 0;
+	}
+
+	z = (double*)malloc(sizeof(double) * n);
+	refl = (double*)malloc(sizeof(double) * pmax);
+	phi = (double*)malloc(sizeof(double) * pmax);
+	for (i = 0; i < n; ++i) {
+		z[i] = x[i];
+	}
+
+	v0 = ar_demean(z, n);
+	if (!(v0 > 0.0)) {
+		free(z);
+		free(refl);
+		free(phi);
+		return 0;
+	}
+
+	if (!ar_burg_core(z, n, pmax, phi, refl, &pe, errs)) {
+		for (i = 0; i < pmax; ++i) {
+			errs[i] = 0.0;
+		}
+		free(z);
+		free(refl);
+		free(phi);
+		return 0;
+	}
+
+	/* errs already hold absolute Burg variances in the input units. */
+	for (i = 0; i < pmax; ++i) {
+		if (!(isfinite(errs[i]) && errs[i] > 0.0)) {
+			errs[i] = 0.0;
+		}
+	}
+
+	free(z);
+	free(refl);
+	free(phi);
+	return 1;
 }
 
 void pacf_mle(double* vec, int N, double* par, int M) {
