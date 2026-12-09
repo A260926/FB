@@ -1,0 +1,10 @@
+[package]
+name = "gif-heap"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+gif = { path = "../..", default-features = false, features = ["std"] }
+
+[workspace]
