@@ -15,9 +15,21 @@ import (
 
 const (
 	bytesAllocLimit = 1 << 20 // 1mb
-	sliceAllocLimit = 1e6     // 1m elements
-	maxMapSize      = 1e6     // 1m elements
+
+	// maxDecodeDepth limits how deeply arrays, maps, and structs may be
+	// nested. It is far above the nesting depth of legitimate messages and
+	// exists so that pathological inputs are rejected with a bounded stack
+	// instead of crashing the process with a stack overflow.
+	maxDecodeDepth = 10000
+
+	// preallocFloor is the number of elements preallocated when the claimed
+	// length of a collection can not be verified against the remaining input.
+	preallocFloor = 8
 )
+
+// errMaxDepth is returned when the input is nested more than maxDecodeDepth
+// levels deep.
+var errMaxDepth = fmt.Errorf("msgpack: nesting depth exceeds the limit of %d", maxDecodeDepth)
 
 const (
 	looseInterfaceDecodingFlag uint32 = 1 << iota
@@ -74,6 +86,7 @@ type Decoder struct {
 	rec        []byte
 	dict       []string
 	flags      uint32
+	depth      int
 }
 
 // NewDecoder returns a new decoder that reads from r.
@@ -99,6 +112,7 @@ func (d *Decoder) ResetDict(r io.Reader, dict []string) {
 	d.flags = 0
 	d.structTag = ""
 	d.dict = dict
+	d.depth = 0
 }
 
 func (d *Decoder) WithDict(dict []string, fn func(*Decoder) error) error {
@@ -188,6 +202,65 @@ func (d *Decoder) DisableAllocLimit(on bool) {
 // The reader is valid until the next call to Decode.
 func (d *Decoder) Buffered() io.Reader {
 	return d.r
+}
+
+// enterDepth is called when decoding descends into a nested array, map, or
+// struct. It returns errMaxDepth when the nesting limit is exceeded.
+func (d *Decoder) enterDepth() error {
+	if d.depth >= maxDecodeDepth {
+		return errMaxDepth
+	}
+	d.depth++
+	return nil
+}
+
+func (d *Decoder) leaveDepth() {
+	d.depth--
+}
+
+// inputRemaining returns the number of input bytes known to remain unread,
+// or 0 when the underlying reader does not expose that information.
+func (d *Decoder) inputRemaining() int {
+	switch r := d.r.(type) {
+	case interface{ Len() int }: // *bytes.Reader, *bytes.Buffer, *strings.Reader
+		return r.Len()
+	case interface{ Buffered() int }: // *bufio.Reader
+		return r.Buffered()
+	}
+	return 0
+}
+
+// preallocLen caps the number of elements to preallocate for a collection
+// that claims to hold n elements. Every element takes at least one byte in
+// the input, so a claim larger than the known remaining input is a lie and
+// the collection is instead grown as elements are actually decoded. This
+// keeps a corrupt length prefix from causing a huge up-front allocation.
+func (d *Decoder) preallocLen(n int) int {
+	if d.flags&disableAllocLimitFlag != 0 {
+		return n
+	}
+	if n <= preallocFloor {
+		return n
+	}
+	if rem := d.inputRemaining(); rem > preallocFloor {
+		return min(n, rem)
+	}
+	return preallocFloor
+}
+
+// preallocMapLen is like preallocLen but for maps, whose entries take at
+// least two bytes (a key and a value) in the input.
+func (d *Decoder) preallocMapLen(n int) int {
+	if d.flags&disableAllocLimitFlag != 0 {
+		return n
+	}
+	if n <= preallocFloor {
+		return n
+	}
+	if rem := d.inputRemaining() / 2; rem > preallocFloor {
+		return min(n, rem)
+	}
+	return preallocFloor
 }
 
 //nolint:gocyclo
@@ -679,25 +752,71 @@ func readNGrow(r io.Reader, b []byte, n int) ([]byte, error) {
 		_, err := io.ReadFull(r, b)
 		return b, err
 	}
+
+	// n exceeds the buffer: grow it geometrically, but only after the
+	// current buffer has been filled with actual data, so that a corrupt
+	// length prefix can not cause a huge up-front allocation. Total
+	// allocation stays proportional to the amount of data read.
 	b = b[:cap(b)]
-
-	var pos int
+	pos := 0
 	for {
-		alloc := min(n-len(b), bytesAllocLimit)
-		b = append(b, make([]byte, alloc)...)
-
-		_, err := io.ReadFull(r, b[pos:])
-		if err != nil {
+		if _, err := io.ReadFull(r, b[pos:]); err != nil {
 			return b, err
 		}
-
-		if len(b) == n {
-			break
-		}
 		pos = len(b)
+		if pos == n {
+			return b, nil
+		}
+
+		grow := len(b)
+		if rem := n - len(b); grow > rem {
+			grow = rem
+		}
+		nb := make([]byte, len(b)+grow)
+		copy(nb, b)
+		b = nb
+	}
+}
+
+// readNBounded reads exactly n bytes into b, growing it as needed. Unlike
+// readN it does not trust n to be a sane length: unless the remaining input
+// is known to hold at least n bytes, the destination grows in bounded chunks
+// so a corrupt length prefix can not cause a huge up-front allocation.
+func (d *Decoder) readNBounded(b []byte, n int) ([]byte, error) {
+	if d.flags&disableAllocLimitFlag != 0 || d.inputRemaining() >= n {
+		return readN(d.r, b, n)
+	}
+	return readNChunked(d.r, b, n)
+}
+
+// readNChunked reads exactly n bytes in chunks of at most bytesAllocLimit and
+// concatenates them, keeping the total allocation proportional to the number
+// of bytes actually present in the stream.
+func readNChunked(r io.Reader, b []byte, n int) ([]byte, error) {
+	if n <= cap(b) || n <= bytesAllocLimit {
+		return readN(r, b, n)
 	}
 
-	return b, nil
+	chunks := make([][]byte, 0, 16)
+	total := 0
+	for total < n {
+		l := n - total
+		if l > bytesAllocLimit {
+			l = bytesAllocLimit
+		}
+		chunk := make([]byte, l)
+		if _, err := io.ReadFull(r, chunk); err != nil {
+			return nil, err
+		}
+		chunks = append(chunks, chunk)
+		total += l
+	}
+
+	out := make([]byte, 0, n)
+	for _, chunk := range chunks {
+		out = append(out, chunk...)
+	}
+	return out, nil
 }
 
 func min(a, b int) int { //nolint:unparam

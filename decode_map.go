@@ -34,12 +34,13 @@ func decodeMapValue(d *Decoder, v reflect.Value) error {
 		return nil
 	}
 
+	if err := d.enterDepth(); err != nil {
+		return err
+	}
+	defer d.leaveDepth()
+
 	if v.IsNil() {
-		ln := n
-		if d.flags&disableAllocLimitFlag == 0 {
-			ln = min(ln, maxMapSize)
-		}
-		v.Set(reflect.MakeMapWithSize(typ, ln))
+		v.Set(reflect.MakeMapWithSize(typ, d.preallocMapLen(n)))
 	}
 	if n == 0 {
 		return nil
@@ -110,11 +111,7 @@ func (d *Decoder) decodeMapStringStringPtr(ptr *map[string]string) error {
 
 	m := *ptr
 	if m == nil {
-		ln := size
-		if d.flags&disableAllocLimitFlag == 0 {
-			ln = min(size, maxMapSize)
-		}
-		*ptr = make(map[string]string, ln)
+		*ptr = make(map[string]string, d.preallocMapLen(size))
 		m = *ptr
 	}
 
@@ -157,7 +154,12 @@ func (d *Decoder) DecodeMap() (map[string]interface{}, error) {
 		return nil, nil
 	}
 
-	m := make(map[string]interface{}, n)
+	if err := d.enterDepth(); err != nil {
+		return nil, err
+	}
+	defer d.leaveDepth()
+
+	m := make(map[string]interface{}, d.preallocMapLen(n))
 
 	for i := 0; i < n; i++ {
 		mk, err := d.DecodeString()
@@ -184,7 +186,12 @@ func (d *Decoder) DecodeUntypedMap() (map[interface{}]interface{}, error) {
 		return nil, nil
 	}
 
-	m := make(map[interface{}]interface{}, n)
+	if err := d.enterDepth(); err != nil {
+		return nil, err
+	}
+	defer d.leaveDepth()
+
+	m := make(map[interface{}]interface{}, d.preallocMapLen(n))
 
 	for i := 0; i < n; i++ {
 		mk, err := d.decodeInterfaceCond()
@@ -214,6 +221,11 @@ func (d *Decoder) DecodeTypedMap() (interface{}, error) {
 		return nil, nil
 	}
 
+	if err := d.enterDepth(); err != nil {
+		return nil, err
+	}
+	defer d.leaveDepth()
+
 	key, err := d.decodeInterfaceCond()
 	if err != nil {
 		return nil, err
@@ -233,12 +245,7 @@ func (d *Decoder) DecodeTypedMap() (interface{}, error) {
 
 	mapType := reflect.MapOf(keyType, valueType)
 
-	ln := n
-	if d.flags&disableAllocLimitFlag == 0 {
-		ln = min(ln, maxMapSize)
-	}
-
-	mapValue := reflect.MakeMapWithSize(mapType, ln)
+	mapValue := reflect.MakeMapWithSize(mapType, d.preallocMapLen(n))
 	mapValue.SetMapIndex(reflect.ValueOf(key), reflect.ValueOf(value))
 
 	n--
@@ -277,6 +284,12 @@ func (d *Decoder) skipMap(c byte) error {
 	if err != nil {
 		return err
 	}
+
+	if err := d.enterDepth(); err != nil {
+		return err
+	}
+	defer d.leaveDepth()
+
 	for i := 0; i < n; i++ {
 		if err := d.Skip(); err != nil {
 			return err
@@ -289,6 +302,11 @@ func (d *Decoder) skipMap(c byte) error {
 }
 
 func decodeStructValue(d *Decoder, v reflect.Value) error {
+	if err := d.enterDepth(); err != nil {
+		return err
+	}
+	defer d.leaveDepth()
+
 	c, err := d.readCode()
 	if err != nil {
 		return err
