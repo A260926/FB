@@ -722,6 +722,33 @@ FLAC__bool FLAC__bitreader_read_byte_block_aligned_no_crc(FLAC__BitReader *br, F
 	return true;
 }
 
+FLAC__bool FLAC__bitreader_peek_byte_block_aligned_no_crc(FLAC__BitReader *br, FLAC__byte *val, uint32_t nvals)
+{
+	uint32_t j, start;
+
+	FLAC__ASSERT(0 != br);
+	FLAC__ASSERT(0 != br->buffer);
+	FLAC__ASSERT(FLAC__bitreader_is_consumed_byte_aligned(br));
+
+	/* Pull in enough data first.  As the read position is never advanced,
+	 * no buffer compaction can happen afterwards, so the peeked bytes stay
+	 * addressable for the whole call. */
+	while((FLAC__bitreader_get_input_bits_unconsumed(br) >> 3) < nvals) {
+		if(!bitreader_read_from_client_(br))
+			return false;
+	}
+
+	start = br->consumed_words * FLAC__BYTES_PER_WORD + (br->consumed_bits >> 3);
+	for(j = 0; j < nvals; j++) {
+		const uint32_t abs_byte = start + j;
+		const brword word = br->buffer[abs_byte / FLAC__BYTES_PER_WORD];
+		const uint32_t shift = 8 * (FLAC__BYTES_PER_WORD - 1 - (abs_byte % FLAC__BYTES_PER_WORD));
+		val[j] = (FLAC__byte)((word >> shift) & 0xff);
+	}
+
+	return true;
+}
+
 FLAC__bool FLAC__bitreader_read_unary_unsigned(FLAC__BitReader *br, uint32_t *val)
 #if 0 /* slow but readable version */
 {

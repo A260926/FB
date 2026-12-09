@@ -58,6 +58,16 @@
 /* technically this should be in an "export.c" but this is convenient enough */
 FLAC_API int FLAC_API_SUPPORTS_OGG_FLAC = FLAC__HAS_OGG;
 
+/*
+ * How many consecutive failed frame candidates may trigger a rewind before
+ * recovery switches to a purely forward scan.  Rewinding lets the decoder
+ * still find an intact frame whose start the failed parse already passed,
+ * but inside a long run of bogus frames each rewind would re-decode the same
+ * region.  After this many failures we give up rewinding and scan forward so
+ * the cost stays bounded.
+ */
+#define FLAC__REWIND_SCAN_LIMIT 8
+
 
 /***********************************************************************
  *
@@ -96,6 +106,10 @@ static FLAC__bool read_subframe_verbatim_(FLAC__StreamDecoder *decoder, uint32_t
 static FLAC__bool read_residual_partitioned_rice_(FLAC__StreamDecoder *decoder, uint32_t predictor_order, uint32_t partition_order, FLAC__EntropyCodingMethod_PartitionedRiceContents *partitioned_rice_contents, FLAC__int32 *residual, FLAC__bool is_extended);
 static FLAC__bool read_zero_padding_(FLAC__StreamDecoder *decoder);
 static void       undo_channel_coding(FLAC__StreamDecoder *decoder);
+#ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+static FLAC__bool validate_candidate_frame_header_(const FLAC__byte *raw, uint32_t avail);
+static FLAC__bool scan_to_next_frame_sync_(FLAC__StreamDecoder *decoder);
+#endif
 static FLAC__bool read_callback_(FLAC__byte buffer[], size_t *bytes, void *client_data);
 #if FLAC__HAS_OGG
 static FLAC__StreamDecoderReadStatus read_callback_ogg_aspect_(const FLAC__StreamDecoder *decoder, FLAC__byte buffer[], size_t *bytes);
@@ -170,6 +184,12 @@ typedef struct FLAC__StreamDecoderPrivate {
 	FLAC__bool got_a_frame; /* hack needed in Ogg FLAC seek routine and find_total_samples to check when process_single() actually writes a frame */
 	FLAC__bool (*local_bitreader_read_rice_signed_block)(FLAC__BitReader *br, int vals[], uint32_t nvals, uint32_t parameter);
 	FLAC__bool error_has_been_sent; /* To check whether a missing frame has been signalled yet */
+	/* Forward-only error recovery state.  consecutive_failed_frames counts
+	 * the frame candidates rejected in a row since the last good frame; once
+	 * it grows past FLAC__REWIND_SCAN_LIMIT the decoder stops rewinding to a
+	 * failing frame and scans purely forward, so a run of bogus frames cannot
+	 * make recovery re-decode the same bytes over and over. */
+	uint32_t consecutive_failed_frames;
 #if FLAC__HAS_OGG
 	FLAC__bool ogg_decoder_aspect_allocation_failure;
 #endif
@@ -941,6 +961,7 @@ FLAC_API FLAC__bool FLAC__stream_decoder_flush(FLAC__StreamDecoder *decoder)
 	decoder->private_->do_md5_checking = false;
 	decoder->private_->last_seen_framesync = 0;
 	decoder->private_->last_frame_is_set = false;
+	decoder->private_->consecutive_failed_frames = 0;
 
 #if FLAC__HAS_OGG
 	if(decoder->private_->is_ogg)
@@ -995,6 +1016,7 @@ void reset_decoder_internal_(FLAC__StreamDecoder* decoder) {
 	decoder->private_->last_seen_framesync = 0;
 	decoder->private_->last_frame_is_set = false;
 	decoder->private_->error_has_been_sent = false;
+	decoder->private_->consecutive_failed_frames = 0;
 }
 
 FLAC_API FLAC__bool FLAC__stream_decoder_reset(FLAC__StreamDecoder *decoder)
@@ -2370,6 +2392,171 @@ FLAC__bool frame_sync_(FLAC__StreamDecoder *decoder)
 	return true;
 }
 
+#ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+/*
+ * Structural check of a candidate frame header, used to decide whether a sync
+ * code found inside damaged data is really the start of a frame.  Mirrors the
+ * field validation in read_frame_header_() without touching the bitreader.
+ *
+ * raw[] holds the candidate header (at least 'avail' valid bytes, starting
+ * with the two sync bytes); the exact header length is derived from the code
+ * bits and the UTF-8 frame/sample number, so a candidate needs only a single
+ * structural check and a single CRC-8.
+ */
+FLAC__bool validate_candidate_frame_header_(const FLAC__byte *raw, uint32_t avail)
+{
+	uint32_t i, utflen, extra, len;
+	const uint32_t blocksize_code = raw[2] >> 4;
+	const uint32_t sample_rate_code = raw[2] & 0x0f;
+	const uint32_t chan = raw[3] >> 4;
+	const uint32_t bps_code = (raw[3] & 0x0e) >> 1;
+
+	if(avail < 5) /* sync(2) + fixed fields(2) + at least a 1-byte number */
+		return false;
+	if(raw[0] != 0xff || (raw[1] >> 1) != 0x7c)
+		return false;
+	/* reserved bits must be zero */
+	if(raw[1] & 0x02)
+		return false;
+	if(raw[3] & 0x01)
+		return false;
+	/* blocksize code 0 is reserved; sample rate code 15 is invalid */
+	if(blocksize_code == 0 || sample_rate_code == 15)
+		return false;
+	/* bits-per-sample code 3 is reserved; code 0 relies on STREAMINFO */
+	if(bps_code == 3)
+		return false;
+	/* channel assignment: codes 0..7 give 1..8 independent channels,
+	 * codes 8..10 give the two-channel side assignments, 11..15 are invalid */
+	if(chan > 10 || ((chan & 8) && (chan & 7) == 3))
+		return false;
+
+	/* length of the UTF-8 encoded frame/sample number starting at byte 4 */
+	{
+		const FLAC__byte b0 = raw[4];
+		if(b0 < 0x80)
+			utflen = 1;
+		else if((b0 & 0xe0) == 0xc0)
+			utflen = 2;
+		else if((b0 & 0xf0) == 0xe0)
+			utflen = 3;
+		else if((b0 & 0xf8) == 0xf0)
+			utflen = 4;
+		else if((b0 & 0xfc) == 0xf8)
+			utflen = 5;
+		else if((b0 & 0xfe) == 0xfc)
+			utflen = 6;
+		else
+			return false;
+		for(i = 1; i < utflen; i++) {
+			if(4 + i >= avail || (raw[4+i] & 0xc0) != 0x80)
+				return false;
+		}
+	}
+
+	/* optional explicit blocksize (codes 6 and 7) and sample rate (12..14) */
+	extra = (blocksize_code == 6 || blocksize_code == 7) ? 2 : 0;
+	if(sample_rate_code == 12)
+		extra += 1;
+	else if(sample_rate_code == 13 || sample_rate_code == 14)
+		extra += 2;
+
+	len = 4 + utflen + extra + 1; /* fixed(4) + number + hints + CRC-8 */
+	if(len > 16 || len > avail) /* MAGIC NUMBER: maximum frame header size including CRC */
+		return false;
+
+	/* the header CRC-8 has to match; together with the field checks above
+	 * this makes a false positive on random data negligible */
+	if(FLAC__crc8(raw, len - 1) != raw[len - 1])
+		return false;
+
+	return true;
+}
+
+/*
+ * Forward-only resync for inputs that cannot be rewound (pipes, live
+ * streams): scan the byte stream ahead of the current position for a sync
+ * code followed by a structurally valid frame header, and leave the
+ * bitreader positioned right after the two sync bytes so read_frame_header_()
+ * can parse it normally.  Every loop iteration consumes at least one byte,
+ * so this can neither loop forever nor read more than the remaining input.
+ */
+FLAC__bool scan_to_next_frame_sync_(FLAC__StreamDecoder *decoder)
+{
+	FLAC__uint32 x;
+	FLAC__byte hdr[16]; /* MAGIC NUMBER: maximum frame header size including CRC */
+	FLAC__bool first = true;
+
+	while(1) {
+		if(decoder->private_->cached) {
+			x = (FLAC__uint32)decoder->private_->lookahead;
+			decoder->private_->cached = false;
+		}
+		else if(!FLAC__bitreader_read_raw_uint32(decoder->private_->input, &x, 8))
+			return false; /* read_callback_ sets the state for us, e.g. END_OF_STREAM */
+		if(x != 0xff) {
+			if(first) {
+				send_error_to_client_(decoder, FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC);
+				first = false;
+			}
+			continue;
+		}
+		/* possible start of a frame sync code */
+		if(!FLAC__bitreader_read_raw_uint32(decoder->private_->input, &x, 8))
+			return false;
+		if(x == 0xff) {
+			/* two 0xff in a row: the second may itself start a sync code,
+			 * re-examine it on the next iteration */
+			decoder->private_->lookahead = (FLAC__byte)x;
+			decoder->private_->cached = true;
+			continue;
+		}
+		if((x >> 1) != 0x7c) {
+			if(first) {
+				send_error_to_client_(decoder, FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC);
+				first = false;
+			}
+			continue;
+		}
+		/* Found ff f8/fa...  The two sync bytes are already consumed, so
+		 * peek the remainder of the header (max header is 16 bytes, of which
+		 * the two sync bytes are gone) without advancing the read position. */
+		hdr[0] = 0xff;
+		hdr[1] = (FLAC__byte)x;
+		{
+			/* number of header bytes that still follow the sync code */
+			const uint32_t max_tail = sizeof(hdr) - 2;
+			uint32_t tail = max_tail;
+			FLAC__bool peeked = FLAC__bitreader_peek_byte_block_aligned_no_crc(decoder->private_->input, hdr + 2, tail);
+			if(!peeked) {
+				/* end of stream before a full header: use whatever remains */
+				tail = FLAC__bitreader_get_input_bits_unconsumed(decoder->private_->input) / 8;
+				if(tail < 3) /* need at least the fixed header bytes after the sync */
+					return false; /* read_callback_ sets the state for us */
+				peeked = FLAC__bitreader_peek_byte_block_aligned_no_crc(decoder->private_->input, hdr + 2, tail);
+			}
+			/* avail includes the two sync bytes already placed in hdr[] */
+			if(!peeked || !validate_candidate_frame_header_(hdr, tail + 2)) {
+				if(first) {
+					send_error_to_client_(decoder, FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC);
+					first = false;
+				}
+				continue;
+			}
+		}
+		/* commit: bitreader is already positioned right after the sync code,
+		 * exactly where read_frame_header_() expects to continue */
+		decoder->private_->header_warmup[0] = 0xff;
+		decoder->private_->header_warmup[1] = (FLAC__byte)x;
+		decoder->protected_->state = FLAC__STREAM_DECODER_READ_FRAME;
+		FLAC__bitreader_set_framesync_location(decoder->private_->input);
+		if(!FLAC__stream_decoder_get_decode_position(decoder, &decoder->private_->last_seen_framesync))
+			decoder->private_->last_seen_framesync = 0;
+		return true;
+	}
+}
+#endif
+
 FLAC__bool read_frame_(FLAC__StreamDecoder *decoder, FLAC__bool *got_a_frame, FLAC__bool do_full_decode)
 {
 	uint32_t channel;
@@ -2558,9 +2745,8 @@ FLAC__bool read_frame_(FLAC__StreamDecoder *decoder, FLAC__bool *got_a_frame, FL
 	if(decoder->protected_->state == FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC || decoder->protected_->state == FLAC__STREAM_DECODER_END_OF_STREAM) {
 #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
 		decoder->private_->fuzzing_rewind_count++; /* To stop excessive rewinding, as it causes timeouts */
-#endif
 		/* Got corruption, rewind if possible. Return value of seek
-		* isn't checked, if the seek fails the decoder will continue anyway */
+		 * isn't checked, if the seek fails the decoder will continue anyway */
 		if(!FLAC__bitreader_rewind_to_after_last_seen_framesync(decoder->private_->input)){
 #ifndef NDEBUG
 			flac_fprintf(stderr, "Rewinding, seeking necessary\n");
@@ -2587,9 +2773,68 @@ FLAC__bool read_frame_(FLAC__StreamDecoder *decoder, FLAC__bool *got_a_frame, FL
 			flac_fprintf(stderr, "Rewinding, seeking not necessary\n");
 		}
 #endif
+#else
+		/* A frame candidate just failed.
+		 *
+		 * Recovery scans forward to the next sync code that starts a
+		 * structurally valid, CRC-8-checked frame header.  The scan itself
+		 * only inspects bytes and never decodes a frame body.
+		 *
+		 * The failed parse may already have consumed past the start of the
+		 * next, still-intact frame.  For the first few failures we therefore
+		 * reposition to the sync code of the frame that just failed (usually
+		 * still inside the bitreader buffer, otherwise via a seek on seekable
+		 * streams) so that intact frame cannot be missed.  Once failures keep
+		 * coming, rewinding would only re-decode the same bogus region again
+		 * and again; after FLAC__REWIND_SCAN_LIMIT failures we scan purely
+		 * forward from the current position.  That bounds the total recovery
+		 * work to a constant number of re-decodes plus a single linear scan,
+		 * independent of how long the bogus region is.  On a non-seekable
+		 * stream (pipe, live feed) rewinds are impossible anyway, so the scan
+		 * always runs forward from the current position.
+		 *
+		 * Every scan step consumes at least one byte, so it can neither loop
+		 * forever nor read past the end of the input. */
+		if(decoder->protected_->state != FLAC__STREAM_DECODER_END_OF_STREAM) {
+			FLAC__bool repositioned = false;
+			decoder->private_->consecutive_failed_frames++;
+			if(decoder->private_->consecutive_failed_frames <= FLAC__REWIND_SCAN_LIMIT) {
+				repositioned = FLAC__bitreader_rewind_to_after_last_seen_framesync(decoder->private_->input);
+				if(!repositioned && decoder->private_->seek_callback && decoder->private_->last_seen_framesync) {
+					if(decoder->private_->seek_callback(decoder, decoder->private_->last_seen_framesync, decoder->private_->client_data) != FLAC__STREAM_DECODER_SEEK_STATUS_ERROR) {
+						if(!FLAC__bitreader_clear(decoder->private_->input)) {
+							decoder->protected_->state = FLAC__STREAM_DECODER_MEMORY_ALLOCATION_ERROR;
+							return false;
+						}
+						repositioned = true;
+					}
+				}
+			}
+			/* After a reposition the one-byte lookahead refers to the old
+			 * read position and is stale; without one it is a valid pushed-back
+			 * stream byte that the scanner consumes itself. */
+			if(repositioned)
+				decoder->private_->cached = false;
+			if(!scan_to_next_frame_sync_(decoder)) {
+				/* Running out of input while looking for the next frame is a
+				 * normal end of stream, not a decode error: hand back to the
+				 * state machine so frame_sync_() closes the stream cleanly. */
+				if(decoder->protected_->state == FLAC__STREAM_DECODER_END_OF_STREAM) {
+					decoder->protected_->state = FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC;
+					return true;
+				}
+				return false; /* read_callback_ sets the state for us */
+			}
+			/* Leave READ_FRAME set so the state machine calls read_frame_()
+			 * directly on the recovered header instead of re-scanning. */
+			decoder->protected_->state = FLAC__STREAM_DECODER_READ_FRAME;
+			return true;
+		}
+#endif
 	}
 	else {
 		*got_a_frame = true;
+		decoder->private_->consecutive_failed_frames = 0;
 #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
 		decoder->private_->fuzzing_rewind_count = 0;
 #endif
