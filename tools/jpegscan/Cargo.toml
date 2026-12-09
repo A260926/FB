@@ -1,0 +1,10 @@
+[package]
+name = "jpegscan"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+jpeg-decoder = { path = "../..", default-features = false }
+
+[workspace]
