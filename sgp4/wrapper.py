@@ -62,12 +62,12 @@ class SatrecArray(vallado_cpp.SatrecArray):
         ilength = len(self)
         jlength, = jd.shape
 
+        # Allocate the arrays in their final (satellite, time[, 3])
+        # layout; the C routine writes them directly and no transpose or
+        # extra temporary copy is needed.
         array = type(jd)
-        e = array((jlength, ilength), 'uint8')
-        r = array((jlength, ilength, 3), 'float64')
-        v = array((jlength, ilength, 3), 'float64')
+        e = array((ilength, jlength), 'uint8')
+        r = array((ilength, jlength, 3), 'float64')
+        v = array((ilength, jlength, 3), 'float64')
         self._sgp4(jd, fr, e, r, v)
-        e = e.T.copy()
-        r = r.transpose(1, 0, 2).copy()
-        v = v.transpose(1, 0, 2).copy()
         return e, r, v

@@ -3,6 +3,9 @@
 #include "SGP4.h"
 #include "structmember.h"
 
+#include <algorithm>
+#include <vector>
+
 /* Whether scanf() prefers commas as the decimal point: true means that
    we cannot count on the current locale to interpret numbers correctly
    when the Vallado C++ code calls `sscanf()`. */
@@ -26,7 +29,28 @@ static PyObject* SatrecType = NULL;
 static PyObject* SatrecArrayType = NULL;
 
 /* Support routine that is used to support NumPy array broadcasting for
-   both individual satellite objects and also arrays. */
+   both individual satellite objects and also arrays.
+
+   The output buffers use a (satellite, time) layout: cell (i, j) lives at
+   index i * jmax + j, which is already the public shape, so the Python
+   wrapper allocates the final arrays directly and needs no transpose.
+
+   The previous implementation copied the whole elsetrec record afresh for
+   every (satellite, time) pair and iterated times on the outside.  That is
+   expensive: each copy is roughly a kilobyte, and a deep-space satellite
+   restarts its resonance integrator from the epoch on every call, redoing
+   hundreds of Euler-Maclaurin steps.
+
+   Instead each satellite gets a single working copy, and its times are
+   visited in ascending order.  For a deep-space resonance record that lets
+   the integrator continue from step to step, which reproduces bit-for-bit
+   what a fresh per-time copy computes (the integrator always restarts from
+   the epoch state and walks forward in fixed 720-minute steps, so reaching
+   time t takes exactly the same sequence of operations either way).
+   Near-Earth records carry no state between calls, so their times keep
+   their original order.  After a call that sets an error flag the working
+   copy is reset to the pristine record, matching the old behavior of the
+   next call starting from a fresh copy. */
 
 static PyObject *
 _vectorized_sgp4(PyObject *args, elsetrec *raw_satrec_array, int imax)
@@ -71,16 +95,54 @@ _vectorized_sgp4(PyObject *args, elsetrec *raw_satrec_array, int imax)
         double *v = (double*) v_buf.buf;
         uint8_t *e = (uint8_t*) e_buf.buf;
 
-#pragma omp parallel for
-        for (Py_ssize_t j=0; j < jmax; j++) {
-            for (Py_ssize_t i=0; i < imax; i++) {
-                elsetrec satrec = raw_satrec_array[i];
-                double t = (jd[j] - satrec.jdsatepoch) * 1440.0
-                         + (fr[j] - satrec.jdsatepochF) * 1440.0;
-                Py_ssize_t k1 = j * imax + i;
+        // Per-satellite scratch, allocated once and reused: the minutes
+        // elapsed since each requested time, and the visit order.  This is
+        // the only extra working storage the call needs, at roughly
+        // 12 bytes per requested time regardless of the catalog size.
+        std::vector<double> tsince(jmax);
+        std::vector<Py_ssize_t> order(jmax);
+
+        // Deliberately serial: the working record below carries the
+        // deep-space integrator state from one time to the next.
+        for (Py_ssize_t i = 0; i < imax; i++) {
+            const elsetrec &base = raw_satrec_array[i];
+
+            for (Py_ssize_t j = 0; j < jmax; j++) {
+                tsince[j] = (jd[j] - base.jdsatepoch) * 1440.0
+                          + (fr[j] - base.jdsatepochF) * 1440.0;
+                order[j] = j;
+            }
+
+            // Only resonance records (method 'd') hold state between
+            // calls, via the atime/xli/xni integrator; near-Earth records
+            // are stateless and need no particular visit order.
+            bool deep_space = (base.method == 'd') && (base.irez != 0);
+            if (deep_space) {
+                std::stable_sort(order.begin(), order.end(),
+                                 [&](Py_ssize_t a, Py_ssize_t b) {
+                                     return tsince[a] < tsince[b];
+                                 });
+            }
+
+            elsetrec satrec = base;
+            bool previous_call_errored = false;
+
+            for (Py_ssize_t m = 0; m < jmax; m++) {
+                Py_ssize_t j = deep_space ? order[m] : m;
+
+                // A fresh per-time copy was used historically, so a call
+                // following an error must start from the pristine record.
+                if (previous_call_errored) {
+                    satrec = base;
+                    previous_call_errored = false;
+                }
+
+                Py_ssize_t k1 = i * jmax + j;
                 Py_ssize_t k3 = 3 * k1;
-                SGP4Funcs::sgp4(satrec, t, r + k3, v + k3);
+                SGP4Funcs::sgp4(satrec, tsince[j], r + k3, v + k3);
                 e[k1] = (uint8_t) satrec.error;
+                if (satrec.error)
+                    previous_call_errored = true;
                 if (satrec.error && satrec.error < 6) {
                     r[k3] = r[k3+1] = r[k3+2] = v[k3] = v[k3+1] = v[k3+2] = NAN;
                 }

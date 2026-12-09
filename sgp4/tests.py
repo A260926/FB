@@ -18,7 +18,7 @@ try:
 except ImportError:
     from StringIO import StringIO
 
-from sgp4.api import WGS72OLD, WGS72, WGS84, Satrec, jday
+from sgp4.api import WGS72OLD, WGS72, WGS84, Satrec, SatrecArray, jday
 from sgp4.earth_gravity import wgs72
 from sgp4.ext import invjday, newtonnu, rv2coe
 from sgp4.functions import days2mdhms, _day_of_year_to_month_day
@@ -168,6 +168,123 @@ def test_whether_array_logic_writes_nan_values_to_correct_row():
 def array_str(a):
     import numpy as np
     return ' '.join(np.array_str(a, precision=1).split())
+
+def test_satrec_array_matches_individual_sgp4_calls():
+    # The vectorized SatrecArray result must match a separate scalar
+    # Satrec.sgp4() call for every (satellite, time) pair, bit for bit,
+    # including near-Earth and both kinds of deep-space resonance orbit,
+    # times supplied out of order, and decayed satellites whose errors
+    # must propagate with NaN position and velocity.
+    import numpy as np
+
+    epoch = 25578.0
+    def make(revs, ecc, bstar):
+        sat = Satrec()
+        sat.sgp4init(
+            WGS72, 'i', 20000, epoch, bstar, 0.0, 0.0, ecc,
+            1.23, 0.7, 4.56, revs * 2.0 * pi / 1440.0, 2.34,
+        )
+        return sat
+
+    # Zero-argument factories so the reference can build a pristine record
+    # for every single (satellite, time) scalar call.
+    def decayed():
+        return Satrec.twoline2rv(
+            "1 44160U 19006AX  20162.79712247 +.00816806 +19088-3 "
+            "+34711-2 0  9997",
+            "2 44160 095.2472 272.0808 0216413 032.6694 328.7739 "
+            "15.58006382062511",
+        )
+
+    builders = [
+        lambda: make(14.5, 0.01, 2e-5),   # near Earth
+        lambda: make(1.0, 0.002, 0.0),    # geosynchronous 1-day resonance
+        lambda: make(2.0, 0.70, 0.0),     # 12-hour half-day resonance
+        decayed,                          # satellite that decays and errors
+    ]
+    satellites = [build() for build in builders]
+    n = len(satellites)
+
+    # Deliberately shuffled times spanning a few days to three months
+    # after the epoch, plus the far-future dates that decay the last TLE.
+    base = 2458859.5
+    offsets = [5.0, 60.0, 33.0, 90.0, 1.0, 77.0]
+    times = [base + d for d in offsets] + [2459054.5, 2459055.5]
+    rng = np.random.RandomState(2020)
+    rng.shuffle(times)
+    jd = np.floor(np.array(times))
+    fr = np.array(times) - jd
+    jlength = len(times)
+
+    def reference():
+        # A fresh satellite record for each cell, matching the documented
+        # contract of independent per-satellite, per-time scalar calls.
+        e = np.zeros((n, jlength), dtype='uint8')
+        r = np.zeros((n, jlength, 3))
+        v = np.zeros((n, jlength, 3))
+        for i, build in enumerate(builders):
+            for j in range(jlength):
+                sat = build()
+                code, rr, vv = sat.sgp4(jd[j], fr[j])
+                e[i, j] = code
+                r[i, j] = rr
+                v[i, j] = vv
+        return e, r, v
+
+    ref_e, ref_r, ref_v = reference()
+
+    array = SatrecArray(satellites)
+    e, r, v = array.sgp4(jd, fr)
+
+    assert e.shape == (n, jlength)
+    assert r.shape == v.shape == (n, jlength, 3)
+    # The C++ build reports errors as uint8 while the pure-Python fallback
+    # uses a default integer dtype; either way the codes are integral.
+    assert np.issubdtype(e.dtype, np.integer)
+    assert r.dtype == v.dtype == np.float64
+    assert np.array_equal(e, ref_e)
+    assert np.array_equal(r, ref_r, equal_nan=True)
+    assert np.array_equal(v, ref_v, equal_nan=True)
+
+    # Error codes stay in the documented 1..6 range.  Only errors 1..5
+    # replace the output with NaN; error 6 ("decayed") keeps its computed
+    # position and velocity, and healthy points are never NaN.
+    assert set(e.ravel().tolist()) <= set(range(7))
+    nan_mask = (e != 0) & (e < 6)
+    assert np.isnan(r[nan_mask]).all() and np.isnan(v[nan_mask]).all()
+    assert not np.isnan(r[~nan_mask]).any()
+    assert not np.isnan(v[~nan_mask]).any()
+
+    # Determinism: perturb every record with scalar calls, then repeat the
+    # batch and obtain identical results.
+    for sat in satellites:
+        sat.sgp4(jd[0], fr[0])
+    e2, r2, v2 = array.sgp4(jd, fr)
+    assert np.array_equal(e, e2)
+    assert np.array_equal(r, r2, equal_nan=True)
+    assert np.array_equal(v, v2, equal_nan=True)
+
+    # One constant whole-JD paired with a column of fractions, as produced
+    # by schedules that name a single Julian day for many times.
+    fr_col = np.linspace(0.1, 0.9, 4)
+    jd_col = np.full(4, base)
+    eb, rb, vb = array.sgp4(jd_col, fr_col)
+    assert eb.shape == (n, 4) and rb.shape == (n, 4, 3)
+    for i, sat in enumerate(satellites):
+        for j, fraction in enumerate(fr_col):
+            code, rr, vv = sat.sgp4(base, fraction)
+            assert eb[i, j] == code
+            assert np.array_equal(rb[i, j], np.array(rr), equal_nan=True)
+            assert np.array_equal(vb[i, j], np.array(vv), equal_nan=True)
+
+    # Genuine NumPy scalar-to-array broadcasting is provided by the
+    # accelerated wrapper's date preparation; the pure-Python fallback does
+    # not support it, so only assert it where the C++ module is in use.
+    if api.accelerated:
+        ec, rc, vc = array.sgp4(np.array(base), fr_col)
+        assert np.array_equal(ec, eb)
+        assert np.array_equal(rc, rb, equal_nan=True)
+        assert np.array_equal(vc, vb, equal_nan=True)
 
 # ------------------------------------------------------------------------
 #                 Other Officially Supported Routines
