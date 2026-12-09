@@ -213,6 +213,9 @@ public:
 
 	T& operator()(MMSP::vector<int> x) const;
 
+	// allocation-free coordinate access: x points to dim integer coordinates
+	T& operator()(const int* x) const;
+
 	T& operator()(int i) const;
 
 

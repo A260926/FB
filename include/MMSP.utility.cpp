@@ -41,18 +41,67 @@ void Abort(int err)
 // based on limiting coordinates and boundary conditions
 void check_boundary(int& x, int x0, int x1, int b0, int b1)
 {
+	// A dimension with a single stored layer has x1 == x0 + 1.  Every
+	// boundary mapping below must still resolve to a stored coordinate so
+	// that subscript access can never index outside the grid allocation.
+	if (x1 <= x0) {
+		x = x0;
+		return;
+	}
+
 	if (x < x0) {
-		if (b0 == Neumann or b0 == Dirichlet) x = x0;
+		if (b0 == Neumann or b0 == Dirichlet) {
+			x = x0;
+		}
 		#ifndef MPI_VERSION
-		else if (b0 == periodic) x = x1 - (x0 - x);
+		else if (b0 == periodic) {
+			// Wrap into [x0, x1); for the one-cell stencil query x == x0-1
+			// this is identical to x = x1 - (x0 - x).
+			int L = x1 - x0;
+			int d = (x - x0) % L;
+			if (d < 0) d += L;
+			x = x0 + d;
+		}
 		#endif
-		else if (b0 == mirror) x = 2 * x0 - x;
+		else if (b0 == mirror) {
+			x = 2 * x0 - x;
+			// The reflection of a normal stencil query (x == x0-1) on a
+			// layer of length >= 2 lands at x0+1, inside the stored range.
+			// Clamp only degenerate (one-layer) or far-away queries.
+			if (x < x0) x = x0;
+			else if (x >= x1) x = x1 - 1;
+		}
+		#ifndef MPI_VERSION
+		else {
+			// parallel / unknown boundary in a single-process build:
+			// resolve to the nearest stored coordinate.
+			x = x0;
+		}
+		#endif
+		// Under MPI, periodic/parallel boundaries are populated through
+		// ghost exchange and the coordinate is left to index ghost storage.
 	} else if (x >= x1) {
-		if (b1 == Neumann or b1 == Dirichlet) x = (x1 - 1);
+		if (b1 == Neumann or b1 == Dirichlet) {
+			x = (x1 - 1);
+		}
 		#ifndef MPI_VERSION
-		else if (b1 == periodic) x = x0 + (x - x1);
+		else if (b1 == periodic) {
+			int L = x1 - x0;
+			int d = (x - x0) % L;
+			if (d < 0) d += L;
+			x = x0 + d;
+		}
 		#endif
-		else if (b1 == mirror) x = 2 * (x1 - 1) - x;
+		else if (b1 == mirror) {
+			x = 2 * (x1 - 1) - x;
+			if (x < x0) x = x0;
+			else if (x >= x1) x = x1 - 1;
+		}
+		#ifndef MPI_VERSION
+		else {
+			x = x1 - 1;
+		}
+		#endif
 	}
 }
 

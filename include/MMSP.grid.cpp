@@ -382,6 +382,19 @@ template<int dim, typename T> T& grid<dim,T>::operator()(MMSP::vector<int> x) co
 	return *p;
 }
 
+// Raw-coordinate overload: identical indexing to the MMSP::vector<int>
+// version, but without allocating a coordinate vector on the heap.
+template<int dim, typename T> T& grid<dim,T>::operator()(const int* x) const
+{
+	T* p = data;
+	for (int i=0; i<dim; i++) {
+		int xi = x[i];
+		check_boundary(xi, x0[i], x1[i], b0[i], b1[i]);
+		p += (xi - s0[i]) * sx[i];
+	}
+	return *p;
+}
+
 template<int dim, typename T> T& grid<dim,T>::operator()(int i) const
 {
 	#ifdef MPI_VERSION
@@ -2046,18 +2059,113 @@ template<int dim, typename T> void grid<dim,T>::copy(const grid& GRID)
 	}
 }
 
-template <int dim, typename T> T laplacian(const MMSP::grid<dim, T>& GRID, const vector<int>& x)
+// ---------------------------------------------------------------------------
+// Allocation-free stencil machinery
+//
+// The coordinate-based grid accessors take a MMSP::vector<int> by value and
+// the index overloads build one through grid::position(); invoked per grid
+// point inside a time step this produced several heap allocations per point
+// per step.  The kernels below decode flat node indices into stack arrays and
+// address nodes through grid::operator()(const int*), which performs the same
+// boundary adjustment and offset calculation with no heap traffic.
+// ---------------------------------------------------------------------------
+
+// Decode a flat node index into integer coordinates using the same
+// row-major stride convention as grid::position().
+template <int dim, typename T>
+inline void mmsp_decode_position(const grid<dim, T>& GRID, int index, int* x)
+{
+	int rem = index;
+	for (int j = 0; j < dim; j++) {
+		int stride = 1;
+		for (int k = j + 1; k < dim; k++)
+			stride *= (x1(GRID, k) - x0(GRID, k));
+		int n = rem / stride;
+		x[j] = n + x0(GRID, j);
+		rem -= n * stride;
+	}
+}
+
+// Build the +/-1 stencil query coordinates for axis i around c[i].
+// zero_plus/zero_minus are set when the queried neighbor lies outside the
+// stored interior range and that side uses Dirichlet.  Under the MMSP
+// convention the boundary sits one spacing beyond the outermost stored node
+// and its value is fixed at zero, so no grid storage is read for that side.
+template <int dim, typename T>
+inline void mmsp_stencil_queries(const grid<dim, T>& GRID, const int* c, int i,
+                                 int* qp, int* qm,
+                                 bool& zero_plus, bool& zero_minus)
+{
+	for (int k = 0; k < dim; k++) {
+		qp[k] = c[k];
+		qm[k] = c[k];
+	}
+	qp[i] = c[i] + 1;
+	qm[i] = c[i] - 1;
+
+	const int lo = x0(GRID, i);
+	const int hi = x1(GRID, i);
+	zero_plus  = (qp[i] >= hi) && (b1(GRID, i) == Dirichlet);
+	zero_minus = (qm[i] <  lo) && (b0(GRID, i) == Dirichlet);
+}
+
+// A dimension consisting of a single stored layer with mirror conditions on
+// both sides is physically absent: reflection collapses onto the sole node
+// and its centered difference is identically zero.  Skipping the axis keeps
+// the result equivalent (and bitwise close) to a grid of one lower dimension.
+template <int dim, typename T>
+inline bool mmsp_axis_absent(const grid<dim, T>& GRID, int i)
+{
+	return (x1(GRID, i) - x0(GRID, i) == 1)
+	    && (b0(GRID, i) == mirror) && (b1(GRID, i) == mirror);
+}
+
+template <int dim, typename T>
+T mmsp_laplacian_scalar_impl(const grid<dim, T>& GRID, const int* c)
 {
 	T laplacian = 0.0;
-	MMSP::vector<int> s = x;
-	const T& y = GRID(x);
+	T zero = T(0.0);
+	const T& y = GRID(c);
 
 	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const T& yh = GRID(s);
-		s[i] -= 2;
-		const T& yl = GRID(s);
-		s[i] += 1;
+		if (mmsp_axis_absent(GRID, i)) continue;
+
+		int qp[dim], qm[dim];
+		bool zp, zm;
+		mmsp_stencil_queries(GRID, c, i, qp, qm, zp, zm);
+
+		const T& yh = zp ? zero : GRID(qp);
+		const T& yl = zm ? zero : GRID(qm);
+
+		double weight = 1.0 / (dx(GRID, i) * dx(GRID, i));
+		laplacian += weight * (yh - 2.0 * y + yl);
+	}
+	return laplacian;
+}
+
+template <int dim, typename T> T laplacian(const MMSP::grid<dim, T>& GRID, const vector<int>& x)
+{
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
+	return mmsp_laplacian_scalar_impl(GRID, c);
+}
+
+template <int dim, typename T>
+T mmsp_laplacian_vector_field_impl(const grid<dim, vector<T> >& GRID, const int* c, const int field)
+{
+	T laplacian = 0.0;
+	T zero = T(0.0);
+	const T& y = GRID(c)[field];
+
+	for (int i=0; i<dim; i++) {
+		if (mmsp_axis_absent(GRID, i)) continue;
+
+		int qp[dim], qm[dim];
+		bool zp, zm;
+		mmsp_stencil_queries(GRID, c, i, qp, qm, zp, zm);
+
+		const T& yh = zp ? zero : GRID(qp)[field];
+		const T& yl = zm ? zero : GRID(qm)[field];
 
 		double weight = 1.0 / (dx(GRID, i) * dx(GRID, i));
 		laplacian += weight * (yh - 2.0 * y + yl);
@@ -2069,39 +2177,37 @@ template <int dim, typename T> vector<T> laplacian(const grid<dim, vector<T> >& 
 {
 	int N = fields(GRID);
 	vector<T> laplacian(N, 0.0);
-	vector<int> s = x;
-
-	const vector<T>& y = GRID(x);
-
-	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const vector<T>& yh = GRID(s);
-		s[i] -= 2;
-		const vector<T>& yl = GRID(s);
-		s[i] += 1;
-
-		double weight = 1.0 / (dx(GRID, i) * dx(GRID, i));
-		for (int j=0; j<N; j++)
-			laplacian[j] += weight * (yh[j] - 2.0 * y[j] + yl[j]);
-	}
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
+	for (int j=0; j<N; j++)
+		laplacian[j] = mmsp_laplacian_vector_field_impl(GRID, c, j);
 	return laplacian;
 }
 
 template<int dim, typename T> T laplacian(const grid<dim,vector<T> >& GRID, const vector<int>& x, const int field)
 {
-	T laplacian = 0.0;
-	vector<int> s = x;
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
+	return mmsp_laplacian_vector_field_impl(GRID, c, field);
+}
 
-	const T& y = GRID(x)[field];
+template <int dim, typename T> sparse<T> mmsp_laplacian_sparse_impl(const grid<dim, sparse<T> >& GRID, const int* c)
+{
+	sparse<T> laplacian;
+	sparse<T> zero; // an empty sparse represents the Dirichlet zero value
+	const sparse<T>& y = GRID(c);
 
 	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const T& yh = GRID(s)[field];
-		s[i] -= 2;
-		const T& yl = GRID(s)[field];
-		s[i] += 1;
+		if (mmsp_axis_absent(GRID, i)) continue;
 
-		double weight = 1.0 / pow(dx(GRID, i),2.0);
+		int qp[dim], qm[dim];
+		bool zp, zm;
+		mmsp_stencil_queries(GRID, c, i, qp, qm, zp, zm);
+
+		const sparse<T>& yh = zp ? zero : GRID(qp);
+		const sparse<T>& yl = zm ? zero : GRID(qm);
+
+		double weight = 1.0 / (dx(GRID, i) * dx(GRID, i));
 		laplacian += weight * (yh - 2.0 * y + yl);
 	}
 	return laplacian;
@@ -2109,59 +2215,60 @@ template<int dim, typename T> T laplacian(const grid<dim,vector<T> >& GRID, cons
 
 template <int dim, typename T> sparse<T> laplacian(const grid<dim, sparse<T> >& GRID, const vector<int>& x)
 {
-	sparse<T> laplacian;
-	vector<int> s = x;
-
-	const sparse<T>& y = GRID(x);
-
-	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const sparse<T>& yh = GRID(s);
-		s[i] -= 2;
-		const sparse<T>& yl = GRID(s);
-		s[i] += 1;
-
-		double weight = 1.0 / (dx(GRID, i) * dx(GRID, i));
-		laplacian += weight * (yh - 2.0 * y + yl);
-	}
-	return laplacian;
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
+	return mmsp_laplacian_sparse_impl(GRID, c);
 }
 
 template <int dim, typename T> T laplacian(const grid<dim, T>& GRID, int i)
 {
-	vector<int> x = GRID.position(i);
-	return laplacian(GRID, x);
+	int c[dim];
+	mmsp_decode_position(GRID, i, c);
+	return mmsp_laplacian_scalar_impl(GRID, c);
 }
 
 template <int dim, typename T> vector<T> laplacian(const grid<dim, vector<T> >& GRID, int i)
 {
-	vector<int> x = GRID.position(i);
-	return laplacian(GRID, x);
+	int c[dim];
+	mmsp_decode_position(GRID, i, c);
+	int N = fields(GRID);
+	vector<T> laplacian(N, 0.0);
+	for (int j=0; j<N; j++)
+		laplacian[j] = mmsp_laplacian_vector_field_impl(GRID, c, j);
+	return laplacian;
 }
 
 template <int dim, typename T> T laplacian(const grid<dim, vector<T> >& GRID, int i, int f)
 {
-	vector<int> x = GRID.position(i);
-	return laplacian(GRID, x, f);
+	int c[dim];
+	mmsp_decode_position(GRID, i, c);
+	return mmsp_laplacian_vector_field_impl(GRID, c, f);
 }
 
 template <int dim, typename T> sparse<T> laplacian(const grid<dim, sparse<T> >& GRID, int i)
 {
-	vector<int> x = GRID.position(i);
-	return laplacian(GRID, x);
+	int c[dim];
+	mmsp_decode_position(GRID, i, c);
+	return mmsp_laplacian_sparse_impl(GRID, c);
 }
 
 template <int dim, typename T> MMSP::vector<T> gradient(const grid<dim, T>& GRID, const vector<int>& x)
 {
-	vector<T> gradient(dim);
-	vector<int> s = x;
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
+
+	vector<T> gradient(dim, T(0.0));
+	T zero = T(0.0);
 
 	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const T& yh = GRID(s);
-		s[i] -= 2;
-		const T& yl = GRID(s);
-		s[i] += 1;
+		if (mmsp_axis_absent(GRID, i)) continue;
+
+		int qp[dim], qm[dim];
+		bool zp, zm;
+		mmsp_stencil_queries(GRID, c, i, qp, qm, zp, zm);
+
+		const T& yh = zp ? zero : GRID(qp);
+		const T& yl = zm ? zero : GRID(qm);
 
 		double weight = 1.0 / (2.0 * dx(GRID, i));
 		gradient[i] = weight * (yh - yl);
@@ -2171,15 +2278,21 @@ template <int dim, typename T> MMSP::vector<T> gradient(const grid<dim, T>& GRID
 
 template <int dim, typename T> MMSP::vector<T> gradient(const grid<dim,vector<T> >& GRID, const vector<int>& x, const int field)
 {
-	vector<T> gradient(dim);
-	vector<int> s = x;
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
+
+	vector<T> gradient(dim, T(0.0));
+	T zero = T(0.0);
 
 	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const T& yh = GRID(s)[field];
-		s[i] -= 2;
-		const T& yl = GRID(s)[field];
-		s[i] += 1;
+		if (mmsp_axis_absent(GRID, i)) continue;
+
+		int qp[dim], qm[dim];
+		bool zp, zm;
+		mmsp_stencil_queries(GRID, c, i, qp, qm, zp, zm);
+
+		const T& yh = zp ? zero : GRID(qp)[field];
+		const T& yl = zm ? zero : GRID(qm)[field];
 
 		double weight = 1.0 / (2.0 * dx(GRID, i));
 		gradient[i] = weight * (yh - yl);
@@ -2194,36 +2307,51 @@ template <int dim, typename T> vector<T> grad(const grid<dim, T>& GRID, const ve
 
 template <int dim, typename T> vector<T> divergence(const grid<dim, vector<T> >& GRID, const vector<int>& x)
 {
-	vector<T> divergence(dim, 0.0);
-	vector<int> s = x;
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
 
-	int N = length(GRID(x));
+	int N = fields(GRID);
+	// The result carries one entry per axis in the standard vector-field
+	// usage (N == dim); size it for the larger count so an unusual field
+	// count can never write past the returned vector.
+	int outN = (N > dim) ? N : dim;
+	vector<T> divergence(outN, 0.0);
+	T zero = T(0.0);
 
 	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const vector<T>& yh = GRID(s);
-		s[i] -= 2;
-		const vector<T>& yl = GRID(s);
-		s[i] += 1;
+		if (mmsp_axis_absent(GRID, i)) continue;
+
+		int qp[dim], qm[dim];
+		bool zp, zm;
+		mmsp_stencil_queries(GRID, c, i, qp, qm, zp, zm);
 
 		double weight = 1.0 / (2.0 * dx(GRID, i));
-		for (int j=0; j<N; j++)
-			divergence[j] += weight * (yh[j] - yl[j]);
+		for (int j=0; j<N; j++) {
+			const T& yh = zp ? zero : GRID(qp)[j];
+			const T& yl = zm ? zero : GRID(qm)[j];
+			divergence[j] += weight * (yh - yl);
+		}
 	}
 	return divergence;
 }
 
 template <int dim, typename T> T divergence(const grid<dim, T>& GRID, const vector<int>& x)
 {
+	int c[dim];
+	for (int i=0; i<dim; i++) c[i] = x[i];
+
 	T divergence = 0.0;
-	vector<int> s = x;
+	T zero = T(0.0);
 
 	for (int i=0; i<dim; i++) {
-		s[i] += 1;
-		const T& yh = GRID(s);
-		s[i] -= 2;
-		const T& yl = GRID(s);
-		s[i] += 1;
+		if (mmsp_axis_absent(GRID, i)) continue;
+
+		int qp[dim], qm[dim];
+		bool zp, zm;
+		mmsp_stencil_queries(GRID, c, i, qp, qm, zp, zm);
+
+		const T& yh = zp ? zero : GRID(qp);
+		const T& yl = zm ? zero : GRID(qm);
 
 		double weight = 1.0 / (2.0 * dx(GRID, i));
 		divergence += weight * (yh - yl);

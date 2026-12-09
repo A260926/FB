@@ -192,10 +192,10 @@ public:
 		return data->resize(n);
 	}
 	void copy(const target& t) const {
-		data->copy(t->data);
+		data->copy(*t.data);
 	}
 	void swap(const target& t) const {
-		data->swap(t->data);
+		data->swap(*t.data);
 	}
 
 	// object data

@@ -245,10 +245,10 @@ public:
 		return data->resize(n);
 	}
 	void copy(const target& t) const {
-		data->copy(t->data);
+		data->copy(*t.data);
 	}
 	void swap(const target& t) const {
-		data->swap(t->data);
+		data->swap(*t.data);
 	}
 	template <typename U> void append(const U& value) const {
 		data->append(value);
