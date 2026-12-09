@@ -1,0 +1,4 @@
+include README.rst LICENSE
+include src/annoylib.h
+include src/kissrandom.h
+include src/mman.h
