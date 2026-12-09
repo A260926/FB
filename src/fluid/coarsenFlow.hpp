@@ -29,6 +29,10 @@ void Fluid<Phys>::CoarsenFlow(IdefixArray4D<real> &Vi) {
   idfx::pushRegion("Fluid::CoarsenFlow");
 
   IdefixArray3D<real> dV   = data->dV;
+  IdefixArray1D<real> x1   = data->x[IDIR];
+#if GEOMETRY == SPHERICAL
+  IdefixArray1D<real> sinx2 = data->sinx2;
+#endif
   for(int dir = 0 ; dir < DIMENSIONS ; dir++) {
     if(!data->coarseningDirection[dir]) continue;
     int begDir = data->beg[dir];
@@ -68,17 +72,59 @@ void Fluid<Phys>::CoarsenFlow(IdefixArray4D<real> &Vi) {
           // so only the first element of each group will do the job.
           if( (index-begDir)%factor == 0) {
             real q = 0.0;
+            real qPlain = 0.0;
             real V = 0.0;
+            // A block touching a symmetry axis contains a cell whose lever arm
+            // vanishes: the angular-momentum weighting is singular there, so the
+            // whole block falls back to the plain volume average (the historical
+            // behaviour). Every other block gets exact angular-momentum averaging.
+            bool hasZeroLever = false;
             for(int shift = 0 ; shift < factor ; shift++) {
-              q = q + Vi(n, k + shift*koffset, j + shift*joffset, i+shift*ioffset)
-                    * dV(k + shift*koffset, j + shift*joffset, i+shift*ioffset);
-              V = V + dV(k + shift*koffset, j + shift*joffset, i+shift*ioffset);
+              const int is = i + shift*ioffset;
+              const int js = j + shift*joffset;
+              const int ks = k + shift*koffset;
+              // The azimuthal momentum stores the angular-momentum density
+              // divided by a geometrical lever arm (cylindrical radius). A plain
+              // volume average would therefore not conserve total angular
+              // momentum across a coarsened block: we instead volume-average the
+              // lever-arm weighted quantity (specific angular momentum) and
+              // divide the lever arm back when writing the coarse values.
+              real weight = ONE_F;
+#if defined(iMPHI)
+  #if GEOMETRY == SPHERICAL
+              if(n == iMPHI) weight = x1(is)*sinx2(js);
+  #elif GEOMETRY == POLAR || GEOMETRY == CYLINDRICAL
+              if(n == iMPHI) weight = x1(is);
+  #endif
+#endif
+              if(FABS(weight) < 1e-10) hasZeroLever = true;
+              q = q + Vi(n, ks, js, is)* dV(ks, js, is)*weight;
+              qPlain = qPlain + Vi(n, ks, js, is)* dV(ks, js, is);
+              V = V + dV(ks, js, is);
             }
-            // Average
+            // Average. The lever arm only weights the numerator while the
+            // denominator stays the plain volume, so sum(dV * lever * U), i.e.
+            // the block angular momentum, is preserved exactly.
             q = q/V;
+            qPlain = qPlain/V;
             // Write back the cell elements
             for(int shift = 0 ; shift < factor ; shift++) {
-              Vi(n, k + shift*koffset, j + shift*joffset, i+shift*ioffset) = q;
+              const int is = i + shift*ioffset;
+              const int js = j + shift*joffset;
+              const int ks = k + shift*koffset;
+              if(hasZeroLever) {
+                Vi(n, ks, js, is) = qPlain;
+                continue;
+              }
+              real weight = ONE_F;
+#if defined(iMPHI)
+  #if GEOMETRY == SPHERICAL
+              if(n == iMPHI) weight = x1(is)*sinx2(js);
+  #elif GEOMETRY == POLAR || GEOMETRY == CYLINDRICAL
+              if(n == iMPHI) weight = x1(is);
+  #endif
+#endif
+              Vi(n, ks, js, is) = q/weight;
             }
           }
         }

@@ -1,7 +1,31 @@
 Axisymmetric (r, theta) spherical wedge with a localised spinning ring of gas,
 closed by reflective walls. With [Grid] coarsening enabled the polar direction
 is coarsened at small radii (levels set by [Setup] levels / rcoarse).
-The analysis output appends "t mass Lz Etot" to conservation.dat every 0.1.
+The analysis output appends a conservation time series to conservation.dat.
 
-  ./demo.sh [inifile]     configure, build (Kokkos Serial) and run, then print
-                          relative drifts of the integrals and the cycle count.
+The columns are
+  t  mass  Lz  Etot  |Lz|  Lz_in  |Lz_in|  Lz_out  |Lz_out|
+where the inner/outer split is taken at the radial midpoint [Setup] rSplit and
+the angular-momentum drift of near-cancelling (counter-rotating) configurations
+is normalised by the sum of the absolute partial angular momenta |Lz|.
+
+Optional [Setup] knobs (defaults reproduce the original single-ring problem):
+  counterRot  reverse the inner ring,
+  rSplit      radius of the inner/outer diagnostic split,
+  rRing / rRingOut / ringWidth  add a counter-rotating outer ring.
+
+  ./demo.sh                 configure, build (Kokkos Serial) and run a matrix of
+                            configurations, then assert:
+                              * total Lz drift <= 1e-8 (1e-6 for the
+                                bidirectionally coarsened / near-cancelling run),
+                              * mass and total energy drift <= 1e-5,
+                              * inner/outer disk budgets match a no-coarsening
+                                reference within 2e-3,
+                              * coarsened runs use substantially fewer cycles
+                                than the no-coarsening reference,
+                              * every run completes without NaN.
+  ./demo.sh path/to.ini     build and check a single configuration.
+
+This guards two static grid coarsening fixes: a lever-arm weighted coarsening
+of the azimuthal momentum (angular-momentum conservation) and the coarsening
+factor being taken into account in the hyperbolic CFL condition (timestep).

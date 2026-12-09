@@ -231,7 +231,10 @@ struct Fluid_CalcRHSFunctor {
     this->dt = dt;
 
     // Grid coarsening
-    if(hydro->data->haveGridCoarsening == GridCoarsening::dynamic) {
+    // Both static (enabled) and dynamic coarsening enlarge the effective cell
+    // spacing, so the hyperbolic CFL condition must account for the coarsening
+    // factor in either case (the parabolic RKL path already does this).
+    if(hydro->data->haveGridCoarsening != GridCoarsening::disabled) {
       haveGridCoarsening = hydro->data->coarseningDirection[dir];
       coarseningLevel = hydro->data->coarseningLevel[dir];
     }

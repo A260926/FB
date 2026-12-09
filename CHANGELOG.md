@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Fixed
+
+- fix a systematic loss of total angular momentum when grid coarsening is enabled in a non-cartesian geometry. The azimuthal momentum is the angular-momentum density divided by a geometrical lever arm (cylindrical radius), so it is now coarsened with a lever-arm weighted volume average instead of a plain volume average. Total angular momentum of a closed, torque-free box is conserved to round-off, including for counter-rotating configurations whose net angular momentum nearly cancels.
+- fix the hyperbolic CFL condition ignoring the coarsening factor for static grid coarsening, so coarsened runs now take the expected larger timestep (the parabolic RKL path already handled this).
+
 ## [2.4.0] 2026-09-23
 ### Changed
 
