@@ -7,6 +7,245 @@
 
 void vmess(char *fmt, ...);
 
+/* Compact CFS-CPML storage.
+ *
+ * The convolution (memory) variables of a CPML are non-trivial only inside the
+ * absorbing layer itself.  A derivative w.r.t. x needs its memory variable in
+ * the left/right strips; a derivative w.r.t. z needs it in the top/bottom
+ * strips.  Allocating full n2*n1 fields (the previous scheme used eight of them)
+ * wasted ~98% of the memory.  Two strip types are used:
+ *
+ *   cpmlCoef : per-cell CFS coefficients (b,c,1/kappa), built once for a grid.
+ *   cpmlPsi  : one convolution memory variable, several may share a cpmlCoef.
+ *
+ *   x strips (L/R): npml*n1 floats, index lx*n1 + iz
+ *   z strips (T/B): n2*npml floats, index ix*npml + lz
+ *
+ * The CFS grading follows the LOCAL wave speed so that a high-velocity layer
+ * entering the absorbing boundary is damped as strongly as a slow one.
+ */
+typedef struct {
+	float *b, *c, *ik;
+} cpmlCoefStrip;
+
+typedef struct {
+	float *L, *R, *T, *B;
+} cpmlPsiStrip;
+
+typedef struct {
+	cpmlCoefStrip L, R, T, B;
+	int   hasL, hasR, hasT, hasB;
+	int   n1, n2;
+	/* explicit geometry: base index and width (in cells) of each strip */
+	int   xLbase, xLw, xRbase, xRw;
+	int   zTbase, zTw, zBbase, zBw;
+	/* inner-edge reference used in the normalised depth xi, and the
+	 * half-cell offset (0 on face grids, 0.5 on cell-centre grids) */
+	int   xLref, xRref, zTref, zBref;
+	double off;
+} cpmlCoef;
+
+typedef struct {
+	cpmlPsiStrip s;
+	const cpmlCoef *cf;
+} cpmlPsi;
+
+/* ----- coefficient table allocation / release ----- */
+static void cpml_coef_zero_strip(cpmlCoefStrip *s)
+{
+	free(s->b); s->b = NULL;
+	free(s->c); s->c = NULL;
+	free(s->ik); s->ik = NULL;
+}
+
+static void cpml_coef_free(cpmlCoef *m)
+{
+	cpml_coef_zero_strip(&m->L); cpml_coef_zero_strip(&m->R);
+	cpml_coef_zero_strip(&m->T); cpml_coef_zero_strip(&m->B);
+	memset(m, 0, sizeof(*m));
+}
+
+static void cpml_coef_strip_alloc(cpmlCoefStrip *s, size_t n)
+{
+	s->b  = (float *)calloc(n, sizeof(float)); assert(s->b);
+	s->c  = (float *)calloc(n, sizeof(float)); assert(s->c);
+	s->ik = (float *)calloc(n, sizeof(float)); assert(s->ik);
+}
+
+/* Geometry is supplied explicitly so a strip can be npml, npml+1 or npml-1 wide
+ * to match the staggered-grid P/T masks exactly.  xLref..zBref are the
+ * inner-edge reference indices used to grade xi; off is the half-cell offset
+ * (0.5 for cell-centre grids, 0 for face grids). */
+static void cpml_coef_init(cpmlCoef *m,
+                           int hasL, int hasR, int hasT, int hasB,
+                           int n1, int n2,
+                           int xLbase, int xLw, int xRbase, int xRw,
+                           int zTbase, int zTw, int zBbase, int zBw,
+                           int xLref, int xRref, int zTref, int zBref,
+                           double off)
+{
+	memset(m, 0, sizeof(*m));
+	m->hasL = hasL; m->hasR = hasR; m->hasT = hasT; m->hasB = hasB;
+	m->n1 = n1; m->n2 = n2;
+	m->xLbase = xLbase; m->xLw = xLw; m->xRbase = xRbase; m->xRw = xRw;
+	m->zTbase = zTbase; m->zTw = zTw; m->zBbase = zBbase; m->zBw = zBw;
+	m->xLref = xLref; m->xRref = xRref; m->zTref = zTref; m->zBref = zBref;
+	m->off = off;
+	if (hasL) cpml_coef_strip_alloc(&m->L, (size_t)xLw*(size_t)n1);
+	if (hasR) cpml_coef_strip_alloc(&m->R, (size_t)xRw*(size_t)n1);
+	if (hasT) cpml_coef_strip_alloc(&m->T, (size_t)n2*(size_t)zTw);
+	if (hasB) cpml_coef_strip_alloc(&m->B, (size_t)n2*(size_t)zBw);
+}
+
+/* ----- memory-variable allocation / release ----- */
+static void cpml_psi_free(cpmlPsi *p)
+{
+	free(p->s.L); p->s.L = NULL;
+	free(p->s.R); p->s.R = NULL;
+	free(p->s.T); p->s.T = NULL;
+	free(p->s.B); p->s.B = NULL;
+	p->cf = NULL;
+}
+
+/* wantX/wantZ: this variable is used by x- and/or z-derivatives.
+ * Strip sizes follow the coefficient geometry it is paired with. */
+static void cpml_psi_alloc(cpmlPsi *p, const cpmlCoef *cf, int wantX, int wantZ)
+{
+	memset(p, 0, sizeof(*p));
+	p->cf = cf;
+	if (wantX) {
+		if (cf->hasL) { p->s.L = (float *)calloc((size_t)cf->xLw*(size_t)cf->n1, sizeof(float)); assert(p->s.L); }
+		if (cf->hasR) { p->s.R = (float *)calloc((size_t)cf->xRw*(size_t)cf->n1, sizeof(float)); assert(p->s.R); }
+	}
+	if (wantZ) {
+		if (cf->hasT) { p->s.T = (float *)calloc((size_t)cf->n2*(size_t)cf->zTw, sizeof(float)); assert(p->s.T); }
+		if (cf->hasB) { p->s.B = (float *)calloc((size_t)cf->n2*(size_t)cf->zBw, sizeof(float)); assert(p->s.B); }
+	}
+}
+
+static void cpml_psi_zero(cpmlPsi *p)
+{
+	const cpmlCoef *m = p->cf;
+	if (p->s.L) memset(p->s.L, 0, (size_t)m->xLw*(size_t)m->n1*sizeof(float));
+	if (p->s.R) memset(p->s.R, 0, (size_t)m->xRw*(size_t)m->n1*sizeof(float));
+	if (p->s.T) memset(p->s.T, 0, (size_t)m->n2*(size_t)m->zTw*sizeof(float));
+	if (p->s.B) memset(p->s.B, 0, (size_t)m->n2*(size_t)m->zBw*sizeof(float));
+}
+
+/* Build the CFS coefficient tables.  sigmax uses cp_ref=cp_min for the
+ * reflection-coefficient scaling, then each cell is rescaled by its local
+ * speed, so sigma in a fast layer grows proportionally to that speed.
+ * xi is the normalised depth into the layer (0 interface, 1 outer wall). */
+static void cpml_profile(double xi, double cp, modPar mod, bndPar bnd,
+                         double sigmax, float *out_b, float *out_c, float *out_ik)
+{
+	double mm = (bnd.m > 0.0) ? bnd.m : 2.0;
+	double kmax = bnd.kmax, amax = bnd.amax;
+	/* kappa and alpha grading exponents.  A kappa that turns on more gently
+	 * (power > m) removes the spurious reflection from the abrupt onset of the
+	 * real-coordinate stretch near grazing incidence; defaults keep the classic
+	 * polynomial CPML when the optional parameters are not supplied. */
+	double kpow = (bnd.kappa_pow > 0.0) ? bnd.kappa_pow : mm;
+	double apow = (bnd.alpha_pow > 0.0) ? bnd.alpha_pow : 1.0;
+	if (xi < 0.0) xi = 0.0;
+	if (xi > 1.0) xi = 1.0;
+	if (!(cp > 0.0)) cp = mod.cp_min;
+	double sig = sigmax*cp*pow(xi, mm);
+	double kap = 1.0 + (kmax-1.0)*pow(xi, kpow);
+	double alp = amax*pow(1.0-xi, apow);
+	double sak = sig + kap*alp;
+	double b = exp(-(sig/kap + alp)*mod.dt);
+	*out_b  = (float)b;
+	*out_c  = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b-1.0)) : 0.0f;
+	*out_ik = (float)(1.0/kap);
+}
+
+static void cpml_coef_build(cpmlCoef *m, modPar mod, bndPar bnd,
+                            const float *l2m, const float *roz)
+{
+	const double dx = mod.dx, L = m->xLw*mod.dx;
+	double mm = (bnd.m > 0.0) ? bnd.m : 2.0;
+	double Rr = (bnd.R > 0.0) ? bnd.R : 1e-5;
+	double sigmax = (mm+1.0)/(2.0*L)*log(1.0/Rr);
+	int ix, iz, l;
+	size_t k;
+	const double off = m->off;
+
+	/* local P speed from staggered coefficients:
+	 * l2m=(dt/dx)cp^2 ro, roz=(dt/dx)/ro => cp=sqrt(l2m*roz)*dx/dt */
+	#define CPML_CP(idx) ( (l2m && roz) ? \
+		(sqrt(fmax((double)l2m[idx]*(double)roz[idx],0.0))*dx/mod.dt) : (double)mod.cp_min )
+
+	/* A material interface crossing a side PML produces an abrupt jump in sigma
+	 * and hence a spurious reflection.  Smooth the local speed vertically inside
+	 * each x-strip over a few cells so the damping grades continuously across
+	 * the interface (the wave-propagation arrays themselves are untouched). */
+	if (m->L.b || m->R.b) {
+		int nstrip = m->L.b ? m->xLw : m->xRw;
+		float *sm = (float *)malloc((size_t)nstrip*(size_t)m->n1*sizeof(float));
+		assert(sm);
+		for (l=0; l<nstrip; l++) {
+			int bxx = m->L.b ? (m->xLbase+l) : (m->xRbase+l);
+			for (iz=0; iz<m->n1; iz++) sm[l*m->n1+iz] = (float)CPML_CP(bxx*m->n1+iz);
+		}
+		for (l=0; l<nstrip; l++) {
+			float prev = sm[l*m->n1+0];
+			for (iz=1; iz<m->n1-1; iz++) {
+				size_t kk = (size_t)l*m->n1+iz;
+				float v = 0.25f*prev + 0.5f*sm[kk] + 0.25f*sm[kk+1];
+				prev = sm[kk]; sm[kk] = v;
+			}
+		}
+		if (m->L.b) {
+			for (l=0; l<m->xLw; l++) {
+				ix = m->xLbase + l;
+				double xi = ((double)m->xLref - ix - off)/(double)m->xLw;
+				for (iz=0; iz<m->n1; iz++) {
+					k = (size_t)l*m->n1 + iz;
+					cpml_profile(xi, sm[k], mod, bnd, sigmax,
+					             &m->L.b[k], &m->L.c[k], &m->L.ik[k]);
+				}
+			}
+		}
+		if (m->R.b) {
+			for (l=0; l<m->xRw; l++) {
+				ix = m->xRbase + l;
+				double xi = ((double)(ix - m->xRref) + 1.0 - off)/(double)m->xRw;
+				int sl = l; /* same width ordering */
+				for (iz=0; iz<m->n1; iz++) {
+					k = (size_t)l*m->n1 + iz;
+					cpml_profile(xi, sm[(size_t)sl*m->n1+iz], mod, bnd, sigmax,
+					             &m->R.b[k], &m->R.c[k], &m->R.ik[k]);
+				}
+			}
+		}
+		free(sm);
+	}
+	if (m->T.b) {
+		for (ix=0; ix<m->n2; ix++) {
+			for (l=0; l<m->zTw; l++) {
+				iz = m->zTbase + l;
+				double xi = ((double)m->zTref - iz - off)/(double)m->zTw;
+				k = (size_t)ix*m->zTw + l;
+				cpml_profile(xi, CPML_CP(ix*m->n1+iz), mod, bnd, sigmax,
+				             &m->T.b[k], &m->T.c[k], &m->T.ik[k]);
+			}
+		}
+	}
+	if (m->B.b) {
+		for (ix=0; ix<m->n2; ix++) {
+			for (l=0; l<m->zBw; l++) {
+				iz = m->zBbase + l;
+				double xi = ((double)(iz - m->zBref) + 1.0 - off)/(double)m->zBw;
+				k = (size_t)ix*m->zBw + l;
+				cpml_profile(xi, CPML_CP(ix*m->n1+iz), mod, bnd, sigmax,
+				             &m->B.b[k], &m->B.c[k], &m->B.ik[k]);
+			}
+		}
+	}
+	#undef CPML_CP
+}
+
 int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float *txx, float *txz, float *rox, float *roz, float *l2m, float *lam, float *mul, int itime, int verbose)
 {
 /*********************************************************************
@@ -22,16 +261,28 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
 	int   ix, iz, ibnd, ib, ibx, ibz;
 	int   nx, nz, n1, n2;
 	int   ixo, ixe, izo, ize;
-    int   npml, pml, zmin, zmax;
+    int   npml, pml, zmin, zmax, kz;
     int   has_lef_pml, has_rig_pml, has_top_pml, has_bot_pml;
     float dpx, dpz, *p;
-    static float *psi_vx_x = NULL, *psi_vz_z = NULL;
-    static float *psi_vx_z = NULL, *psi_vz_x = NULL;
-    static float *b_xf = NULL, *c_xf = NULL, *ik_xf = NULL;
-    static float *b_zf = NULL, *c_zf = NULL, *ik_zf = NULL;
-	static int allocated=0;
-	c1 = 9.0/8.0;
-	c2 = -1.0/24.0;
+    /* Compact strip-based CPML state (allocated only while PML is active).
+     * cf  : per-cell CFS coefficients on the velocity-face grid
+     * px  : convolution variable for the x-derivative (vx equation)
+     * pz  : convolution variable for the z-derivative (vz equation)
+     * The elastic scheme needs one variable per component/derivative. */
+    static cpmlCoef cf;
+    static cpmlPsi psi_xx, psi_xz, psi_zz, psi_zx;
+    static int allocated=0;
+    /* 4th-order staggered stencil; for acoustics use the same L2-optimised
+     * coefficients as the interior acoustic4 kernel so the CPML correction
+     * cancels the interior derivative exactly at the layer interface. */
+    if (mod.ischeme == 1) {
+        c1 = 1.129042f;
+        c2 = -0.04301412f;
+    }
+    else {
+        c1 = 9.0/8.0;
+        c2 = -1.0/24.0;
+    }
 	nx  = mod.nx;
     nz  = mod.nz;
     n1  = mod.naz;
@@ -133,95 +384,32 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
     if ( (npml != 0) && (allocated==0) && pml) {
 #pragma omp master
 {
-        double sig, kap, alp, sak, L_pml, sigma_max_cpml, m_cpml, R_cpml, kmax, amax, xi_val;
+        /* Release any state from a previous shot before re-allocating. */
+        cpml_coef_free(&cf);
+        cpml_psi_free(&psi_xx); cpml_psi_free(&psi_xz);
+        cpml_psi_free(&psi_zz); cpml_psi_free(&psi_zx);
 
-        if (psi_vx_x) free(psi_vx_x);
-        if (psi_vz_z) free(psi_vz_z);
-        if (psi_vx_z) free(psi_vx_z);
-        if (psi_vz_x) free(psi_vz_x);
-        if (b_xf) free(b_xf); if (c_xf) free(c_xf); if (ik_xf) free(ik_xf);
-        if (b_zf) free(b_zf); if (c_zf) free(c_zf); if (ik_zf) free(ik_zf);
+        /* Coefficient geometry = velocity-face grid: all strips are npml wide.
+         * x strips line up with the vx rows, z strips with the vz columns. */
+        cpml_coef_init(&cf, has_lef_pml, has_rig_pml, has_top_pml, has_bot_pml,
+                       n1, n2,
+                       mod.ioXx-npml, npml, mod.ieXx, npml,
+                       mod.ioZz-npml, npml, mod.ieZz, npml,
+                       mod.ioXx, mod.ieXx, mod.ioZz, mod.ieZz, 0.0);
+        cpml_coef_build(&cf, mod, bnd, l2m, roz);
 
-        psi_vx_x = (float *)calloc(n2*n1, sizeof(float));
-        psi_vz_z = (float *)calloc(n2*n1, sizeof(float));
-        psi_vx_z = (float *)calloc(n2*n1, sizeof(float));
-        psi_vz_x = (float *)calloc(n2*n1, sizeof(float));
-        b_xf  = (float *)calloc(n2, sizeof(float));
-        c_xf  = (float *)calloc(n2, sizeof(float));
-        ik_xf = (float *)calloc(n2, sizeof(float));
-        b_zf  = (float *)calloc(n1, sizeof(float));
-        c_zf  = (float *)calloc(n1, sizeof(float));
-        ik_zf = (float *)calloc(n1, sizeof(float));
+        if (mod.ischeme == 1) { /* acoustic: one variable per derivative */
+            cpml_psi_alloc(&psi_xx, &cf, 1, 0); /* d/dx memory variable (vx) */
+            cpml_psi_alloc(&psi_zz, &cf, 0, 1); /* d/dz memory variable (vz) */
+        }
+        else { /* elastic: vx and vz each carry two derivatives */
+            cpml_psi_alloc(&psi_xx, &cf, 1, 0); /* vx, d/dx */
+            cpml_psi_alloc(&psi_xz, &cf, 0, 1); /* vx, d/dz */
+            cpml_psi_alloc(&psi_zz, &cf, 1, 0); /* vz, d/dx */
+            cpml_psi_alloc(&psi_zx, &cf, 0, 1); /* vz, d/dz */
+        }
         allocated = 1;
-
-        m_cpml = (bnd.m > 0.0) ? bnd.m : 2.0;
-        R_cpml = (bnd.R > 0.0) ? bnd.R : 1e-5;
-        kmax   = bnd.kmax;
-        amax   = bnd.amax;
-        L_pml  = npml * mod.dx;
-        sigma_max_cpml = (m_cpml+1.0)*mod.cp_min/(2.0*L_pml)*log(1.0/R_cpml);
-
-        /* default outside PML: b=0 c=0 ik=1 => no correction applied */
-        for (ib=0; ib<n2; ib++) { b_xf[ib]=0.0f; c_xf[ib]=0.0f; ik_xf[ib]=1.0f; }
-        for (ib=0; ib<n1; ib++) { b_zf[ib]=0.0f; c_zf[ib]=0.0f; ik_zf[ib]=1.0f; }
-
-        /* Left PML: vx face positions, xi=1 at wall, xi~0 at interior interface */
-        if (bnd.lef == 2) {
-            for (ix=((mod.ioXx-npml)>0?(mod.ioXx-npml):0); ix<(mod.ioXx<n2?mod.ioXx:n2); ix++) {
-                xi_val = (double)(mod.ioXx - ix) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_xf[ix] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_xf[ix] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_xf[ix]-1.0)) : 0.0f;
-                ik_xf[ix] = (float)(1.0/kap);
-            }
-        }
-        /* Right PML: vx face positions */
-        if (bnd.rig == 2) {
-            for (ix=(mod.ieXx>0?mod.ieXx:0); ix<((mod.ieXx+npml)<n2?(mod.ieXx+npml):n2); ix++) {
-                xi_val = (double)(ix - mod.ieXx + 1) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_xf[ix] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_xf[ix] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_xf[ix]-1.0)) : 0.0f;
-                ik_xf[ix] = (float)(1.0/kap);
-            }
-        }
-        /* Top PML: vz face positions */
-        if (bnd.top == 2) {
-            for (iz=((mod.ioZz-npml)>0?(mod.ioZz-npml):0); iz<(mod.ioZz<n1?mod.ioZz:n1); iz++) {
-                xi_val = (double)(mod.ioZz - iz) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_zf[iz] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_zf[iz] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_zf[iz]-1.0)) : 0.0f;
-                ik_zf[iz] = (float)(1.0/kap);
-            }
-        }
-        /* Bottom PML: vz face positions */
-        if (bnd.bot == 2) {
-            for (iz=(mod.ieZz>0?mod.ieZz:0); iz<((mod.ieZz+npml)<n1?(mod.ieZz+npml):n1); iz++) {
-                xi_val = (double)(iz - mod.ieZz + 1) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_zf[iz] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_zf[iz] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_zf[iz]-1.0)) : 0.0f;
-                ik_zf[iz] = (float)(1.0/kap);
-            }
-        }
-        if (verbose>=4) vmess("CFS-CPML boundP: sigma_max=%e cp_min=%e npml=%d", sigma_max_cpml, mod.cp_min, npml);
+        if (verbose>=4) vmess("CFS-CPML boundP: compact strips npml=%d n1=%d n2=%d", npml, n1, n2);
 }
 #pragma omp barrier
     }
@@ -232,28 +420,33 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (itime == 0) {
 #pragma omp master
 {
-            memset(psi_vx_x, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_vz_z, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_vx_z, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_vz_x, 0, (size_t)n2*n1*sizeof(float));
+            cpml_psi_zero(&psi_xx);
+            cpml_psi_zero(&psi_zz);
 }
 #pragma omp barrier
         }
 
-        /* unified-mask CPML update: one loop per velocity component */
+        /* vx update (uses dp/dx only).
+         * L/R strips get the CPML-corrected derivative; the top/bottom strip
+         * cells at interior x are skipped by the main kernel and need the plain
+         * derivative (their x-direction is interior, hence no x memory var). */
         zmin = ((mod.ioXz-npml)>0?(mod.ioXz-npml):0);
         zmax = ((mod.ieXz+npml)<n1?(mod.ieXz+npml):n1);
 
         if (has_lef_pml) {
 #pragma omp for private(ix, iz, dpx) schedule(static)
             for (ix=mod.ioXx-npml; ix<mod.ioXx; ix++) {
+                const int lx = ix-(mod.ioXx-npml);
+                const float *bb=cf.L.b, *cc=cf.L.c, *kk=cf.L.ik;
+                float *ps = psi_xx.s.L;
 #pragma omp simd
                 for (iz=zmin; iz<zmax; iz++) {
                     int i = ix*n1+iz;
-                    dpx = c1*(p[i]        - p[i-n1]) +
-                          c2*(p[i+n1]     - p[i-2*n1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
+                    int k = lx*n1+iz;
+                    dpx = c1*(p[i]    - p[i-n1]) +
+                          c2*(p[i+n1] - p[i-2*n1]);
+                    ps[k] = bb[k]*ps[k] + cc[k]*dpx;
+                    dpx = kk[k]*dpx + ps[k];
                     vx[i] -= rox[i]*dpx;
                 }
             }
@@ -261,13 +454,17 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (has_rig_pml) {
 #pragma omp for private(ix, iz, dpx) schedule(static)
             for (ix=mod.ieXx; ix<mod.ieXx+npml; ix++) {
+                const int lx = ix-mod.ieXx;
+                const float *bb=cf.R.b, *cc=cf.R.c, *kk=cf.R.ik;
+                float *ps = psi_xx.s.R;
 #pragma omp simd
                 for (iz=zmin; iz<zmax; iz++) {
                     int i = ix*n1+iz;
-                    dpx = c1*(p[i]        - p[i-n1]) +
-                          c2*(p[i+n1]     - p[i-2*n1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
+                    int k = lx*n1+iz;
+                    dpx = c1*(p[i]    - p[i-n1]) +
+                          c2*(p[i+n1] - p[i-2*n1]);
+                    ps[k] = bb[k]*ps[k] + cc[k]*dpx;
+                    dpx = kk[k]*dpx + ps[k];
                     vx[i] -= rox[i]*dpx;
                 }
             }
@@ -278,11 +475,9 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
 #pragma omp simd
                 for (iz=mod.ioXz-npml; iz<mod.ioXz; iz++) {
                     int i = ix*n1+iz;
-                    dpx = c1*(p[i]        - p[i-n1]) +
-                          c2*(p[i+n1]     - p[i-2*n1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
-                    vx[i] -= rox[i]*dpx;
+                    dpx = c1*(p[i]    - p[i-n1]) +
+                          c2*(p[i+n1] - p[i-2*n1]);
+                    vx[i] -= rox[i]*dpx; /* interior x direction: plain derivative */
                 }
             }
         }
@@ -292,40 +487,60 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
 #pragma omp simd
                 for (iz=mod.ieXz; iz<mod.ieXz+npml; iz++) {
                     int i = ix*n1+iz;
-                    dpx = c1*(p[i]        - p[i-n1]) +
-                          c2*(p[i+n1]     - p[i-2*n1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
-                    vx[i] -= rox[i]*dpx;
+                    dpx = c1*(p[i]    - p[i-n1]) +
+                          c2*(p[i+n1] - p[i-2*n1]);
+                    vx[i] -= rox[i]*dpx; /* interior x direction: plain derivative */
                 }
             }
         }
 
+        /* vz update (uses dp/dz only).  The x-strip columns are interior in z,
+         * except where they cross the top/bottom PML (the corners); there the
+         * z-convolution from psi_zz's T/B strips is applied. */
         zmin = ((mod.ioZz-npml)>0?(mod.ioZz-npml):0);
         zmax = ((mod.ieZz+npml)<n1?(mod.ieZz+npml):n1);
         if (has_lef_pml) {
-#pragma omp for private(ix, iz, dpz) schedule(static)
+#pragma omp for private(ix, iz, dpz, kz) schedule(static)
             for (ix=mod.ioZx-npml; ix<mod.ioZx; ix++) {
                 for (iz=zmin; iz<zmax; iz++) {
                     int i = ix*n1+iz;
-                    dpz = c1*(p[i]     - p[i-1]) +
-                          c2*(p[i+1]   - p[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
+                    dpz = c1*(p[i]   - p[i-1]) +
+                          c2*(p[i+1] - p[i-2]);
+                    if (has_top_pml && iz < mod.ioZz) {
+                        kz = ix*npml + (iz-(mod.ioZz-npml));
+                        float *ps = psi_zz.s.T;
+                        ps[kz] = cf.T.b[kz]*ps[kz] + cf.T.c[kz]*dpz;
+                        dpz = cf.T.ik[kz]*dpz + ps[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieZz) {
+                        kz = ix*npml + (iz-mod.ieZz);
+                        float *ps = psi_zz.s.B;
+                        ps[kz] = cf.B.b[kz]*ps[kz] + cf.B.c[kz]*dpz;
+                        dpz = cf.B.ik[kz]*dpz + ps[kz];
+                    }
                     vz[i] -= roz[i]*dpz;
                 }
             }
         }
         if (has_rig_pml) {
-#pragma omp for private(ix, iz, dpz) schedule(static)
+#pragma omp for private(ix, iz, dpz, kz) schedule(static)
             for (ix=mod.ieZx; ix<mod.ieZx+npml; ix++) {
-#pragma omp simd
                 for (iz=zmin; iz<zmax; iz++) {
                     int i = ix*n1+iz;
-                    dpz = c1*(p[i]     - p[i-1]) +
-                          c2*(p[i+1]   - p[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
+                    dpz = c1*(p[i]   - p[i-1]) +
+                          c2*(p[i+1] - p[i-2]);
+                    if (has_top_pml && iz < mod.ioZz) {
+                        kz = ix*npml + (iz-(mod.ioZz-npml));
+                        float *ps = psi_zz.s.T;
+                        ps[kz] = cf.T.b[kz]*ps[kz] + cf.T.c[kz]*dpz;
+                        dpz = cf.T.ik[kz]*dpz + ps[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieZz) {
+                        kz = ix*npml + (iz-mod.ieZz);
+                        float *ps = psi_zz.s.B;
+                        ps[kz] = cf.B.b[kz]*ps[kz] + cf.B.c[kz]*dpz;
+                        dpz = cf.B.ik[kz]*dpz + ps[kz];
+                    }
                     vz[i] -= roz[i]*dpz;
                 }
             }
@@ -333,13 +548,16 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (has_top_pml) {
 #pragma omp for private(ix, iz, dpz) schedule(static)
             for (ix=mod.ioZx; ix<mod.ieZx; ix++) {
+                const float *bb=cf.T.b, *cc=cf.T.c, *kk=cf.T.ik;
+                float *ps = psi_zz.s.T;
 #pragma omp simd
                 for (iz=mod.ioZz-npml; iz<mod.ioZz; iz++) {
                     int i = ix*n1+iz;
-                    dpz = c1*(p[i]     - p[i-1]) +
-                          c2*(p[i+1]   - p[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
+                    int k = ix*npml + (iz-(mod.ioZz-npml));
+                    dpz = c1*(p[i]   - p[i-1]) +
+                          c2*(p[i+1] - p[i-2]);
+                    ps[k] = bb[k]*ps[k] + cc[k]*dpz;
+                    dpz = kk[k]*dpz + ps[k];
                     vz[i] -= roz[i]*dpz;
                 }
             }
@@ -347,13 +565,16 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (has_bot_pml) {
 #pragma omp for private(ix, iz, dpz) schedule(static)
             for (ix=mod.ioZx; ix<mod.ieZx; ix++) {
+                const float *bb=cf.B.b, *cc=cf.B.c, *kk=cf.B.ik;
+                float *ps = psi_zz.s.B;
 #pragma omp simd
                 for (iz=mod.ieZz; iz<mod.ieZz+npml; iz++) {
                     int i = ix*n1+iz;
-                    dpz = c1*(p[i]     - p[i-1]) +
-                          c2*(p[i+1]   - p[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
+                    int k = ix*npml + (iz-mod.ieZz);
+                    dpz = c1*(p[i]   - p[i-1]) +
+                          c2*(p[i+1] - p[i-2]);
+                    ps[k] = bb[k]*ps[k] + cc[k]*dpz;
+                    dpz = kk[k]*dpz + ps[k];
                     vz[i] -= roz[i]*dpz;
                 }
             }
@@ -386,33 +607,46 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (itime == 0) {
 #pragma omp master
 {
-            memset(psi_vx_x, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_vz_z, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_vx_z, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_vz_x, 0, (size_t)n2*n1*sizeof(float));
+            cpml_psi_zero(&psi_xx); cpml_psi_zero(&psi_xz);
+            cpml_psi_zero(&psi_zz); cpml_psi_zero(&psi_zx);
 }
 #pragma omp barrier
         }
 
-        /* vx: update all PML cells skipped by elastic4 main kernel */
+        /* vx: update all PML cells skipped by elastic4 main kernel.
+         * d/dx uses the x-strips (psi_xx); d/dz uses the z-strips (psi_xz),
+         * which also cover the corner columns inside the x-PML. */
         zmin = ((mod.ioXz-npml)>0?(mod.ioXz-npml):0);
         zmax = ((mod.ieXz+npml)<n1?(mod.ieXz+npml):n1);
-//fprintf(stderr,"ixo=%d ixe=%d zmin=%d zmax=%d\n", ((mod.ioXx-npml)>0?(mod.ioXx-npml):0), ((mod.ieXx+npml)<n2?(mod.ieXx+npml):n2), zmin, zmax);
-
 
        if (has_lef_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ioXx-npml; ix<mod.ioXx; ix++) {
+                const int lx = ix-(mod.ioXx-npml);
+                const float *bx=cf.L.b, *cx=cf.L.c, *kx=cf.L.ik;
+                float *psx = psi_xx.s.L;
                 for (iz=zmin; iz<zmax; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, k, kz;
                     dpx = c1*(txx[i]     - txx[i-n1]) +
                           c2*(txx[i+n1]  - txx[i-2*n1]);
-                    dpz = c1*(txz[i+1]   - txz[i]) +
-                          c2*(txz[i+2]   - txz[i-1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
-                    psi_vx_z[i] = b_zf[iz]*psi_vx_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vx_z[i];
+                    k = lx*n1+iz;
+                    psx[k] = bx[k]*psx[k] + cx[k]*dpx;
+                    dpx = kx[k]*dpx + psx[k];
+
+                    dpz = c1*(txz[i+1] - txz[i]) +
+                          c2*(txz[i+2] - txz[i-1]);
+                    if (has_top_pml && iz < mod.ioZz) {
+                        kz = ix*npml + (iz-(mod.ioZz-npml));
+                        float *ps = psi_xz.s.T;
+                        ps[kz] = cf.T.b[kz]*ps[kz] + cf.T.c[kz]*dpz;
+                        dpz = cf.T.ik[kz]*dpz + ps[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieZz) {
+                        kz = ix*npml + (iz-mod.ieZz);
+                        float *ps = psi_xz.s.B;
+                        ps[kz] = cf.B.b[kz]*ps[kz] + cf.B.c[kz]*dpz;
+                        dpz = cf.B.ik[kz]*dpz + ps[kz];
+                    }
                     vx[i] -= rox[i]*(dpx + dpz);
                 }
             }
@@ -420,16 +654,31 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
        if (has_rig_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ieXx; ix<mod.ieXx+npml; ix++) {
+                const int lx = ix-mod.ieXx;
+                const float *bx=cf.R.b, *cx=cf.R.c, *kx=cf.R.ik;
+                float *psx = psi_xx.s.R;
                 for (iz=zmin; iz<zmax; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, k, kz;
                     dpx = c1*(txx[i]     - txx[i-n1]) +
                           c2*(txx[i+n1]  - txx[i-2*n1]);
-                    dpz = c1*(txz[i+1]   - txz[i]) +
-                          c2*(txz[i+2]   - txz[i-1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
-                    psi_vx_z[i] = b_zf[iz]*psi_vx_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vx_z[i];
+                    k = lx*n1+iz;
+                    psx[k] = bx[k]*psx[k] + cx[k]*dpx;
+                    dpx = kx[k]*dpx + psx[k];
+
+                    dpz = c1*(txz[i+1] - txz[i]) +
+                          c2*(txz[i+2] - txz[i-1]);
+                    if (has_top_pml && iz < mod.ioZz) {
+                        kz = ix*npml + (iz-(mod.ioZz-npml));
+                        float *ps = psi_xz.s.T;
+                        ps[kz] = cf.T.b[kz]*ps[kz] + cf.T.c[kz]*dpz;
+                        dpz = cf.T.ik[kz]*dpz + ps[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieZz) {
+                        kz = ix*npml + (iz-mod.ieZz);
+                        float *ps = psi_xz.s.B;
+                        ps[kz] = cf.B.b[kz]*ps[kz] + cf.B.c[kz]*dpz;
+                        dpz = cf.B.ik[kz]*dpz + ps[kz];
+                    }
                     vx[i] -= rox[i]*(dpx + dpz);
                 }
             }
@@ -437,16 +686,17 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
        if (has_top_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ioXx; ix<mod.ieXx; ix++) {
+                const float *bt=cf.T.b, *ct=cf.T.c, *kt=cf.T.ik;
+                float *psz = psi_xz.s.T;
                 for (iz=mod.ioXz-npml; iz<mod.ioXz; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, kz;
                     dpx = c1*(txx[i]     - txx[i-n1]) +
-                          c2*(txx[i+n1]  - txx[i-2*n1]);
+                          c2*(txx[i+n1]  - txx[i-2*n1]); /* interior x: plain */
                     dpz = c1*(txz[i+1]   - txz[i]) +
                           c2*(txz[i+2]   - txz[i-1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
-                    psi_vx_z[i] = b_zf[iz]*psi_vx_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vx_z[i];
+                    kz = ix*npml + (iz-(mod.ioZz-npml));
+                    psz[kz] = bt[kz]*psz[kz] + ct[kz]*dpz;
+                    dpz = kt[kz]*dpz + psz[kz];
                     vx[i] -= rox[i]*(dpx + dpz);
                 }
             }
@@ -454,38 +704,54 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
        if (has_bot_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ioXx; ix<mod.ieXx; ix++) {
+                const float *bb=cf.B.b, *cb=cf.B.c, *kb=cf.B.ik;
+                float *psz = psi_xz.s.B;
                 for (iz=mod.ieXz; iz<mod.ieXz+npml; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, kz;
                     dpx = c1*(txx[i]     - txx[i-n1]) +
-                          c2*(txx[i+n1]  - txx[i-2*n1]);
+                          c2*(txx[i+n1]  - txx[i-2*n1]); /* interior x: plain */
                     dpz = c1*(txz[i+1]   - txz[i]) +
                           c2*(txz[i+2]   - txz[i-1]);
-                    psi_vx_x[i] = b_xf[ix]*psi_vx_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vx_x[i];
-                    psi_vx_z[i] = b_zf[iz]*psi_vx_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vx_z[i];
+                    kz = ix*npml + (iz-mod.ieZz);
+                    psz[kz] = bb[kz]*psz[kz] + cb[kz]*dpz;
+                    dpz = kb[kz]*dpz + psz[kz];
                     vx[i] -= rox[i]*(dpx + dpz);
                 }
             }
        }
 
-        /* vz: update all PML cells skipped by elastic4 main kernel */
+        /* vz: update all PML cells skipped by elastic4 main kernel.
+         * d/dz uses the z-strips (psi_zx); d/dx uses the x-strips (psi_zz). */
         zmin = ((mod.ioZz-npml)>0?(mod.ioZz-npml):0);
         zmax = ((mod.ieZz+npml)<n1?(mod.ieZz+npml):n1);
         if (has_lef_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ioZx-npml; ix<mod.ioZx; ix++) {
+                const int lx = ix-(mod.ioZx-npml);
+                const float *bx=cf.L.b, *cx=cf.L.c, *kx=cf.L.ik;
+                float *psx = psi_zz.s.L;
                 for (iz=zmin; iz<zmax; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, k, kz;
                     dpz = c1*(tzz[i]   - tzz[i-1]) +
                           c2*(tzz[i+1] - tzz[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
-    
+                    if (has_top_pml && iz < mod.ioZz) {
+                        kz = ix*npml + (iz-(mod.ioZz-npml));
+                        float *ps = psi_zx.s.T;
+                        ps[kz] = cf.T.b[kz]*ps[kz] + cf.T.c[kz]*dpz;
+                        dpz = cf.T.ik[kz]*dpz + ps[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieZz) {
+                        kz = ix*npml + (iz-mod.ieZz);
+                        float *ps = psi_zx.s.B;
+                        ps[kz] = cf.B.b[kz]*ps[kz] + cf.B.c[kz]*dpz;
+                        dpz = cf.B.ik[kz]*dpz + ps[kz];
+                    }
+
                     dpx = c1*(txz[i+n1]   - txz[i]) +
                           c2*(txz[i+2*n1] - txz[i-n1]);
-                    psi_vz_x[i] = b_xf[ix]*psi_vz_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vz_x[i];
+                    k = lx*n1+iz;
+                    psx[k] = bx[k]*psx[k] + cx[k]*dpx;
+                    dpx = kx[k]*dpx + psx[k];
                     vz[i] -= roz[i]*(dpz + dpx);
                 }
             }
@@ -493,17 +759,31 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (has_rig_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ieZx; ix<mod.ieZx+npml; ix++) {
+                const int lx = ix-mod.ieZx;
+                const float *bx=cf.R.b, *cx=cf.R.c, *kx=cf.R.ik;
+                float *psx = psi_zz.s.R;
                 for (iz=zmin; iz<zmax; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, k, kz;
                     dpz = c1*(tzz[i]   - tzz[i-1]) +
                           c2*(tzz[i+1] - tzz[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
-    
+                    if (has_top_pml && iz < mod.ioZz) {
+                        kz = ix*npml + (iz-(mod.ioZz-npml));
+                        float *ps = psi_zx.s.T;
+                        ps[kz] = cf.T.b[kz]*ps[kz] + cf.T.c[kz]*dpz;
+                        dpz = cf.T.ik[kz]*dpz + ps[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieZz) {
+                        kz = ix*npml + (iz-mod.ieZz);
+                        float *ps = psi_zx.s.B;
+                        ps[kz] = cf.B.b[kz]*ps[kz] + cf.B.c[kz]*dpz;
+                        dpz = cf.B.ik[kz]*dpz + ps[kz];
+                    }
+
                     dpx = c1*(txz[i+n1]   - txz[i]) +
                           c2*(txz[i+2*n1] - txz[i-n1]);
-                    psi_vz_x[i] = b_xf[ix]*psi_vz_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vz_x[i];
+                    k = lx*n1+iz;
+                    psx[k] = bx[k]*psx[k] + cx[k]*dpx;
+                    dpx = kx[k]*dpx + psx[k];
                     vz[i] -= roz[i]*(dpz + dpx);
                 }
             }
@@ -511,17 +791,18 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (has_top_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ioZx; ix<mod.ieZx; ix++) {
+                const float *bt=cf.T.b, *ct=cf.T.c, *kt=cf.T.ik;
+                float *psz = psi_zx.s.T;
                 for (iz=mod.ioZz-npml; iz<mod.ioZz; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, kz;
                     dpz = c1*(tzz[i]   - tzz[i-1]) +
                           c2*(tzz[i+1] - tzz[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
-    
+                    kz = ix*npml + (iz-(mod.ioZz-npml));
+                    psz[kz] = bt[kz]*psz[kz] + ct[kz]*dpz;
+                    dpz = kt[kz]*dpz + psz[kz];
+
                     dpx = c1*(txz[i+n1]   - txz[i]) +
-                          c2*(txz[i+2*n1] - txz[i-n1]);
-                    psi_vz_x[i] = b_xf[ix]*psi_vz_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vz_x[i];
+                          c2*(txz[i+2*n1] - txz[i-n1]); /* interior x: plain */
                     vz[i] -= roz[i]*(dpz + dpx);
                 }
             }
@@ -529,17 +810,18 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (has_bot_pml) {
 #pragma omp for private(ix, iz, dpx, dpz) schedule(static)
             for (ix=mod.ioZx; ix<mod.ieZx; ix++) {
+                const float *bb=cf.B.b, *cb=cf.B.c, *kb=cf.B.ik;
+                float *psz = psi_zx.s.B;
                 for (iz=mod.ieZz; iz<mod.ieZz+npml; iz++) {
-                    int i = ix*n1+iz;
+                    int i = ix*n1+iz, kz;
                     dpz = c1*(tzz[i]   - tzz[i-1]) +
                           c2*(tzz[i+1] - tzz[i-2]);
-                    psi_vz_z[i] = b_zf[iz]*psi_vz_z[i] + c_zf[iz]*dpz;
-                    dpz = ik_zf[iz]*dpz + psi_vz_z[i];
-    
+                    kz = ix*npml + (iz-mod.ieZz);
+                    psz[kz] = bb[kz]*psz[kz] + cb[kz]*dpz;
+                    dpz = kb[kz]*dpz + psz[kz];
+
                     dpx = c1*(txz[i+n1]   - txz[i]) +
-                          c2*(txz[i+2*n1] - txz[i-n1]);
-                    psi_vz_x[i] = b_xf[ix]*psi_vz_x[i] + c_xf[ix]*dpx;
-                    dpx = ik_xf[ix]*dpx + psi_vz_x[i];
+                          c2*(txz[i+2*n1] - txz[i-n1]); /* interior x: plain */
                     vz[i] -= roz[i]*(dpz + dpx);
                 }
             }
@@ -1262,12 +1544,9 @@ int boundariesP(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
 #pragma omp master
 {
         if (allocated) {
-            free(psi_vx_x); psi_vx_x=NULL;
-            free(psi_vz_z); psi_vz_z=NULL;
-            free(psi_vx_z); psi_vx_z=NULL;
-            free(psi_vz_x); psi_vz_x=NULL;
-            free(b_xf); b_xf=NULL; free(c_xf); c_xf=NULL; free(ik_xf); ik_xf=NULL;
-            free(b_zf); b_zf=NULL; free(c_zf); c_zf=NULL; free(ik_zf); ik_zf=NULL;
+            cpml_psi_free(&psi_xx); cpml_psi_free(&psi_xz);
+            cpml_psi_free(&psi_zz); cpml_psi_free(&psi_zx);
+            cpml_coef_free(&cf);
             allocated=0;
         }
 }
@@ -1294,16 +1573,28 @@ int boundariesV(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
 	int   ixo;
     int   npml, pml;
     int   has_lef_pml, has_rig_pml, has_top_pml, has_bot_pml;
+    int   k, kz;          /* strip-linear indices used inside the OpenMP loops */
+    cpmlCoefStrip psz;    /* scratch coefficient/psi descriptors for the loops */
+    float *zz, out_;
     float *p;
-    static float *psi_p_x = NULL, *psi_p_z = NULL;
-    static float *psi_txz_x = NULL, *psi_txz_z = NULL;
-    static float *b_xc = NULL, *c_xc = NULL, *ik_xc = NULL;
-    static float *b_zc = NULL, *c_zc = NULL, *ik_zc = NULL;
-    static float *b_xf = NULL, *c_xf = NULL, *ik_xf = NULL;
-    static float *b_zf = NULL, *c_zf = NULL, *ik_zf = NULL;
+    /* Compact strip-based CPML state for the stress update.
+     * cfc : CFS coefficients on the cell-centre (P) grid
+     * cff : CFS coefficients on the face (Txz) grid
+     * psi_p   : memory variables for the pressure/stress update (P grid)
+     * psi_t   : memory variables for the shear-stress update (T grid) */
+    static cpmlCoef cfc, cff;
+    static cpmlPsi psi_p, psi_t;
 	static int allocated=0;
-    c1 = 9.0/8.0;
-    c2 = -1.0/24.0;
+    /* Match the interior acoustic4 L2-optimised stencil for ischeme=1 so the
+     * CPML convolution cancels the corresponding interior derivative. */
+    if (mod.ischeme == 1) {
+        c1 = 1.129042f;
+        c2 = -0.04301412f;
+    }
+    else {
+        c1 = 9.0/8.0;
+        c2 = -1.0/24.0;
+    }
     n1  = mod.naz;
     n2  = mod.nax;
     has_lef_pml = (bnd.lef==2);
@@ -1321,170 +1612,40 @@ int boundariesV(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
     if ( (npml != 0) && (allocated==0) && pml) {
 #pragma omp master
 {
-        double sig, kap, alp, sak, L_pml, sigma_max_cpml, m_cpml, R_cpml, kmax, amax, xi_val;
-        int ioXx_ref, ieXx_ref, ioZz_ref, ieZz_ref;
+        cpml_coef_free(&cfc); cpml_coef_free(&cff);
+        cpml_psi_free(&psi_p); cpml_psi_free(&psi_t);
 
-        if (psi_p_x) free(psi_p_x);
-        if (psi_p_z) free(psi_p_z);
-        if (psi_txz_x) free(psi_txz_x);
-        if (psi_txz_z) free(psi_txz_z);
-        if (b_xc) free(b_xc); if (c_xc) free(c_xc); if (ik_xc) free(ik_xc);
-        if (b_zc) free(b_zc); if (c_zc) free(c_zc); if (ik_zc) free(ik_zc);
-        if (b_xf) free(b_xf); if (c_xf) free(c_xf); if (ik_xf) free(ik_xf);
-        if (b_zf) free(b_zf); if (c_zf) free(c_zf); if (ik_zf) free(ik_zf);
+        if (mod.ischeme == 1) { /* acoustic: only the cell-centre (P) grid is used */
+            cpml_coef_init(&cfc, has_lef_pml, has_rig_pml, has_top_pml, has_bot_pml,
+                           n1, n2,
+                           mod.ioPx-npml, npml, mod.iePx, npml,
+                           mod.ioPz-npml, npml, mod.iePz, npml,
+                           mod.ioXx, mod.iePx, mod.ioPz+1, mod.ieXz, 0.5);
+            cpml_coef_build(&cfc, mod, bnd, l2m, roz);
+            /* one memory variable set on the P grid: x vars in L/R, z vars in T/B */
+            cpml_psi_alloc(&psi_p, &cfc, 1, 1);
+        }
+        else { /* elastic: cell-centre (P) and face (Txz) coefficient grids */
+            /* P-grid masks: left/top strips are one cell wider on the inner edge */
+            cpml_coef_init(&cfc, has_lef_pml, has_rig_pml, has_top_pml, has_bot_pml,
+                           n1, n2,
+                           mod.ioPx-npml, npml+1, mod.ieXx, npml,
+                           mod.ioPz-npml, npml+1, mod.iePz, npml,
+                           mod.ioXx, mod.iePx, mod.ioPz+1, mod.ieXz, 0.5);
+            cpml_coef_build(&cfc, mod, bnd, l2m, roz);
+            cpml_psi_alloc(&psi_p, &cfc, 1, 1);
 
-        psi_p_x = (float *)calloc(n2*n1, sizeof(float));
-        psi_p_z = (float *)calloc(n2*n1, sizeof(float));
-        psi_txz_x = (float *)calloc(n2*n1, sizeof(float));
-        psi_txz_z = (float *)calloc(n2*n1, sizeof(float));
-        b_xc  = (float *)calloc(n2, sizeof(float));
-        c_xc  = (float *)calloc(n2, sizeof(float));
-        ik_xc = (float *)calloc(n2, sizeof(float));
-        b_zc  = (float *)calloc(n1, sizeof(float));
-        c_zc  = (float *)calloc(n1, sizeof(float));
-        ik_zc = (float *)calloc(n1, sizeof(float));
-        b_xf  = (float *)calloc(n2, sizeof(float));
-        c_xf  = (float *)calloc(n2, sizeof(float));
-        ik_xf = (float *)calloc(n2, sizeof(float));
-        b_zf  = (float *)calloc(n1, sizeof(float));
-        c_zf  = (float *)calloc(n1, sizeof(float));
-        ik_zf = (float *)calloc(n1, sizeof(float));
+            /* T-grid (shear stress): note the top strip is npml-1 wide */
+            cpml_coef_init(&cff, has_lef_pml, has_rig_pml, has_top_pml, has_bot_pml,
+                           n1, n2,
+                           mod.ioTx-npml, npml, mod.ieTx, npml,
+                           mod.ioTz-npml, npml-1, mod.ieXz, npml,
+                           mod.ioXx, mod.ieXx, mod.ioXz, mod.ieXz, 0.5);
+            cpml_coef_build(&cff, mod, bnd, l2m, roz);
+            cpml_psi_alloc(&psi_t, &cff, 1, 1);
+        }
         allocated = 1;
-
-        m_cpml = (bnd.m > 0.0) ? bnd.m : 2.0;
-        R_cpml = (bnd.R > 0.0) ? bnd.R : 1e-5;
-        kmax   = bnd.kmax;
-        amax   = bnd.amax;
-        L_pml  = npml * mod.dx;
-        sigma_max_cpml = (m_cpml+1.0)*mod.cp_min/(2.0*L_pml)*log(1.0/R_cpml);
-
-        /* default outside PML: b=0 c=0 ik=1 => no correction */
-        for (ib=0; ib<n2; ib++) { b_xc[ib]=0.0f; c_xc[ib]=0.0f; ik_xc[ib]=1.0f; }
-        for (ib=0; ib<n1; ib++) { b_zc[ib]=0.0f; c_zc[ib]=0.0f; ik_zc[ib]=1.0f; }
-        for (ib=0; ib<n2; ib++) { b_xf[ib]=0.0f; c_xf[ib]=0.0f; ik_xf[ib]=1.0f; }
-        for (ib=0; ib<n1; ib++) { b_zf[ib]=0.0f; c_zf[ib]=0.0f; ik_zf[ib]=1.0f; }
-
-        /* interior-boundary references for p (cell-centre positions).
-         * Align with velocity-grid boundaries so CPML coefficients match loop masks. */
-        ioXx_ref = mod.ioXx;   /* inner edge of left P-grid PML = velocity interior start */
-        //JT ieXx_ref = mod.ieXx;   /* inner edge of right P-grid PML = velocity interior end */
-        ieXx_ref = mod.iePx;   /* inner edge of right P-grid PML = velocity interior end */
-        //JT ioZz_ref = mod.ioXz;   /* inner edge of top P-grid PML */
-        ioZz_ref = mod.ioPz+1;   /* inner edge of top P-grid PML */
-        ieZz_ref = mod.ieXz;   /* inner edge of bottom P-grid PML */
-
-
-        /* Left PML: p cell-centre positions */
-        if (bnd.lef == 2) {
-            for (ix=mod.ioPx-npml; ix<ioXx_ref; ix++) {
-                xi_val = ((double)(ioXx_ref - ix) - 0.5) / (double)npml;
-                if (xi_val < 0.0) xi_val = 0.0;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_xc[ix] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_xc[ix] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_xc[ix]-1.0)) : 0.0f;
-                ik_xc[ix] = (float)(1.0/kap);
-            }
-            /* T-grid (txz) x-direction: face-staggered at same positions as velocity CPML */
-            for (ix=(mod.ioXx-npml>0?mod.ioXx-npml:0); ix<(mod.ioXx<n2?mod.ioXx:n2); ix++) {
-                xi_val = ((double)(mod.ioXx - ix) - 0.5) / (double)npml;
-                if (xi_val < 0.0) xi_val = 0.0;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_xf[ix] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_xf[ix] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_xf[ix]-1.0)) : 0.0f;
-                ik_xf[ix] = (float)(1.0/kap);
-            }
-        }
-        /* Right PML: p cell-centre positions */
-        if (bnd.rig == 2) {
-            for (ix=ieXx_ref; ix<(ieXx_ref+npml<n2?ieXx_ref+npml:n2); ix++) {
-                xi_val = ((double)(ix - ieXx_ref) + 0.5) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_xc[ix] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_xc[ix] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_xc[ix]-1.0)) : 0.0f;
-                ik_xc[ix] = (float)(1.0/kap);
-            }
-            /* T-grid (txz) x-direction: face-staggered at same positions as velocity CPML */
-            for (ix=(mod.ieXx<n2?mod.ieXx:n2); ix<(mod.ieXx+npml<n2?mod.ieXx+npml:n2); ix++) {
-                xi_val = ((double)(ix - mod.ieXx) + 0.5) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                if (xi_val < 0.0) xi_val = 0.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_xf[ix] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_xf[ix] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_xf[ix]-1.0)) : 0.0f;
-                ik_xf[ix] = (float)(1.0/kap);
-            }
-        }
-        /* Top PML: p cell-centre positions */
-        if (bnd.top == 2) {
-            for (iz=mod.ioPz-npml; iz<ioZz_ref; iz++) {
-                xi_val = ((double)(ioZz_ref - iz) - 0.5) / (double)npml;
-                if (xi_val < 0.0) xi_val = 0.0;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_zc[iz] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_zc[iz] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_zc[iz]-1.0)) : 0.0f;
-                ik_zc[iz] = (float)(1.0/kap);
-            }
-            /* T-grid (txz) z-direction: face-staggered at same positions as velocity CPML */
-            for (iz=(mod.ioXz-npml>0?mod.ioXz-npml:0); iz<(mod.ioXz<n1?mod.ioXz:n1); iz++) {
-                xi_val = ((double)(mod.ioXz - iz) - 0.5) / (double)npml;
-                if (xi_val < 0.0) xi_val = 0.0;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_zf[iz] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_zf[iz] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_zf[iz]-1.0)) : 0.0f;
-                ik_zf[iz] = (float)(1.0/kap);
-            }
-        }
-        /* Bottom PML: p cell-centre positions */
-        if (bnd.bot == 2) {
-            for (iz=ieZz_ref; iz<(ieZz_ref+npml<n1?ieZz_ref+npml:n1); iz++) {
-                xi_val = ((double)(iz - ieZz_ref) + 0.5) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_zc[iz] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_zc[iz] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_zc[iz]-1.0)) : 0.0f;
-                ik_zc[iz] = (float)(1.0/kap);
-            }
-            /* T-grid (txz) z-direction: face-staggered at same positions as velocity CPML */
-            for (iz=(mod.ieXz<n1?mod.ieXz:n1); iz<(mod.ieXz+npml<n1?mod.ieXz+npml:n1); iz++) {
-                xi_val = ((double)(iz - mod.ieXz) + 0.5) / (double)npml;
-                if (xi_val > 1.0) xi_val = 1.0;
-                if (xi_val < 0.0) xi_val = 0.0;
-                sig = sigma_max_cpml * pow(xi_val, m_cpml);
-                kap = 1.0 + (kmax-1.0) * pow(xi_val, m_cpml);
-                alp = amax * (1.0 - xi_val);
-                sak = sig + kap*alp;
-                b_zf[iz] = (float)exp(-(sig/kap + alp)*mod.dt);
-                c_zf[iz] = (sak > 1e-30) ? (float)(sig/(kap*sak)*(b_zf[iz]-1.0)) : 0.0f;
-                ik_zf[iz] = (float)(1.0/kap);
-            }
-        }
-        if (verbose>=4) vmess("CFS-CPML boundV: sigma_max=%e cp_min=%e npml=%d", sigma_max_cpml, mod.cp_min, npml);
+        if (verbose>=4) vmess("CFS-CPML boundV: compact strips npml=%d n1=%d n2=%d", npml, n1, n2);
 }
 #pragma omp barrier
     }
@@ -1496,78 +1657,115 @@ int boundariesV(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (itime == 0) {
 #pragma omp master
 {
-            memset(psi_p_x, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_p_z, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_txz_x, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_txz_z, 0, (size_t)n2*n1*sizeof(float));
+            cpml_psi_zero(&psi_p);
 }
 #pragma omp barrier
         }
 
-        /* unified-mask CPML update for pressure on P-grid */
-        //int zmin = ((mod.ioPz-npml)>0?(mod.ioPz-npml):0);
+        /* CPML update for pressure on the P-grid.  psi_p.s.L/R hold the dvx
+         * (x-axis) convolution, psi_p.s.T/B the dvz (z-axis) convolution.
+         * A corner cell belongs to one x-strip and one z-strip and gets both
+         * corrections; a side cell keeps the plain derivative on the interior
+         * axis.  The macros below resolve the z- and x-axis term per cell. */
         int zmin = ((mod.ioPz-npml)>0?(mod.ioPz-npml):mod.ioPz);
         int zmax = ((mod.iePz+npml)<n1?(mod.iePz+npml):mod.iePz);
+
+        /* z-axis convolution for a cell at (ix,iz); falls back to plain dvz.
+         * The acoustic pressure update applies the PREVIOUS memory variable and
+         * refreshes it afterwards (matching the leapfrog convention of the
+         * acoustic4 pressure kernel). */
+        #define CPML_Z_TERM(ix_, iz_, dvz_) \
+            ( has_top_pml && (iz_) < mod.ioPz ? \
+                ( kz=(ix_)*cfc.zTw + ((iz_)-cfc.zTbase), \
+                  psz=cfc.T, zz=psi_p.s.T, \
+                  out_=(psz.ik[kz]*(dvz_)+zz[kz]), \
+                  zz[kz]=psz.b[kz]*zz[kz]+psz.c[kz]*(dvz_), out_ ) \
+            : has_bot_pml && (iz_) >= mod.iePz ? \
+                ( kz=(ix_)*cfc.zBw + ((iz_)-cfc.zBbase), \
+                  psz=cfc.B, zz=psi_p.s.B, \
+                  out_=(psz.ik[kz]*(dvz_)+zz[kz]), \
+                  zz[kz]=psz.b[kz]*zz[kz]+psz.c[kz]*(dvz_), out_ ) \
+            : (float)(dvz_) )
+
+
         if (has_lef_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz, out_) firstprivate(psz, zz) schedule(static)
             for (ix=mod.ioPx-npml; ix<mod.ioPx; ix++) {
+                const int l = ix-cfc.xLbase;
+                const cpmlCoefStrip cs = cfc.L;
+                float *ps = psi_p.s.L;
                 for (iz=zmin; iz<zmax; iz++) {
+                    int i = ix*n1+iz; k = l*n1+iz;
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
                           c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
-                    dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
-                          c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    p[ix*n1+iz] -= l2m[ix*n1+iz]*(ik_xc[ix]*dvx + psi_p_x[ix*n1+iz] +
-                                                  ik_zc[iz]*dvz + psi_p_z[ix*n1+iz]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
+                    dvz = c1*(vz[ix*n1+iz+1] - vz[ix*n1+iz]) +
+                          c2*(vz[ix*n1+iz+2] - vz[ix*n1+iz-1]);
+                    dvx = cs.ik[k]*dvx + ps[k];                 /* apply previous psi */
+                    ps[k] = cs.b[k]*ps[k] + cs.c[k]*( c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
+                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]) );
+                    dvz = CPML_Z_TERM(ix, iz, dvz);
+                    p[i] -= l2m[i]*(dvx + dvz);
                 }
             }
         }
         if (has_rig_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz, out_) firstprivate(psz, zz) schedule(static)
             for (ix=mod.iePx; ix<mod.iePx+npml; ix++) {
+                const int l = ix-cfc.xRbase;
+                const cpmlCoefStrip cs = cfc.R;
+                float *ps = psi_p.s.R;
                 for (iz=zmin; iz<zmax; iz++) {
+                    int i = ix*n1+iz; k = l*n1+iz;
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
                           c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
-                    dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
-                          c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    p[ix*n1+iz] -= l2m[ix*n1+iz]*(ik_xc[ix]*dvx + psi_p_x[ix*n1+iz] +
-                                                  ik_zc[iz]*dvz + psi_p_z[ix*n1+iz]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
+                    dvz = c1*(vz[ix*n1+iz+1] - vz[ix*n1+iz]) +
+                          c2*(vz[ix*n1+iz+2] - vz[ix*n1+iz-1]);
+                    dvx = cs.ik[k]*dvx + ps[k];
+                    ps[k] = cs.b[k]*ps[k] + cs.c[k]*( c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
+                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]) );
+                    dvz = CPML_Z_TERM(ix, iz, dvz);
+                    p[i] -= l2m[i]*(dvx + dvz);
                 }
             }
         }
         if (has_top_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz, out_) firstprivate(psz, zz) schedule(static)
             for (ix=mod.ioPx; ix<mod.iePx; ix++) {
+                const cpmlCoefStrip cs = cfc.T;
+                float *ps = psi_p.s.T;
                 for (iz=mod.ioPz-npml; iz<mod.ioPz; iz++) {
+                    int i = ix*n1+iz; k = ix*cfc.zTw + (iz-cfc.zTbase);
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
-                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
-                    dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
-                          c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    p[ix*n1+iz] -= l2m[ix*n1+iz]*(ik_xc[ix]*dvx + psi_p_x[ix*n1+iz] +
-                                                  ik_zc[iz]*dvz + psi_p_z[ix*n1+iz]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
+                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]); /* interior x: plain */
+                    dvz = c1*(vz[ix*n1+iz+1] - vz[ix*n1+iz]) +
+                          c2*(vz[ix*n1+iz+2] - vz[ix*n1+iz-1]);
+                    dvz = cs.ik[k]*dvz + ps[k];                 /* apply previous psi */
+                    ps[k] = cs.b[k]*ps[k] + cs.c[k]*( c1*(vz[ix*n1+iz+1] - vz[ix*n1+iz]) +
+                          c2*(vz[ix*n1+iz+2] - vz[ix*n1+iz-1]) );
+                    p[i] -= l2m[i]*(dvx + dvz);
                 }
             }
         }
         if (has_bot_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz, out_) firstprivate(psz, zz) schedule(static)
             for (ix=mod.ioPx; ix<mod.iePx; ix++) {
+                const cpmlCoefStrip cs = cfc.B;
+                float *ps = psi_p.s.B;
                 for (iz=mod.iePz; iz<mod.iePz+npml; iz++) {
+                    int i = ix*n1+iz; k = ix*cfc.zBw + (iz-cfc.zBbase);
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
-                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
-                    dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
-                          c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    p[ix*n1+iz] -= l2m[ix*n1+iz]*(ik_xc[ix]*dvx + psi_p_x[ix*n1+iz] +
-                                                  ik_zc[iz]*dvz + psi_p_z[ix*n1+iz]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
+                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]); /* interior x: plain */
+                    dvz = c1*(vz[ix*n1+iz+1] - vz[ix*n1+iz]) +
+                          c2*(vz[ix*n1+iz+2] - vz[ix*n1+iz-1]);
+                    dvz = cs.ik[k]*dvz + ps[k];
+                    ps[k] = cs.b[k]*ps[k] + cs.c[k]*( c1*(vz[ix*n1+iz+1] - vz[ix*n1+iz]) +
+                          c2*(vz[ix*n1+iz+2] - vz[ix*n1+iz-1]) );
+                    p[i] -= l2m[i]*(dvx + dvz);
                 }
             }
         }
+        #undef CPML_Z_TERM
+
         /* Fill pressure ghost cells used by 4th-order velocity stencils
          * in the next boundariesP call; keep low/high-index closure symmetric. */
 
@@ -1594,172 +1792,221 @@ int boundariesV(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
         if (itime == 0) {
 #pragma omp master
 {
-            memset(psi_p_x, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_p_z, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_txz_x, 0, (size_t)n2*n1*sizeof(float));
-            memset(psi_txz_z, 0, (size_t)n2*n1*sizeof(float));
+            cpml_psi_zero(&psi_p);
+            cpml_psi_zero(&psi_t);
 }
 #pragma omp barrier
         }
 
-        /* Direct CPML update for txx/tzz on P-grid PML cells.
-         * The loop must cover the full PML extent including right and bottom PML zones
-         * which lie beyond mod.iePx/mod.iePz (those are the unshifted interior limits). */
         int ixe_pml = bnd.rig==2 ? (mod.ieXx+npml<n2 ? mod.ieXx+npml : n2) : mod.iePx;
         int ize_pml = bnd.bot==2 ? (mod.ieXz+npml<n1 ? mod.ieXz+npml : n1) : mod.iePz;
         int zmin = has_top_pml ? mod.ioPz-npml : mod.ioXz;
         int zmax = has_bot_pml ? ize_pml : mod.ieXz;
 
+        /* ---- txx/tzz on the cell-centre (P) grid ---- */
         if (has_lef_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz) schedule(static)
             for (ix=mod.ioPx-npml; ix<mod.ioXx; ix++) {
+                const int l = ix-cfc.xLbase;
+                const cpmlCoefStrip csx = cfc.L;
+                float *psx = psi_p.s.L;
                 for (iz=zmin; iz<zmax; iz++) {
+                    int i = ix*n1+iz;
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
                           c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
                     dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
                           c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    dvx = ik_xc[ix]*dvx + psi_p_x[ix*n1+iz];
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
-                    dvz = ik_zc[iz]*dvz + psi_p_z[ix*n1+iz];
-                    txx[ix*n1+iz] -= l2m[ix*n1+iz]*dvx + lam[ix*n1+iz]*dvz;
-                    tzz[ix*n1+iz] -= l2m[ix*n1+iz]*dvz + lam[ix*n1+iz]*dvx;
-                }   
-            }       
-        }       
+                    k = l*n1+iz;
+                    psx[k] = csx.b[k]*psx[k] + csx.c[k]*dvx;
+                    dvx = csx.ik[k]*dvx + psx[k];
+                    if (has_top_pml && iz < mod.ioXz) {
+                        kz = ix*cfc.zTw + (iz-cfc.zTbase);
+                        float *psz = psi_p.s.T;
+                        psz[kz] = cfc.T.b[kz]*psz[kz] + cfc.T.c[kz]*dvz;
+                        dvz = cfc.T.ik[kz]*dvz + psz[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieXz) {
+                        kz = ix*cfc.zBw + (iz-cfc.zBbase);
+                        float *psz = psi_p.s.B;
+                        psz[kz] = cfc.B.b[kz]*psz[kz] + cfc.B.c[kz]*dvz;
+                        dvz = cfc.B.ik[kz]*dvz + psz[kz];
+                    }
+                    txx[i] -= l2m[i]*dvx + lam[i]*dvz;
+                    tzz[i] -= l2m[i]*dvz + lam[i]*dvx;
+                }
+            }
+        }
         if (has_rig_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz) schedule(static)
             for (ix=mod.ieXx; ix<mod.ieXx+npml; ix++) {
+                const int l = ix-cfc.xRbase;
+                const cpmlCoefStrip csx = cfc.R;
+                float *psx = psi_p.s.R;
                 for (iz=zmin; iz<zmax; iz++) {
+                    int i = ix*n1+iz;
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
                           c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
                     dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
                           c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    dvx = ik_xc[ix]*dvx + psi_p_x[ix*n1+iz];
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
-                    dvz = ik_zc[iz]*dvz + psi_p_z[ix*n1+iz];
-                    txx[ix*n1+iz] -= l2m[ix*n1+iz]*dvx + lam[ix*n1+iz]*dvz;
-                    tzz[ix*n1+iz] -= l2m[ix*n1+iz]*dvz + lam[ix*n1+iz]*dvx;
+                    k = l*n1+iz;
+                    psx[k] = csx.b[k]*psx[k] + csx.c[k]*dvx;
+                    dvx = csx.ik[k]*dvx + psx[k];
+                    if (has_top_pml && iz < mod.ioXz) {
+                        kz = ix*cfc.zTw + (iz-cfc.zTbase);
+                        float *psz = psi_p.s.T;
+                        psz[kz] = cfc.T.b[kz]*psz[kz] + cfc.T.c[kz]*dvz;
+                        dvz = cfc.T.ik[kz]*dvz + psz[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieXz) {
+                        kz = ix*cfc.zBw + (iz-cfc.zBbase);
+                        float *psz = psi_p.s.B;
+                        psz[kz] = cfc.B.b[kz]*psz[kz] + cfc.B.c[kz]*dvz;
+                        dvz = cfc.B.ik[kz]*dvz + psz[kz];
+                    }
+                    txx[i] -= l2m[i]*dvx + lam[i]*dvz;
+                    tzz[i] -= l2m[i]*dvz + lam[i]*dvx;
                 }
             }
         }
         if (has_top_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, kz) schedule(static)
             for (ix=mod.ioXx; ix<mod.ieXx; ix++) {
+                const cpmlCoefStrip csz = cfc.T;
+                float *psz = psi_p.s.T;
                 for (iz=mod.ioPz-npml; iz<mod.ioXz; iz++) {
+                    int i = ix*n1+iz;
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
-                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
+                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]); /* interior x: plain */
                     dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
                           c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    dvx = ik_xc[ix]*dvx + psi_p_x[ix*n1+iz];
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
-                    dvz = ik_zc[iz]*dvz + psi_p_z[ix*n1+iz];
-                    txx[ix*n1+iz] -= l2m[ix*n1+iz]*dvx + lam[ix*n1+iz]*dvz;
-                    tzz[ix*n1+iz] -= l2m[ix*n1+iz]*dvz + lam[ix*n1+iz]*dvx;
+                    kz = ix*cfc.zTw + (iz-cfc.zTbase);
+                    psz[kz] = csz.b[kz]*psz[kz] + csz.c[kz]*dvz;
+                    dvz = csz.ik[kz]*dvz + psz[kz];
+                    txx[i] -= l2m[i]*dvx + lam[i]*dvz;
+                    tzz[i] -= l2m[i]*dvz + lam[i]*dvx;
                 }
             }
         }
         if (has_bot_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, kz) schedule(static)
             for (ix=mod.ioXx; ix<mod.ieXx; ix++) {
+                const cpmlCoefStrip csz = cfc.B;
+                float *psz = psi_p.s.B;
                 for (iz=mod.iePz; iz<mod.ieXz+npml; iz++) {
+                    int i = ix*n1+iz;
                     dvx = c1*(vx[(ix+1)*n1+iz] - vx[ix*n1+iz]) +
-                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]);
+                          c2*(vx[(ix+2)*n1+iz] - vx[(ix-1)*n1+iz]); /* interior x: plain */
                     dvz = c1*(vz[ix*n1+iz+1]   - vz[ix*n1+iz]) +
                           c2*(vz[ix*n1+iz+2]   - vz[ix*n1+iz-1]);
-                    psi_p_x[ix*n1+iz] = b_xc[ix]*psi_p_x[ix*n1+iz] + c_xc[ix]*dvx;
-                    dvx = ik_xc[ix]*dvx + psi_p_x[ix*n1+iz];
-                    psi_p_z[ix*n1+iz] = b_zc[iz]*psi_p_z[ix*n1+iz] + c_zc[iz]*dvz;
-                    dvz = ik_zc[iz]*dvz + psi_p_z[ix*n1+iz];
-                    txx[ix*n1+iz] -= l2m[ix*n1+iz]*dvx + lam[ix*n1+iz]*dvz;
-                    tzz[ix*n1+iz] -= l2m[ix*n1+iz]*dvz + lam[ix*n1+iz]*dvx;
+                    kz = ix*cfc.zBw + (iz-cfc.zBbase);
+                    psz[kz] = csz.b[kz]*psz[kz] + csz.c[kz]*dvz;
+                    dvz = csz.ik[kz]*dvz + psz[kz];
+                    txx[i] -= l2m[i]*dvx + lam[i]*dvz;
+                    tzz[i] -= l2m[i]*dvz + lam[i]*dvx;
                 }
             }
         }
 
-        /* Direct CPML update for txz on T-grid PML cells */
-
-        ixe_pml = bnd.rig==2 ? (mod.ieXx+npml<n2 ? mod.ieXx+npml : n2) : mod.ieTx;
-        ize_pml = bnd.bot==2 ? (mod.ieXz+npml<n1 ? mod.ieXz+npml : n1) : mod.ieTz;
+        /* ---- txz on the face (T) grid ---- */
         zmin = has_top_pml ? mod.ioTz-npml : mod.ioXz;
-        zmax = has_bot_pml ? ize_pml : mod.ieXz;
+        zmax = has_bot_pml ? (mod.ieXz+npml<n1 ? mod.ieXz+npml : n1) : mod.ieXz;
         if (has_lef_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz) schedule(static)
             for (ix=mod.ioTx-npml; ix<mod.ioTx; ix++) {
+                const int l = ix-cff.xLbase;
+                const cpmlCoefStrip csx = cff.L;
+                float *psx = psi_t.s.L;
                 for (iz=zmin; iz<zmax; iz++) {
-                    /* txz stencil: dvz/dx uses vz[ix..ix-1], dvx/dz uses vx[iz..iz-1] */
+                    int i = ix*n1+iz;
                     dvz = c1*(vz[ix*n1+iz]     - vz[(ix-1)*n1+iz]) +
                           c2*(vz[(ix+1)*n1+iz] - vz[(ix-2)*n1+iz]);
-
                     dvx = c1*(vx[ix*n1+iz]   - vx[ix*n1+iz-1]) +
                           c2*(vx[ix*n1+iz+1] - vx[ix*n1+iz-2]);
-
-                    psi_txz_x[ix*n1+iz] = b_xf[ix]*psi_txz_x[ix*n1+iz] + c_xf[ix]*dvz;
-                    dvz = ik_xf[ix]*dvz + psi_txz_x[ix*n1+iz];
-                    psi_txz_z[ix*n1+iz] = b_zf[iz]*psi_txz_z[ix*n1+iz] + c_zf[iz]*dvx;
-                    dvx = ik_zf[iz]*dvx + psi_txz_z[ix*n1+iz];
-                    txz[ix*n1+iz] -= mul[ix*n1+iz]*(dvx + dvz);
-                }   
-            }       
-        }       
+                    k = l*n1+iz;
+                    psx[k] = csx.b[k]*psx[k] + csx.c[k]*dvz;
+                    dvz = csx.ik[k]*dvz + psx[k];
+                    if (has_top_pml && iz < mod.ioXz) {
+                        kz = ix*cff.zTw + (iz-cff.zTbase);
+                        float *psz = psi_t.s.T;
+                        psz[kz] = cff.T.b[kz]*psz[kz] + cff.T.c[kz]*dvx;
+                        dvx = cff.T.ik[kz]*dvx + psz[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieXz) {
+                        kz = ix*cff.zBw + (iz-cff.zBbase);
+                        float *psz = psi_t.s.B;
+                        psz[kz] = cff.B.b[kz]*psz[kz] + cff.B.c[kz]*dvx;
+                        dvx = cff.B.ik[kz]*dvx + psz[kz];
+                    }
+                    txz[i] -= mul[i]*(dvx + dvz);
+                }
+            }
+        }
         if (has_rig_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, k, kz) schedule(static)
             for (ix=mod.ieTx; ix<mod.ieXx+npml; ix++) {
+                const int l = ix-cff.xRbase;
+                const cpmlCoefStrip csx = cff.R;
+                float *psx = psi_t.s.R;
                 for (iz=zmin; iz<zmax; iz++) {
-                    /* txz stencil: dvz/dx uses vz[ix..ix-1], dvx/dz uses vx[iz..iz-1] */
+                    int i = ix*n1+iz;
                     dvz = c1*(vz[ix*n1+iz]     - vz[(ix-1)*n1+iz]) +
                           c2*(vz[(ix+1)*n1+iz] - vz[(ix-2)*n1+iz]);
-
                     dvx = c1*(vx[ix*n1+iz]   - vx[ix*n1+iz-1]) +
                           c2*(vx[ix*n1+iz+1] - vx[ix*n1+iz-2]);
-
-                    psi_txz_x[ix*n1+iz] = b_xf[ix]*psi_txz_x[ix*n1+iz] + c_xf[ix]*dvz;
-                    dvz = ik_xf[ix]*dvz + psi_txz_x[ix*n1+iz];
-                    psi_txz_z[ix*n1+iz] = b_zf[iz]*psi_txz_z[ix*n1+iz] + c_zf[iz]*dvx;
-                    dvx = ik_zf[iz]*dvx + psi_txz_z[ix*n1+iz];
-                    txz[ix*n1+iz] -= mul[ix*n1+iz]*(dvx + dvz);
-                }   
-            }       
-        }       
+                    k = l*n1+iz;
+                    psx[k] = csx.b[k]*psx[k] + csx.c[k]*dvz;
+                    dvz = csx.ik[k]*dvz + psx[k];
+                    if (has_top_pml && iz < mod.ioXz) {
+                        kz = ix*cff.zTw + (iz-cff.zTbase);
+                        float *psz = psi_t.s.T;
+                        psz[kz] = cff.T.b[kz]*psz[kz] + cff.T.c[kz]*dvx;
+                        dvx = cff.T.ik[kz]*dvx + psz[kz];
+                    }
+                    else if (has_bot_pml && iz >= mod.ieXz) {
+                        kz = ix*cff.zBw + (iz-cff.zBbase);
+                        float *psz = psi_t.s.B;
+                        psz[kz] = cff.B.b[kz]*psz[kz] + cff.B.c[kz]*dvx;
+                        dvx = cff.B.ik[kz]*dvx + psz[kz];
+                    }
+                    txz[i] -= mul[i]*(dvx + dvz);
+                }
+            }
+        }
         if (has_top_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, kz) schedule(static)
             for (ix=mod.ioTx; ix<mod.ieTx; ix++) {
+                const cpmlCoefStrip csz = cff.T;
+                float *psz = psi_t.s.T;
                 for (iz=mod.ioTz-npml; iz<mod.ioXz; iz++) {
-                    /* txz stencil: dvz/dx uses vz[ix..ix-1], dvx/dz uses vx[iz..iz-1] */
+                    int i = ix*n1+iz;
                     dvz = c1*(vz[ix*n1+iz]     - vz[(ix-1)*n1+iz]) +
-                          c2*(vz[(ix+1)*n1+iz] - vz[(ix-2)*n1+iz]);
-
+                          c2*(vz[(ix+1)*n1+iz] - vz[(ix-2)*n1+iz]); /* interior x: plain */
                     dvx = c1*(vx[ix*n1+iz]   - vx[ix*n1+iz-1]) +
                           c2*(vx[ix*n1+iz+1] - vx[ix*n1+iz-2]);
-
-                    psi_txz_x[ix*n1+iz] = b_xf[ix]*psi_txz_x[ix*n1+iz] + c_xf[ix]*dvz;
-                    dvz = ik_xf[ix]*dvz + psi_txz_x[ix*n1+iz];
-                    psi_txz_z[ix*n1+iz] = b_zf[iz]*psi_txz_z[ix*n1+iz] + c_zf[iz]*dvx;
-                    dvx = ik_zf[iz]*dvx + psi_txz_z[ix*n1+iz];
-                    txz[ix*n1+iz] -= mul[ix*n1+iz]*(dvx + dvz);
-                }   
-            }       
-        }       
+                    kz = ix*cff.zTw + (iz-cff.zTbase);
+                    psz[kz] = csz.b[kz]*psz[kz] + csz.c[kz]*dvx;
+                    dvx = csz.ik[kz]*dvx + psz[kz];
+                    txz[i] -= mul[i]*(dvx + dvz);
+                }
+            }
+        }
         if (has_bot_pml) {
-#pragma omp for private(ix, iz, dvx, dvz) schedule(static)
+#pragma omp for private(ix, iz, dvx, dvz, kz) schedule(static)
             for (ix=mod.ioTx; ix<mod.ieTx; ix++) {
+                const cpmlCoefStrip csz = cff.B;
+                float *psz = psi_t.s.B;
                 for (iz=mod.ieXz; iz<mod.ieXz+npml; iz++) {
-                    /* txz stencil: dvz/dx uses vz[ix..ix-1], dvx/dz uses vx[iz..iz-1] */
+                    int i = ix*n1+iz;
                     dvz = c1*(vz[ix*n1+iz]     - vz[(ix-1)*n1+iz]) +
-                          c2*(vz[(ix+1)*n1+iz] - vz[(ix-2)*n1+iz]);
-
+                          c2*(vz[(ix+1)*n1+iz] - vz[(ix-2)*n1+iz]); /* interior x: plain */
                     dvx = c1*(vx[ix*n1+iz]   - vx[ix*n1+iz-1]) +
                           c2*(vx[ix*n1+iz+1] - vx[ix*n1+iz-2]);
-
-                    psi_txz_x[ix*n1+iz] = b_xf[ix]*psi_txz_x[ix*n1+iz] + c_xf[ix]*dvz;
-                    dvz = ik_xf[ix]*dvz + psi_txz_x[ix*n1+iz];
-                    psi_txz_z[ix*n1+iz] = b_zf[iz]*psi_txz_z[ix*n1+iz] + c_zf[iz]*dvx;
-                    dvx = ik_zf[iz]*dvx + psi_txz_z[ix*n1+iz];
-                    txz[ix*n1+iz] -= mul[ix*n1+iz]*(dvx + dvz);
-                }   
-            }       
+                    kz = ix*cff.zBw + (iz-cff.zBbase);
+                    psz[kz] = csz.b[kz]*psz[kz] + csz.c[kz]*dvx;
+                    dvx = csz.ik[kz]*dvx + psz[kz];
+                    txz[i] -= mul[i]*(dvx + dvz);
+                }
+            }
         }
 
     } /* end elastic CFS-CPML */
@@ -2120,14 +2367,8 @@ int boundariesV(modPar mod, bndPar bnd, float *vx, float *vz, float *tzz, float 
 #pragma omp master
 {
         if (allocated) {
-            free(psi_p_x); psi_p_x=NULL;
-            free(psi_p_z); psi_p_z=NULL;
-            free(psi_txz_x); psi_txz_x=NULL;
-            free(psi_txz_z); psi_txz_z=NULL;
-            free(b_xc); b_xc=NULL; free(c_xc); c_xc=NULL; free(ik_xc); ik_xc=NULL;
-            free(b_zc); b_zc=NULL; free(c_zc); c_zc=NULL; free(ik_zc); ik_zc=NULL;
-            free(b_xf); b_xf=NULL; free(c_xf); c_xf=NULL; free(ik_xf); ik_xf=NULL;
-            free(b_zf); b_zf=NULL; free(c_zf); c_zf=NULL; free(ik_zf); ik_zf=NULL;
+            cpml_psi_free(&psi_p); cpml_psi_free(&psi_t);
+            cpml_coef_free(&cfc); cpml_coef_free(&cff);
             allocated=0;
         }
 }

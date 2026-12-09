@@ -449,10 +449,17 @@ int getParameters(modPar *mod, recPar *rec, snaPar *sna, wavPar *wav, srcPar *sr
     /* calculate default taper length to be three wavelenghts */
     if (!getparint("ntaper",&bnd->npml)) bnd->npml=20; // bnd->npml=3*NINT((cp_max/wav->fmax)/dx);
     if (!getparint("npml",&bnd->npml)) bnd->npml=20;
-    if (!getparfloat("R",&bnd->R)) bnd->R=1e-5;
-    if (!getparfloat("m",&bnd->m)) bnd->m=2.0;
-    if (!getparfloat("amax",&bnd->amax)) bnd->amax=2.0*M_PI*fmax;
+    /* CFS-CPML defaults tuned for low residual reflection at the near-stability
+     * timestep; all of them remain overridable from the command line. */
+    if (!getparfloat("R",&bnd->R)) bnd->R=1e-4;
+    if (!getparfloat("m",&bnd->m)) bnd->m=4.0;
+    /* alpha_max scales with the wavelet peak band (2*pi*fmax); the 0.27 factor
+     * keeps the complex-frequency shift effective without over-damping. */
+    if (!getparfloat("amax",&bnd->amax)) bnd->amax=0.27*2.0*M_PI*fmax;
     if (!getparfloat("kmax",&bnd->kmax)) bnd->kmax=5.0;
+    /* Optional CPML grading exponents; zero selects the internal default. */
+    if (!getparfloat("kpow",&bnd->kappa_pow)) bnd->kappa_pow=1.8;
+    if (!getparfloat("apow",&bnd->alpha_pow)) bnd->alpha_pow=0.0;
     if (bnd->npml < 5) {
         bnd->npml = 20;
     }

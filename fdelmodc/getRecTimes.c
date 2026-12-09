@@ -36,6 +36,9 @@ int getRecTimes(modPar mod, recPar rec, bndPar bnd, int itime, int isam, float *
 	c2 = -1.0/24.0;
 
 	if (!rec.n) return 0;
+	/* Defensive: the caller already restricts isam to [0,rec.nt); never let
+	 * a time/sampling mismatch drive a write past the receiver arrays. */
+	if (isam < 0 || isam >= rec.nt) return 0;
 
 /***********************************************************************
 * velocity or txz or potential registrations issues:

@@ -684,6 +684,10 @@ shared (shot, bnd, mod, src, wav, rec, ixsrc, izsrc, it, src_nwav, verbose)
 
 #pragma omp master
 {
+			/* The time loop can run one step beyond the last receiver sample
+			 * (it1 derives from tmod while rec.nt derives from dtrcv); the
+			 * receiver index is bounded below so getRecTimes never writes out
+			 * of the rec_* arrays, whatever the tmod/dtrcv combination. */
 			if ( (((it-rec.delay) % rec.skipdt)==0) && (it >= rec.delay) && (mod.ischeme>-2) ) {
 				int writeToFile, itwritten;
 
@@ -698,18 +702,20 @@ shared (shot, bnd, mod, src, wav, rec, ixsrc, izsrc, it, src_nwav, verbose)
 				/* negative time correction with mod.t0 for dipping plane waves modeling */
 				isam        = (it-rec.delay-itwritten+NINT(mod.t0/mod.dt))/rec.skipdt+1;
 				if (isam < 0) isam = rec.nt+isam;
-				/* store time at receiver positions */
-				getRecTimes(mod, rec, bnd, it, isam, vx, vz, tzz, txx, txz, q, 
-					l2m, lam, rox, roz, 
-					rec_vx, rec_vz, rec_txx, rec_tzz, rec_txz, 
-					rec_p, rec_pp, rec_ss, rec_q, rec_udp, rec_udvz, rec_dxvx, rec_dzvz, verbose);
-
-				/* at the end of modeling a shot, write receiver array to output file(s) */
-				if (writeToFile && (it+rec.skipdt <= it1-1) ) {
-					fileno = ( ((it-rec.delay)/rec.skipdt)+1)/rec.nt;
-					writeRec(rec, mod, bnd, wav, ixsrc, izsrc, isam+1, ishot, shot.n, fileno,
-						rec_vx, rec_vz, rec_txx, rec_tzz, rec_txz, 
+				if (isam >= 0 && isam < rec.nt) {
+					/* store time at receiver positions */
+					getRecTimes(mod, rec, bnd, it, isam, vx, vz, tzz, txx, txz, q,
+						l2m, lam, rox, roz,
+						rec_vx, rec_vz, rec_txx, rec_tzz, rec_txz,
 						rec_p, rec_pp, rec_ss, rec_q, rec_udp, rec_udvz, rec_dxvx, rec_dzvz, verbose);
+
+					/* at the end of modeling a shot, write receiver array to output file(s) */
+					if (writeToFile && (it+rec.skipdt <= it1-1) ) {
+						fileno = ( ((it-rec.delay)/rec.skipdt)+1)/rec.nt;
+						writeRec(rec, mod, bnd, wav, ixsrc, izsrc, isam+1, ishot, shot.n, fileno,
+							rec_vx, rec_vz, rec_txx, rec_tzz, rec_txz,
+							rec_p, rec_pp, rec_ss, rec_q, rec_udp, rec_udvz, rec_dxvx, rec_dzvz, verbose);
+					}
 				}
 			}
 
@@ -762,9 +768,17 @@ shared (shot, bnd, mod, src, wav, rec, ixsrc, izsrc, it, src_nwav, verbose)
 			}
 		}
         if (mod.ischeme<=-2) isam = rec.nt-1;
-		writeRec(rec, mod, bnd, wav, ixsrc, izsrc, isam+1, ishot, shot.n, fileno,
-			rec_vx, rec_vz, rec_txx, rec_tzz, rec_txz, 
-			rec_p, rec_pp, rec_ss, rec_q, rec_udp, rec_udvz, rec_dxvx, rec_dzvz, verbose);
+        /* Clamp the number of samples written to the allocated trace length.
+         * When tmod/dtrcv leave the final step past the last receiver sample,
+         * isam can reach rec.nt; the on-disk trace always holds rec.nt values. */
+        {
+            int nsamp = isam+1;
+            if (nsamp > rec.nt) nsamp = rec.nt;
+            if (nsamp < 1) nsamp = rec.nt;
+			writeRec(rec, mod, bnd, wav, ixsrc, izsrc, nsamp, ishot, shot.n, fileno,
+				rec_vx, rec_vz, rec_txx, rec_tzz, rec_txz,
+				rec_p, rec_pp, rec_ss, rec_q, rec_udp, rec_udvz, rec_dxvx, rec_dzvz, verbose);
+        }
 			
 		
 		writeBeams(mod, sna, ixsrc, izsrc, ishot, fileno, 

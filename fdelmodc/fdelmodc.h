@@ -186,6 +186,8 @@ typedef struct _boundPar { /* Boundary Parameters */
     float m; /* scaling order */
     float amax; /*  CFS-CPML */
     float kmax; /* CFS-CPML */
+    float kappa_pow; /* optional kappa grading exponent (0 => default = m) */
+    float alpha_pow; /* optional alpha grading exponent (0 => default = 1) */
     float speed; /* speed of moving free surface */
     int spskip;
     int topadd;
