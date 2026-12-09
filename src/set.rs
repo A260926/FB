@@ -212,7 +212,7 @@ to search sets:
 
 ```rust
 use fst::automaton::Levenshtein;
-use fst::{IntoStreamer, Streamer, Set};
+use fst::{Automaton, IntoStreamer, Streamer, Set};
 
 # fn main() { example().unwrap(); }
 fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -227,15 +227,13 @@ fn example() -> Result<(), Box<dyn std::error::Error>> {
     let mut stream = set.search_with_state(&query).into_stream();
 
     let mut vs = vec![];
-    while let Some((v, s)) = stream.next() {
-        vs.push((String::from_utf8(v.to_vec())?, s));
+    while let Some((v, state)) = stream.next() {
+        // The state carried alongside each key is a match state for the
+        // query automaton.
+        assert!(query.is_match(&state));
+        vs.push(String::from_utf8(v.to_vec())?);
     }
-    // Currently, there isn't much interesting that you can do with the states.
-    assert_eq!(vs, vec![
-        ("foo".to_string(), Some(183)),
-        ("foob".to_string(), Some(123)),
-        ("fozb".to_string(), Some(83)),
-    ]);
+    assert_eq!(vs, vec!["foo", "foob", "fozb"]);
 
     Ok(())
 }

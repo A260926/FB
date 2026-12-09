@@ -324,7 +324,7 @@ to search maps:
 
 ```rust
 use fst::automaton::Levenshtein;
-use fst::{IntoStreamer, Streamer, Map};
+use fst::{Automaton, IntoStreamer, Streamer, Map};
 
 # fn main() { example().unwrap(); }
 fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -339,14 +339,16 @@ fn example() -> Result<(), Box<dyn std::error::Error>> {
     let mut stream = map.search_with_state(&query).into_stream();
 
     let mut kvs = vec![];
-    while let Some((k, v, s)) = stream.next() {
-        kvs.push((String::from_utf8(k.to_vec())?, v, s));
+    while let Some((k, v, state)) = stream.next() {
+        // The state carried alongside each key is a match state for the
+        // query automaton.
+        assert!(query.is_match(&state));
+        kvs.push((String::from_utf8(k.to_vec())?, v));
     }
-    // Currently, there isn't much interesting that you can do with the states.
     assert_eq!(kvs, vec![
-        ("foo".to_string(), 1, Some(183)),
-        ("foob".to_string(), 2, Some(123)),
-        ("fozb".to_string(), 4, Some(83)),
+        ("foo".to_string(), 1),
+        ("foob".to_string(), 2),
+        ("fozb".to_string(), 4),
     ]);
 
     Ok(())
