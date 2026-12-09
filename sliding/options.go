@@ -21,6 +21,11 @@ func WithDecayLUTSize(n int) Option {
 // This parameter primarily affects the precision of the [Sketch.Tick] method:
 //   - The sliding window is accurate (modulo counter error) if there as many counters as there are ticks in the window.
 //   - If there are fewer old counters, the counts of several ticks are collected in one counter, resulting in imprecise aging.
+//
+// The window itself always spans exactly WindowSize ticks regardless of this
+// setting: aging work is accumulated exactly and distributed over the
+// counters, so a smaller history only coarsens the aging granularity, it never
+// shortens the effective window.
 func WithBucketHistoryLength(n int) Option {
 	return func(s *Sketch) { s.BucketHistoryLength = n }
 }

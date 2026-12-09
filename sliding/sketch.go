@@ -5,7 +5,6 @@ package sliding
 
 import (
 	"math"
-	"math/rand/v2"
 	"slices"
 	"sort"
 
@@ -31,15 +30,29 @@ type Sketch struct {
 	// Index of the next bucket to expire.
 	NextBucketToExpireIndex int
 
+	// agingRemainder carries the fractional part of the aging work across
+	// Tick/Ticks calls so that expirations are never lost or double-counted,
+	// regardless of how ticks are batched or how the history length relates
+	// to the window size.
+	agingRemainder uint64
+
 	Buckets []Bucket  // Sketch counters.
 	Heap    *heap.Min // Top-K min-heap.
 }
+
+// defaultBucketHistoryLength is the number of aging intervals (and therefore
+// history cells per bucket) used when the caller does not specify one.
+// Keeping this fixed and independent of the window size bounds the memory of
+// long windows: a day-sized window has the same per-bucket footprint as a
+// minute-sized one.
+const defaultBucketHistoryLength = 24
 
 // New returns a sliding top-k sketch with the given `k` (number of top items to keep) and `windowSize` (in ticks).`
 //
 //   - The depth defaults to `max(3, log(k))` unless the [WithDepth] option is set.
 //   - The width defaults to `max(256, k*log(k))` unless the [WithWidth] option is set.
-//   - The bucket history length defaults to `windowSize` unless the [WithBucketHistoryLength] option is set.
+//   - The bucket history length defaults to a fixed small number of aging intervals per window
+//     (independent of the window size) unless the [WithBucketHistoryLength] option is set.
 //   - The decay parameter defaults to 0.9 unless the [WithDecay] option is set.
 //   - The decay LUT size defaults to 256 unless the [WithDecayLUTSize] option is set.
 func New(k, windowSize int, opts ...Option) *Sketch {
@@ -52,7 +65,7 @@ func New(k, windowSize int, opts ...Option) *Sketch {
 		Width:               max(256, k_log_k),
 		Depth:               max(3, log_k),
 		WindowSize:          windowSize,
-		BucketHistoryLength: windowSize,
+		BucketHistoryLength: defaultBucketHistoryLength,
 		Decay:               0.9,
 	}
 
@@ -68,7 +81,7 @@ func New(k, windowSize int, opts ...Option) *Sketch {
 	if out.BucketHistoryLength < 1 {
 		out.BucketHistoryLength = 1
 	}
-	if out.BucketHistoryLength >= out.WindowSize {
+	if out.BucketHistoryLength > out.WindowSize {
 		out.BucketHistoryLength = out.WindowSize
 	}
 
@@ -106,25 +119,41 @@ func (me *Sketch) SizeBytes() int {
 // Tick advances time by one unit (of the N units in a window)
 func (me *Sketch) Tick() { me.Ticks(1) }
 
-// Ticks advances time by n units (of the N units in a window)
+// Ticks advances time by n units (of the N units in a window).
+//
+// Over one full window, every bucket retires exactly BucketHistoryLength
+// history cells: the total aging work (n * d * number_of_buckets / N) is
+// accumulated with its fractional part carried across calls and distributed
+// round-robin over the buckets. Retirements are therefore dithered in time
+// instead of all landing on the same interval boundary, and the window
+// always spans exactly WindowSize ticks independently of the history length
+// and the tick batch size.
 func (me *Sketch) Ticks(n int) {
-	if n == 0 {
+	if n <= 0 {
 		return
 	}
-	tick := me.NextBucketToExpireIndex
-	m, d, N := len(me.Buckets), me.BucketHistoryLength, me.WindowSize
-	bucketsToAge := (n * d * m) / N
-	if bucketsToAge < 1 {
-		bucketsToAge = 1
+
+	numBuckets := uint64(len(me.Buckets))
+	me.agingRemainder += uint64(n) * uint64(me.BucketHistoryLength) * numBuckets
+	pending := me.agingRemainder / uint64(me.WindowSize)
+	me.agingRemainder %= uint64(me.WindowSize)
+
+	// A jump longer than one window cannot retain anything: every bucket
+	// only holds BucketHistoryLength cells, so one full sweep of advances
+	// already empties every bucket.
+	if maxPending := uint64(me.BucketHistoryLength) * numBuckets; pending > maxPending {
+		pending = maxPending
 	}
-	for i := 0; i < bucketsToAge; i++ {
-		me.Buckets[tick].tick()
-		tick++
-		if tick == m {
-			tick = 0
+
+	cursor := me.NextBucketToExpireIndex
+	for i := uint64(0); i < pending; i++ {
+		me.Buckets[cursor].advance()
+		cursor++
+		if cursor == len(me.Buckets) {
+			cursor = 0
 		}
 	}
-	me.NextBucketToExpireIndex = tick
+	me.NextBucketToExpireIndex = cursor
 	me.recountHeapItems()
 }
 
@@ -200,17 +229,14 @@ func (me *Sketch) Add(item string, increment uint32) bool {
 		// empty bucket (zero count)
 		case count == 0:
 			b.Fingerprint = fingerprint
-			clear(b.Counts)
-			b.Counts[b.First] = increment
-			count = increment
-			b.CountsSum = count
+			b.addToCurrent(increment)
+			count = b.CountsSum
 			maxSum = max(maxSum, count)
 
 		// this flow's bucket (equal fingerprint)
 		case b.Fingerprint == fingerprint:
-			b.Counts[b.First] += increment
-			count += increment
-			b.CountsSum = count
+			b.addToCurrent(increment)
+			count = b.CountsSum
 			maxSum = max(maxSum, count)
 
 		// another flow's bucket (nonequal fingerprint)
@@ -226,20 +252,16 @@ func (me *Sketch) Add(item string, increment uint32) bool {
 						float64(me.DecayLUT[lookupTableSize-1]),
 						float64(count/(lookupTableSize-1)))) * me.DecayLUT[count%(lookupTableSize-1)]
 				}
-				if rand.Float32() < decay {
-					countsMinIdx := b.findNonzeroMinimumCount()
-					b.Counts[countsMinIdx]--
-					count--
-					if count == 0 {
-						b.Fingerprint = fingerprint
-						count = incrementRemaining
-						b.Counts[0] = incrementRemaining
-						maxSum = max(maxSum, count)
-						break
-					}
+				if b.decayOne(decay) {
+					// The current attempted increment plus all remaining
+					// increments belong to the new owner of this bucket.
+					b.takeover(fingerprint, incrementRemaining)
+					count = incrementRemaining
+					maxSum = max(maxSum, count)
+					break
 				}
+				count = b.CountsSum
 			}
-			b.CountsSum = count
 		}
 	}
 
@@ -288,11 +310,12 @@ func (me *Sketch) SortedSlice() []heap.Item {
 // Reset resets the sketch to an empty state.
 func (me *Sketch) Reset() {
 	me.NextBucketToExpireIndex = 0
+	me.agingRemainder = 0
 	for i := range me.Buckets {
 		me.Buckets[i].CountsSum = 0
 		me.Buckets[i].Fingerprint = 0
+		me.Buckets[i].First = 0
 		clear(me.Buckets[i].Counts)
 	}
-	clear(me.Buckets)
 	me.Heap.Reset()
 }

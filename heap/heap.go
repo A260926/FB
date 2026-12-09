@@ -49,6 +49,7 @@ func (me *Min) Reinit() {
 	heap.Init(me)
 	for me.Len() > 0 && me.Items[0].Count == 0 {
 		item := me.Items[0].Item
+		me.StoredKeysBytes -= len(item)
 		heap.Pop(me)
 		delete(me.Index, item)
 	}
