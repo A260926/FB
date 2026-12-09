@@ -158,6 +158,9 @@ func (t *TDigest) FromBytes(buf []byte) error {
 	}
 	t.summary.means = t.summary.means[:numCentroids]
 	t.summary.counts = t.summary.counts[:numCentroids]
+	// The previously built Fenwick tree (if any) no longer matches the
+	// counts about to be decoded; it will be rebuilt on demand.
+	t.summary.fenValid = false
 	if t.rng == nil {
 		t.rng = newLocalRNG(1) // sensible default as in newWithoutSummary
 	}

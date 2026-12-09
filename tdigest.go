@@ -50,7 +50,7 @@ func New(options ...tdigestOption) (*TDigest, error) {
 		return nil, err
 	}
 
-	tdigest.summary = newSummary(estimateCapacity(tdigest.compression))
+	tdigest.summary = newSummary(initialCapacity(tdigest.compression))
 	return tdigest, nil
 }
 
@@ -241,16 +241,75 @@ func (t *TDigest) Compress() (err error) {
 		return nil
 	}
 
-	oldTree := t.summary
-	t.summary = newSummary(estimateCapacity(t.compression))
-	t.count = 0
+	// Merge the existing centroids in sorted order using exact cumulative
+	// weights. Re-adding them in random order (as an incremental digest
+	// would) makes the merge decision depend on the partially-built tree:
+	// a tail centroid added early sees a small running total, is judged to
+	// sit near the middle of the distribution, and is allowed to absorb
+	// far more weight than the scale function permits. Processing in
+	// ascending order and choosing each centroid's target from its final
+	// position is both accurate and linear in the number of centroids.
+	merged, count := normalize(t.summary, t.compression)
+	t.summary = merged
+	t.count = count
+	return nil
+}
 
-	oldTree.shuffle(t.rng)
-	oldTree.ForEach(func(mean float64, count uint64) bool {
-		err = t.AddWeighted(mean, count)
-		return err == nil
-	})
-	return err
+// normalize merges a sorted summary into a new summary, preserving the
+// scale function's weight limits. It is the shared implementation behind
+// both compression and merging, and never mutates its input.
+func normalize(src *summary, compression float64) (*summary, uint64) {
+	n := src.Len()
+	dst := newSummary(initialCapacity(compression))
+	if n == 0 {
+		return dst, 0
+	}
+
+	var total uint64
+	for i := 0; i < n; i++ {
+		total += src.Count(i)
+	}
+
+	// Start a centroid at a mean, then greedily extend it while the
+	// combined weight still fits the scale function k(q), where q is the
+	// midpoint of the merged centroid's final weight range.
+	weightSoFar := uint64(0)
+	i := 0
+	for i < n {
+		mean := src.Mean(i)
+		weight := src.Count(i)
+		i++
+
+		for i < n {
+			nextWeight := src.Count(i)
+			// Proposed range after absorbing the next centroid.
+			lo := weightSoFar
+			hi := weightSoFar + weight + nextWeight
+			mid := (float64(lo) + float64(hi)) / 2
+			q := (mid - 1) / float64(total-1)
+			if total <= 1 {
+				q = 0.5
+			}
+			if q < 0 {
+				q = 0
+			} else if q > 1 {
+				q = 1
+			}
+			k := 4 * float64(total) * q * (1 - q) / compression
+			if float64(weight)+float64(nextWeight) > k {
+				break
+			}
+
+			// Weighted average, kept inside [min, max] of the inputs.
+			mean = boundedWeightedAverage(mean, float64(weight), src.Mean(i), float64(nextWeight))
+			weight += nextWeight
+			i++
+		}
+
+		dst.appendSorted(mean, weight)
+		weightSoFar += weight
+	}
+	return dst, total
 }
 
 // Merge joins a given digest into itself.
@@ -270,11 +329,11 @@ func (t *TDigest) Merge(other *TDigest) (err error) {
 		return nil
 	}
 
-	other.summary.Perm(t.rng, func(mean float64, count uint64) bool {
-		err = t.AddWeighted(mean, count)
-		return err == nil
-	})
-	return err
+	combined := mergeSummaries(t.summary, other.summary)
+	merged, count := normalize(combined, t.compression)
+	t.summary = merged
+	t.count = count
+	return nil
 }
 
 // MergeDestructive joins a given digest into itself rendering
@@ -288,12 +347,30 @@ func (t *TDigest) MergeDestructive(other *TDigest) (err error) {
 		return nil
 	}
 
-	other.summary.shuffle(t.rng)
-	other.summary.ForEach(func(mean float64, count uint64) bool {
-		err = t.AddWeighted(mean, count)
-		return err == nil
-	})
-	return err
+	combined := mergeSummaries(t.summary, other.summary)
+	merged, count := normalize(combined, t.compression)
+	t.summary = merged
+	t.count = count
+	return nil
+}
+
+// mergeSummaries returns a new sorted summary containing every centroid
+// from both inputs. Neither input is modified.
+func mergeSummaries(a, b *summary) *summary {
+	na, nb := a.Len(), b.Len()
+	out := newSummary(na + nb)
+	i, j := 0, 0
+	for i < na || j < nb {
+		switch {
+		case j >= nb || (i < na && a.Mean(i) <= b.Mean(j)):
+			out.appendSorted(a.Mean(i), a.Count(i))
+			i++
+		default:
+			out.appendSorted(b.Mean(j), b.Count(j))
+			j++
+		}
+	}
+	return out
 }
 
 // CDF computes the fraction in which all samples are less than
@@ -388,7 +465,15 @@ func (t TDigest) findNeighbors(start int, value float64) (int, int) {
 
 func (t TDigest) chooseMergeCandidate(begin, end int, count uint64) int {
 	closest := t.summary.Len()
-	sum := float64(t.count) * float64(begin) / float64(t.summary.Len())
+
+	// The cumulative weight before the first candidate is taken from the
+	// actual counts rather than approximated from the centroid's index.
+	// Index-based interpolation assumes centroids are evenly spread in
+	// weight, which is dramatically false in the tails (and in any
+	// skewed distribution), and leads to badly over-sized centroids
+	// exactly where precision matters most: the largest and smallest
+	// quantiles.
+	sum := t.summary.HeadSum(begin)
 	var n float32
 
 	for neighbor := begin; neighbor != end; neighbor++ {
@@ -461,8 +546,4 @@ func (t *TDigest) TrimmedMean(p1, p2 float64) float64 {
 		return 0
 	}
 	return trimmedSum / trimmedCount
-}
-
-func estimateCapacity(compression float64) int {
-	return int(compression) * 10
 }
