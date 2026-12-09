@@ -387,6 +387,12 @@ func (pr *packedFileReader) newArchiveFileFrom(r archiveFile, blocks *fileBlockL
 		if pr.dr == nil {
 			pr.dr = new(decodeReader)
 		}
+		// The decode window grows on demand up to the advertised dictionary
+		// size. Keep the raw value as the cap for solid streams: the clamp
+		// below only shrinks the header value used for the non-solid
+		// allocation check, and a solid archive shares one window across
+		// files whose first header may carry a per-file solid flag of zero.
+		dictCap := h.winSize
 		// doesn't make sense for the dictionary to be larger than the file
 		if !h.Solid && !h.UnKnownSize && h.winSize > h.UnPackedSize {
 			h.winSize = h.UnPackedSize
@@ -394,10 +400,10 @@ func (pr *packedFileReader) newArchiveFileFrom(r archiveFile, blocks *fileBlockL
 		if h.winSize > maxDictSize || h.winSize > pr.opt.maxDictSize {
 			return nil, ErrDictionaryTooLarge
 		}
-		if h.winSize > math.MaxInt {
+		if h.winSize > math.MaxInt || dictCap > math.MaxInt {
 			return nil, ErrPlatformIntSize
 		}
-		err := pr.dr.init(r, h.decVer, int(h.winSize), !h.Solid, h.arcSolid, h.UnPackedSize)
+		err := pr.dr.init(r, h.decVer, int(dictCap), !h.Solid, h.arcSolid, h.UnPackedSize)
 		if err != nil {
 			return nil, err
 		}
@@ -690,12 +696,24 @@ type Reader struct {
 	f archiveFile
 }
 
-func (r *Reader) Read(p []byte) (int, error)         { return r.f.Read(p) }
-func (r *Reader) ReadByte() (byte, error)            { return r.f.ReadByte() }
-func (r *Reader) WriteTo(w io.Writer) (int64, error) { return r.f.WriteTo(w) }
+func (r *Reader) Read(p []byte) (n int, err error) {
+	defer recoverDecodePanic(&err)
+	return r.f.Read(p)
+}
+
+func (r *Reader) ReadByte() (b byte, err error) {
+	defer recoverDecodePanic(&err)
+	return r.f.ReadByte()
+}
+
+func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
+	defer recoverDecodePanic(&err)
+	return r.f.WriteTo(w)
+}
 
 // Next advances to the next file in the archive.
-func (r *Reader) Next() (*FileHeader, error) {
+func (r *Reader) Next() (h *FileHeader, err error) {
+	defer recoverDecodePanic(&err)
 	blocks, err := r.f.nextFile()
 	if err != nil {
 		return nil, err
@@ -704,8 +722,8 @@ func (r *Reader) Next() (*FileHeader, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := blocks.firstBlock()
-	return &h.FileHeader, nil
+	fh := blocks.firstBlock()
+	return &fh.FileHeader, nil
 }
 
 func newReader(v volume, opts *options) Reader {
@@ -716,14 +734,15 @@ func newReader(v volume, opts *options) Reader {
 // NewReader creates a Reader reading from r.
 // NewReader only supports single volume archives.
 // Multi-volume archives must use OpenReader.
-func NewReader(r io.Reader, opts ...Option) (*Reader, error) {
+func NewReader(r io.Reader, opts ...Option) (rdr *Reader, err error) {
+	defer recoverDecodePanic(&err)
 	options := getOptions(opts)
 	v, err := newVolume(r, options, 0)
 	if err != nil {
 		return nil, err
 	}
-	rdr := newReader(v, options)
-	return &rdr, nil
+	reader := newReader(v, options)
+	return &reader, nil
 }
 
 // ReadCloser is a Reader that allows closing of the rar archive.
@@ -744,13 +763,14 @@ func (rc *ReadCloser) Volumes() []string {
 }
 
 // OpenReader opens a RAR archive specified by the name and returns a ReadCloser.
-func OpenReader(name string, opts ...Option) (*ReadCloser, error) {
+func OpenReader(name string, opts ...Option) (rc *ReadCloser, err error) {
+	defer recoverDecodePanic(&err)
 	options := getOptions(opts)
 	v, err := openVolume(name, options)
 	if err != nil {
 		return nil, err
 	}
-	rc := &ReadCloser{vm: v.vm, cl: v}
+	rc = &ReadCloser{vm: v.vm, cl: v}
 	rc.Reader = newReader(v, options)
 	return rc, nil
 }

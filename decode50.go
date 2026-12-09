@@ -109,13 +109,21 @@ func (d *decoder50) readBlockHeader() error {
 		if err != nil {
 			return err
 		}
-		d.mainDecoder.init(cl[:mainSize5])
+		if err := d.mainDecoder.init(cl[:mainSize5]); err != nil {
+			return err
+		}
 		cl = cl[mainSize5:]
-		d.offsetDecoder.init(cl[:d.offsetSize])
+		if err := d.offsetDecoder.init(cl[:d.offsetSize]); err != nil {
+			return err
+		}
 		cl = cl[d.offsetSize:]
-		d.lowoffsetDecoder.init(cl[:lowoffsetSize5])
+		if err := d.lowoffsetDecoder.init(cl[:lowoffsetSize5]); err != nil {
+			return err
+		}
 		cl = cl[lowoffsetSize5:]
-		d.lengthDecoder.init(cl)
+		if err := d.lengthDecoder.init(cl); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -202,10 +210,10 @@ func (d *decoder50) decodeLength(dr *decodeReader, i int) error {
 		return err
 	}
 	d.length, err = slotToLength(&d.br, sl)
-	if err == nil {
-		dr.copyBytes(d.length, d.offset[0])
+	if err != nil {
+		return err
 	}
-	return err
+	return dr.copyBytes(d.length, d.offset[0])
 }
 
 func (d *decoder50) decodeOffset(dr *decodeReader, i int) error {
@@ -271,8 +279,7 @@ func (d *decoder50) decodeOffset(dr *decodeReader, i int) error {
 	copy(d.offset[1:], d.offset[:])
 	d.offset[0] = offset
 	d.length = length
-	dr.copyBytes(d.length, d.offset[0])
-	return nil
+	return dr.copyBytes(d.length, d.offset[0])
 }
 
 func (d *decoder50) fill(dr *decodeReader) error {
@@ -290,7 +297,9 @@ func (d *decoder50) fill(dr *decodeReader) error {
 				err = d.decodeLength(dr, sym-258)
 			case sym == 257:
 				// use previous offset and length
-				dr.copyBytes(d.length, d.offset[0])
+				if err := dr.copyBytes(d.length, d.offset[0]); err != nil {
+					return err
+				}
 				continue
 			default: // sym == 256:
 				err = d.readFilter(dr)

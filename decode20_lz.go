@@ -24,11 +24,17 @@ func (d *lz20Decoder) init(br *rarBitReader, table []byte) error {
 	if err := readCodeLengthTable20(br, table); err != nil {
 		return err
 	}
-	d.mainDecoder.init(table[:main20Size])
+	if err := d.mainDecoder.init(table[:main20Size]); err != nil {
+		return err
+	}
 	table = table[main20Size:]
-	d.offsetDecoder.init(table[:offset20Size])
+	if err := d.offsetDecoder.init(table[:offset20Size]); err != nil {
+		return err
+	}
 	table = table[offset20Size:]
-	d.lengthDecoder.init(table)
+	if err := d.lengthDecoder.init(table); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -142,7 +148,9 @@ func (d *lz20Decoder) fill(dr *decodeReader, size int64) (int64, error) {
 		if err != nil {
 			return n, err
 		}
-		dr.copyBytes(d.length, d.offset[0])
+		if err := dr.copyBytes(d.length, d.offset[0]); err != nil {
+			return n, err
+		}
 		n += int64(d.length)
 	}
 	return n, nil

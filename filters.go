@@ -123,7 +123,7 @@ func filterDelta(n int, buf []byte) ([]byte, error) {
 	if cap(buf) >= 2*l {
 		res = buf[l : 2*l] // use unused capacity
 	} else {
-		res = make([]byte, l, 2*l)
+		res = make([]byte, l)
 	}
 
 	i := 0

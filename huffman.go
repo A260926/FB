@@ -26,10 +26,13 @@ type huffmanDecoder struct {
 	quicksym  [maxQuickSize]uint16
 }
 
-func (h *huffmanDecoder) init(codeLengths []byte) {
+func (h *huffmanDecoder) init(codeLengths []byte) error {
 	count := make([]uint16, maxCodeLength+1)
 
 	for _, n := range codeLengths {
+		if n > maxCodeLength {
+			return ErrInvalidLengthTable
+		}
 		if n == 0 {
 			continue
 		}
@@ -88,6 +91,7 @@ func (h *huffmanDecoder) init(codeLengths []byte) {
 			h.quicksym[i] = 0
 		}
 	}
+	return nil
 }
 
 func (h *huffmanDecoder) readSym(r bitReader) (int, error) {
@@ -131,7 +135,13 @@ func (h *huffmanDecoder) readSym(r bitReader) (int, error) {
 	dist := v - h.limit[bits-1]
 	dist >>= maxCodeLength - bits
 
-	return int(h.symbol[int(h.pos[bits])+int(dist)]), nil
+	idx := int(h.pos[bits]) + int(dist)
+	if bits > maxCodeLength || idx < 0 || idx >= len(h.symbol) {
+		// Corrupt code length table or bitstream: the decoded prefix does
+		// not map to any symbol. Return an error instead of panicking.
+		return 0, ErrHuffDecodeFailed
+	}
+	return int(h.symbol[idx]), nil
 }
 
 // readCodeLengthTable reads a new code length table into codeLength from br.
@@ -158,7 +168,9 @@ func readCodeLengthTable(br bitReader, codeLength []byte, addOld bool) error {
 	}
 
 	var bl huffmanDecoder
-	bl.init(bitlength[:])
+	if err := bl.init(bitlength[:]); err != nil {
+		return err
+	}
 
 	for i := 0; i < len(codeLength); i++ {
 		l, err := bl.readSym(br)
@@ -195,11 +207,15 @@ func readCodeLengthTable(br bitReader, codeLength []byte, addOld bool) error {
 			}
 			value = codeLength[i-1]
 		}
-		for ; count > 0; i++ {
-			codeLength[i] = value
-			count--
+		// A repeat run must stay inside the target table. A count that runs
+		// past the end means the table/bitstream is corrupt.
+		if count > len(codeLength)-i {
+			return ErrInvalidLengthTable
 		}
-		i--
+		for k := 0; k < count; k++ {
+			codeLength[i+k] = value
+		}
+		i += count - 1 // the loop's post-increment advances past the run
 	}
 	return nil
 }

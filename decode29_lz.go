@@ -70,13 +70,21 @@ func (d *lz29Decoder) init(br *rarBitReader) error {
 		return err
 	}
 
-	d.mainDecoder.init(cl[:mainSize])
+	if err = d.mainDecoder.init(cl[:mainSize]); err != nil {
+		return err
+	}
 	cl = cl[mainSize:]
-	d.offsetDecoder.init(cl[:offsetSize])
+	if err = d.offsetDecoder.init(cl[:offsetSize]); err != nil {
+		return err
+	}
 	cl = cl[offsetSize:]
-	d.lowOffsetDecoder.init(cl[:lowOffsetSize])
+	if err = d.lowOffsetDecoder.init(cl[:lowOffsetSize]); err != nil {
+		return err
+	}
 	cl = cl[lowOffsetSize:]
-	d.lengthDecoder.init(cl)
+	if err = d.lengthDecoder.init(cl); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -241,7 +249,9 @@ func (d *lz29Decoder) fill(dr *decodeReader) ([]byte, error) {
 			dr.writeByte(byte(sym))
 			continue
 		case sym == 258: // use previous offset and length
-			dr.copyBytes(d.length, d.offset[0])
+			if err := dr.copyBytes(d.length, d.offset[0]); err != nil {
+				return nil, err
+			}
 			continue
 		case sym >= 271:
 			err = d.decodeOffset(sym - 271)
@@ -257,7 +267,9 @@ func (d *lz29Decoder) fill(dr *decodeReader) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		dr.copyBytes(d.length, d.offset[0])
+		if err := dr.copyBytes(d.length, d.offset[0]); err != nil {
+			return nil, err
+		}
 	}
 	return nil, nil
 }

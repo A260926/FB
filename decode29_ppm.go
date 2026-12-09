@@ -116,13 +116,17 @@ func (d *ppm29Decoder) fill(dr *decodeReader) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			dr.copyBytes(int(len)+32, offset+2)
+			if err := dr.copyBytes(int(len)+32, offset+2); err != nil {
+				return nil, err
+			}
 		case 5:
 			len, err := d.m.ReadByte()
 			if err != nil {
 				return nil, err
 			}
-			dr.copyBytes(int(len)+4, 1)
+			if err := dr.copyBytes(int(len)+4, 1); err != nil {
+				return nil, err
+			}
 		default:
 			dr.writeByte(d.esc)
 		}

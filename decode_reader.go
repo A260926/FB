@@ -6,8 +6,9 @@ import (
 )
 
 const (
-	minWindowSize    = 0x40000
-	maxQueuedFilters = 8192
+	minWindowSize     = 0x40000
+	initialWindowSize = 1 << 14 // first decode window allocation (16 KiB)
+	maxQueuedFilters  = 8192
 )
 
 var (
@@ -58,12 +59,13 @@ type decodeReader struct {
 	err    error          // current decoder error output
 	solid  bool           // archive is solid
 
-	win  []byte // sliding window buffer
-	size int    // win length
-	r    int    // index in win for reads (beginning)
-	w    int    // index in win for writes (end)
-	off  int    // offset for copyBytes overflow
-	len  int    // length of copyBytes overflow
+	win    []byte // sliding window buffer
+	size   int    // win length (ring capacity)
+	maxWin int    // maximum allowed win length (advertised dictionary size)
+	r      int    // index in win for reads (beginning)
+	w      int    // index in win for writes (end)
+	off    int    // offset for copyBytes overflow
+	len    int    // length of copyBytes overflow
 }
 
 func (d *decodeReader) init(f archiveFile, ver int, size int, reset, arcSolid bool, unPackedSize int64) error {
@@ -77,21 +79,28 @@ func (d *decodeReader) init(f archiveFile, ver int, size int, reset, arcSolid bo
 	}
 	d.archiveFile = f
 
-	// initialize window
-	size = max(size, minWindowSize)
-	if size > len(d.win) {
-		b := make([]byte, size)
-		if reset {
-			d.w = 0
-		} else if len(d.win) > 0 {
-			n := copy(b, d.win[d.w:])
-			n += copy(b[n:], d.win[:d.w])
-			d.w = n
+	// initialize the sliding window. It starts small and grows on demand as
+	// back-reference distances and output volume require (see growWindow),
+	// capped at the dictionary size advertised by the archive. Allocating the
+	// advertised dictionary up front made small solid archives allocate
+	// tens of megabytes for only a few tens of kilobytes of decoded data.
+	if d.win == nil {
+		n := initialWindowSize
+		if size > 0 && size < n {
+			n = size
 		}
-		d.win = b
-		d.size = size
-	} else if reset {
-		clear(d.win[:])
+		d.win = make([]byte, n)
+		d.size = n
+		d.maxWin = size
+	} else {
+		if size > d.maxWin {
+			d.maxWin = size
+		}
+		if reset {
+			clear(d.win[:])
+		}
+	}
+	if reset {
 		d.w = 0
 	}
 	d.r = d.w
@@ -126,16 +135,59 @@ func (d *decodeReader) writeByte(c byte) {
 	d.w++
 }
 
-// copyBytes copies len bytes at off distance from the end
-// to the end of the window.
-func (d *decodeReader) copyBytes(length, offset int) {
-	length = (d.size + length) % d.size
+// growWindow doubles the window capacity, preserving every byte written so
+// far. It is called at a fill boundary where the used segment occupies the
+// whole buffer ([0, d.size]), so a plain copy keeps the linear coordinate
+// layout. It returns false once the advertised dictionary cap is reached;
+// the caller then wraps the circular window instead.
+func (d *decodeReader) growWindow() bool {
+	old := d.size
+	if old == 0 || (d.maxWin > 0 && old >= d.maxWin) {
+		return false
+	}
+	n := old * 2
+	if n <= old { // integer overflow
+		return false
+	}
+	if d.maxWin > 0 && n > d.maxWin {
+		n = d.maxWin
+	}
+	if n <= old {
+		return false
+	}
+	b := make([]byte, n)
+	copy(b, d.win)
+	d.win = b
+	d.size = n
+	return true
+}
+
+// copyBytes copies length bytes located offset bytes behind the write end to
+// the end of the window, reproducing the overlapping byte-by-byte LZ copy
+// semantics. The portion that does not fit before the physical buffer end is
+// saved in d.len/d.off and replayed by fill after the window grows or wraps.
+// Malformed lengths or offsets that cannot be addressed by the window return
+// an error instead of causing an index-out-of-range panic.
+func (d *decodeReader) copyBytes(length, offset int) error {
+	if length < 0 || offset < 0 {
+		return ErrInvalidFileBlock
+	}
+	if length == 0 {
+		d.len = 0
+		d.off = offset
+		return nil
+	}
+	// Valid RAR match lengths are a few thousand bytes at most and offsets
+	// never exceed the dictionary (window) size.
+	if length >= d.size || offset > d.size {
+		return ErrInvalidFileBlock
+	}
+	length %= d.size
 	wend := min(d.w+length, d.size)
 	i := (d.w - offset) % d.size
 	if i < 0 {
-		// offset can exceed d.size+d.w for a corrupt archive,
-		// which makes the modulo negative; wrap it back into
-		// the circular window so we never index out of range.
+		// d.w and offset are both within [0, d.size], so a negative modulo
+		// only happens when the source wraps around the ring.
 		i += d.size
 	}
 	if i == d.w {
@@ -157,6 +209,18 @@ func (d *decodeReader) copyBytes(length, offset int) {
 	// save possible overflow for later fill()
 	d.len = length
 	d.off = offset
+	return nil
+}
+
+// ensureWindowSize grows the dynamic window until its capacity is at least n
+// bytes, or until the advertised dictionary cap is reached.
+func (d *decodeReader) ensureWindowSize(n int) error {
+	for d.size < n {
+		if !d.growWindow() {
+			return ErrInvalidFilter
+		}
+	}
+	return nil
 }
 
 // queueFilter adds a filterBlock to the end decodeReader's filters.
@@ -173,6 +237,18 @@ func (d *decodeReader) queueFilter(f *filterBlock) error {
 			return ErrInvalidFilter
 		}
 		f.offset -= fb.offset
+	}
+	// The window starts small and grows on demand. Make sure its capacity
+	// covers the filter block span before ring-wrapping the coordinates;
+	// otherwise the modulo below would truncate a filter longer than the
+	// current window (e.g. a 30 KB filter in a 16 KB starting window).
+	if err := d.ensureWindowSize(f.length); err != nil {
+		return err
+	}
+	if f.offset > d.size {
+		if err := d.ensureWindowSize(f.offset); err != nil {
+			return err
+		}
 	}
 	// offset & length must be < window size
 	f.offset %= d.size
@@ -199,11 +275,24 @@ func (d *decodeReader) fill() error {
 		return d.readErr()
 	}
 	if d.w == d.size {
-		// wrap to beginning of buffer
-		d.r = 0
-		d.w = 0
-		if d.len > 0 {
-			d.copyBytes(d.len, d.off)
+		if d.growWindow() {
+			// The window grew while the accumulated stream is still laid
+			// out linearly; replay the tail of a copy that crossed the old
+			// end so it continues at the new write position.
+			if d.len > 0 {
+				if err := d.copyBytes(d.len, d.off); err != nil {
+					return err
+				}
+			}
+		} else {
+			// dictionary cap reached: wrap to beginning of buffer
+			d.r = 0
+			d.w = 0
+			if d.len > 0 {
+				if err := d.copyBytes(d.len, d.off); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	d.err = d.dec.fill(d) // fill window using decoder
@@ -324,6 +413,11 @@ func (d *decodeReader) Read(p []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if len(d.outbuf) == 0 {
+			// A decode cycle produced no output: the compressed stream is
+			// corrupt (for example a zero-length filter block).
+			return 0, ErrDecoderOutOfData
+		}
 	}
 	n := copy(p, d.outbuf)
 	d.outbuf = d.outbuf[n:]
@@ -335,6 +429,9 @@ func (d *decodeReader) ReadByte() (byte, error) {
 		err := d.decode()
 		if err != nil {
 			return 0, err
+		}
+		if len(d.outbuf) == 0 {
+			return 0, ErrDecoderOutOfData
 		}
 	}
 	b := d.outbuf[0]
@@ -352,6 +449,10 @@ func (d *decodeReader) writeToN(w io.Writer, n int64) (int64, error) {
 		if len(d.outbuf) == 0 {
 			err = d.decode()
 			if err != nil {
+				break
+			}
+			if len(d.outbuf) == 0 {
+				err = ErrDecoderOutOfData
 				break
 			}
 		}

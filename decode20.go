@@ -49,7 +49,9 @@ func readCodeLengthTable20(br *rarBitReader, table []byte) error {
 	}
 
 	var bl huffmanDecoder
-	bl.init(bitlength[:])
+	if err := bl.init(bitlength[:]); err != nil {
+		return err
+	}
 
 	for i := 0; i < len(table); {
 		l, err := bl.readSym(br)

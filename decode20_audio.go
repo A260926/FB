@@ -45,7 +45,9 @@ func (d *audio20Decoder) init(br *rarBitReader, table []byte) error {
 		return err
 	}
 	for i := 0; i < d.chans; i++ {
-		d.decoders[i].init(table[:audioSize])
+		if err := d.decoders[i].init(table[:audioSize]); err != nil {
+			return err
+		}
 		table = table[audioSize:]
 	}
 	return nil
