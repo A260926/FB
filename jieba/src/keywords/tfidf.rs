@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, BinaryHeap};
+use std::collections::BinaryHeap;
 use std::io::{self, BufRead, BufReader};
 
 use include_flate::flate;
@@ -7,6 +7,7 @@ use ordered_float::OrderedFloat;
 
 use super::{Keyword, KeywordExtract, KeywordExtractConfig, KeywordExtractConfigBuilder};
 use crate::FxHashMap as HashMap;
+use crate::FxHashSet;
 use crate::Jieba;
 
 flate!(static DEFAULT_IDF: str from "src/data/idf.txt");
@@ -209,14 +210,19 @@ impl KeywordExtract for TfIdf {
     /// ```
     fn extract_keywords(&self, jieba: &Jieba, sentence: &str, top_k: usize, allowed_pos: Vec<String>) -> Vec<Keyword> {
         let tags = jieba.tag(sentence, self.config.use_hmm());
-        let mut allowed_pos_set = BTreeSet::new();
 
-        for s in allowed_pos {
-            allowed_pos_set.insert(s);
+        // POS filter as a hash set of tag slices: one small table allocation
+        // instead of one BTree node allocation per allowed tag (the caller
+        // owns the `Vec<String>` for the duration of the call).
+        let mut allowed_pos_set: FxHashSet<&str> =
+            FxHashSet::with_capacity_and_hasher(allowed_pos.len(), Default::default());
+        for tag in &allowed_pos {
+            allowed_pos_set.insert(tag.as_str());
         }
 
-        let mut term_freq: HashMap<&str, u64> = HashMap::default();
-        let mut word2tag: HashMap<&str, &str> = HashMap::default();
+        // Term frequency and the first tag observed for each term in one map,
+        // avoiding a second hash table and a second lookup pass.
+        let mut terms: HashMap<&str, (u64, &str)> = HashMap::default();
         for t in &tags {
             if !allowed_pos_set.is_empty() && !allowed_pos_set.contains(t.tag) {
                 continue;
@@ -226,13 +232,14 @@ impl KeywordExtract for TfIdf {
                 continue;
             }
 
-            word2tag.entry(t.word).or_insert(t.tag);
-            *term_freq.entry(t.word).or_insert(0) += 1;
+            let entry = terms.entry(t.word).or_insert((0, t.tag));
+            entry.0 += 1;
         }
 
-        let total: u64 = term_freq.values().sum();
-        let mut heap = BinaryHeap::new();
-        for (cnt, (k, tf)) in term_freq.iter().enumerate() {
+        let total: u64 = terms.values().map(|(cnt, _)| *cnt).sum();
+        // Capacity covers the transient top_k+1 size during streaming eviction.
+        let mut heap = BinaryHeap::with_capacity(top_k + 1);
+        for (cnt, (k, (tf, _tag))) in terms.iter().enumerate() {
             let idf = self.idf_dict.get(*k).unwrap_or(&self.median_idf);
             let node = HeapNode {
                 tfidf: OrderedFloat(*tf as f64 * idf / total as f64),
@@ -247,10 +254,11 @@ impl KeywordExtract for TfIdf {
         let mut res = Vec::with_capacity(top_k);
         for _ in 0..top_k {
             if let Some(w) = heap.pop() {
+                let tag = terms.get(w.word).map(|(_, tag)| *tag).unwrap_or("");
                 res.push(Keyword {
                     keyword: String::from(w.word),
                     weight: w.tfidf.into_inner(),
-                    tag: String::from(*word2tag.get(w.word).unwrap_or(&"")),
+                    tag: String::from(tag),
                 });
             }
         }

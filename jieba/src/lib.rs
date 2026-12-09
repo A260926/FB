@@ -107,6 +107,41 @@ use sparse_dag::StaticSparseDAG;
 
 thread_local! {
     static HMM_CONTEXT: std::cell::RefCell<hmm::HmmContext> = std::cell::RefCell::new(hmm::HmmContext::default());
+
+    /// Reusable DP route and sparse DAG buffers for the DAG cut core.
+    ///
+    /// Allocating these per `cut`/`tag` call cost several heap allocations
+    /// (and growth reallocations) on every post. They are scratch only: the
+    /// block drivers clear the DAG and route at the end of each block, and the
+    /// capacities grow to the largest block seen, so steady-state calls perform
+    /// no allocation here.
+    static CUT_SCRATCH: std::cell::RefCell<CutScratch> =
+        std::cell::RefCell::new(CutScratch::new());
+}
+
+/// Reusable scratch buffers shared by the DAG segmentation drivers.
+struct CutScratch {
+    route: Vec<(f64, usize)>,
+    dag: StaticSparseDAG,
+}
+
+impl CutScratch {
+    fn new() -> Self {
+        Self {
+            route: Vec::new(),
+            dag: StaticSparseDAG::with_size_hint(64),
+        }
+    }
+}
+
+/// Adapts an `FnMut(&str)` word emitter to the [`hmm::WordSink`] trait.
+struct FnSink<F>(F);
+
+impl<'a, F: FnMut(&'a str)> hmm::WordSink<'a> for FnSink<F> {
+    #[inline]
+    fn push_word(&mut self, word: &'a str) {
+        (self.0)(word);
+    }
 }
 
 /// Check if a character is in a CJK Unified Ideographs range.
@@ -448,8 +483,20 @@ impl Jieba {
                 let old_freq = self.records[word_id as usize].freq;
                 self.records[word_id as usize].set_freq(freq);
 
-                self.total += freq;
-                self.total -= old_freq;
+                if freq == 0 {
+                    // The deletion idiom shared with Python jieba is
+                    // `add_word(word, freq=0)`: Python assigns `FREQ[word] = 0`
+                    // and then does `self.total += freq`, i.e. the total is
+                    // untouched and still includes the word's previous weight.
+                    // Subtracting `old_freq` here would shrink `log_total` for
+                    // the whole dictionary, re-weighting every DP route in the
+                    // sentence and changing segmentation far away from the
+                    // deleted word. Keep the total (and therefore the global
+                    // DP prior) exactly as it was.
+                } else {
+                    self.total += freq;
+                    self.total -= old_freq;
+                }
             }
             None => {
                 let word_id = self.records.len() as i32;
@@ -625,6 +672,16 @@ impl Jieba {
             let haystack = &sentence[byte_start..];
 
             for (word_id, end_index) in self.cedar.common_prefix_iter(haystack) {
+                // Python jieba's `get_DAG` only adds an edge for fragments whose
+                // FREQ entry is truthy (`if self.FREQ[frag]`). A word whose
+                // frequency was set to 0 is the deletion idiom: its own edge
+                // must disappear (the prefix walk still reaches longer words
+                // because the zero entry remains in the trie), and feeding
+                // `ln(0) = -inf` into the DP would otherwise poison every
+                // route passing through it.
+                if self.records[word_id as usize].freq == 0 {
+                    continue;
+                }
                 dag.insert(end_index + byte_start + 1, word_id);
             }
 
@@ -670,10 +727,10 @@ impl Jieba {
         dag.clear();
     }
 
-    fn cut_dag_no_hmm<'a>(
+    fn cut_dag_no_hmm<'a, S: hmm::WordSink<'a>>(
         &self,
         sentence: &'a str,
-        words: &mut Vec<&'a str>,
+        sink: &mut S,
         route: &mut Vec<(f64, usize)>,
         dag: &mut StaticSparseDAG,
     ) {
@@ -693,18 +750,18 @@ impl Jieba {
             } else {
                 if let Some(byte_start) = left {
                     let word = &sentence[byte_start..x];
-                    words.push(word);
+                    sink.push_word(word);
                     left = None;
                 }
 
-                words.push(l_str);
+                sink.push_word(l_str);
             }
             x = y;
         }
 
         if let Some(byte_start) = left {
             let word = &sentence[byte_start..];
-            words.push(word);
+            sink.push_word(word);
         }
 
         dag.clear();
@@ -712,19 +769,19 @@ impl Jieba {
     }
 
     #[inline]
-    fn hmm_cut<'a>(&self, word: &'a str, words: &mut Vec<&'a str>, hmm_context: &mut hmm::HmmContext) {
+    fn hmm_cut<'a, S: hmm::WordSink<'a>>(&self, word: &'a str, sink: &mut S, hmm_context: &mut hmm::HmmContext) {
         if let Some(ref model) = self.hmm_model {
-            hmm::cut_with_allocated_memory(word, words, model, hmm_context);
+            hmm::cut_with_allocated_memory(word, sink, model, hmm_context);
         } else {
-            hmm::cut_with_allocated_memory(word, words, &hmm::builtin_hmm(), hmm_context);
+            hmm::cut_with_allocated_memory(word, sink, &hmm::builtin_hmm(), hmm_context);
         }
     }
 
     #[allow(non_snake_case, clippy::too_many_arguments)]
-    fn cut_dag_hmm<'a>(
+    fn cut_dag_hmm<'a, S: hmm::WordSink<'a>>(
         &self,
         sentence: &'a str,
-        words: &mut Vec<&'a str>,
+        sink: &mut S,
         route: &mut Vec<(f64, usize)>,
         dag: &mut StaticSparseDAG,
         hmm_context: &mut hmm::HmmContext,
@@ -746,23 +803,23 @@ impl Jieba {
                     let byte_end = x;
                     let word = &sentence[byte_start..byte_end];
                     if word.chars().nth(1).is_none() {
-                        words.push(word);
+                        sink.push_word(word);
                     } else if self.cedar.exact_match_search(word).is_none() {
-                        self.hmm_cut(word, words, hmm_context);
+                        self.hmm_cut(word, sink, hmm_context);
                     } else {
                         let mut word_indices = word.char_indices().map(|x| x.0).peekable();
                         while let Some(byte_start) = word_indices.next() {
                             if let Some(byte_end) = word_indices.peek() {
-                                words.push(&word[byte_start..*byte_end]);
+                                sink.push_word(&word[byte_start..*byte_end]);
                             } else {
-                                words.push(&word[byte_start..]);
+                                sink.push_word(&word[byte_start..]);
                             }
                         }
                     }
                     left = None;
                 }
                 let word = &sentence[x..y];
-                words.push(word);
+                sink.push_word(word);
             }
             x = y;
         }
@@ -771,16 +828,16 @@ impl Jieba {
             let word = &sentence[byte_start..];
 
             if word.chars().nth(1).is_none() {
-                words.push(word);
+                sink.push_word(word);
             } else if self.cedar.exact_match_search(word).is_none() {
-                self.hmm_cut(word, words, hmm_context);
+                self.hmm_cut(word, sink, hmm_context);
             } else {
                 let mut word_indices = word.char_indices().map(|x| x.0).peekable();
                 while let Some(byte_start) = word_indices.next() {
                     if let Some(byte_end) = word_indices.peek() {
-                        words.push(&word[byte_start..*byte_end]);
+                        sink.push_word(&word[byte_start..*byte_end]);
                     } else {
-                        words.push(&word[byte_start..]);
+                        sink.push_word(&word[byte_start..]);
                     }
                 }
             }
@@ -811,6 +868,67 @@ impl Jieba {
         }
     }
 
+    /// Run the default-mode segmentation over `sentence`, emitting every final
+    /// word slice in order through `sink`.
+    ///
+    /// This is the shared core behind [`Jieba::cut`] and [`Jieba::tag`]: the
+    /// character-class split, the per-block DAG/DP drivers and the HMM
+    /// fallback are identical for both, so tagging never re-segments and the
+    /// two public entry points cannot drift. The DP route and DAG buffers come
+    /// from a thread-local scratch pool so a steady-state call allocates only
+    /// the caller's result vector.
+    fn segment_drive<'a, S: hmm::WordSink<'a>>(&self, sentence: &'a str, hmm: bool, sink: &mut S) {
+        let splitter = SplitByCharacterClass::new(sentence, is_han_default);
+
+        CUT_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            // Destructure through the RefMut so the route and DAG fields are
+            // borrowed disjointly for the duration of the block loop.
+            let CutScratch { route, dag } = &mut *scratch;
+
+            for state in splitter {
+                match state {
+                    SplitState::Matched(_) => {
+                        let block = state.as_str();
+                        assert!(!block.is_empty());
+
+                        if hmm {
+                            HMM_CONTEXT.with(|ctx| {
+                                let mut hmm_context = ctx.borrow_mut();
+                                self.cut_dag_hmm(block, sink, route, dag, &mut hmm_context);
+                            });
+                        } else {
+                            self.cut_dag_no_hmm(block, sink, route, dag);
+                        }
+                    }
+                    SplitState::Unmatched(_) => {
+                        let block = state.as_str();
+                        assert!(!block.is_empty());
+
+                        let mut chars = block.char_indices().peekable();
+                        while let Some((i, c)) = chars.next() {
+                            // Group \r\n as a single token, otherwise emit each char
+                            let word = if c == '\r' {
+                                if let Some(&(_, '\n')) = chars.peek() {
+                                    let _ = chars.next();
+                                    let end = i + 2;
+                                    &block[i..end]
+                                } else {
+                                    let end = i + c.len_utf8();
+                                    &block[i..end]
+                                }
+                            } else {
+                                let end = i + c.len_utf8();
+                                &block[i..end]
+                            };
+                            sink.push_word(word);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     #[allow(non_snake_case)]
     fn cut_internal<'a>(&self, sentence: &'a str, cut_all: bool, hmm: bool) -> Vec<Token<'a>> {
         if cut_all {
@@ -818,58 +936,13 @@ impl Jieba {
         }
         let base = sentence.as_ptr() as usize;
         let mut unicode_offset = 0;
+        let mut tokens = Vec::with_capacity(char_count(sentence));
 
-        let heuristic_capacity = sentence.len() / 2;
-        let mut str_words = Vec::with_capacity(heuristic_capacity);
-        let mut tokens = Vec::with_capacity(heuristic_capacity);
-
-        let splitter = SplitByCharacterClass::new(sentence, is_han_default);
-        let mut route = Vec::with_capacity(heuristic_capacity);
-        let mut dag = StaticSparseDAG::with_size_hint(heuristic_capacity);
-
-        for state in splitter {
-            match state {
-                SplitState::Matched(_) => {
-                    let block = state.as_str();
-                    assert!(!block.is_empty());
-
-                    str_words.clear();
-                    if hmm {
-                        HMM_CONTEXT.with(|ctx| {
-                            let mut hmm_context = ctx.borrow_mut();
-                            self.cut_dag_hmm(block, &mut str_words, &mut route, &mut dag, &mut hmm_context);
-                        });
-                    } else {
-                        self.cut_dag_no_hmm(block, &mut str_words, &mut route, &mut dag);
-                    }
-                    for &word in &str_words {
-                        tokens.push(Self::make_token_incremental(word, base, &mut unicode_offset));
-                    }
-                }
-                SplitState::Unmatched(_) => {
-                    let block = state.as_str();
-                    assert!(!block.is_empty());
-
-                    let mut chars = block.char_indices().peekable();
-                    while let Some((i, c)) = chars.next() {
-                        // Group \r\n as a single token, otherwise emit each char
-                        let word = if c == '\r' {
-                            if let Some(&(_, '\n')) = chars.peek() {
-                                let _ = chars.next();
-                                let end = i + 2;
-                                &block[i..end]
-                            } else {
-                                let end = i + c.len_utf8();
-                                &block[i..end]
-                            }
-                        } else {
-                            let end = i + c.len_utf8();
-                            &block[i..end]
-                        };
-                        tokens.push(Self::make_token_incremental(word, base, &mut unicode_offset));
-                    }
-                }
-            }
+        {
+            let mut sink = FnSink(|word: &'a str| {
+                tokens.push(Self::make_token_incremental(word, base, &mut unicode_offset));
+            });
+            self.segment_drive(sentence, hmm, &mut sink);
         }
         tokens
     }
@@ -1055,33 +1128,34 @@ impl Jieba {
     ///
     /// `hmm`: enable HMM or not
     pub fn tag<'a>(&'a self, sentence: &'a str, hmm: bool) -> Vec<Tag<'a>> {
-        let tokens = self.cut(sentence, hmm);
-        tokens
-            .into_iter()
-            .map(|token| {
-                let word = token.word;
-                if let Some((word_id, _, _)) = self.cedar.exact_match_search(word) {
-                    let t = &self.records[word_id as usize].tag;
-                    return Tag {
-                        word,
-                        tag: t,
-                        start: token.start,
-                        end: token.end,
-                        byte_start: token.byte_start,
-                        byte_end: token.byte_end,
-                    };
-                }
-                let tag = self.guess_tag(word);
-                Tag {
+        // Fused segmentation + tagging: the words are emitted straight into
+        // `Tag`s by the shared drive, so there is no intermediate `Vec<Token>`
+        // allocation and no second pass over the token stream. The only heap
+        // allocation on the steady-state path is the returned `Vec<Tag>`.
+        let base = sentence.as_ptr() as usize;
+        let mut unicode_offset = 0;
+        let mut tags: Vec<Tag<'a>> = Vec::with_capacity(char_count(sentence));
+
+        {
+            let mut sink = FnSink(|word: &'a str| {
+                let token = Self::make_token_incremental(word, base, &mut unicode_offset);
+                let tag: &'a str = match self.cedar.exact_match_search(word) {
+                    Some((word_id, _, _)) => &self.records[word_id as usize].tag,
+                    None => self.guess_tag(word),
+                };
+                tags.push(Tag {
                     word,
                     tag,
                     start: token.start,
                     end: token.end,
                     byte_start: token.byte_start,
                     byte_end: token.byte_end,
-                }
-            })
-            .collect()
+                });
+            });
+            self.segment_drive(sentence, hmm, &mut sink);
+        }
+
+        tags
     }
 
     /// Guess the POS tag for an OOV word.
@@ -1105,15 +1179,11 @@ impl Jieba {
 
         #[cfg(feature = "default-dict")]
         {
-            // Only use posseg HMM for words containing CJK characters
+            // Only use posseg HMM for words containing CJK characters. The
+            // reusable scratch context inside posseg keeps this allocation-free
+            // on the steady-state hot path (the result tag is 'static).
             if word.chars().any(is_cjk) {
-                let results = posseg::cut_with_pos(word);
-                if results.len() == 1 {
-                    return results[0].1;
-                }
-                if let Some((_w, tag)) = results.iter().max_by_key(|(w, _)| w.len()) {
-                    return tag;
-                }
+                return posseg::guess_cjk_tag(word);
             }
         }
 
@@ -2173,5 +2243,63 @@ mod tests {
             let custom_words = jieba_custom.cut(sentence, true);
             assert_eq!(custom_words, builtin_words, "mismatch for: {sentence}");
         }
+    }
+
+    /// Setting a word's frequency to 0 is the Python-jieba deletion idiom
+    /// (`jieba.add_word(word, freq=0)`). The deleted edge must be removed from
+    /// the DAG while the global frequency total stays unchanged, so the rest of
+    /// the sentence is segmented exactly as before.
+    #[test]
+    fn test_zero_freq_deletion_is_local() {
+        let mut jieba = Jieba::new();
+        jieba.add_word("北京烤鸭", Some(0), None);
+        let words: Vec<&str> = jieba.cut("北京烤鸭真好吃", false).iter().map(|t| t.word).collect();
+        assert_eq!(words, vec!["北京", "烤鸭", "真", "好吃"]);
+
+        // Deleting a high-frequency common char that does not occur in the
+        // sentence must not re-weight the DP and shift distant routes: the old
+        // implementation subtracted the old frequency from `total`, moving
+        // `log_total` for the whole dictionary.
+        let baseline = Jieba::new();
+        let expected: Vec<&str> = baseline
+            .cut("我来到北京清华大学", false)
+            .iter()
+            .map(|t| t.word)
+            .collect();
+        assert_eq!(expected, vec!["我", "来到", "北京", "清华大学"]);
+
+        let mut deleted = Jieba::new();
+        deleted.add_word("的", Some(0), None);
+        let actual: Vec<&str> = deleted
+            .cut("我来到北京清华大学", false)
+            .iter()
+            .map(|t| t.word)
+            .collect();
+        assert_eq!(actual, expected);
+
+        // HMM mode follows the same DAG route for this dictionary-driven case.
+        let mut jieba_hmm = Jieba::new();
+        jieba_hmm.add_word("北京烤鸭", Some(0), None);
+        let hmm_words: Vec<&str> = jieba_hmm.cut("北京烤鸭真好吃", true).iter().map(|t| t.word).collect();
+        assert_eq!(hmm_words, vec!["北京", "烤鸭", "真", "好吃"]);
+    }
+
+    /// Regression for the collateral segmentation drift caused by zero-freq
+    /// deletion. Deleting several common single characters (and their large
+    /// frequencies) used to shrink the global total and feed `ln(0)` edges
+    /// into the DP, re-segmenting words far from the deleted occurrences
+    /// (`打工人` became `打工/人`). The fixed semantics match the Python
+    /// deletion behavior: only the deleted edges disappear.
+    #[test]
+    fn test_zero_freq_deletion_does_not_shift_distant_routes() {
+        let mut jieba = Jieba::new();
+        for word in ["的", "了", "是", "我", "不", "在", "人", "有", "他", "这", "个", "们"] {
+            jieba.add_word(word, Some(0), None);
+        }
+        let sentence =
+            "同学聚会时，班长皇甫翼说“咱们班的‘卷王’们，谁还在加班？”，结果满屋子的人都举起手，这届打工人太难了。";
+        let words: Vec<&str> = jieba.cut(sentence, false).iter().map(|t| t.word).collect();
+        expect![[r#"["同学聚会", "时", "，", "班长", "皇甫", "翼", "说", "“", "咱们", "班", "的", "‘", "卷", "王", "’", "们", "，", "谁", "还", "在", "加班", "？", "”", "，", "结果", "满屋子", "的", "人", "都", "举起", "手", "，", "这", "届", "打", "工人", "太", "难", "了", "。"]"#]]
+            .assert_eq(&format!("{:?}", words));
     }
 }

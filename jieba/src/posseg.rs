@@ -157,10 +157,82 @@ pub(crate) fn posseg_data() -> &'static PossegData {
     POSSEG.get_or_init(|| parse_posseg_data(&POSSEG_DATA))
 }
 
-/// All possible state indices (used as fallback when char is not in char_state_tab).
-fn all_states() -> Vec<u16> {
-    (0..NUM_STATES as u16).collect()
+/// All 256 state indices, used when a character has no entry in char_state_tab.
+static ALL_STATES: [u16; NUM_STATES] = {
+    let mut states = [0u16; NUM_STATES];
+    let mut i = 0;
+    while i < NUM_STATES {
+        states[i] = i as u16;
+        i += 1;
+    }
+    states
+};
+
+/// One decoded word span from the compound POS HMM.
+#[derive(Clone, Copy)]
+struct PossegSpan {
+    start: usize,
+    end: usize,
+    tag_idx: usize,
+    /// The literal fallback tag `"x"` (not necessarily present in `tags`).
+    literal_x: bool,
 }
+
+impl PossegSpan {
+    #[inline]
+    fn byte_len(self) -> usize {
+        self.end - self.start
+    }
+
+    fn tag<'a>(self, data: &'a PossegData) -> &'a str {
+        if self.literal_x {
+            "x"
+        } else {
+            data.tag_str(self.tag_idx)
+        }
+    }
+}
+
+/// Reusable scratch buffers for the POS Viterbi.
+///
+/// The hot `Jieba::tag` path calls this once per OOV word; without pooling,
+/// every call allocated the char index vector, the 256-wide backpointer row
+/// table, the path and the decoded span vector. Warmup grows these to the
+/// largest word seen, after which steady-state calls allocate nothing.
+pub(crate) struct PossegScratch {
+    chars: Vec<(usize, char)>,
+    prev: Vec<u16>,
+    path: Vec<u16>,
+    spans: Vec<PossegSpan>,
+}
+
+impl PossegScratch {
+    fn new() -> Self {
+        Self {
+            chars: Vec::new(),
+            prev: Vec::new(),
+            path: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+}
+
+thread_local! {
+    static POSSEG_SCRATCH: std::cell::RefCell<PossegScratch> =
+        std::cell::RefCell::new(PossegScratch::new());
+
+    /// Memoized POS tags for OOV CJK words.
+    ///
+    /// Audit traffic is dominated by recurring person/shop/model names across
+    /// many short posts; the compound HMM prediction is a pure function of the
+    /// immutable embedded model, so repeated words skip the whole Viterbi.
+    /// The cache is bounded: once it reaches [`TAG_CACHE_CAP`] it is cleared
+    /// (memoization is only an optimization, so a cold cache just recomputes).
+    static TAG_CACHE: std::cell::RefCell<FxHashMap<String, &'static str>> =
+        std::cell::RefCell::new(FxHashMap::default());
+}
+
+const TAG_CACHE_CAP: usize = 8192;
 
 impl PossegData {
     fn get_char_states(&self, ch: char) -> &[u16] {
@@ -176,20 +248,31 @@ impl PossegData {
     }
 }
 
-fn viterbi_posseg<'a>(data: &'a PossegData, chars: &[(usize, char)]) -> Vec<(usize, usize, &'a str)> {
+/// Run the compound POS Viterbi and decode word spans into `spans`.
+///
+/// This is the shared implementation behind both [`cut_with_pos`] (which
+/// returns owned `(&str, tag)` pairs for tests/tooling) and
+/// [`guess_cjk_tag`] (the allocation-free hot path used by `Jieba::tag`).
+fn viterbi_spans(
+    data: &PossegData,
+    chars: &[(usize, char)],
+    prev: &mut Vec<u16>,
+    path: &mut Vec<u16>,
+    spans: &mut Vec<PossegSpan>,
+) {
+    spans.clear();
     let c_len = chars.len();
     if c_len == 0 {
-        return Vec::new();
+        return;
     }
 
     let str_end = chars[c_len - 1].0 + chars[c_len - 1].1.len_utf8();
-    let fallback = all_states();
 
     // Single character: just pick the best S state
     if c_len == 1 {
         let ch = chars[0].1;
         let candidates = data.get_char_states(ch);
-        let candidates = if candidates.is_empty() { &fallback } else { candidates };
+        let candidates = if candidates.is_empty() { &ALL_STATES } else { candidates };
         let best = candidates
             .iter()
             .filter(|&&s| state_pos(s as usize) == 3) // S states only
@@ -199,24 +282,41 @@ fn viterbi_posseg<'a>(data: &'a PossegData, chars: &[(usize, char)]) -> Vec<(usi
             })
             .filter(|(p, _)| *p > MIN_FLOAT)
             .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
-        let tag = match best {
-            Some((_, s)) => data.tag_str(state_tag(s as usize)),
-            None => "x",
-        };
-        return vec![(chars[0].0, str_end, tag)];
+        match best {
+            Some((_, s)) => spans.push(PossegSpan {
+                start: chars[0].0,
+                end: str_end,
+                tag_idx: state_tag(s as usize),
+                literal_x: false,
+            }),
+            None => spans.push(PossegSpan {
+                start: chars[0].0,
+                end: str_end,
+                tag_idx: 0,
+                literal_x: true,
+            }),
+        }
+        return;
     }
 
     // Rolling score buffers: only need prev and current rows
     let mut prev_scores = [MIN_FLOAT; NUM_STATES];
     let mut cur_scores = [MIN_FLOAT; NUM_STATES];
-    // Backpointer table: still need full c_len × NUM_STATES for traceback
-    let mut prev = vec![u16::MAX; c_len * NUM_STATES];
+    // Backpointer table: full c_len × NUM_STATES for traceback
+    let need = c_len * NUM_STATES;
+    if prev.len() < need {
+        prev.resize(need, u16::MAX);
+    }
+    prev[..need].fill(u16::MAX);
+    if path.len() < c_len {
+        path.resize(c_len, 0u16);
+    }
 
     // Initialize t=0
     let first_ch = chars[0].1;
     let first_states = data.get_char_states(first_ch);
     let first_states = if first_states.is_empty() {
-        &fallback
+        &ALL_STATES
     } else {
         first_states
     };
@@ -229,12 +329,16 @@ fn viterbi_posseg<'a>(data: &'a PossegData, chars: &[(usize, char)]) -> Vec<(usi
     for t in 1..c_len {
         let ch = chars[t].1;
         let cur_states = data.get_char_states(ch);
-        let cur_states = if cur_states.is_empty() { &fallback } else { cur_states };
+        let cur_states = if cur_states.is_empty() { &ALL_STATES } else { cur_states };
 
         // Hoist prev_states lookup outside the inner loop
         let prev_ch = chars[t - 1].1;
         let prev_states = data.get_char_states(prev_ch);
-        let prev_states = if prev_states.is_empty() { &fallback } else { prev_states };
+        let prev_states = if prev_states.is_empty() {
+            &ALL_STATES
+        } else {
+            prev_states
+        };
 
         cur_scores.fill(MIN_FLOAT);
 
@@ -284,23 +388,34 @@ fn viterbi_posseg<'a>(data: &'a PossegData, chars: &[(usize, char)]) -> Vec<(usi
 
     // Fallback if no valid E/S state was reachable
     if best_state == u16::MAX || best_prob <= MIN_FLOAT {
-        return vec![(chars[0].0, str_end, "x")];
+        spans.push(PossegSpan {
+            start: chars[0].0,
+            end: str_end,
+            tag_idx: 0,
+            literal_x: true,
+        });
+        return;
     }
 
     // Traceback
-    let mut path = vec![0u16; c_len];
     path[last_t] = best_state;
     for t in (1..c_len).rev() {
         let backptr = prev[t * NUM_STATES + path[t] as usize];
         if backptr == u16::MAX {
             // Unreachable path — return whole span as fallback
-            return vec![(chars[0].0, str_end, "x")];
+            spans.clear();
+            spans.push(PossegSpan {
+                start: chars[0].0,
+                end: str_end,
+                tag_idx: 0,
+                literal_x: true,
+            });
+            return;
         }
         path[t - 1] = backptr;
     }
 
     // Decode word boundaries
-    let mut result = Vec::new();
     let mut word_start = chars[0].0;
 
     for t in 0..c_len {
@@ -317,32 +432,60 @@ fn viterbi_posseg<'a>(data: &'a PossegData, chars: &[(usize, char)]) -> Vec<(usi
             2 => {
                 // E: end of word
                 let byte_end = if t + 1 < c_len { chars[t + 1].0 } else { str_end };
-                let tag = data.tag_str(state_tag(s));
-                result.push((word_start, byte_end, tag));
+                spans.push(PossegSpan {
+                    start: word_start,
+                    end: byte_end,
+                    tag_idx: state_tag(s),
+                    literal_x: false,
+                });
             }
             3 => {
                 // S: single char word
                 let byte_end = if t + 1 < c_len { chars[t + 1].0 } else { str_end };
-                let tag = data.tag_str(state_tag(s));
-                result.push((chars[t].0, byte_end, tag));
+                spans.push(PossegSpan {
+                    start: chars[t].0,
+                    end: byte_end,
+                    tag_idx: state_tag(s),
+                    literal_x: false,
+                });
             }
             _ => unreachable!(),
         }
     }
 
     // Fallback if decoding produced no words (e.g. all B/M with no E)
-    if result.is_empty() {
-        return vec![(chars[0].0, str_end, "x")];
+    if spans.is_empty() {
+        spans.push(PossegSpan {
+            start: chars[0].0,
+            end: str_end,
+            tag_idx: 0,
+            literal_x: true,
+        });
+        return;
     }
 
     // Handle incomplete B..M sequence at end
-    if let Some(&(_, byte_end, _)) = result.last()
-        && byte_end < str_end
+    if let Some(last) = spans.last()
+        && last.end < str_end
     {
-        result.push((byte_end, str_end, "x"));
+        spans.push(PossegSpan {
+            start: last.end,
+            end: str_end,
+            tag_idx: 0,
+            literal_x: true,
+        });
     }
+}
 
-    result
+#[allow(dead_code)] // retained as the tested reference implementation / internal utility
+fn viterbi_posseg<'a>(data: &'a PossegData, chars: &[(usize, char)]) -> Vec<(usize, usize, &'a str)> {
+    let mut scratch = PossegScratch::new();
+    viterbi_spans(data, chars, &mut scratch.prev, &mut scratch.path, &mut scratch.spans);
+    scratch
+        .spans
+        .iter()
+        .map(|sp| (sp.start, sp.end, sp.tag(data)))
+        .collect()
 }
 
 /// Segment and POS-tag a Chinese character string using the compound HMM.
@@ -350,6 +493,7 @@ fn viterbi_posseg<'a>(data: &'a PossegData, chars: &[(usize, char)]) -> Vec<(usi
 /// Returns `(word_slice, pos_tag_str)` pairs where `pos_tag_str` has `'static`
 /// lifetime because it references the lazily-initialized static data.
 #[cfg(feature = "default-dict")]
+#[allow(dead_code)] // used by the unit tests and kept as the reference entry point
 pub(crate) fn cut_with_pos(sentence: &str) -> Vec<(&str, &'static str)> {
     let data = posseg_data();
     let chars: Vec<(usize, char)> = sentence.char_indices().collect();
@@ -362,6 +506,54 @@ pub(crate) fn cut_with_pos(sentence: &str) -> Vec<(&str, &'static str)> {
         .into_iter()
         .map(|(start, end, tag)| (&sentence[start..end], tag))
         .collect()
+}
+
+/// Predict the POS tag for one OOV CJK word on the hot `tag` path.
+///
+/// Mirrors the selection in `Jieba::guess_tag` over [`cut_with_pos`]:
+/// a single decoded span supplies its tag directly; otherwise the tag of the
+/// longest decoded span wins (ties go to the last span, matching
+/// `Iterator::max_by_key`). All Viterbi scratch is pooled per thread.
+#[cfg(feature = "default-dict")]
+pub(crate) fn guess_cjk_tag(word: &str) -> &'static str {
+    // Fast path: a recurring OOV entity (name/shop/model) reuses its prediction.
+    if let Some(tag) = TAG_CACHE.with(|cache| cache.borrow().get(word).copied()) {
+        return tag;
+    }
+
+    let data = posseg_data();
+    let tag = POSSEG_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.chars.clear();
+        sc.chars.extend(word.char_indices());
+        if sc.chars.is_empty() {
+            return "x";
+        }
+        let PossegScratch {
+            chars,
+            prev,
+            path,
+            spans,
+        } = &mut *sc;
+        viterbi_spans(data, chars, prev, path, spans);
+
+        if spans.len() == 1 {
+            return spans[0].tag(data);
+        }
+        match spans.iter().max_by_key(|sp| sp.byte_len()) {
+            Some(sp) => sp.tag(data),
+            None => "x",
+        }
+    });
+
+    TAG_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= TAG_CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(word.to_owned(), tag);
+    });
+    tag
 }
 
 #[cfg(all(test, feature = "default-dict"))]
@@ -405,7 +597,25 @@ mod tests {
 
     #[test]
     fn test_posseg_empty() {
-        let results = cut_with_pos("");
-        assert!(results.is_empty());
+        assert!(cut_with_pos("").is_empty());
+    }
+
+    #[test]
+    fn test_guess_cjk_tag_matches_cut_with_pos() {
+        for word in ["张尧", "严峻熙", "聚缘阁", "斯米尔诺夫", "龙凤", "饕餮"] {
+            let via_cut = {
+                let r = cut_with_pos(word);
+                if r.len() == 1 {
+                    r[0].1.to_string()
+                } else {
+                    r.iter()
+                        .max_by_key(|(w, _)| w.len())
+                        .map(|(_, t)| t.to_string())
+                        .unwrap_or_else(|| "x".to_string())
+                }
+            };
+            let via_fast = guess_cjk_tag(word).to_string();
+            assert_eq!(via_cut, via_fast, "tag mismatch for {word}");
+        }
     }
 }

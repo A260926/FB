@@ -191,6 +191,22 @@ pub(crate) struct HmmContext {
     chars: Vec<(usize, char)>,
 }
 
+/// Destination for the word slices produced by an HMM cut.
+///
+/// `Vec<&str>` is the classic collector; the segmentation core also uses
+/// zero-allocation sink closures that build `Token`s/`Tag`s directly, which
+/// keeps a per-`tag` call down to the single returned result vector.
+pub(crate) trait WordSink<'a> {
+    fn push_word(&mut self, word: &'a str);
+}
+
+impl<'a> WordSink<'a> for Vec<&'a str> {
+    #[inline]
+    fn push_word(&mut self, word: &'a str) {
+        self.push(word);
+    }
+}
+
 #[allow(non_snake_case, clippy::needless_range_loop)]
 fn viterbi(sentence: &str, params: &impl HmmParams, hmm_context: &mut HmmContext) {
     let states = [State::Begin, State::Middle, State::End, State::Single];
@@ -267,9 +283,9 @@ fn viterbi(sentence: &str, params: &impl HmmParams, hmm_context: &mut HmmContext
 }
 
 #[allow(non_snake_case)]
-fn cut_internal<'a>(
+fn cut_internal<'a, S: WordSink<'a>>(
     sentence: &'a str,
-    words: &mut Vec<&'a str>,
+    words: &mut S,
     params: &impl HmmParams,
     hmm_context: &mut HmmContext,
 ) {
@@ -285,13 +301,13 @@ fn cut_internal<'a>(
             State::End => {
                 let byte_start = begin;
                 let byte_end = hmm_context.chars.get(i + 1).map_or(str_len, |&(offset, _)| offset);
-                words.push(&sentence[byte_start..byte_end]);
+                words.push_word(&sentence[byte_start..byte_end]);
                 next_byte_offset = byte_end;
             }
             State::Single => {
                 let byte_start = curr_byte_offset;
                 let byte_end = hmm_context.chars.get(i + 1).map_or(str_len, |&(offset, _)| offset);
-                words.push(&sentence[byte_start..byte_end]);
+                words.push_word(&sentence[byte_start..byte_end]);
                 next_byte_offset = byte_end;
             }
             State::Middle => { /* do nothing */ }
@@ -300,14 +316,14 @@ fn cut_internal<'a>(
 
     if next_byte_offset < str_len {
         let byte_start = next_byte_offset;
-        words.push(&sentence[byte_start..]);
+        words.push_word(&sentence[byte_start..]);
     }
 }
 
 #[allow(non_snake_case)]
-pub(crate) fn cut_with_allocated_memory<'a>(
+pub(crate) fn cut_with_allocated_memory<'a, S: WordSink<'a>>(
     sentence: &'a str,
-    words: &mut Vec<&'a str>,
+    words: &mut S,
     params: &impl HmmParams,
     hmm_context: &mut HmmContext,
 ) {
@@ -321,14 +337,14 @@ pub(crate) fn cut_with_allocated_memory<'a>(
             if block.chars().nth(1).is_some() {
                 cut_internal(block, words, params, hmm_context);
             } else {
-                words.push(block);
+                words.push_word(block);
             }
         } else {
             for x in HmmSkipSplitter::new(block) {
                 if x.is_empty() {
                     continue;
                 }
-                words.push(x);
+                words.push_word(x);
             }
         }
     }
