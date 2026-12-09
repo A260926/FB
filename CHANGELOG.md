@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Streaming parsers no longer fall off a cliff when data arrives in tiny
+  pieces (a pipe/socket that hands over only a few bytes per read). Long
+  FASTQ records and multi-line FASTA contigs are now parsed in a single
+  linear pass: previously each partially received buffer was copied and
+  its record area re-scanned after every read, making a single long record
+  quadratic in its length. A complete record is still returned as soon as
+  it is complete, without waiting for more data. The buffer is only
+  rearranged/grown once it is actually full, so peak memory and allocation
+  counts no longer scale with the number of arrivals.
+- FASTQ line lookups resume from where the previous unsuccessful search
+  stopped instead of rescanning already received bytes.
+
 ## [0.7.4] - 2026-10-30
 
 ### Changed

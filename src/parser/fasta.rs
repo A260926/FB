@@ -252,12 +252,18 @@ where
     /// this function assumes that the buffer was fully searched
     fn next_complete(&mut self) -> Result<bool, ParseError> {
         loop {
-            if self.buf_pos.start == 0 {
-                // first record -> buffer too small
-                self.grow();
-            } else {
-                // not the first record -> buffer may be big enough
-                self.make_room();
+            // Only rearrange the buffer once there is no free space left to
+            // read into. Doing this (and `grow`) after every read would copy
+            // the whole buffer for every tiny arrival, turning a long record
+            // that arrives in small pieces into quadratic work.
+            if self.get_buf().len() == self.buf_reader.capacity() {
+                if self.buf_pos.start == 0 {
+                    // first record -> buffer too small
+                    self.grow();
+                } else {
+                    // not the first record -> buffer may be big enough
+                    self.make_room();
+                }
             }
 
             // fetch more data
