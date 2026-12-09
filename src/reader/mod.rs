@@ -116,6 +116,11 @@ struct BERReaderImpl<'a> {
     pos: usize,
     mode: BERMode,
     depth: usize,
+    /// Whether the `read_general` frame currently driving the parser used
+    /// indefinite-length encoding. Consulted by the SET element scan so that
+    /// reaching the end of the buffer before an EOC is reported as `Eof`
+    /// (truncation) rather than as a clean end of the SET.
+    frame_indefinite: bool,
 }
 
 const PC_BITS : [PCBit; 2] = [PCBit::Primitive, PCBit::Constructed];
@@ -124,6 +129,17 @@ const PC_BITS : [PCBit; 2] = [PCBit::Primitive, PCBit::Constructed];
 enum Contents<'a, 'b> where 'a: 'b {
     Primitive(&'a [u8]),
     Constructed(&'b mut BERReaderImpl<'a>),
+}
+
+/// One direct member of a `SET`, captured while pre-scanning its contents.
+///
+/// `encoded` is the member's complete TLV encoding (`tag + length + value`),
+/// which is what the member reader is re-pointed at and what DER SET ordering
+/// is compared against.
+#[derive(Debug)]
+struct SetElement<'a> {
+    tag: Tag,
+    encoded: &'a [u8],
 }
 
 const BER_READER_STACK_DEPTH : usize = 100;
@@ -135,15 +151,7 @@ impl<'a> BERReaderImpl<'a> {
             pos: 0,
             mode,
             depth: 0,
-        };
-    }
-
-    fn with_pos(buf: &'a [u8], pos: usize, mode: BERMode) -> Self {
-        return BERReaderImpl {
-            buf,
-            pos,
-            mode,
-            depth: 0,
+            frame_indefinite: false,
         };
     }
 
@@ -255,8 +263,9 @@ impl<'a> BERReaderImpl<'a> {
         let mut length : usize = 0;
         for _ in 0..(lbyte & 127) {
             let x = length.checked_mul(256).ok_or(
-                ASN1Error::new(ASN1ErrorKind::Eof))?;
-            length = x + (self.read_u8()? as usize);
+                ASN1Error::new(ASN1ErrorKind::IntegerOverflow))?;
+            length = x.checked_add(self.read_u8()? as usize).ok_or(
+                ASN1Error::new(ASN1ErrorKind::IntegerOverflow))?;
         }
         if self.mode == BERMode::Der && length < 128 {
             return Err(ASN1Error::new(ASN1ErrorKind::Invalid));
@@ -277,7 +286,7 @@ impl<'a> BERReaderImpl<'a> {
         }
         let length_spec = self.read_length()?;
         let old_buf = self.buf;
-        match length_spec {
+        let indefinite = match length_spec {
             Some(length) => {
                 let limit = match self.pos.checked_add(length) {
                     Some(l) => l,
@@ -288,6 +297,7 @@ impl<'a> BERReaderImpl<'a> {
                     return Err(ASN1Error::new(ASN1ErrorKind::Eof));
                 }
                 self.buf = &old_buf[..limit];
+                false
             },
             None => {
                 if pcbit != PCBit::Constructed {
@@ -296,27 +306,33 @@ impl<'a> BERReaderImpl<'a> {
                 if self.mode == BERMode::Der {
                     return Err(ASN1Error::new(ASN1ErrorKind::Invalid));
                 }
+                true
             },
         };
+        self.frame_indefinite = indefinite;
         self.depth += 1;
-        let result = callback(match pcbit {
+        let callback_result = callback(match pcbit {
             PCBit::Primitive => {
                 let buf = &self.buf[self.pos..];
                 self.pos = self.buf.len();
                 Contents::Primitive(&buf)
             },
             PCBit::Constructed => Contents::Constructed(self),
-        })?;
+        });
+        // Keep the depth counter balanced even when the callback fails, so
+        // optional-recovery paths on the same reader do not accumulate depth.
         self.depth -= 1;
-        match length_spec {
+        let result = callback_result?;
+        let end_result = match length_spec {
             Some(_) => {
-                self.end_of_buf()?;
+                self.end_of_buf()
             },
             None => {
-                self.end_of_contents()?;
+                self.end_of_contents()
             },
         };
         self.buf = old_buf;
+        end_result?;
         return Ok(result);
     }
 
@@ -346,7 +362,8 @@ impl<'a> BERReaderImpl<'a> {
                 if skip_depth == 0 {
                     data_pos = Some(self.pos);
                 }
-                let limit = self.pos+length;
+                let limit = self.pos.checked_add(length).ok_or(
+                    ASN1Error::new(ASN1ErrorKind::IntegerOverflow))?;
                 if self.buf.len() < limit {
                     return Err(ASN1Error::new(ASN1ErrorKind::Eof));
                 }
@@ -359,6 +376,9 @@ impl<'a> BERReaderImpl<'a> {
                     return Err(ASN1Error::new(ASN1ErrorKind::Invalid));
                 }
                 skip_depth += 1;
+                if skip_depth > BER_READER_STACK_DEPTH {
+                    return Err(ASN1Error::new(ASN1ErrorKind::StackOverflow));
+                }
             }
         }
         return Ok((skip_tag.unwrap().0, skip_tag.unwrap().1, data_pos.unwrap()));
@@ -1177,30 +1197,68 @@ impl<'a, 'b> BERReader<'a, 'b> {
                 },
                 Contents::Constructed(inner) => inner,
             };
+            let indefinite = inner.frame_indefinite;
             let mut elements = Vec::new();
             loop {
                 let old_pos = inner.pos;
-                if let Some(tag) = inner.read_optional(|inner| {
-                    inner.skip_general().map(|t| t.0)
-                })? {
-                    let new_pos = inner.pos;
-                    // TODO: this should store the P/C bit as well
-                    elements.push((tag, &inner.buf[..new_pos], old_pos));
-                } else {
-                    break;
+                match inner.skip_general() {
+                    Ok((tag, _pcbit, _data_pos)) => {
+                        let new_pos = inner.pos;
+                        // Store the member's own complete TLV encoding rather
+                        // than a prefix of the whole SET buffer: the latter
+                        // made the DER ordering comparison quadratic for
+                        // repeated tags and is unnecessary for re-reading.
+                        elements.push(SetElement {
+                            tag,
+                            encoded: &inner.buf[old_pos..new_pos],
+                        });
+                    },
+                    Err(e) => {
+                        // The SET's terminating EOC is probed by skip_general
+                        // at depth 0: it rewinds to the EOC tag and reports
+                        // Invalid. Accept that as the end of the member list;
+                        // read_general consumes the EOC afterwards.
+                        let at_set_eoc = e.kind() == ASN1ErrorKind::Invalid
+                            && inner.pos == old_pos
+                            && inner.buf.get(old_pos) == Some(&0);
+                        if at_set_eoc {
+                            break;
+                        }
+                        // Reaching the end of a length-bounded SET buffer is
+                        // the normal end of its member list. For an
+                        // indefinite-length SET, an EOF before the EOC means
+                        // the upload was truncated: report Eof instead of
+                        // presenting a partial (possibly empty) SET.
+                        let at_buffer_end = e.kind() == ASN1ErrorKind::Eof
+                            && inner.pos == old_pos
+                            && old_pos == inner.buf.len();
+                        if at_buffer_end && !indefinite {
+                            break;
+                        }
+                        return Err(e);
+                    },
                 }
             }
             if inner.mode == BERMode::Der {
                 for i in 1..elements.len() {
-                    if elements[i] <= elements[i-1] {
+                    let prev = &elements[i - 1];
+                    let cur = &elements[i];
+                    // DER orders SET members by tag first (class, number).
+                    // Equal tags are compared by their full encoded TLVs;
+                    // adjacent duplicate/non-ascending encodings are invalid.
+                    if cur.tag < prev.tag
+                            || (cur.tag == prev.tag && cur.encoded <= prev.encoded) {
                         return Err(ASN1Error::new(ASN1ErrorKind::Invalid));
                     }
                 }
             }
+            let depth_base = inner.depth;
             let mut new_impl = BERReaderImpl::new(&[], inner.mode);
+            new_impl.depth = depth_base;
             let result = callback(&mut BERReaderSet {
                 impl_ref: &mut new_impl,
                 elements: &mut elements,
+                depth_base,
             })?;
             if elements.len() > 0 {
                 return Err(ASN1Error::new(ASN1ErrorKind::Invalid));
@@ -1775,7 +1833,11 @@ impl<'a, 'b> BERReaderSeq<'a, 'b> {
 #[derive(Debug)]
 pub struct BERReaderSet<'a, 'b> where 'a: 'b {
     impl_ref: &'b mut BERReaderImpl<'a>,
-    elements: &'b mut Vec<(Tag, &'a [u8], usize)>,
+    elements: &'b mut Vec<SetElement<'a>>,
+    /// Logical nesting depth of the enclosing SET frame; every member reader
+    /// starts counting from this baseline so the stack-depth limit applies
+    /// across SET member re-materialization.
+    depth_base: usize,
 }
 
 impl<'a, 'b> BERReaderSet<'a, 'b> {
@@ -1789,12 +1851,12 @@ impl<'a, 'b> BERReaderSet<'a, 'b> {
     /// This method needs `tag_hint` to determine the position of the data.
     pub fn next<'c>(&'c mut self, tag_hint: &[Tag])
             -> ASN1Result<BERReader<'a, 'c>> {
-        if let Some(elem_pos) = self.elements.iter().position(|&(tag,_,_)| {
-            tag_hint.contains(&tag)
+        if let Some(elem_pos) = self.elements.iter().position(|elem| {
+            tag_hint.contains(&elem.tag)
         }) {
-            let (_, buf, pos) = self.elements.remove(elem_pos);
-            *self.impl_ref = BERReaderImpl::with_pos(
-                buf, pos, self.impl_ref.mode);
+            let elem = self.elements.remove(elem_pos);
+            *self.impl_ref = BERReaderImpl::new(elem.encoded, self.impl_ref.mode);
+            self.impl_ref.depth = self.depth_base;
             return Ok(BERReader::new(self.impl_ref))
         } else {
             return Err(ASN1Error::new(ASN1ErrorKind::Invalid));
@@ -1827,12 +1889,12 @@ impl<'a, 'b> BERReaderSet<'a, 'b> {
     pub fn read_optional<T, F>(&mut self, tag_hint: &[Tag], callback: F)
             -> ASN1Result<Option<T>>
             where F: for<'c> FnOnce(BERReader<'a, 'c>) -> ASN1Result<T> {
-        if let Some(elem_pos) = self.elements.iter().position(|&(tag,_,_)| {
-            tag_hint.contains(&tag)
+        if let Some(elem_pos) = self.elements.iter().position(|elem| {
+            tag_hint.contains(&elem.tag)
         }) {
-            let (_, buf, pos) = self.elements.remove(elem_pos);
-            let mut reader_impl = BERReaderImpl::with_pos(
-                buf, pos, self.impl_ref.mode);
+            let elem = self.elements.remove(elem_pos);
+            let mut reader_impl = BERReaderImpl::new(elem.encoded, self.impl_ref.mode);
+            reader_impl.depth = self.depth_base;
             let result = callback(BERReader::new(&mut reader_impl))?;
             reader_impl.end_of_buf()?;
             return Ok(Some(result));

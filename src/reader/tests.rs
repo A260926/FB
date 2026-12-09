@@ -1662,8 +1662,7 @@ fn test_ber_read_overflow() {
 
     let err = r.unwrap_err();
 
-    #[cfg(target_pointer_width = "32")]
-    assert_eq!(err.kind(), ASN1ErrorKind::Eof);
-    #[cfg(target_pointer_width = "64")]
+    // A length field whose accumulated value cannot be represented in
+    // `usize` is reported as IntegerOverflow on every pointer width.
     assert_eq!(err.kind(), ASN1ErrorKind::IntegerOverflow);
 }
