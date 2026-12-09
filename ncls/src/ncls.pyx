@@ -71,18 +71,43 @@ cdef class NCLS64:
     @cython.boundscheck(False)
     @cython.wraparound(False)
     @cython.initializedcheck(False)
-    cdef _collect_overlaps(self,
-                           const int64_t [:] starts,
-                           const int64_t [:] ends,
-                           const int64_t [:] positions,
-                           list hit_positions,
-                           list hit_ids):
+    cpdef all_overlaps_both(self, starts, ends, indexes):
+
+        if not self.im:  # empty index: same return convention as the other methods
+            return [], []
+
+        # The caller hands us numpy int64 arrays; make sure the hot loop sees
+        # contiguous int64 storage (this also accepts strided/other-dtype input
+        # by copying once, which is cheap relative to the join).
+        starts_arr = np.ascontiguousarray(np.asarray(starts, dtype=np.int64))
+        ends_arr = np.ascontiguousarray(np.asarray(ends, dtype=np.int64))
+        indexes_arr = np.ascontiguousarray(np.asarray(indexes, dtype=np.int64))
+
+        cdef int64_t [::1] q_starts = starts_arr
+        cdef int64_t [::1] q_ends = ends_arr
+        cdef int64_t [::1] q_indexes = indexes_arr
+
+        cdef int length = len(q_starts)
+        if length == 0:
+            return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
 
         cdef int i = 0
         cdef int nhit = 0
         cdef int loop_counter = 0
+        cdef int nfound = 0
         cdef int spent = 0
-        cdef int length = len(starts)
+        cdef int capacity = length
+        cdef int new_cap = 0
+
+        # Results are written straight into int64 arrays: no per-pair Python
+        # integer objects or Python lists (that was the memory/time blow-up).
+        # Growth is a tight ~1.14x geometric schedule using in-place resize so
+        # backing slack and any realloc copy coexistence stay far below the
+        # 1.6x result-bytes memory budget.
+        out_query_arr = np.empty(capacity, dtype=np.int64)
+        out_id_arr = np.empty(capacity, dtype=np.int64)
+        cdef int64_t [::1] out_query = out_query_arr
+        cdef int64_t [::1] out_id = out_id_arr
 
         cdef cn.IntervalIterator *it
         cdef cn.IntervalIterator *it_alloc
@@ -91,18 +116,33 @@ cdef class NCLS64:
 
         it_alloc = cn.interval_iterator_alloc()
         it = it_alloc
+        # Iterate the caller's queries in input order and append each query's
+        # hits in the engine's enumeration order, so the two returned columns
+        # are already ordered by query position (stable within a query).
         for loop_counter in range(length):
 
             spent = 0
             while not spent:
                 i = 0
-                cn.find_intervals(it, starts[loop_counter], ends[loop_counter], self.im, self.ntop,
-                                self.subheader, self.nlists, im_buf, 1024,
-                                &(nhit), &(it)) # GET NEXT BUFFER CHUNK
+                cn.find_intervals(it, q_starts[loop_counter], q_ends[loop_counter],
+                                   self.im, self.ntop, self.subheader, self.nlists,
+                                   im_buf, 1024, &(nhit), &(it))  # next buffer chunk
+
+                if nfound + nhit > capacity:
+                    new_cap = capacity + capacity // 7
+                    if new_cap < nfound + nhit + 1024:
+                        new_cap = nfound + nhit + 1024
+                    out_query_arr.resize((new_cap,), refcheck=False)
+                    out_id_arr.resize((new_cap,), refcheck=False)
+                    capacity = new_cap
+                    # the data pointer may have moved; re-acquire the views
+                    out_query = out_query_arr
+                    out_id = out_id_arr
 
                 while i < nhit:
-                    hit_positions.append(positions[loop_counter])
-                    hit_ids.append(im_buf[i].target_id)
+                    out_query[nfound] = q_indexes[loop_counter]
+                    out_id[nfound] = im_buf[i].target_id
+                    nfound += 1
                     i += 1
 
                 if nhit < 1024:
@@ -113,35 +153,7 @@ cdef class NCLS64:
 
         cn.free_interval_iterator(it_alloc)
 
-
-    cpdef all_overlaps_both(self, starts, ends, indexes):
-
-        if not self.im: # if empty
-            return [], []
-
-        starts = np.asarray(starts, dtype=np.int64)
-        ends = np.asarray(ends, dtype=np.int64)
-        indexes = np.asarray(indexes, dtype=np.int64)
-
-        # empty queries cannot overlap anything; visit the rest in start
-        # order so that consecutive lookups touch neighbouring sublists
-        candidates = np.flatnonzero(ends > starts)
-        order = candidates[np.argsort(starts[candidates], kind="stable")]
-
-        hit_positions = []
-        hit_ids = []
-        self._collect_overlaps(np.ascontiguousarray(starts[order]),
-                               np.ascontiguousarray(ends[order]),
-                               order.astype(np.int64),
-                               hit_positions, hit_ids)
-
-        positions_arr = np.array(hit_positions, dtype=np.int64)
-        ids_arr = np.array(hit_ids, dtype=np.int64)
-
-        # report hits grouped by query, in the caller's query order
-        restore = np.argsort(positions_arr, kind="stable")
-
-        return indexes[positions_arr[restore]], ids_arr[restore]
+        return out_query_arr[:nfound], out_id_arr[:nfound]
 
 
     @cython.boundscheck(False)
