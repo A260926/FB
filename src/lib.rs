@@ -4,11 +4,24 @@ use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyBufferError, PyOverflowError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyString};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
-// This is the same as HASHLIB_GIL_MINSIZE in CPython.
+// This is the same as HASHLIB_GIL_MINSIZE in CPython. Inputs shorter than this
+// are hashed inline while holding the GIL: the hash only takes microseconds, so
+// releasing the GIL would be pure overhead. Inputs at least this long are
+// hashed with the GIL released, so that other Python threads can run while
+// we're busy.
 const GIL_MINSIZE: usize = 2048;
+
+// In single-threaded mode, long inputs are fed to the hasher one chunk at a
+// time with the GIL released around each chunk. Re-acquiring the GIL between
+// chunks gives other Python threads (and the event loop) periodic chances to
+// run, so hashing a huge input can't freeze the interpreter for the whole
+// operation. The chunks are slices of the caller's own buffer, so this does
+// not allocate.
+const CHUNK_SIZE: usize = 1 << 20; // 1 MiB
 
 // We want to support buffers of both signed and unsigned bytes, and for hashing
 // purposes we'll pointer cast both to &[u8]. PyO3 gives us typed buffers, so we
@@ -138,19 +151,84 @@ unsafe fn bytes_from_pybuffer<T: pyo3::buffer::Element>(pybuffer: &PyBuffer<T>) 
     }
 }
 
-fn new_thread_pool(max_threads: usize) -> rayon::ThreadPool {
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(max_threads)
-        .build()
-        .unwrap()
+/// The registry of shared Rayon thread pools.
+///
+/// The old implementation built a private Rayon pool (and therefore spawned
+/// `max_threads` OS threads) for every multi-threaded hasher, and did it again
+/// every time a hasher was copied. A service keeping dozens of multipart
+/// uploads open (plus the verification copy of each) accumulated hundreds of
+/// idle threads.
+///
+/// Now there is at most one pool per distinct `max_threads` value, shared by
+/// every hasher that asks for that value. Hashers hold an `Arc` to the pool and
+/// a reference count in the registry decides when the pool can be torn down.
+/// Copying a hasher only clones the `Arc`; it never spawns threads.
+struct PoolRegistry {
+    pools: HashMap<usize, (Arc<rayon::ThreadPool>, usize)>,
+}
+
+static POOL_REGISTRY: OnceLock<Mutex<PoolRegistry>> = OnceLock::new();
+
+fn pool_registry() -> &'static Mutex<PoolRegistry> {
+    POOL_REGISTRY.get_or_init(|| {
+        Mutex::new(PoolRegistry {
+            pools: HashMap::new(),
+        })
+    })
+}
+
+/// Acquire the shared pool for `max_threads`, creating it on first use and
+/// incrementing its reference count.
+fn acquire_pool(max_threads: usize) -> Arc<rayon::ThreadPool> {
+    let mut registry = pool_registry().lock().unwrap();
+    let entry = registry
+        .pools
+        .entry(max_threads)
+        .or_insert_with(|| {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(max_threads)
+                .build()
+                .unwrap();
+            (Arc::new(pool), 0)
+        });
+    entry.1 += 1;
+    entry.0.clone()
+}
+
+/// Release one reference to the pool for `max_threads`. When the last
+/// reference goes away the pool is removed from the registry and dropped,
+/// which joins its worker threads so the OS thread count returns to baseline.
+fn release_pool(max_threads: usize) {
+    let pool_to_drop = {
+        let mut registry = pool_registry().lock().unwrap();
+        // Confine the mutable borrow to this match: it yields only a bool, so
+        // that by the time we call `remove` below no borrow is outstanding.
+        let last_reference = match registry.pools.get_mut(&max_threads) {
+            Some(entry) => {
+                entry.1 -= 1;
+                entry.1 == 0
+            }
+            None => return,
+        };
+        if last_reference {
+            Some(registry.pools.remove(&max_threads).expect("pool entry").0)
+        } else {
+            None
+        }
+    };
+    // Drop outside the registry lock. Dropping a Rayon pool joins its worker
+    // threads, and we never want to hold the registry lock while doing that.
+    drop(pool_to_drop);
 }
 
 enum ThreadingMode {
     Single,
     Auto,
+    /// A bounded, process-shared thread pool. `max_threads` is the maximum
+    /// number of threads that may work on a single hash.
     Pool {
-        pool: rayon::ThreadPool,
         max_threads: usize,
+        pool: Arc<rayon::ThreadPool>,
     },
 }
 
@@ -159,10 +237,22 @@ impl Clone for ThreadingMode {
         match self {
             ThreadingMode::Single => ThreadingMode::Single,
             ThreadingMode::Auto => ThreadingMode::Auto,
-            ThreadingMode::Pool { max_threads, .. } => ThreadingMode::Pool {
-                max_threads: *max_threads,
-                pool: new_thread_pool(*max_threads),
-            },
+            ThreadingMode::Pool { max_threads, .. } => {
+                // Share the existing pool. Copying a hasher must never spawn
+                // new threads.
+                ThreadingMode::Pool {
+                    max_threads: *max_threads,
+                    pool: acquire_pool(*max_threads),
+                }
+            }
+        }
+    }
+}
+
+impl Drop for ThreadingMode {
+    fn drop(&mut self) {
+        if let ThreadingMode::Pool { max_threads, .. } = self {
+            release_pool(*max_threads);
         }
     }
 }
@@ -197,29 +287,82 @@ fn hash_slice(
     threading_mode: &ThreadingMode,
     data: &[u8],
 ) {
+    if data.is_empty() {
+        return;
+    }
+
     match threading_mode {
         ThreadingMode::Single => {
-            if data.len() >= GIL_MINSIZE {
-                let owned = data.to_vec();
-                py.detach(|| {
-                    hasher.lock().unwrap().update(&owned);
-                });
-            } else {
+            if data.len() < GIL_MINSIZE {
+                // Short inputs are hashed inline: no GIL release, no copy, no
+                // allocation. This is the hot path for small objects.
                 hasher.lock().unwrap().update(data);
+            } else {
+                // Lock once for the whole update, matching the serialization of
+                // the old single-threaded path. The MutexGuard itself is not
+                // Send and cannot cross py.detach, so each detached closure
+                // captures only this Send reborrow; the guard stays on the
+                // calling thread for the whole loop.
+                let mut guard = hasher.lock().unwrap();
+                let hasher = &mut **guard;
+                // Feed the input in borrowed slices with the GIL released
+                // around each one. The slices borrow the caller's buffer, so
+                // this does not copy the data and allocates nothing per update.
+                let mut rest = data;
+                while !rest.is_empty() {
+                    let take = std::cmp::min(rest.len(), CHUNK_SIZE);
+                    let (head, tail) = rest.split_at(take);
+                    py.detach(|| {
+                        hasher.update(head);
+                    });
+                    rest = tail;
+                }
             }
         }
         ThreadingMode::Auto => {
-            hasher.lock().unwrap().update_rayon(data);
+            if data.len() < GIL_MINSIZE {
+                // Short inputs are not worth waking the global Rayon pool; hash
+                // them inline. For larger inputs the GIL is released for the
+                // whole hash, so other Python threads and the event loop keep
+                // running. On a single-core machine `update_rayon` simply runs
+                // on the calling thread, so no special-casing is needed here.
+                hasher.lock().unwrap().update(data);
+            } else {
+                // The upstream crate's `update_rayon` uses Rayon's global pool.
+                // AUTO means the implementation may use as many threads as it
+                // likes, so sharing that one global pool is within the contract
+                // and, unlike a per-hasher pool, spawns no threads per object.
+                py.detach(|| {
+                    hasher.lock().unwrap().update_rayon(data);
+                });
+            }
         }
-        // XXX: It's important for correctness that we called `lock()` here and
-        // not within the installed closure. Doing a Rayon split/join while
-        // holding a Mutex is risky if any other Rayon jobs can acquire that Mutex.
+        // XXX: The mutex has to be locked outside the Rayon `install` but
+        // inside `py.detach`. Locking within `install` risks the Rayon
+        // re-entrancy deadlock from https://github.com/rayon-rs/rayon/issues/592,
+        // while a MutexGuard held across `py.detach` would not compile (it is
+        // not Send). Locking in between satisfies both constraints.
         ThreadingMode::Pool { pool, .. } => {
-            let mut hasher_guard = hasher.lock().unwrap();
-            let hasher = &mut **hasher_guard;
-            pool.install(|| {
-                hasher.update_rayon(data);
-            });
+            if data.len() < GIL_MINSIZE {
+                // Small inputs never touch the thread pool: dispatching them
+                // would cost far more than the hash itself (building a pool
+                // used to dominate the cost of every small object), and it
+                // keeps the worker threads idle for the tiny-object path.
+                hasher.lock().unwrap().update(data);
+            } else {
+                // The GIL stays released while the pool works.
+                py.detach(|| {
+                    let mut hasher_guard = hasher.lock().unwrap();
+                    // Reborrow through the guard so the Rayon closure captures
+                    // a plain `&mut Hasher` (Send) rather than the MutexGuard
+                    // (which is !Send and would make `pool.install` fail to
+                    // compile). The guard itself stays on this thread.
+                    let hasher = &mut **hasher_guard;
+                    pool.install(|| {
+                        hasher.update_rayon(data);
+                    });
+                });
+            }
         }
     }
 }
@@ -348,11 +491,19 @@ impl Blake3Class {
         let threading_mode = match max_threads {
             1 => ThreadingMode::Single,
             Self::AUTO => ThreadingMode::Auto,
-            n if n > 1 => ThreadingMode::Pool {
-                max_threads: n as usize,
-                pool: new_thread_pool(n as usize),
-            },
+            n if n > 1 => {
+                let max = n as usize;
+                ThreadingMode::Pool {
+                    max_threads: max,
+                    pool: acquire_pool(max),
+                }
+            }
             _ => return Err(PyValueError::new_err("not a valid number of threads")),
+        };
+
+        let class = Blake3Class {
+            rust_hasher: Mutex::new(Box::new(rust_hasher)),
+            threading_mode,
         };
 
         if let Some(data_obj) = data {
@@ -360,19 +511,10 @@ impl Blake3Class {
             // here is complicated. See all the comments in bytes_from_pybuffer.
             let data_buf = BytesPyBuffer::get(data_obj)?;
             let data_slice: &[u8] = unsafe { data_buf.as_bytes()? };
-
-            let hasher = Blake3Class {
-                rust_hasher: Mutex::new(Box::new(rust_hasher)),
-                threading_mode,
-            };
-            hash_slice(py, &hasher.rust_hasher, &hasher.threading_mode, data_slice);
-            return Ok(hasher);
+            hash_slice(py, &class.rust_hasher, &class.threading_mode, data_slice);
         }
 
-        Ok(Blake3Class {
-            rust_hasher: Mutex::new(Box::new(rust_hasher)),
-            threading_mode,
-        })
+        Ok(class)
     }
 
     /// Add input bytes to the hasher. You can call this any number of
@@ -393,7 +535,12 @@ impl Blake3Class {
         let data_buf = BytesPyBuffer::get(data)?;
         let data_slice: &[u8] = unsafe { data_buf.as_bytes()? };
 
-        hash_slice(py, &self_.rust_hasher, &self_.threading_mode, data_slice);
+        hash_slice(
+            py,
+            &self_.rust_hasher,
+            &self_.threading_mode,
+            data_slice,
+        );
 
         Ok(this)
     }
@@ -417,11 +564,17 @@ impl Blake3Class {
                     self_.rust_hasher.lock().unwrap().update_mmap(&path)?;
                 }
                 ThreadingMode::Auto => {
-                    self_.rust_hasher.lock().unwrap().update_mmap_rayon(&path)?;
+                    self_.rust_hasher
+                        .lock()
+                        .unwrap()
+                        .update_mmap_rayon(&path)?;
                 }
                 ThreadingMode::Pool { pool, .. } => {
                     pool.install(|| -> PyResult<()> {
-                        self_.rust_hasher.lock().unwrap().update_mmap_rayon(&path)?;
+                        self_.rust_hasher
+                            .lock()
+                            .unwrap()
+                            .update_mmap_rayon(&path)?;
                         Ok(())
                     })?;
                 }
@@ -438,6 +591,8 @@ impl Blake3Class {
     fn copy(&self) -> Blake3Class {
         Blake3Class {
             rust_hasher: Mutex::new(self.rust_hasher.lock().unwrap().clone()),
+            // Cloning the mode shares the pool (if any); no worker threads are
+            // created by a copy.
             threading_mode: self.threading_mode.clone(),
         }
     }
