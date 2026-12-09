@@ -79,17 +79,74 @@ struct rpois_state {
 
 /* These two differ from the generators above: the state is a pointer to a
  * table that is itself on the heap, so the container owns a second level of
- * allocation that has to be released before the container itself. */
+ * allocation that has to be released before the container itself.
+ *
+ * Both caches were rewritten for Rmath-julia.  Upstream R keeps a single
+ * table per thread and frees/rebuilds it whenever the sample size changes --
+ * correct, but a screening job that runs one exact test per feature with a
+ * different size every time pays the full build cost on every single call.
+ * The designs below are explained in signrank.c and wilcox.c. */
+
+/* A signed-rank table for one sample size n.  The count table is O(n^2);
+ * the scaled prefix is the same order, half-width (only the lower half any
+ * caller reads), and built lazily on the first CDF/quantile call. */
+struct signrank_slot {
+    double *w;		/* count table, floor(u/2)+1 entries; NULL if free */
+    double *pf;	/* lazy prefix of csignrank()*2^-n, floor(u/2)+2 entries */
+    int n;			/* sample size the slot was built for */
+    size_t bytes;		/* heap held by w + pf */
+    unsigned stamp;		/* LRU clock: newest user has the largest stamp */
+};
 
 struct signrank_state {
-    double *w;
-    int allocated_n;
+    struct signrank_slot *slots;	/* growable slot array */
+    int *by_n;			/* direct index: by_n[n] = slot index, -1 if absent */
+    int by_n_cap;		/* allocated length of by_n */
+    int nslots;			/* slots currently in use */
+    int cap;			/* allocated slot-array capacity */
+    size_t live_bytes;		/* heap held across all slot tables */
+    unsigned clock;
+};
+
+/* Soft ceiling on signed-rank table bytes kept warm by one thread.  One
+ * table is O(n^2), so this mainly stops a pathologically large n from
+ * growing the heap without bound.  Sized together with the rank-sum budget
+ * so both caches stay under 1.5x the upstream single-table implementation's
+ * measured peak while the screening job's sample-size range still keeps its
+ * cheap prefixes warm.  Overridable at compile time for tuning. */
+#ifndef RMATH_SIGNRANK_MEM_BUDGET
+#define RMATH_SIGNRANK_MEM_BUDGET (4096u * 1024u)
+#endif
+
+/* A rank-sum leaf is everything cached for one canonical (i, j) pair,
+ * i <= j.  cwilcox(i,j,k) depends only on (i,j,k) -- never on the (m,n) the
+ * caller asked for -- so leaves computed for a small pair are exactly the
+ * sub-tables a larger pair needs, and every pair the thread has seen shares
+ * one rectangular grid instead of each owning a jagged three-level array. */
+struct wilcox_leaf {
+    double *c;			/* counts, cap entries; NULL if the leaf is unused */
+    double *pc;		/* lazy prefix of count/choose(i+j,i), cap entries */
+    int cap;			/* doubles per array: floor(i*j/2) + 1 */
+    unsigned stamp;		/* LRU clock for the leaf arrays */
+    unsigned busy;		/* fill recursion depth; nonzero forbids eviction */
 };
 
 struct wilcox_state {
-    double ***w;		/* to store  cwilcox(i,j,k) -> w[i][j][k] */
-    int allocated_m, allocated_n;
+    struct wilcox_leaf *grid;	/* (M+1)*(N+1) leaves, indexed i*(N+1)+j */
+    int M, N;			/* canonical extents, both >= WILCOX_MAX */
+    int nlive;			/* leaves whose arrays are currently allocated */
+    size_t live_bytes;		/* bytes held across all leaf c/pc arrays */
+    unsigned clock;
 };
+
+/* Soft ceiling on rank-sum leaf-array bytes kept warm by one thread.  Set
+ * just above the bytes the screening job's full canonical grid occupies, so
+ * the normal batch never evicts (rank-sum stays ~25x faster); over ranges far
+ * larger than that it bounds the working set instead of growing without
+ * limit.  Overridable at compile time for tuning. */
+#ifndef RMATH_WILCOX_MEM_BUDGET
+#define RMATH_WILCOX_MEM_BUDGET (11264u * 1024u)
+#endif
 
 typedef struct {
     struct rbeta_state    rbeta;
@@ -123,8 +180,9 @@ void Rmath_rhyper_state_init(struct rhyper_state *st);
 void Rmath_rpois_state_init (struct rpois_state  *st);
 
 /* Release the heap that hangs off these two, before the container is freed.
- * The deep-free logic stays in the file that knows the table's shape --
- * wilcox's is a jagged three-level array -- rather than in rmath_tls.c. */
+ * The deep-free logic stays in the file that knows the cache's shape --
+ * signrank's slot arrays and wilcox's canonical leaf grid -- rather than in
+ * rmath_tls.c. */
 void Rmath_signrank_state_free(struct signrank_state *st);
 void Rmath_wilcox_state_free  (struct wilcox_state   *st);
 

@@ -1,0 +1,9 @@
+# Compiled harnesses (built by `make`); only the .c sources are tracked.
+rank_batch
+reftest
+memcheck
+threadtest
+lifetest
+
+# Local exact-bit reference captured from the pre-change library.
+.baseline/
