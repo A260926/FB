@@ -58,11 +58,47 @@ type scopeRegistry struct {
 	cachedGaugeCardinalityGauge       CachedGauge
 	cachedHistogramCardinalityGauge   CachedGauge
 	cachedScopeCardinalityGauge       CachedGauge
+
+	// Sanitized tag strings are memoized so a repeated subscope lookup never
+	// re-runs the sanitizer: the replacements would allocate a fresh string on
+	// every call even though the result never changes. Map reads allocate
+	// nothing, so after the first occurrence of a tag key/value a cache hit is
+	// allocation-free.
+	sanitizeMu    sync.RWMutex
+	sanitizedKeys map[string]string
+	sanitizedVals map[string]string
 }
 
 type scopeBucket struct {
 	mu sync.RWMutex
 	s  map[string]*scope
+}
+
+// keyBuffer holds the reusable scratch space for canonical scope-key building.
+// A subscope lookup on the hot path borrows one from keyBufferPool, so a cache
+// hit performs no heap allocation.
+type keyBuffer struct {
+	buf     []byte
+	entries []canonicalTag
+}
+
+// canonicalTag is one sanitized tag considered while building a scope key.
+// Entries from the parent scope are appended before incoming ones, so after a
+// stable sort by key, the last entry among equal keys is the incoming one --
+// which is exactly the right-map-wins precedence mergeRightTags applies.
+type canonicalTag struct {
+	key      string
+	value    string
+	incoming bool
+}
+
+var keyBufferPool = sync.Pool{
+	New: func() interface{} {
+		return &keyBuffer{
+			buf:     make([]byte, 0, 256),
+			entries: make([]canonicalTag, 0, 16),
+		}
+	},
 }
 
 func newScopeRegistryWithShardCount(
@@ -84,6 +120,8 @@ func newScopeRegistryWithShardCount(
 		sanitizedGaugeCardinalityName:     root.sanitizer.Name(gaugeCardinalityName),
 		sanitizedHistogramCardinalityName: root.sanitizer.Name(histogramCardinalityName),
 		sanitizedScopeCardinalityName:     root.sanitizer.Name(scopeCardinalityName),
+		sanitizedKeys:                     make(map[string]string),
+		sanitizedVals:                     make(map[string]string),
 		cardinalityMetricsTags: map[string]string{
 			"version":  Version,
 			"host":     DefaultTagRedactValue,
@@ -99,8 +137,13 @@ func newScopeRegistryWithShardCount(
 		r.subscopes[i] = &scopeBucket{
 			s: make(map[string]*scope),
 		}
-		r.subscopes[i].s[scopeRegistryKey(root.prefix, root.tags)] = root
 	}
+	// The root scope is a single logical scope, so it is registered in a single
+	// bucket under its canonical key. Registering it in every bucket made the
+	// cardinality metrics count it once per shard.
+	rootKey := scopeRegistryKey(root.prefix, root.tags)
+	r.bucketForKey(rootKey).s[rootKey] = root
+
 	if r.root.cachedReporter != nil && !omitCardinalityMetrics {
 		r.cachedCounterCardinalityGauge = r.root.cachedReporter.AllocateGauge(r.sanitizedCounterCardinalityName, r.cardinalityMetricsTags)
 		r.cachedGaugeCardinalityGauge = r.root.cachedReporter.AllocateGauge(r.sanitizedGaugeCardinalityName, r.cardinalityMetricsTags)
@@ -108,6 +151,49 @@ func newScopeRegistryWithShardCount(
 		r.cachedScopeCardinalityGauge = r.root.cachedReporter.AllocateGauge(r.sanitizedScopeCardinalityName, r.cardinalityMetricsTags)
 	}
 	return r
+}
+
+// bucketFor returns the shard a canonical key belongs to.
+func (r *scopeRegistry) bucketForKey(key string) *scopeBucket {
+	var h maphash.Hash
+	h.SetSeed(r.seed)
+	_, _ = h.WriteString(key)
+	return r.subscopes[h.Sum64()%uint64(len(r.subscopes))]
+}
+
+// memoKey/memoValue cache sanitizer output per registry. The sanitizer is
+// pure, so a given input always maps to the same output; caching it keeps a
+// repeated subscope lookup off the allocating replacement path.
+func (r *scopeRegistry) memoKey(sanitizer Sanitizer, k string) string {
+	r.sanitizeMu.RLock()
+	if v, ok := r.sanitizedKeys[k]; ok {
+		r.sanitizeMu.RUnlock()
+		return v
+	}
+	r.sanitizeMu.RUnlock()
+
+	s := sanitizer.Key(k)
+
+	r.sanitizeMu.Lock()
+	r.sanitizedKeys[k] = s
+	r.sanitizeMu.Unlock()
+	return s
+}
+
+func (r *scopeRegistry) memoValue(sanitizer Sanitizer, v string) string {
+	r.sanitizeMu.RLock()
+	if got, ok := r.sanitizedVals[v]; ok {
+		r.sanitizeMu.RUnlock()
+		return got
+	}
+	r.sanitizeMu.RUnlock()
+
+	s := sanitizer.Value(v)
+
+	r.sanitizeMu.Lock()
+	r.sanitizedVals[v] = s
+	r.sanitizeMu.Unlock()
+	return s
 }
 
 func (r *scopeRegistry) Report(reporter StatsReporter) {
@@ -160,83 +246,164 @@ func (r *scopeRegistry) ForEachScope(f func(*scope)) {
 	}
 }
 
+// appendCanonicalKey writes the canonical identity of the requested subscope
+// into the pooled buffer: the sanitized prefix followed by the sanitized union
+// of the parent's tags and the incoming tags, ordered by sanitized key with
+// incoming values taking precedence. Every scope carrying the same sanitized
+// identity produces the same bytes regardless of the order the tag maps were
+// supplied in or the punctuation the middleware used. With the no-op
+// sanitizer (or already-valid characters) the sanitizer returns its inputs
+// untouched and the whole lookup stays on the pooled scratch, so no allocation.
+func (r *scopeRegistry) appendCanonicalKey(
+	kb *keyBuffer,
+	parent *scope,
+	prefix string,
+	tags map[string]string,
+) []byte {
+	kb.buf = kb.buf[:0]
+	kb.entries = kb.entries[:0]
+	entries := kb.entries
+
+	sanitizer := parent.sanitizer
+	for k, v := range parent.tags {
+		entries = append(entries, canonicalTag{key: r.memoKey(sanitizer, k), value: v})
+	}
+	for k, v := range tags {
+		entries = append(entries, canonicalTag{
+			key:      r.memoKey(sanitizer, k),
+			value:    r.memoValue(sanitizer, v),
+			incoming: true,
+		})
+	}
+	insertionSortCanonical(entries)
+
+	buf := kb.buf
+	if prefix != nilString {
+		buf = append(buf, prefix...)
+		buf = append(buf, prefixSplitter)
+	}
+
+	var lastKey string
+	for _, e := range entries {
+		if e.key == lastKey {
+			// Same sanitized key as the previous (stable-sorted) entry. Parent
+			// entries come first, so the last one seen is the incoming value;
+			// overwrite the value already written for this key.
+			buf = overwriteLastValue(buf, e.value)
+			continue
+		}
+		lastKey = e.key
+		if len(buf) > 0 && buf[len(buf)-1] != prefixSplitter {
+			buf = append(buf, keyPairSplitter)
+		}
+		buf = append(buf, e.key...)
+		buf = append(buf, keyNameSplitter)
+		buf = append(buf, e.value...)
+	}
+
+	kb.buf = buf
+	kb.entries = entries
+	return buf
+}
+
+// overwriteLastValue replaces the value after the final '=' in buf with v. It
+// is only used when a sanitized key repeats, which requires the sanitizer to
+// collapse distinct spellings; in that (already-allocating) case it simply
+// rebuilds that entry's tail rather than growing indefinitely.
+func overwriteLastValue(buf []byte, v string) []byte {
+	eq := -1
+	for i := len(buf) - 1; i >= 0; i-- {
+		if buf[i] == keyNameSplitter {
+			eq = i
+			break
+		}
+	}
+	if eq < 0 {
+		return append(buf, v...)
+	}
+	return append(buf[:eq+1], v...)
+}
+
+// insertionSortCanonical is sort.Slice's allocation-free equivalent for the
+// small tag-entry slices: stable, ordered by sanitized key, keeping parent
+// entries ahead of incoming entries on a tie.
+func insertionSortCanonical(e []canonicalTag) {
+	for i := 1; i < len(e); i++ {
+		for j := i; j > 0; j-- {
+			if e[j].key < e[j-1].key ||
+				(e[j].key == e[j-1].key && !e[j].incoming && e[j-1].incoming) {
+				e[j], e[j-1] = e[j-1], e[j]
+				continue
+			}
+			break
+		}
+	}
+}
+
 func (r *scopeRegistry) Subscope(parent *scope, prefix string, tags map[string]string) *scope {
 	if r.root.closed.Load() || parent.closed.Load() {
 		return NoopScope.(*scope)
 	}
 
-	var (
-		buf = keyForPrefixedStringMapsAsKey(make([]byte, 0, 256), prefix, parent.tags, tags)
-		h   maphash.Hash
-	)
+	kb := keyBufferPool.Get().(*keyBuffer)
+	buf := r.appendCanonicalKey(kb, parent, prefix, tags)
 
+	var h maphash.Hash
 	h.SetSeed(r.seed)
 	_, _ = h.Write(buf)
 	subscopeBucket := r.subscopes[h.Sum64()%uint64(len(r.subscopes))]
 
-	subscopeBucket.mu.RLock()
-	// buf is stack allocated and casting it to a string for lookup from the cache
-	// as the memory layout of []byte is a superset of string the below casting is safe and does not do any alloc
-	// However it cannot be used outside of the stack; a heap allocation is needed if that string needs to be stored
-	// in the map as a key
-	var (
-		unsanitizedKey = *(*string)(unsafe.Pointer(&buf))
-		sanitizedKey   string
-	)
+	// buf is pooled scratch and only lives for this call. Casting it to a
+	// string for the map lookup is allocation-free and safe because the map
+	// never retains the key; a persistent copy is made only on a miss.
+	lookupKey := *(*string)(unsafe.Pointer(&buf))
 
-	s, ok := r.lockedLookup(subscopeBucket, unsanitizedKey)
-	if ok {
-		// If this subscope isn't closed or is a test scope, return it.
-		// Otherwise, report it immediately and delete it so that a new
-		// (functional) scope can be returned instead.
-		if !s.closed.Load() || s.testScope {
-			subscopeBucket.mu.RUnlock()
-			return s
+	subscopeBucket.mu.RLock()
+	existing, ok := subscopeBucket.s[lookupKey]
+	if ok && (!existing.closed.Load() || existing.testScope) {
+		subscopeBucket.mu.RUnlock()
+		keyBufferPool.Put(kb)
+		return existing
+	}
+	subscopeBucket.mu.RUnlock()
+
+	// A closed scope under this key has to be drained and removed before a
+	// functional replacement is registered.
+	if existing != nil {
+		subscopeBucket.mu.Lock()
+		if current, ok := subscopeBucket.s[lookupKey]; ok && current == existing {
+			delete(subscopeBucket.s, lookupKey)
 		}
+		subscopeBucket.mu.Unlock()
 
 		switch {
 		case parent.reporter != nil:
-			s.report(parent.reporter)
+			existing.report(parent.reporter)
 		case parent.cachedReporter != nil:
-			s.cachedReport()
+			existing.cachedReport()
 		}
+		existing.clearMetrics()
 	}
 
-	tags = parent.copyAndSanitizeMap(tags)
-	sanitizedKey = scopeRegistryKey(prefix, parent.tags, tags)
-
-	// If a scope was found above but we didn't return, we need to remove the
-	// scope from both keys.
-	if ok {
-		r.removeWithRLock(subscopeBucket, unsanitizedKey)
-		r.removeWithRLock(subscopeBucket, sanitizedKey)
-		s.clearMetrics()
-	}
-
-	subscopeBucket.mu.RUnlock()
-
-	// Force-allocate the unsafe string as a safe string. Note that neither
-	// string(x) nor x+"" will have the desired effect (the former is a nop,
-	// and the latter will likely be elided), so append a new character and
-	// truncate instead.
-	//
-	// ref: https://go.dev/play/p/sxhExUKSxCw
-	unsanitizedKey = (unsanitizedKey + ".")[:len(unsanitizedKey)]
+	// Persist the canonical key for map storage. string(buf) copies the bytes,
+	// so it remains valid after the pooled buffer is returned.
+	canonicalKey := string(buf)
+	keyBufferPool.Put(kb)
 
 	subscopeBucket.mu.Lock()
 	defer subscopeBucket.mu.Unlock()
 
-	if s, ok := r.lockedLookup(subscopeBucket, sanitizedKey); ok {
-		if _, ok = r.lockedLookup(subscopeBucket, unsanitizedKey); !ok {
-			subscopeBucket.s[unsanitizedKey] = s
-		}
+	// Another goroutine may have created the same scope while we built ours.
+	if s, ok := subscopeBucket.s[canonicalKey]; ok {
 		return s
 	}
 
-	allTags := mergeRightTags(parent.tags, tags)
+	sanitizedTags := parent.copyAndSanitizeMap(tags)
+	allTags := mergeRightTags(parent.tags, sanitizedTags)
 	subscope := &scope{
-		separator: parent.separator,
-		prefix:    prefix,
+		separator:   parent.separator,
+		prefix:      prefix,
+		prefixCache: prefixCacheFor(prefix, parent.separator),
 		// NB(prateek): don't need to copy the tags here,
 		// we assume the map provided is immutable.
 		tags:           allTags,
@@ -264,16 +431,8 @@ func (r *scopeRegistry) Subscope(parent *scope, prefix string, tags map[string]s
 		done:                     make(chan struct{}),
 		testScope:                parent.testScope,
 	}
-	subscopeBucket.s[sanitizedKey] = subscope
-	if _, ok := r.lockedLookup(subscopeBucket, unsanitizedKey); !ok {
-		subscopeBucket.s[unsanitizedKey] = subscope
-	}
+	subscopeBucket.s[canonicalKey] = subscope
 	return subscope
-}
-
-func (r *scopeRegistry) lockedLookup(subscopeBucket *scopeBucket, key string) (*scope, bool) {
-	ss, ok := subscopeBucket.s[key]
-	return ss, ok
 }
 
 func (r *scopeRegistry) purgeIfRootClosed() {
@@ -325,7 +484,7 @@ func (r *scopeRegistry) reportInternalMetrics() {
 			histogramSliceLen := int64(len(ss.histogramsSlice))
 			ss.hm.RUnlock()
 
-			if ss.root { // Root scope is referenced across all buckets.
+			if ss.root { // Root scope is registered exactly once.
 				rootCounters = counterSliceLen
 				rootGauges = gaugeSliceLen
 				rootHistograms = histogramSliceLen

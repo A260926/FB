@@ -73,15 +73,25 @@ func (c *counter) Inc(v int64) {
 	atomic.AddInt64(&c.curr, v)
 }
 
+// value returns the delta accumulated since the previous call and advances the
+// high-water mark. It is CAS-based rather than load-then-store: a report and a
+// snapshot (or two reports) can run concurrently, and a plain store lets a
+// slower reader publish a stale, lower high-water mark after a fresher one.
+// That re-settles buckets already reported, so the next report counts them
+// again and every sample written after the lost update disappears from the
+// totals. CAS retires each high-water mark exactly once, no matter how many
+// readers race.
 func (c *counter) value() int64 {
-	curr := atomic.LoadInt64(&c.curr)
-
-	prev := atomic.LoadInt64(&c.prev)
-	if prev == curr {
-		return 0
+	for {
+		curr := atomic.LoadInt64(&c.curr)
+		prev := atomic.LoadInt64(&c.prev)
+		if prev == curr {
+			return 0
+		}
+		if atomic.CompareAndSwapInt64(&c.prev, prev, curr) {
+			return curr - prev
+		}
 	}
-	atomic.StoreInt64(&c.prev, curr)
-	return curr - prev
 }
 
 func (c *counter) report(name string, tags map[string]string, r StatsReporter) {
@@ -277,6 +287,17 @@ type histogram struct {
 	specification Buckets
 	buckets       []histogramBucket
 	samples       []sampleCounter
+
+	// reportMu serializes flushes so the reused deltas buffer cannot be touched
+	// by two reports at once (a periodic flush can overlap the final flush
+	// triggered by Close). Snapshots do not take this lock because they only
+	// read counters and keep their own scratch.
+	reportMu sync.Mutex
+
+	// deltas is the per-report scratch buffer for bucket increments. It is
+	// grown once to match the bucket count and reused on every flush, so an
+	// idle reporting cycle allocates nothing.
+	deltas []int64
 }
 
 type histogramType int
@@ -326,16 +347,37 @@ func newHistogram(
 	return h
 }
 
-func (h *histogram) bucketDeltas() []int64 {
-	deltas := make([]int64, len(h.samples))
+// settleDeltas computes this interval's per-bucket increments and advances the
+// bucket counters' high-water marks, reusing the histogram's scratch buffer so
+// a flush never allocates. The caller must hold h.reportMu.
+func (h *histogram) settleDeltas() []int64 {
+	if cap(h.deltas) < len(h.samples) {
+		h.deltas = make([]int64, len(h.samples))
+	}
+	deltas := h.deltas[:len(h.samples)]
 	for i := range h.samples {
 		deltas[i] = h.samples[i].counter.value()
 	}
 	return deltas
 }
 
+// peekDeltas writes the unreported per-bucket counts into dst without
+// advancing any high-water mark. Snapshot uses it so taking a snapshot never
+// consumes samples the next report still has to deliver.
+func (h *histogram) peekDeltas(dst []int64) []int64 {
+	if cap(dst) < len(h.samples) {
+		dst = make([]int64, len(h.samples))
+	}
+	dst = dst[:len(h.samples)]
+	for i := range h.samples {
+		dst[i] = h.samples[i].counter.snapshot()
+	}
+	return dst
+}
+
 func (h *histogram) report(name string, tags map[string]string, r StatsReporter) {
-	deltas := h.bucketDeltas()
+	h.reportMu.Lock()
+	deltas := h.settleDeltas()
 	for i := range h.buckets {
 		samples := deltas[i]
 		if samples == 0 {
@@ -363,10 +405,12 @@ func (h *histogram) report(name string, tags map[string]string, r StatsReporter)
 			)
 		}
 	}
+	h.reportMu.Unlock()
 }
 
 func (h *histogram) cachedReport() {
-	deltas := h.bucketDeltas()
+	h.reportMu.Lock()
+	deltas := h.settleDeltas()
 	for i := range h.buckets {
 		samples := deltas[i]
 		if samples == 0 {
@@ -380,6 +424,7 @@ func (h *histogram) cachedReport() {
 			h.samples[i].cachedBucket.ReportSamples(samples)
 		}
 	}
+	h.reportMu.Unlock()
 }
 
 func (h *histogram) RecordValue(value float64) {
@@ -427,7 +472,7 @@ func (h *histogram) snapshotValues() map[float64]int64 {
 	}
 
 	vals := make(map[float64]int64, len(h.buckets))
-	deltas := h.bucketDeltas()
+	deltas := h.peekDeltas(nil)
 	for i := range h.buckets {
 		vals[h.buckets[i].valueUpperBound] = deltas[i]
 	}
@@ -441,7 +486,7 @@ func (h *histogram) snapshotDurations() map[time.Duration]int64 {
 	}
 
 	durations := make(map[time.Duration]int64, len(h.buckets))
-	deltas := h.bucketDeltas()
+	deltas := h.peekDeltas(nil)
 	for i := range h.buckets {
 		durations[h.buckets[i].durationUpperBound] = deltas[i]
 	}

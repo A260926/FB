@@ -63,6 +63,7 @@ var (
 type scope struct {
 	separator      string
 	prefix         string
+	prefixCache    string
 	tags           map[string]string
 	reporter       StatsReporter
 	cachedReporter CachedStatsReporter
@@ -103,6 +104,16 @@ type scope struct {
 	wg          sync.WaitGroup
 	root        bool
 	testScope   bool
+}
+
+// qualifiedName returns the fully qualified metric name. prefixCache is built
+// once when the scope is constructed, so every report reuses the same backing
+// string instead of concatenating prefix+separator on each flush.
+func (s *scope) qualifiedName(name string) string {
+	if len(s.prefix) == 0 {
+		return name
+	}
+	return s.prefixCache + name
 }
 
 // ScopeOptions is a set of options to construct a scope.
@@ -204,6 +215,7 @@ func newRootScope(opts ScopeOptions, interval time.Duration) *scope {
 		histograms:      make(map[string]*histogram),
 		histogramsSlice: make([]*histogram, 0, _defaultInitialSliceSize),
 		prefix:          sanitizer.Name(opts.Prefix),
+		prefixCache:     prefixCacheFor(sanitizer.Name(opts.Prefix), sanitizer.Name(opts.Separator)),
 		reporter:        opts.Reporter,
 		sanitizer:       sanitizer,
 		separator:       sanitizer.Name(opts.Separator),
@@ -240,13 +252,13 @@ func newRootScope(opts ScopeOptions, interval time.Duration) *scope {
 func (s *scope) report(r StatsReporter) {
 	s.cm.RLock()
 	for name, counter := range s.counters {
-		counter.report(s.fullyQualifiedName(name), s.tags, r)
+		counter.report(s.qualifiedName(name), s.tags, r)
 	}
 	s.cm.RUnlock()
 
 	s.gm.RLock()
 	for name, gauge := range s.gauges {
-		gauge.report(s.fullyQualifiedName(name), s.tags, r)
+		gauge.report(s.qualifiedName(name), s.tags, r)
 	}
 	s.gm.RUnlock()
 
@@ -254,21 +266,25 @@ func (s *scope) report(r StatsReporter) {
 
 	s.hm.RLock()
 	for name, histogram := range s.histograms {
-		histogram.report(s.fullyQualifiedName(name), s.tags, r)
+		histogram.report(s.qualifiedName(name), s.tags, r)
 	}
 	s.hm.RUnlock()
 
 	s.nhm.RLock()
 	for name, nativeHistogram := range s.nativeValueHistograms {
-		nativeHistogram.report(s.fullyQualifiedName(name), s.tags, r)
+		nativeHistogram.report(s.qualifiedName(name), s.tags, r)
 	}
 	for name, nativeHistogram := range s.nativeDurationHistograms {
-		nativeHistogram.report(s.fullyQualifiedName(name), s.tags, r)
+		nativeHistogram.report(s.qualifiedName(name), s.tags, r)
 	}
 	s.nhm.RUnlock()
 }
 
 func (s *scope) cachedReport() {
+	// n.b. Range directly over the immutable per-metric slices. These are
+	// append-only under the metric write lock and never mutated here, so a
+	// periodic flush can run concurrently with the final flush on Close (both
+	// hold only the read lock) without touching any shared scratch.
 	s.cm.RLock()
 	for _, counter := range s.countersSlice {
 		counter.cachedReport()
@@ -717,6 +733,15 @@ func (s *scope) fullyQualifiedName(name string) string {
 	// If we change the concatenation to involve other inputs or characters,
 	// we'll need to sanitize them too.
 	return s.prefix + s.separator + name
+}
+
+// prefixCacheFor precomputes the prefix+separator prefix every qualified metric
+// name on a scope starts with, so reporting never re-concatenates it.
+func prefixCacheFor(prefix, separator string) string {
+	if prefix == "" {
+		return ""
+	}
+	return prefix + separator
 }
 
 func (s *scope) copyAndSanitizeMap(tags map[string]string) map[string]string {
