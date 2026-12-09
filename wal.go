@@ -289,9 +289,17 @@ func (l *Log) load() error {
 	if _, err := l.sfile.Seek(0, 2); err != nil {
 		return err
 	}
-	// Load the last segment entries
-	if err := l.loadSegmentEntries(lseg); err != nil {
-		return err
+	// Load the last segment entries. Binary logs are recovered from a torn
+	// tail (a power loss can leave a partial final record or a run of zero
+	// bytes); the JSON format keeps its strict historical behavior.
+	if l.opts.LogFormat == Binary {
+		if err := l.recoverTailSegment(lseg); err != nil {
+			return err
+		}
+	} else {
+		if err := l.loadSegmentEntries(lseg); err != nil {
+			return err
+		}
 	}
 	l.lastIndex = lseg.index + uint64(len(lseg.epos)) - 1
 	if l.lastIndex > 0 && l.firstIndex > l.lastIndex && !l.opts.AllowEmpty {
@@ -319,6 +327,7 @@ func (l *Log) Close() error {
 	if err := l.sfile.Sync(); err != nil {
 		return err
 	}
+	l.writeCommit()
 	if err := l.sfile.Close(); err != nil {
 		return err
 	}
@@ -372,6 +381,7 @@ func (l *Log) cycle() error {
 		return err
 	}
 	l.segments = append(l.segments, s)
+	l.writeCommit()
 	return nil
 }
 
@@ -606,6 +616,86 @@ func loadNextBinaryEntry(data []byte) (n int, err error) {
 		return 0, ErrCorrupt
 	}
 	return n + int(size), nil
+}
+
+// scanBinaryFrames walks a binary segment from its first byte and returns the
+// positions of every complete frame in the valid prefix. Frames are self
+// delimiting: each one is a uvarint payload size followed by the payload.
+//
+// Scanning stops at the first frame that cannot be fully read because the
+// file ends in the middle of its size header or payload (the signature of a
+// write interrupted by a power loss). The returned validLen is the byte
+// offset of that damaged frame, which is also the length the segment should
+// be truncated back to. When the whole buffer consists of complete frames,
+// clean is true and validLen equals len(data).
+func scanBinaryFrames(data []byte) (epos []bpos, validLen int, clean bool) {
+	pos := 0
+	for pos < len(data) {
+		size, n := binary.Uvarint(data[pos:])
+		if n <= 0 {
+			// Truncated or invalid size varint at pos.
+			return epos, pos, false
+		}
+		remain := uint64(len(data) - pos - n)
+		if remain < size {
+			// The declared payload runs past the end of the file.
+			return epos, pos, false
+		}
+		end := pos + n + int(size)
+		epos = append(epos, bpos{pos: pos, end: end})
+		pos = end
+	}
+	return epos, pos, true
+}
+
+// recoverTailSegment loads the newest (appended) binary segment and repairs a
+// tail damaged by an unclean shutdown. The valid frame prefix is kept in the
+// segment's in-memory buffer and the file is truncated to the same boundary
+// so that subsequent appends are contiguous with the recovered data.
+//
+// A trailing run of zero bytes is ambiguous on its own: a zero byte is the
+// valid encoding of a zero-length entry, while a power cut can also leave
+// zero-filled padding or complete a torn frame with zeros. The commit anchor
+// maintained alongside the segment files disambiguates the common case;
+// without an anchor the structural scan still recovers every complete frame
+// and removes only the syntactically incomplete tail.
+func (l *Log) recoverTailSegment(s *segment) error {
+	data, err := ioutil.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	epos, validLen, clean := scanBinaryFrames(data)
+
+	// Use the durable commit anchor, when available, to settle the exact
+	// recovery boundary. This may shrink validLen (zero padding or a frame
+	// torn by the cut) or leave it unchanged.
+	validLen, epos = l.recoveryBoundary(s, data, epos, validLen, clean)
+
+	s.ebuf = data[:validLen]
+	s.epos = epos
+	if validLen < len(data) {
+		// Remove the damaged tail from the segment file itself. The tail
+		// handle was seeked to the old end before loading, so re-seek it to
+		// the repaired boundary; otherwise the next Write would land at the
+		// stale offset and leave a sparse hole.
+		if err := l.sfile.Truncate(int64(validLen)); err != nil {
+			return err
+		}
+		if _, err := l.sfile.Seek(int64(validLen), 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// frameCountAt returns the number of scanned frames whose end is at or before
+// off. Frame ends are strictly increasing.
+func frameCountAt(epos []bpos, off int) int {
+	n := 0
+	for n < len(epos) && epos[n].end <= off {
+		n++
+	}
+	return n
 }
 
 // loadSegment loads the segment entries into memory, pushes it to the front
@@ -857,6 +947,7 @@ func (l *Log) truncateFront(index uint64) (err error) {
 	l.segments = append([]*segment{}, l.segments[segIdx:]...)
 	l.firstIndex = index
 	l.clearCache()
+	l.writeCommit()
 	return nil
 }
 
@@ -961,6 +1052,7 @@ func (l *Log) truncateBack(index uint64) (err error) {
 	if err = l.loadSegmentEntries(s); err != nil {
 		return err
 	}
+	l.writeCommit()
 	return nil
 }
 
@@ -974,7 +1066,11 @@ func (l *Log) Sync() error {
 	} else if l.closed {
 		return ErrClosed
 	}
-	return l.sfile.Sync()
+	if err := l.sfile.Sync(); err != nil {
+		return err
+	}
+	l.writeCommit()
+	return nil
 }
 
 // IsEmpty returns true if there are no entries in the log.
