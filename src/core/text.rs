@@ -1,10 +1,9 @@
-use std::cell::{Ref, RefCell};
 use std::ops::Deref;
 
-thread_local! {
-    static LAST_LOWERCASE: RefCell<(usize, usize, String)> = const { RefCell::new((0, 0, String::new())) };
-}
-
+/// An owned, lowercased copy of a text.
+///
+/// The lowercasing is the plain Unicode `str::to_lowercase` mapping, so the
+/// result is independent of pointer addresses, allocator reuse and threads.
 #[derive(Debug)]
 pub struct LowercaseText {
     inner: String,
@@ -12,18 +11,15 @@ pub struct LowercaseText {
 
 impl LowercaseText {
     pub fn new(original_text: &str) -> Self {
-        let key = (original_text.as_ptr() as usize, original_text.len());
-        LAST_LOWERCASE.with(|last| {
-            let mut last = last.borrow_mut();
-            if (last.0, last.1) != key {
-                last.2 = original_text.to_lowercase();
-                last.0 = key.0;
-                last.1 = key.1;
-            }
-            Self {
-                inner: last.2.clone(),
-            }
-        })
+        Self {
+            inner: original_text.to_lowercase(),
+        }
+    }
+
+    /// Explicit accessor for the lowercased string (also available via `Deref`).
+    #[allow(dead_code)]
+    pub fn as_str(&self) -> &str {
+        &self.inner
     }
 }
 
@@ -35,28 +31,35 @@ impl Deref for LowercaseText {
     }
 }
 
+/// A borrowed input text for one detection query.
+///
+/// Detection never mutates shared state: the lowercase character sequence is
+/// produced on the fly while scanning, so the same `Text` can be used from
+/// multiple threads and over buffers whose memory is reused between messages.
 #[derive(Debug)]
 pub struct Text<'a> {
     original: &'a str,
-    lowercase: RefCell<Option<LowercaseText>>,
 }
 
 impl<'a> Text<'a> {
     pub fn new(original_text: &'a str) -> Self {
         Self {
             original: original_text,
-            lowercase: RefCell::new(None),
         }
     }
 
-    pub fn lowercase(&self) -> Ref<'_, LowercaseText> {
-        if self.lowercase.borrow().is_none() {
-            let lowercase_text = LowercaseText::new(self.original);
-            self.lowercase.replace(Some(lowercase_text));
-        }
+    pub fn as_str(&self) -> &'a str {
+        self.original
+    }
 
-        let ref_opt_lowercase = self.lowercase.borrow();
-        Ref::map(ref_opt_lowercase, |r| r.as_ref().unwrap())
+    /// Build an owned lowercased copy.
+    ///
+    /// The hot detection path streams lowercased characters instead; this
+    /// helper is kept for the alphabet/trigram raw APIs and the `dev`
+    /// benchmarks that take a `&LowercaseText`.
+    #[allow(dead_code)]
+    pub fn lowercase(&self) -> LowercaseText {
+        LowercaseText::new(self.original)
     }
 }
 
@@ -67,6 +70,25 @@ mod tests {
     #[test]
     fn test_text() {
         let text = Text::new("Hello THERE");
-        assert_eq!(text.lowercase().deref().deref(), "hello there");
+        assert_eq!(text.lowercase().as_str(), "hello there");
+        assert_eq!(text.as_str(), "Hello THERE");
+    }
+
+    #[test]
+    fn test_lowercase_is_not_keyed_by_address() {
+        // Two different strings that may land at the same (reused) address
+        // must always produce their own correct lowercase form.
+        let a = LowercaseText::new("ÉPOQUE");
+        let b = LowercaseText::new("époque");
+        assert_eq!(a.as_str(), "époque");
+        assert_eq!(b.as_str(), "époque");
+
+        let mut buf = String::from("HELLO");
+        let first = LowercaseText::new(&buf);
+        buf.clear();
+        buf.push_str("WORLD");
+        let second = LowercaseText::new(&buf);
+        assert_eq!(first.as_str(), "hello");
+        assert_eq!(second.as_str(), "world");
     }
 }

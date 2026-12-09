@@ -101,6 +101,229 @@ fn calculate_initial_hash_capacity(text: &str) -> usize {
     }
 }
 
+// ============================================================================
+// Allocation-free trigram index for the hot detection path.
+//
+// A `Trigram` is three Unicode scalar values (each < 2^21), so it packs
+// losslessly into a `u64`. For the short messages the service mostly sees,
+// all counting and rank tables live in fixed-size stack arrays; unusually
+// large/diverse inputs fall back to the original hashbrown pipeline.
+// ============================================================================
+
+const PACK_BITS: u32 = 21;
+const PACK_MASK: u64 = (1 << PACK_BITS) - 1;
+const PACK_THIRD_SHIFT: u32 = PACK_BITS * 2;
+const EMPTY_KEY: u64 = u64::MAX;
+
+pub(crate) const STACK_COUNT_CAP: usize = 1024;
+pub(crate) const STACK_POS_CAP: usize = 1024;
+
+#[inline]
+pub(crate) fn pack_trigram(trigram: Trigram) -> u64 {
+    (trigram.0 as u64)
+        | ((trigram.1 as u64) << PACK_BITS)
+        | ((trigram.2 as u64) << PACK_THIRD_SHIFT)
+}
+
+#[inline]
+fn unpack_trigram(key: u64) -> Trigram {
+    Trigram(
+        char::from_u32((key & PACK_MASK) as u32).expect("packed char is a valid scalar"),
+        char::from_u32(((key >> PACK_BITS) & PACK_MASK) as u32).expect("packed char is a valid scalar"),
+        char::from_u32(((key >> PACK_THIRD_SHIFT) & PACK_MASK) as u32).expect("packed char is a valid scalar"),
+    )
+}
+
+#[inline]
+fn probe_index(key: u64, cap_mask: usize) -> usize {
+    // One multiplicative mix; the selected bits come from the middle/high part
+    // of the product so structured trigram keys spread across the table.
+    let mixed = key.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    ((mixed >> 40) as usize) & cap_mask
+}
+
+/// Fixed-capacity count table with linear probing.
+pub(crate) struct StackCountTable<const CAP: usize> {
+    keys: [u64; CAP],
+    counts: [u32; CAP],
+    len: usize,
+}
+
+impl<const CAP: usize> StackCountTable<CAP> {
+    fn new() -> Self {
+        Self {
+            keys: [EMPTY_KEY; CAP],
+            counts: [0; CAP],
+            len: 0,
+        }
+    }
+
+    /// Increments the count of `key`. Returns `false` when the table reaches
+    /// its load limit and the caller should use the heap fallback.
+    fn bump(&mut self, key: u64) -> bool {
+        if self.len * 10 >= CAP * 7 {
+            return false;
+        }
+        let cap_mask = CAP - 1;
+        let mut idx = probe_index(key, cap_mask);
+        loop {
+            let slot_key = self.keys[idx];
+            if slot_key == EMPTY_KEY {
+                self.keys[idx] = key;
+                self.counts[idx] = 1;
+                self.len += 1;
+                return true;
+            }
+            if slot_key == key {
+                self.counts[idx] += 1;
+                return true;
+            }
+            idx = (idx + 1) & cap_mask;
+        }
+    }
+
+    fn entries(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
+        self.keys
+            .iter()
+            .zip(self.counts.iter())
+            .filter_map(|(key, count)| (*key != EMPTY_KEY).then_some((*key, *count)))
+    }
+}
+
+/// Fixed-capacity trigram -> rank table.
+pub(crate) struct StackPosTable<const CAP: usize> {
+    keys: [u64; CAP],
+    ranks: [u32; CAP],
+    len: usize,
+}
+
+impl<const CAP: usize> StackPosTable<CAP> {
+    fn new() -> Self {
+        Self {
+            keys: [EMPTY_KEY; CAP],
+            ranks: [0; CAP],
+            len: 0,
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+
+    fn insert(&mut self, key: u64, rank: u32) {
+        let cap_mask = CAP - 1;
+        let mut idx = probe_index(key, cap_mask);
+        loop {
+            let slot_key = self.keys[idx];
+            if slot_key == EMPTY_KEY {
+                self.keys[idx] = key;
+                self.ranks[idx] = rank;
+                self.len += 1;
+                return;
+            }
+            if slot_key == key {
+                self.ranks[idx] = rank;
+                return;
+            }
+            idx = (idx + 1) & cap_mask;
+        }
+    }
+
+    pub(crate) fn get(&self, key: u64) -> Option<u32> {
+        let cap_mask = CAP - 1;
+        let mut idx = probe_index(key, cap_mask);
+        loop {
+            let slot_key = self.keys[idx];
+            if slot_key == EMPTY_KEY {
+                return None;
+            }
+            if slot_key == key {
+                return Some(self.ranks[idx]);
+            }
+            idx = (idx + 1) & cap_mask;
+        }
+    }
+}
+
+/// The text trigram rank index used by distance calculation.
+pub(crate) enum TextPositions {
+    Stack(StackPosTable<STACK_POS_CAP>),
+    Heap(HashMap<Trigram, u32>),
+}
+
+impl TextPositions {
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            TextPositions::Stack(table) => table.len(),
+            TextPositions::Heap(map) => map.len(),
+        }
+    }
+}
+
+/// Builds the text trigram rank index with the exact same counting, sorting
+/// and top-600 ranking as [`get_trigrams_with_positions`], but without heap
+/// allocations for inputs that fit the stack tables.
+pub(crate) fn build_text_positions(text: &str) -> TextPositions {
+    let mut count_table = StackCountTable::<STACK_COUNT_CAP>::new();
+    let mut overflow = false;
+
+    // Fused equivalent of `text.to_lowercase().chars().map(to_trigram_char)`:
+    // `str::to_lowercase` is exactly the concatenation of `char::to_lowercase`.
+    let mut chars_iter = text
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(to_trigram_char)
+        .chain(Some(' '));
+    let mut c1 = ' ';
+    // unwrap is safe, because we always chain a space character on the end of the iterator
+    let mut c2 = chars_iter.next().unwrap();
+    for cur_char in chars_iter {
+        let c3 = cur_char;
+        if !(c2 == ' ' && (c1 == ' ' || c3 == ' ')) {
+            let trigram = Trigram(c1, c2, c3);
+            if !count_table.bump(pack_trigram(trigram)) {
+                overflow = true;
+                break;
+            }
+        }
+        c1 = c2;
+        c2 = c3;
+    }
+
+    if overflow {
+        // Rare path (very large / highly diverse text): reuse the original
+        // hashbrown implementation to keep behaviour identical.
+        let lowercase_text = LowercaseText::new(text);
+        let TrigramsWithPositions {
+            trigram_positions, ..
+        } = get_trigrams_with_positions(&lowercase_text);
+        return TextPositions::Heap(trigram_positions);
+    }
+
+    // Sort in descending order by (occurrences, trigram), exactly like
+    // `trigram_occurances_to_positions`. The (count, trigram) key is unique.
+    let mut count_vec = [(0u32, Trigram(' ', ' ', ' ')); STACK_COUNT_CAP];
+    let mut unique_count = 0usize;
+    for (key, count) in count_table.entries() {
+        count_vec[unique_count] = (count, unpack_trigram(key));
+        unique_count += 1;
+    }
+    drop(count_table);
+
+    count_vec[..unique_count].sort_unstable_by(|a, b| b.cmp(a));
+
+    let mut positions = StackPosTable::<STACK_POS_CAP>::new();
+    for (i, (_, trigram)) in count_vec[..unique_count]
+        .iter()
+        .take(TEXT_TRIGRAMS_SIZE)
+        .enumerate()
+    {
+        positions.insert(pack_trigram(*trigram), i as u32);
+    }
+
+    TextPositions::Stack(positions)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

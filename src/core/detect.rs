@@ -3,7 +3,7 @@ use crate::core::{Info, Method, Options, Query};
 use crate::scripts::{
     RawScriptInfo, Script,
     grouping::{MultiLangScript, ScriptLangGroup},
-    raw_detect_script,
+    scan_scripts,
 };
 use crate::{alphabets, combined, trigrams};
 
@@ -42,17 +42,21 @@ pub fn detect_with_options(text: &str, options: &Options) -> Option<Info> {
 }
 
 pub fn detect_by_query(query: &Query) -> Option<Info> {
-    let raw_script_info = raw_detect_script(query.text);
-    let script = raw_script_info.main_script()?;
+    let scan = scan_scripts(query.text);
+    let script = scan.main?;
 
     match script.to_lang_group() {
         ScriptLangGroup::One(lang) => Some(Info::new(script, lang, 1.0)),
         ScriptLangGroup::Multi(multi_lang_script) => {
             detect_by_query_based_on_script(query, multi_lang_script)
         }
-        ScriptLangGroup::Mandarin => {
-            Some(detect_lang_base_on_mandarin_script(query, &raw_script_info))
-        }
+        ScriptLangGroup::Mandarin => Some(mandarin_info(
+            query.filter_list,
+            scan.mandarin,
+            scan.katakana,
+            scan.hiragana,
+            Script::Mandarin,
+        )),
     }
 }
 
@@ -70,14 +74,28 @@ fn detect_by_query_based_on_script(
 
 // Sometimes Mandarin can be Japanese.
 // See https://github.com/greyblake/whatlang-rs/pull/45
+#[allow(dead_code)] // used by the `dev` raw API
 pub(crate) fn detect_lang_base_on_mandarin_script(
     query: &Query,
     raw_script_info: &RawScriptInfo,
 ) -> Info {
-    let (lang, confidence) = if query.filter_list.is_allowed(Lang::Cmn) {
-        let mandarin_count = raw_script_info.count(Script::Mandarin);
-        let katakana_count = raw_script_info.count(Script::Katakana);
-        let hiragana_count = raw_script_info.count(Script::Hiragana);
+    mandarin_info(
+        query.filter_list,
+        raw_script_info.count(Script::Mandarin),
+        raw_script_info.count(Script::Katakana),
+        raw_script_info.count(Script::Hiragana),
+        Script::Mandarin,
+    )
+}
+
+fn mandarin_info(
+    filter_list: &crate::core::FilterList,
+    mandarin_count: usize,
+    katakana_count: usize,
+    hiragana_count: usize,
+    script: Script,
+) -> Info {
+    let (lang, confidence) = if filter_list.is_allowed(Lang::Cmn) {
         let japanese_count = katakana_count + hiragana_count;
         let total = mandarin_count + japanese_count;
 
@@ -97,7 +115,7 @@ pub(crate) fn detect_lang_base_on_mandarin_script(
     } else {
         (Lang::Jpn, 1.0)
     };
-    Info::new(Script::Mandarin, lang, confidence)
+    Info::new(script, lang, confidence)
 }
 
 #[cfg(test)]

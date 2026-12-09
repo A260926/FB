@@ -1,7 +1,9 @@
 use std::sync::LazyLock;
 
 use super::RawOutcome;
-use super::common::{build_inverted_map, generic_alphabet_calculate_scores};
+use super::common::{
+    build_inverted_map, fill_alphabet_scores_fast, generic_alphabet_calculate_scores,
+};
 use crate::core::{FilterList, LowercaseText};
 use crate::{Lang, Script};
 
@@ -88,8 +90,18 @@ const LATIN_ALPHABETS: &[(Lang, &str)] = &[
 pub static ALPHABET_LANG_MAP: LazyLock<(Vec<char>, Vec<Vec<Lang>>)> =
     LazyLock::new(|| build_inverted_map(LATIN_ALPHABETS));
 
+#[allow(dead_code)] // exposed via `whatlang::dev` and the benchmarks
 pub fn alphabet_calculate_scores(text: &LowercaseText, filter_list: &FilterList) -> RawOutcome {
     generic_alphabet_calculate_scores(Script::Latin, &ALPHABET_LANG_MAP, text, filter_list)
+}
+
+/// Allocation-free hot-path scorer for the Latin script.
+pub(crate) fn fill_scores_fast(
+    text: &str,
+    filter_list: &FilterList,
+    out: &mut [(Lang, f64)],
+) -> (usize, usize) {
+    fill_alphabet_scores_fast(Script::Latin, &ALPHABET_LANG_MAP, text, filter_list, out)
 }
 
 #[cfg(test)]
