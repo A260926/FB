@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: BSD-3-Clause
+#Folders Ignore
+.geany/
+Bin/
+.geany/
+
+#cmake ignore
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+Makefile/
+*/test/*
+!*/test/*.c
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+Makefile
+
+#yml
+*.yml
+
+#Compiled
+*.a
+*.o
+*.lib
+*.so
+*.exe
+*.dll
+
+#Eclipse
+.project
+.cproject
+language.settings.xml
+
+#tcl
+*.tcl
+
+#stackdump
+*.stackdump
+
+#vim 
+*.swp
+
+
