@@ -279,7 +279,17 @@ auto lcs_blockwise(const PMV& PM, const Range<InputIt1>& s1, const Range<InputIt
 
     size_t word_size = sizeof(uint64_t) * 8;
     size_t words = PM.size();
-    std::vector<uint64_t> S(words, ~UINT64_C(0));
+
+    /* keep the DP state on the stack for common string lengths to avoid
+     * a heap allocation per call */
+    uint64_t S_stack[64];
+    std::vector<uint64_t> S_heap;
+    uint64_t* S = S_stack;
+    if (words > 64) {
+        S_heap.resize(words);
+        S = S_heap.data();
+    }
+    std::fill_n(S, words, ~UINT64_C(0));
 
     size_t band_width_left = s1.size() - score_cutoff;
     size_t band_width_right = s2.size() - score_cutoff;
@@ -329,15 +339,32 @@ auto lcs_blockwise(const PMV& PM, const Range<InputIt1>& s1, const Range<InputIt
 
         if (row > band_width_right) first_block = (row - band_width_right) / word_size;
 
-        if (row + 1 + band_width_left <= s1.size())
-            last_block = ceil_div(row + 1 + band_width_left, word_size);
+        /* the next row needs all columns up to and including row + 1 + band_width_left */
+        size_t band_end = std::min(s1.size(), row + 2 + band_width_left);
+        last_block = ceil_div(band_end, word_size);
+
+        RAPIDFUZZ_IF_CONSTEXPR (!RecordMatrix) {
+            /* Early exit: the running similarity (number of cleared bits over all
+             * words) grows by at most one per row, so once it can no longer reach
+             * score_cutoff the final similarity is known to stay below it. */
+            if ((row & 0xF) == 0xF && row + 1 < s2.size()) {
+                size_t count = 0;
+                for (size_t word = 0; word < last_block; ++word)
+                    count += popcount(~S[word]);
+
+                if (count + (s2.size() - 1 - row) < score_cutoff) {
+                    res.sim = 0;
+                    return res;
+                }
+            }
+        }
 
         iter_s2++;
     }
 
     res.sim = 0;
-    for (uint64_t Stemp : S)
-        res.sim += popcount(~Stemp);
+    for (size_t word = 0; word < words; ++word)
+        res.sim += popcount(~S[word]);
 
     if (res.sim < score_cutoff) res.sim = 0;
 
