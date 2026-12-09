@@ -1,0 +1,26 @@
+# Plane wave launched in vacuum, EzHx
+# NOTE! THIS CONFIG IS USED FOR TESTING PURPOSES. CHANGE TESTS IF THIS CONFIG IS CHANGED.
+
+--time-steps 100
+
+--size y:40
+
+--1d-ezhx
+
+--angle-teta 90
+--angle-phi 90
+--angle-psi 90
+
+--dx 0.0005
+--wavelength 0.02
+
+--log-level 2
+
+--save-res
+--save-as-bmp
+--save-scattered-field-res
+--palette-rgb
+
+--use-tfsf
+--tfsf-size-left y:12
+--tfsf-size-right y:12

@@ -1,0 +1,14 @@
+# Standard build dirs
+
+Release*/
+Debug*/
+Build*/
+
+# patches
+
+*.patch
+
+OldVersion/
+
+# Rootfs
+rootfs

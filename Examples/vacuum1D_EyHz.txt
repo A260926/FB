@@ -1,0 +1,29 @@
+# Plane wave launched in vacuum, 1D EyHz
+# NOTE! THIS CONFIG IS USED FOR TESTING PURPOSES. CHANGE TESTS IF THIS CONFIG IS CHANGED.
+
+--time-steps 100
+
+--size x:40
+
+--1d-eyhz
+
+--angle-teta 90
+--angle-phi 0
+--angle-psi 0
+
+--dx 0.0005
+--wavelength 0.02
+
+--log-level 2
+
+--save-res
+--save-as-bmp
+--save-as-txt
+--palette-rgb
+
+--pml-size x:10
+--use-pml
+
+--use-tfsf
+--tfsf-size-left x:12
+--tfsf-size-right x:12
