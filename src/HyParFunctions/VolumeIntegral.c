@@ -29,7 +29,7 @@ int VolumeIntegral(
 
   /* calculate local volume integral of the solution */
   int index[ndims], done = 0;
-  double *local_integral = (double*) calloc (nvars,sizeof(double));
+  double local_integral[nvars];
   _ArraySetValue_(local_integral,nvars,0.0);
   _ArraySetValue_(index,ndims,0);
   while (!done) {
@@ -42,7 +42,6 @@ int VolumeIntegral(
   }
   /* sum over all processors to get global integral of the solution */
   IERR MPISum_double(VolumeIntegral,local_integral,nvars,&mpi->world); CHECKERR(ierr);
-  free(local_integral);
 
   return(0);
 }

@@ -47,7 +47,6 @@ int TimePreStep(void *ts /*!< Object of type #TimeIntegration */ )
 
     /* apply boundary conditions and exchange data over MPI interfaces */
 
-    solver->bc_ghost_valid = 0;
     solver->ApplyBoundaryConditions( solver,
                                      mpi,
                                      u,

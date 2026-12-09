@@ -48,17 +48,15 @@ int ApplyBoundaryConditions(void    *s,     /*!< Object of type #HyPar containin
   }
 #endif
 
-  /* ghost points are already filled for this time level */
-  if (solver->bc_ghost_valid && (waqt == solver->bc_ghost_time)) return(0);
-
-  /* Apply domain boundary conditions to x */
+  /* Apply domain boundary conditions to x: this must be done every time this
+     function is called, since the array x (and thus its ghost points) is, in
+     general, different at each call (e.g., the stage solutions of a multi-stage
+     time integrator, several of which may share the same stage time). */
   int n;
   for (n = 0; n < nb; n++) {
     boundary[n].BCFunctionU(&boundary[n],mpi,solver->ndims,solver->nvars,
                             dim_local,solver->ghosts,x,waqt);
   }
-  solver->bc_ghost_time  = waqt;
-  solver->bc_ghost_valid = 1;
 
   return(0);
 }

@@ -160,10 +160,6 @@ typedef struct main_parameters {
   /*! Pointer to array of size #HyPar::ndims: each element is 1 if the domain is periodic along
       that spatial dimension; zero otherwise. */
   int   *isPeriodic;
-  /*! Simulation time at which the ghost points were last filled by ApplyBoundaryConditions() */
-  double bc_ghost_time;
-  /*! Whether #HyPar::bc_ghost_time is valid for the current time step */
-  int    bc_ghost_valid;
 
   /*! pointer to the time-integration object */
   void *time_integrator;

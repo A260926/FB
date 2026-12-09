@@ -120,9 +120,9 @@ int Interp1PrimFifthOrderCRWENO(
   /* Lines are assembled and solved in blocks: in serial runs the workspace
      only holds _CRWENO_LINE_BLOCK_ lines at a time (see CompactSchemeInitialize()) */
 #ifdef serial
-  int nlines = (N_outer < _CRWENO_LINE_BLOCK_ ? N_outer : _CRWENO_LINE_BLOCK_);
+  int nlines_block = (N_outer < _CRWENO_LINE_BLOCK_ ? N_outer : _CRWENO_LINE_BLOCK_);
 #else
-  int nlines = N_outer;
+  int nlines_block = N_outer;
 #endif
 
   /* Allocate arrays for tridiagonal system */
@@ -132,7 +132,10 @@ int Interp1PrimFifthOrderCRWENO(
   double *R = compact->R;
 
   int line0;
-  for (line0 = 0; line0 < N_outer; line0 += nlines) {
+  for (line0 = 0; line0 < N_outer; line0 += nlines_block) {
+
+    /* number of lines in this block: the last block may be smaller */
+    int nlines = (line0 + nlines_block <= N_outer ? nlines_block : N_outer - line0);
 
     /* number of tridiagonal systems in this block */
     Nsys = nlines * nvars;

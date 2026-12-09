@@ -31,10 +31,20 @@ int CompactSchemeInitialize(
 #ifdef serial
   if (    (!strcmp(solver->spatial_scheme_hyp,_FIFTH_ORDER_CRWENO_))
        && (!strcmp(solver->interp_type,_COMPONENTS_)) ) {
-    /* lines are solved in blocks of _CRWENO_LINE_BLOCK_ */
-    int maxdim = 0;
-    for (d=0; d<solver->ndims; d++) maxdim = (solver->dim_local[d] > maxdim ? solver->dim_local[d] : maxdim);
-    size = (maxdim+1) * _CRWENO_LINE_BLOCK_;
+    /* Lines are solved in blocks of at most _CRWENO_LINE_BLOCK_ lines (see
+       Interp1PrimFifthOrderCRWENO()). The workspace must hold the largest
+       block of lines over all the interpolation directions: for each direction,
+       the number of lines in a block is the smaller of _CRWENO_LINE_BLOCK_
+       and the number of 1D lines along that direction. */
+    size = 0;
+    for (d=0; d<solver->ndims; d++) {
+      /* number of 1D lines along dimension d */
+      int N_outer = 1, i;
+      for (i=0; i<solver->ndims; i++) if (i != d) N_outer *= solver->dim_local[i];
+      int nlines = (N_outer < _CRWENO_LINE_BLOCK_ ? N_outer : _CRWENO_LINE_BLOCK_);
+      int size_d = nlines * (solver->dim_local[d]+1);
+      size = (size_d > size ? size_d : size);
+    }
   } else {
     for (d=0; d<solver->ndims; d++) size *= (solver->dim_local[d]+1);
   }
@@ -49,8 +59,11 @@ int CompactSchemeInitialize(
   compact->C = (double*) calloc (size, sizeof(double));
   compact->R = (double*) calloc (size, sizeof(double));
 
+#ifndef serial
+  /* these are used to exchange data across MPI ranks only */
   compact->sendbuf = (double*) calloc (size, sizeof(double));
   compact->recvbuf = (double*) calloc (size, sizeof(double));
+#endif
 
   return(0);
 }

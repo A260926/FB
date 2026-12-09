@@ -148,10 +148,15 @@ int blocktridiagLU(
   gettimeofday(&start,NULL);
 
   if ((ns == 0) || (n == 0) || (bs == 0)) return(0);
+#ifndef serial
+  /* these arrays are needed only for the parallel (multi-process) solve;
+     in a serial run, there is no coupling to another process, so they are
+     not needed (xp1 is effectively zero in the back-substitution) */
   double *xs1, *xp1;
   xs1 = (double*) calloc (nsbs, sizeof(double));
   xp1 = (double*) calloc (nsbs, sizeof(double));
   for (i=0; i<nsbs; i++) xs1[i] = xp1[i] = 0;
+#endif
 
   /* Stage 1 - Parallel elimination of subdiagonal entries */
   istart  = (rank == 0 ? 1 : 2);
@@ -282,7 +287,9 @@ int blocktridiagLU(
     double binv[bs2],xt[bs];
     _MatrixInvert_           (b+(istart*ns+d)*bs2,binv,bs);
     _MatVecMultiplySubtract_ (x+(istart*ns+d)*bs ,a+(istart*ns+d)*bs2,x  +d*bs,bs);
+#ifndef serial
     _MatVecMultiplySubtract_ (x+(istart*ns+d)*bs ,c+(istart*ns+d)*bs2,xp1+d*bs,bs);
+#endif
     _MatVecMultiply_         (binv,x+(istart*ns+d)*bs,xt,bs);
     for (j=0; j<bs; j++)   x[(istart*ns+d)*bs+j]=xt[j];
   }
@@ -301,8 +308,10 @@ int blocktridiagLU(
   gettimeofday(&stage4,NULL);
 
   /* Done - now x contains the solution */
+#ifndef serial
   free(xs1);
   free(xp1);
+#endif
 
   /* save runtimes if needed */
   long long walltime;

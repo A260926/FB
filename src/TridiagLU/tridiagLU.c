@@ -122,10 +122,15 @@ int tridiagLU(
   gettimeofday(&start,NULL);
 
   if ((ns == 0) || (n == 0)) return(0);
+#ifndef serial
+  /* these arrays are needed only for the parallel (multi-process) solve;
+     in a serial run, there is no coupling to another process, so they are
+     not needed (xp1 is effectively zero in the back-substitution) */
   double *xs1, *xp1;
   xs1 = (double*) calloc (ns, sizeof(double));
   xp1 = (double*) calloc (ns, sizeof(double));
   for (i=0; i<ns; i++) xs1[i] = xp1[i] = 0;
+#endif
 
   /* Stage 1 - Parallel elimination of subdiagonal entries */
   istart  = (rank == 0 ? 1 : 2);
@@ -242,7 +247,12 @@ int tridiagLU(
 
   for (d = 0; d < ns; d++) {
     if (b[istart*ns+d] == 0) return(-1);
+#ifdef serial
+    /* no coupling to a "next" process in a serial run (xp1 is zero) */
+    x[istart*ns+d] = (x[istart*ns+d]-a[istart*ns+d]*x[d]) / b[istart*ns+d];
+#else
     x[istart*ns+d] = (x[istart*ns+d]-a[istart*ns+d]*x[d]-c[istart*ns+d]*xp1[d]) / b[istart*ns+d];
+#endif
   }
   for (i = istart-1; i > iend-1; i--) {
     for (d = 0; d < ns; d++) {
@@ -255,8 +265,10 @@ int tridiagLU(
   gettimeofday(&stage4,NULL);
 
   /* Done - now x contains the solution */
+#ifndef serial
   free(xs1);
   free(xp1);
+#endif
 
   /* save runtimes if needed */
   long long walltime;
