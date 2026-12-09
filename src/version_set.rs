@@ -121,6 +121,41 @@ impl Compaction {
         true
     }
 
+    /// Returns true if any file of the version this compaction was picked
+    /// from whose key range may contain `k` is *not* one of the compaction
+    /// inputs. Such a file is left untouched by the compaction and may still
+    /// hold an older version of `k`. Dropping a deletion marker (or another
+    /// cutoff version) from the merged stream in that case would let the
+    /// older version reappear for snapshots.
+    pub fn key_has_external_file(&self, k: UserKey<'_>) -> bool {
+        let Some(input_version) = self.input_version.as_ref() else {
+            // Without the source version we cannot prove coverage; be conservative.
+            return true;
+        };
+
+        let mut input_nums = HashSet::new();
+        for parent in 0..2 {
+            for f in &self.inputs[parent] {
+                input_nums.insert(f.borrow().num);
+            }
+        }
+
+        let v = input_version.borrow();
+        for level in 0..NUM_LEVELS {
+            for f in &v.files[level] {
+                let f = f.borrow();
+                let fsmallest = parse_internal_key(&f.smallest).2;
+                let flargest = parse_internal_key(&f.largest).2;
+                let overlaps =
+                    self.cmp.cmp(k, flargest) <= Ordering::Equal && self.cmp.cmp(k, fsmallest) >= Ordering::Equal;
+                if overlaps && !input_nums.contains(&f.num) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn is_trivial_move(&self) -> bool {
         if self.manual {
             return false;

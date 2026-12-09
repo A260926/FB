@@ -88,14 +88,17 @@ impl Version {
                     // We don't need to check the sequence number; get() will not return an entry
                     // with a higher sequence number than the one in the supplied key.
                     let (typ, _, foundkey) = parse_internal_key(&k);
-                    if typ == ValueType::TypeValue
-                        && self.user_cmp.cmp(foundkey, ukey) == Ordering::Equal
-                    {
-                        return Ok(Some((v, stats)));
-                    } else if typ == ValueType::TypeDeletion {
-                        // Skip looking once we have found a deletion.
+                    if self.user_cmp.cmp(foundkey, ukey) == Ordering::Equal {
+                        if typ == ValueType::TypeValue {
+                            return Ok(Some((v, stats)));
+                        }
+                        // A deletion marker for the requested user key means the
+                        // key is deleted at this sequence; stop searching.
                         return Ok(None);
                     }
+                    // The seek returned the next user key in this table, so
+                    // this file does not contain the requested key; continue
+                    // with the remaining files and levels.
                 }
             }
         }

@@ -33,11 +33,13 @@ impl Snapshot {
     }
 }
 
-/// A list of all snapshots is kept in the DB.
+/// A list of all snapshots is kept in the DB. The map maps an opaque,
+/// monotonically increasing snapshot handle to the snapshot's sequence
+/// number; sequence numbers are *not* the same as handles once snapshots are
+/// created and released interleaved with other snapshot creations.
 struct InnerSnapshotList {
     map: HashMap<SnapshotHandle, SequenceNumber>,
     newest: SnapshotHandle,
-    oldest: SnapshotHandle,
 }
 
 pub struct SnapshotList {
@@ -50,7 +52,6 @@ impl SnapshotList {
             inner: share(InnerSnapshotList {
                 map: HashMap::new(),
                 newest: 0,
-                oldest: 0,
             }),
         }
     }
@@ -62,10 +63,6 @@ impl SnapshotList {
         sl.newest += 1;
         let newest = sl.newest;
         sl.map.insert(newest, seq);
-
-        if sl.oldest == 0 {
-            sl.oldest = sl.newest;
-        }
 
         Snapshot {
             inner: Rc::new(InnerSnapshot {
@@ -86,7 +83,7 @@ impl SnapshotList {
             .iter()
             .fold(
                 MAX_SEQUENCE_NUMBER,
-                |s, (seq, _)| if *seq < s { *seq } else { s },
+                |s, (_, seq)| if *seq < s { *seq } else { s },
             );
         if oldest == MAX_SEQUENCE_NUMBER {
             0
@@ -102,11 +99,11 @@ impl SnapshotList {
             .borrow()
             .map
             .iter()
-            .fold(0, |s, (seq, _)| if *seq > s { *seq } else { s })
+            .fold(0, |s, (_, seq)| if *seq > s { *seq } else { s })
     }
 
     pub fn empty(&self) -> bool {
-        self.inner.borrow().oldest == 0
+        self.inner.borrow().map.is_empty()
     }
 }
 
@@ -147,5 +144,51 @@ mod tests {
             assert_eq!(l.oldest(), 1);
         }
         assert_eq!(l.oldest(), 0);
+    }
+
+    // Handles are opaque ids and must not be mistaken for sequence numbers:
+    // the compaction horizon is derived from the stored sequences.
+    #[test]
+    fn test_snapshot_list_uses_sequence_numbers() {
+        let mut l = SnapshotList::new();
+
+        // First snapshot gets handle 1 but a large sequence number.
+        let a = l.new_snapshot(5000);
+        assert_eq!(l.oldest(), 5000);
+        assert_eq!(l.newest(), 5000);
+        assert!(!l.empty());
+
+        // Advance the handle counter by creating and releasing snapshots
+        // with unrelated sequence numbers.
+        {
+            let _tmp = l.new_snapshot(10);
+        }
+        let b = l.new_snapshot(7000);
+        assert_eq!(l.oldest(), 5000);
+        assert_eq!(l.newest(), 7000);
+
+        drop(a);
+        // Only b (seq 7000, handle 3) remains; the horizon must be its
+        // sequence, not its handle id.
+        assert_eq!(l.oldest(), 7000);
+        assert_eq!(l.newest(), 7000);
+        assert!(!l.empty());
+
+        drop(b);
+        assert!(l.empty());
+        assert_eq!(l.oldest(), 0);
+        assert_eq!(l.newest(), 0);
+    }
+
+    #[test]
+    fn test_snapshot_list_empty_after_all_released() {
+        let mut l = SnapshotList::new();
+        assert!(l.empty());
+        let s = l.new_snapshot(123);
+        assert!(!l.empty());
+        drop(s);
+        // The stale "oldest handle" field used to keep empty() returning
+        // false forever after the first snapshot.
+        assert!(l.empty());
     }
 }

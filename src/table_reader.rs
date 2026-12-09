@@ -198,7 +198,11 @@ impl Table {
 
         let handle;
         if let Some((last_in_block, h)) = current_key_val(&index_iter) {
-            if self.opt.cmp.cmp(key, &last_in_block) == Ordering::Less {
+            // The index seek positions at the first separator not smaller than
+            // `key`; equality is a valid routing case (the separator can be
+            // the exact internal key being looked up, e.g. a snapshot read at
+            // the sequence of a block's last entry).
+            if self.opt.cmp.cmp(key, &last_in_block) <= Ordering::Equal {
                 handle = BlockHandle::decode(&h).unwrap().0;
             } else {
                 return Ok(None);
@@ -225,6 +229,18 @@ impl Table {
         if let Some((k, v)) = current_key_val(&iter) {
             if self.opt.cmp.cmp(&k, key) >= Ordering::Equal {
                 return Ok(Some((k.into(), v.into())));
+            }
+        }
+
+        // The index entry may point at the block immediately before the one
+        // holding the seek key (the key can lie between a block's last entry
+        // and its index separator). Re-run the seek through the full
+        // two-level iterator, which advances across block boundaries.
+        let mut full = self.iter();
+        full.seek(key);
+        if let Some((k, v)) = full.current() {
+            if self.opt.cmp.cmp(&k, key) >= Ordering::Equal {
+                return Ok(Some((k, v)));
             }
         }
         Ok(None)

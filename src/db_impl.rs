@@ -845,6 +845,7 @@ impl DB {
             if ktyp == ValueType::TypeDeletion
                 && seq <= cs.smallest_seq
                 && cs.compaction.is_base_level_for(ukey)
+                && !cs.compaction.key_has_external_file(ukey)
             {
                 last_seq_for_key = seq;
                 input.advance();
