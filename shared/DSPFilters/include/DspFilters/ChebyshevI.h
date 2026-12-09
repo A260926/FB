@@ -41,6 +41,7 @@ THE SOFTWARE.
 #include "DspFilters/Design.h"
 #include "DspFilters/Filter.h"
 #include "DspFilters/PoleFilter.h"
+#include "DspFilters/RobustFilter.h"
 
 namespace Dsp {
 
@@ -156,13 +157,29 @@ struct BandShelfBase : PoleFilterBase <AnalogLowShelf>
 //
 
 template <int MaxOrder>
-struct LowPass : PoleFilter <LowPassBase, MaxOrder>
+struct LowPass : RobustPoleFilter <AnalogLowPass, MaxOrder, false, true>
 {
+  void setup (int order,
+              double sampleRate,
+              double cutoffFrequency,
+              double rippleDb)
+  {
+    this->m_analogProto.design (order, rippleDb);
+    this->buildRobust (order, sampleRate, cutoffFrequency);
+  }
 };
 
 template <int MaxOrder>
-struct HighPass : PoleFilter <HighPassBase, MaxOrder>
+struct HighPass : RobustPoleFilter <AnalogLowPass, MaxOrder, true, true>
 {
+  void setup (int order,
+              double sampleRate,
+              double cutoffFrequency,
+              double rippleDb)
+  {
+    this->m_analogProto.design (order, rippleDb);
+    this->buildRobust (order, sampleRate, cutoffFrequency);
+  }
 };
 
 template <int MaxOrder>

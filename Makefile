@@ -4,7 +4,8 @@ INC      := -Ishared/DSPFilters/include
 SRC      := $(wildcard shared/DSPFilters/source/*.cpp)
 OBJ      := $(patsubst shared/DSPFilters/source/%.cpp,build/obj/%.o,$(SRC))
 
-all: build/stepgain build/arraybench
+all: build/stepgain build/arraybench build/arraybench96 build/validate_golden \
+     build/smoke_legacy build/smoke_fastpath
 
 build/obj/%.o: shared/DSPFilters/source/%.cpp
 	@mkdir -p build/obj
@@ -26,7 +27,17 @@ demo: build/stepgain
 bench: build/arraybench
 	@./build/arraybench
 
+bench96: build/arraybench96
+	@./build/arraybench96
+
+# Numerical correctness against the 50-digit golden step responses, plus smoke
+# tests for the legacy filter families and the fast-path audio range.
+check: build/validate_golden build/smoke_legacy build/smoke_fastpath
+	@./build/validate_golden golden
+	@./build/smoke_legacy
+	@./build/smoke_fastpath
+
 clean:
 	rm -rf build
 
-.PHONY: all demo bench clean
+.PHONY: all demo bench bench96 check clean
