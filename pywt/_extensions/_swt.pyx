@@ -2,6 +2,7 @@
 from . cimport common
 from . cimport c_wt
 from cpython cimport bool
+from libc.stdlib cimport free, malloc
 
 import warnings
 import numpy as np
@@ -319,3 +320,86 @@ cpdef swt_axis(np.ndarray data, Wavelet wavelet, size_t level,
 
     ret.reverse()
     return ret
+
+
+cpdef swt_fused(np.ndarray data, Wavelet wavelet, size_t level,
+                size_t start_level, bool trim_approx=False):
+    """Fused float64 multilevel SWT decomposition for a C-contiguous
+    2D array of shape (N, C) with the transform along axis 0.
+
+    This is a fast, memory-bounded counterpart of ``swt_axis`` for the
+    performance-critical long-recording case.  The returned list has the same
+    structure and dtypes as ``swt_axis`` (all arrays are newly allocated).
+    """
+    cdef size_t N = data.shape[0]
+    cdef size_t C = data.shape[1]
+    cdef size_t end_level = start_level + level
+    cdef size_t i
+    cdef int retval
+    cdef np.ndarray cur = data
+    cdef np.ndarray cA, cD
+    cdef list ret = []
+
+    for i in range(start_level + 1, end_level + 1):
+        cA = np.empty((N, C), dtype=np.float64)
+        cD = np.empty((N, C), dtype=np.float64)
+        with nogil:
+            retval = c_wt.double_swt_fused_step(
+                <const double *> cur.data,
+                <double *> cA.data,
+                <double *> cD.data,
+                N, C, wavelet.w, <unsigned int> i)
+        if retval < 0:
+            raise RuntimeError("C fused swt failed.")
+
+        # previous approximation coefficients are the input to the next level
+        cur = cA
+        if not trim_approx:
+            ret.append((cA, cD))
+        else:
+            ret.append(cD)
+
+    if trim_approx:
+        ret.append(cA)
+
+    ret.reverse()
+    return ret
+
+
+cpdef np.ndarray iswt_fused_chain(np.ndarray cA, list cDs, Wavelet wavelet):
+    """Fused float64 multilevel ISWT reconstruction for C-contiguous
+    (N, C) coefficient arrays with the transform along axis 0.
+
+    ``cDs`` holds the detail coefficients in coarse-to-fine order
+    (cD_level_n, ..., cD_level_1), matching the order of ``pywt.swt``
+    output.  The input arrays are never modified.
+    """
+    cdef size_t N = cA.shape[0]
+    cdef size_t C = cA.shape[1]
+    cdef int nlevels = <int> len(cDs)
+    cdef int i
+    cdef int retval
+    cdef np.ndarray out = np.empty((N, C), dtype=np.float64)
+    cdef const double **dptrs = <const double **> malloc(
+        <size_t> nlevels * sizeof(double *))
+
+    if dptrs == NULL:
+        raise MemoryError("Could not allocate SWT inverse pointer array.")
+
+    try:
+        for i in range(nlevels):
+            dptrs[i] = <const double *> (<np.ndarray> cDs[i]).data
+
+        with nogil:
+            retval = c_wt.double_iswt_fused_chain(
+                <const double *> cA.data,
+                dptrs,
+                nlevels, N, C, wavelet.w,
+                <double *> out.data)
+    finally:
+        free(<void *> dptrs)
+
+    if retval < 0:
+        raise RuntimeError("C fused iswt failed.")
+
+    return out

@@ -171,6 +171,20 @@ cdef extern from "c/wt.h":
     cdef int float_complex_swt_d(const float_complex * const input, size_t input_len, const DiscreteWavelet* const wavelet,
                          float_complex * const output, size_t output_len, int level) nogil
 
+cdef extern from "c/swt_fused.h":
+    # Fused, memory-bounded SWT hot kernels implemented in c/swt_fused.c.
+    # Float64 only; the Python layer gates usage to the eligible case.
+    cdef int double_swt_fused_step(const double * const x,
+                                   double * const cA, double * const cD,
+                                   size_t N, size_t C,
+                                   const DiscreteWavelet * const wavelet,
+                                   unsigned int level) nogil
+    cdef int double_iswt_fused_chain(const double * const cA_n,
+                                    const double ** cD,
+                                    int nlevels, size_t N, size_t C,
+                                    const DiscreteWavelet * const wavelet,
+                                    double * const out) nogil
+
 cdef extern from "c/cwt.h":
     # Cython does not know the 'restrict' keyword
 

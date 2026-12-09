@@ -19,6 +19,7 @@ sources = [
   'c/cwt.c',
   'c/wavelets.c',
   'c/wt.c',
+  'c/swt_fused.c',
 ]
 
 # No generated Cython sources are involved anymore, but these copies are

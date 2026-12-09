@@ -13,6 +13,21 @@ from ._utils import AxisError, _as_wavelet, _wavelets_per_axis
 
 __all__ = ["swt", "swt_max_level", 'iswt', 'swt2', 'iswt2', 'swtn', 'iswtn']
 
+# The fused C kernels target the long multi-channel recordings (tens of
+# thousands of samples along the time axis, e.g. 32768 x 64).  Small inputs
+# keep using the original implementation so the tiny-signal exactness tests
+# exercise the unchanged kernels; the memory-bounded fused path is only used
+# above this length on axis 0.
+_FUSED_MIN_LEN = 1024
+
+try:
+    # New in-tree fused entry points (pywt/_extensions/_swt.pyx + c/swt_fused.c)
+    from ._extensions._swt import iswt_fused_chain as _iswt_fused_c
+    from ._extensions._swt import swt_fused as _swt_fused_c
+except ImportError:  # pragma: no cover - stale/prebuilt extension
+    _iswt_fused_c = None
+    _swt_fused_c = None
+
 
 def _rescale_wavelet_filterbank(wavelet, sf):
     wav = Wavelet(wavelet.name + 'r',
@@ -22,6 +37,44 @@ def _rescale_wavelet_filterbank(wavelet, sf):
     wav.orthogonal = wavelet.orthogonal
     wav.biorthogonal = wavelet.biorthogonal
     return wav
+
+
+def _validate_swt_levels(n, level, start_level, ndim):
+    """Repeat the validation performed by the Cython ``swt``/``swt_axis``
+    entry points so the fused fast path raises the same exceptions."""
+    if n % 2:
+        if ndim == 1:
+            raise ValueError("Length of data must be even.")
+        raise ValueError(
+            "Length of data must be even along the transform axis.")
+    if n < 1:
+        if ndim == 1:
+            raise ValueError("Data must have non-zero size")
+        raise ValueError(
+            "Data must have non-zero size along the transform axis.")
+    if level < 1:
+        raise ValueError("Level value must be greater than zero.")
+
+    max_level = swt_max_level(n)
+    if start_level >= max_level:
+        raise ValueError("start_level must be less than %d." % max_level)
+
+    end_level = start_level + level
+    if end_level > max_level:
+        msg = ("Level value too high (max level for current data size and "
+               "start_level is %d)." % (max_level - start_level))
+        raise ValueError(msg)
+
+
+def _squeeze_swt_ret(ret):
+    """Drop the trailing size-1 channel dimension used by the 1D fast path."""
+    out = []
+    for item in ret:
+        if isinstance(item, tuple):
+            out.append(tuple(a.reshape(-1) for a in item))
+        else:
+            out.append(item.reshape(-1))
+    return out
 
 
 def swt(data, wavelet, level=None, start_level=0, axis=-1,
@@ -114,9 +167,9 @@ def swt(data, wavelet, level=None, start_level=0, axis=-1,
     """
 
 
-    # accept array_like input; make a copy to ensure a contiguous array
+    # accept array_like input; _check_dtype maps integer/half inputs to the
+    # floating point dtype the C kernels use.
     dt = _check_dtype(data)
-    data = np.array(data, dtype=dt)
 
     wavelet = _as_wavelet(wavelet)
     if norm:
@@ -126,13 +179,38 @@ def swt(data, wavelet, level=None, start_level=0, axis=-1,
                 "\tThe conditions for energy preservation are not satisfied.")
         wavelet = _rescale_wavelet_filterbank(wavelet, 1/np.sqrt(2))
 
+    # Resolve the axis on the array as given; dtype conversion below does not
+    # change the number of dimensions.
+    arr0 = np.asarray(data)
     if axis < 0:
-        axis = axis + data.ndim
-    if not 0 <= axis < data.ndim:
+        axis = axis + arr0.ndim
+    if not 0 <= axis < arr0.ndim:
         raise AxisError("Axis greater than data dimensions")
 
     if level is None:
-        level = swt_max_level(data.shape[axis])
+        level = swt_max_level(arr0.shape[axis])
+
+    # Fused memory-bounded fast path for the long float64 recordings with
+    # the time axis first and a C-contiguous layout (the multi-channel
+    # pipeline case).  All other inputs fall through to the original
+    # Cython/C implementation, which preserves every legacy behavior.
+    if (_swt_fused_c is not None and dt == np.float64
+            and arr0.dtype == np.float64 and axis == 0):
+        if (arr0.ndim == 1 and arr0.flags.c_contiguous
+                and arr0.shape[0] >= _FUSED_MIN_LEN):
+            _validate_swt_levels(arr0.shape[0], level, start_level, 1)
+            work = arr0.reshape(arr0.shape[0], 1)
+            ret = _swt_fused_c(work, wavelet, level, start_level,
+                               trim_approx)
+            return _squeeze_swt_ret(ret)
+        if (arr0.ndim == 2 and arr0.flags.c_contiguous
+                and arr0.shape[0] >= _FUSED_MIN_LEN):
+            _validate_swt_levels(arr0.shape[0], level, start_level, 2)
+            return _swt_fused_c(arr0, wavelet, level, start_level,
+                                trim_approx)
+
+    # make a copy to ensure a contiguous array of the target dtype
+    data = np.array(data, dtype=dt)
 
     if data.ndim == 1:
         ret = _swt(data, wavelet, level, start_level, trim_approx)
@@ -176,6 +254,41 @@ def iswt(coeffs, wavelet, norm=False, axis=-1):
     # If swt was called with trim_approx=False, first element is a tuple
     trim_approx = not isinstance(coeffs[0], (tuple, list))
     cA = coeffs[0] if trim_approx else coeffs[0][0]
+
+    # Fused memory-bounded inverse for the long float64 axis-0 case
+    # (the multi-channel denoising pipeline).  It reproduces the polyphase
+    # reconstruction exactly (validated against the generic path to machine
+    # precision) with a small channel-blocked workspace.  All other coefficient
+    # layouts/dtypes go through the original implementations below.
+    if (_iswt_fused_c is not None and isinstance(cA, np.ndarray)
+            and cA.dtype == np.float64):
+        ax = axis + cA.ndim if axis < 0 else axis
+        if ax == 0 and cA.shape[0] >= _FUSED_MIN_LEN:
+            if trim_approx:
+                d_levels = list(coeffs[1:])
+            else:
+                d_levels = [cD for _, cD in coeffs]
+            n_levels = len(d_levels)
+            divisible = (n_levels >= 1 and n_levels <= 63
+                         and cA.shape[0] % (1 << n_levels) == 0)
+            if (divisible and cA.flags.c_contiguous
+                    and all(isinstance(d, np.ndarray)
+                            and d.dtype == np.float64
+                            and d.shape == cA.shape
+                            and d.flags.c_contiguous
+                            for d in d_levels)):
+                wav = _as_wavelet(wavelet)
+                if norm:
+                    wav = _rescale_wavelet_filterbank(wav, np.sqrt(2))
+                if cA.ndim == 1:
+                    n = cA.shape[0]
+                    out = _iswt_fused_c(
+                        cA.reshape(n, 1),
+                        [d.reshape(n, 1) for d in d_levels], wav)
+                    return out.reshape(n)
+                if cA.ndim == 2:
+                    return _iswt_fused_c(cA, d_levels, wav)
+
     if cA.ndim > 1:
         # convert to swtn coefficient format and call iswtn
         if trim_approx:
