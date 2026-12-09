@@ -1,9 +1,11 @@
 //====================================================================================================100
 //	PGM INPUT/OUTPUT (plain "P2" and raw "P5", maxval <= 255)
+//	Pixels are kept as raw unsigned char gray levels, column major in memory.
 //====================================================================================================100
 
 #include <stdio.h>
 #include <ctype.h>
+#include <stdlib.h>
 
 #include "define.h"
 
@@ -62,23 +64,8 @@ static FILE* open_and_parse(const char* filename, int* magic, int* rows, int* co
 
 }
 
-int read_graphics_header(const char* filename, int* rows, int* cols){
-
-	int magic, maxval;
-	FILE* fid = open_and_parse(filename, &magic, rows, cols, &maxval);
-	if(fid == NULL){
-		return -1;
-	}
-	fclose(fid);
-	return 0;
-
-}
-
-int read_graphics(	const char* filename,
-					fp* input,
-					int data_rows,
-					int data_cols,
-					int major){
+int read_pgm(const char* filename, unsigned char* data,
+             int* out_rows, int* out_cols, int* out_maxval){
 
 	FILE* fid;
 	int i, j;
@@ -89,14 +76,9 @@ int read_graphics(	const char* filename,
 	if(fid == NULL){
 		return -1;
 	}
-	if(rows != data_rows || cols != data_cols){
-		printf( "Image size mismatch\n" );
-		fclose(fid);
-		return -1;
-	}
 
-	for(i=0; i<data_rows; i++){
-		for(j=0; j<data_cols; j++){
+	for(i=0; i<rows; i++){
+		for(j=0; j<cols; j++){
 			if(magic == 2){
 				if(fscanf(fid, "%d", &temp) != 1){
 					fclose(fid);
@@ -110,57 +92,74 @@ int read_graphics(	const char* filename,
 					return -1;
 				}
 			}
-			if(major==0){													// row major in memory (C)
-				input[i*data_cols+j] = (fp)temp;
-			}
-			else{															// column major in memory (MATLAB)
-				input[j*data_rows+i] = (fp)temp;
+			// column major in memory (MATLAB layout used by the original tool)
+			if(data != NULL){
+				data[j*rows+i] = (unsigned char)temp;
 			}
 		}
 	}
 
 	fclose(fid);
+	*out_rows = rows;
+	*out_cols = cols;
+	if(out_maxval != NULL){
+		*out_maxval = maxval;
+	}
 	return 0;
 
 }
 
-int write_graphics(	const char* filename,
-					fp* input,
-					int data_rows,
-					int data_cols,
-					int major,
-					int data_range){
+int write_pgm(const char* filename, const unsigned char* data,
+              int rows, int cols, int data_range){
 
 	FILE* fid;
 	int i, j;
+	// one output row is at most 4 chars per gray level ("%d ")
+	char* linebuf;
+	size_t pos;
 
 	fid = fopen(filename, "w");
 	if( fid == NULL ){
 		printf( "The file was not created/opened for writing\n" );
 		return -1;
 	}
+	// keep the output buffered so we do not pay one fprintf call per pixel
+	setvbuf(fid, NULL, _IOFBF, 1 << 16);
 
 	fprintf(fid, "P2\n");
-	fprintf(fid, "%d %d\n", data_cols, data_rows);
+	fprintf(fid, "%d %d\n", cols, rows);
 	fprintf(fid, "%d\n", data_range);
 
-	if(major==0){
-		for(i=0; i<data_rows; i++){
-			for(j=0; j<data_cols; j++){
-				fprintf(fid, "%d ", (int)input[i*data_cols+j]);
-			}
-			fprintf(fid, "\n");
-		}
-	}
-	else{
-		for(i=0; i<data_rows; i++){
-			for(j=0; j<data_cols; j++){
-				fprintf(fid, "%d ", (int)input[j*data_rows+i]);
-			}
-			fprintf(fid, "\n");
-		}
+	linebuf = (char*)malloc((size_t)cols * 4 + 1);
+	if(linebuf == NULL){
+		fclose(fid);
+		return -1;
 	}
 
+	for(i=0; i<rows; i++){
+		pos = 0;
+		for(j=0; j<cols; j++){
+			int v = data[j*rows+i];
+			// hand-rolled itoa: values are guaranteed in 0..255
+			if(v >= 100){
+				linebuf[pos++] = (char)('0' + v/100);
+				linebuf[pos++] = (char)('0' + (v/10)%10);
+				linebuf[pos++] = (char)('0' + v%10);
+			}
+			else if(v >= 10){
+				linebuf[pos++] = (char)('0' + v/10);
+				linebuf[pos++] = (char)('0' + v%10);
+			}
+			else{
+				linebuf[pos++] = (char)('0' + v);
+			}
+			linebuf[pos++] = ' ';
+		}
+		linebuf[pos++] = '\n';
+		fwrite(linebuf, 1, pos, fid);
+	}
+
+	free(linebuf);
 	fclose(fid);
 	return 0;
 

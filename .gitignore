@@ -1,0 +1,12 @@
+# build artifacts
+srad
+src/*.o
+
+# test scaffolding binaries (sources are tracked)
+tests/ref_srad
+tests/ref_float
+tests/cmp_pgm
+tests/resize_pgm
+tests/gen_pgm
+tests/memwrap
+tests/sweep_levels
