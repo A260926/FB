@@ -43,6 +43,16 @@ type Backend struct {
 	msgType    byte
 	partialMsg bool
 	authType   uint32
+
+	// Startup packets have no message type byte, so ReceiveStartupMessage has
+	// its own two-phase state. Like partialMsg it lets a gateway poll loop
+	// retry the same call after a short read deadline without re-reading the
+	// 4-byte length as if it were the start of the packet body (which would
+	// desync the stream and produce "invalid length of startup packet" or
+	// "unknown startup message code" after a timeout between the length and
+	// the body).
+	startupPartial bool
+	startupBodyLen int
 }
 
 const (
@@ -119,20 +129,27 @@ func (b *Backend) Untrace() {
 // because the initial connection message is "special" and does not include the message type as the first byte. This
 // will return either a StartupMessage, SSLRequest, GSSEncRequest, or CancelRequest.
 func (b *Backend) ReceiveStartupMessage() (FrontendMessage, error) {
-	buf, err := b.cr.Next(4)
-	if err != nil {
-		return nil, err
-	}
-	msgSize := int(int32(binary.BigEndian.Uint32(buf)) - 4)
+	if !b.startupPartial {
+		buf, err := b.cr.Next(4)
+		if err != nil {
+			return nil, err
+		}
+		msgSize := int(int32(binary.BigEndian.Uint32(buf)) - 4)
 
-	if msgSize < minStartupPacketLen || msgSize > maxStartupPacketLen {
-		return nil, fmt.Errorf("invalid length of startup packet: %d", msgSize)
+		if msgSize < minStartupPacketLen || msgSize > maxStartupPacketLen {
+			return nil, fmt.Errorf("invalid length of startup packet: %d", msgSize)
+		}
+
+		b.startupBodyLen = msgSize
+		b.startupPartial = true
 	}
 
-	buf, err = b.cr.Next(msgSize)
+	buf, err := b.cr.Next(b.startupBodyLen)
 	if err != nil {
 		return nil, translateEOFtoErrUnexpectedEOF(err)
 	}
+
+	b.startupPartial = false
 
 	code := binary.BigEndian.Uint32(buf)
 
