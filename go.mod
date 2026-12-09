@@ -1,0 +1,24 @@
+module github.com/bodgit/sevenzip
+
+go 1.26.0
+
+require (
+	github.com/andybalholm/brotli v1.2.6
+	github.com/bodgit/plumbing v1.3.0
+	github.com/bodgit/windows v1.0.1
+	github.com/hashicorp/golang-lru/v2 v2.0.7
+	github.com/klauspost/compress v1.20.1
+	github.com/pierrec/lz4/v4 v4.1.33
+	github.com/spf13/afero v1.15.0
+	github.com/stangelandcl/ppmd v0.1.1
+	github.com/stretchr/testify v1.12.1
+	github.com/ulikunitz/xz v0.5.17
+	go4.org v0.0.0-20260112195520-a5071408f32f
+	golang.org/x/sync v0.24.0
+	golang.org/x/text v0.43.0
+)
+
+require (
+	github.com/stretchr/objx v0.5.3 // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
+)
