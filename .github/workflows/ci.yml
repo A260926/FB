@@ -1,0 +1,39 @@
+name: CI Trigger
+on:
+  pull_request:
+    branches:
+      - "master"
+      - "backport/*"
+  push:
+    branches:
+      - "master"
+      - "backport/*"
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  run-ci:
+    if: github.actor != 'github-merge-queue[bot]'
+    uses: ./.github/workflows/ci-impl.yaml
+    permissions:
+      contents: read
+      security-events: write # for SARIF upload
+  ci-complete:
+    name: CI Complete
+    needs: run-ci
+    runs-on: ubuntu-slim
+    if: github.actor != 'github-merge-queue[bot]'
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - name: Check if tests actually ran
+        run: |
+          if [ "${{ needs.run-ci.result }}" != "success" ]; then
+            echo "Error: Required test suite failed or was skipped!"
+            exit 1
+          fi
