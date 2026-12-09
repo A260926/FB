@@ -692,9 +692,16 @@ export class EscapeSequenceParser extends Disposable implements IEscapeSequenceP
       }
 
       // CSI fast-path: collapse ESC [ into a single entry, parse params+final in a tight loop
+      // The extra `i + 2 < length` guard ensures the byte following '[' is
+      // actually part of this parse call: when a chunk ends exactly after
+      // the ESC [ introducer the fast path's lookahead `data[i + 2]` would
+      // read past `length` into a reused decoder buffer (stale codepoints
+      // from the previous chunk), which could be mistaken for a private
+      // prefix byte and corrupt `_collect`. That edge is handled by the
+      // normal transition table (ESC -> ESCAPE, [ -> CSI_ENTRY).
       if (code === 0x1b
         && this.currentState < ParserState.OSC_STRING
-        && i + 1 < length && data[i + 1] === 0x5b
+        && i + 2 < length && data[i + 1] === 0x5b
       ) {
         this._params.resetZdm();
         this._collect = 0;
@@ -739,6 +746,10 @@ export class EscapeSequenceParser extends Disposable implements IEscapeSequenceP
           }
         }
         if (!csiDone) {
+          // The scan ran past the end of this parse chunk after consuming at
+          // least one prefix/parameter byte (the entry guard above guarantees
+          // a byte after '[' existed), so CSI_PARAM is the correct
+          // continuation state for the next parse call.
           i = k - 1;
           this.currentState = ParserState.CSI_PARAM;
         }

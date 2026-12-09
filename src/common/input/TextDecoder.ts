@@ -171,7 +171,13 @@ export class Utf8ToUtf32 {
         }
         tmp = input[startPos++];
         if ((tmp & 0xC0) !== 0x80) {
-          // wrong continuation, discard interim bytes completely
+          // wrong continuation, discard interim bytes completely.
+          // Rewind the input position so the main decode loop reprocesses
+          // this byte. In streaming use a partial sequence may end right
+          // before a new byte (e.g. an ESC introducing the next sequence);
+          // consuming the offending byte here would lose it and make the
+          // following sequence be parsed as plain text.
+          startPos--;
           discardInterim = true;
           break;
         } else {

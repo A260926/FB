@@ -168,7 +168,7 @@ export class ApcHandler implements IApcHandler {
     if (this._hitLimit) {
       return;
     }
-    if (this._data.append(utf32ToString(data, start, end))) {
+    if (this._data.appendUtf32(data, start, end)) {
       this._hitLimit = true;
     }
   }

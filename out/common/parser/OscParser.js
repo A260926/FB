@@ -1,0 +1,230 @@
+"use strict";
+/**
+ * Copyright (c) 2019 The xterm.js authors. All rights reserved.
+ * @license MIT
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.OscHandler = exports.OscParser = void 0;
+const TextDecoder_1 = require("../input/TextDecoder");
+const StringBuilder_1 = require("../StringBuilder");
+const EMPTY_HANDLERS = [];
+class OscParser {
+    constructor() {
+        this._state = 0 /* OscState.START */;
+        this._active = EMPTY_HANDLERS;
+        this._id = -1;
+        this._handlers = Object.create(null);
+        this._handlerFb = () => { };
+        this._stack = {
+            paused: false,
+            loopPosition: 0,
+            fallThrough: false
+        };
+    }
+    registerHandler(ident, handler) {
+        this._handlers[ident] ??= [];
+        const handlerList = this._handlers[ident];
+        handlerList.push(handler);
+        return {
+            dispose: () => {
+                const handlerIndex = handlerList.indexOf(handler);
+                if (handlerIndex !== -1) {
+                    handlerList.splice(handlerIndex, 1);
+                }
+            }
+        };
+    }
+    clearHandler(ident) {
+        if (this._handlers[ident])
+            delete this._handlers[ident];
+    }
+    setHandlerFallback(handler) {
+        this._handlerFb = handler;
+    }
+    dispose() {
+        this._handlers = Object.create(null);
+        this._handlerFb = () => { };
+        this._active = EMPTY_HANDLERS;
+    }
+    reset() {
+        // force cleanup handlers if payload was already sent
+        if (this._state === 2 /* OscState.PAYLOAD */) {
+            for (let j = this._stack.paused ? this._stack.loopPosition - 1 : this._active.length - 1; j >= 0; --j) {
+                this._active[j].end(false);
+            }
+        }
+        this._stack.paused = false;
+        this._active = EMPTY_HANDLERS;
+        this._id = -1;
+        this._state = 0 /* OscState.START */;
+    }
+    _start() {
+        this._active = this._handlers[this._id] || EMPTY_HANDLERS;
+        if (!this._active.length) {
+            this._handlerFb(this._id, 'START');
+        }
+        else {
+            for (let j = this._active.length - 1; j >= 0; j--) {
+                this._active[j].start();
+            }
+        }
+    }
+    _put(data, start, end) {
+        if (!this._active.length) {
+            this._handlerFb(this._id, 'PUT', (0, TextDecoder_1.utf32ToString)(data, start, end));
+        }
+        else {
+            for (let j = this._active.length - 1; j >= 0; j--) {
+                this._active[j].put(data, start, end);
+            }
+        }
+    }
+    start() {
+        // always reset leftover handlers
+        this.reset();
+        this._state = 1 /* OscState.ID */;
+    }
+    /**
+     * Put data to current OSC command.
+     * Expects the identifier of the OSC command in the form
+     * OSC id ; payload ST/BEL
+     * Payload chunks are not further processed and get
+     * directly passed to the handlers.
+     */
+    put(data, start, end) {
+        if (this._state === 3 /* OscState.ABORT */) {
+            return;
+        }
+        if (this._state === 1 /* OscState.ID */) {
+            while (start < end) {
+                const code = data[start++];
+                if (code === 0x3b) {
+                    this._state = 2 /* OscState.PAYLOAD */;
+                    this._start();
+                    break;
+                }
+                if (code < 0x30 || 0x39 < code) {
+                    this._state = 3 /* OscState.ABORT */;
+                    return;
+                }
+                if (this._id === -1) {
+                    this._id = 0;
+                }
+                this._id = this._id * 10 + code - 48;
+            }
+        }
+        if (this._state === 2 /* OscState.PAYLOAD */ && end - start > 0) {
+            this._put(data, start, end);
+        }
+    }
+    /**
+     * Indicates end of an OSC command.
+     * Whether the OSC got aborted or finished normally
+     * is indicated by `success`.
+     */
+    end(success, promiseResult = true) {
+        if (this._state === 0 /* OscState.START */) {
+            return;
+        }
+        // do nothing if command was faulty
+        if (this._state !== 3 /* OscState.ABORT */) {
+            // if we are still in ID state and get an early end
+            // means that the command has no payload thus we still have
+            // to announce START and send END right after
+            if (this._state === 1 /* OscState.ID */) {
+                this._start();
+            }
+            if (!this._active.length) {
+                this._handlerFb(this._id, 'END', success);
+            }
+            else {
+                let handlerResult = false;
+                let j = this._active.length - 1;
+                let fallThrough = false;
+                if (this._stack.paused) {
+                    j = this._stack.loopPosition - 1;
+                    handlerResult = promiseResult;
+                    fallThrough = this._stack.fallThrough;
+                    this._stack.paused = false;
+                }
+                if (!fallThrough && handlerResult === false) {
+                    for (; j >= 0; j--) {
+                        handlerResult = this._active[j].end(success);
+                        if (handlerResult === true) {
+                            break;
+                        }
+                        else if (handlerResult instanceof Promise) {
+                            this._stack.paused = true;
+                            this._stack.loopPosition = j;
+                            this._stack.fallThrough = false;
+                            return handlerResult;
+                        }
+                    }
+                    j--;
+                }
+                // cleanup left over handlers
+                // we always have to call .end for proper cleanup,
+                // here we use `success` to indicate whether a handler should execute
+                for (; j >= 0; j--) {
+                    handlerResult = this._active[j].end(false);
+                    if (handlerResult instanceof Promise) {
+                        this._stack.paused = true;
+                        this._stack.loopPosition = j;
+                        this._stack.fallThrough = true;
+                        return handlerResult;
+                    }
+                }
+            }
+        }
+        this._active = EMPTY_HANDLERS;
+        this._id = -1;
+        this._state = 0 /* OscState.START */;
+    }
+}
+exports.OscParser = OscParser;
+/**
+ * Convenient class to allow attaching string based handler functions
+ * as OSC handlers.
+ */
+class OscHandler {
+    constructor(_handler) {
+        this._handler = _handler;
+        this._data = new StringBuilder_1.LimitedStringBuilder(OscHandler._payloadLimit);
+        this._hitLimit = false;
+    }
+    start() {
+        this._data.reset();
+        this._hitLimit = false;
+    }
+    put(data, start, end) {
+        if (this._hitLimit) {
+            return;
+        }
+        if (this._data.appendUtf32(data, start, end)) {
+            this._hitLimit = true;
+        }
+    }
+    end(success) {
+        let ret = false;
+        if (this._hitLimit) {
+            ret = false;
+        }
+        else if (success) {
+            ret = this._handler(this._data.toString());
+            if (ret instanceof Promise) {
+                // need to hold data until `ret` got resolved
+                // dont care for errors, data will be freed anyway on next start
+                return ret.then(res => {
+                    this._data.reset();
+                    this._hitLimit = false;
+                    return res;
+                });
+            }
+        }
+        this._data.reset();
+        this._hitLimit = false;
+        return ret;
+    }
+}
+exports.OscHandler = OscHandler;
+OscHandler._payloadLimit = 10000000 /* ParserConstants.PAYLOAD_LIMIT */;
