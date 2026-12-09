@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <type_traits>
@@ -51,11 +53,6 @@ class BuilderBase {
     symmetrize_ = cli_.symmetrize();
     needs_weights_ = !std::is_same<NodeID_, DestID_>::value;
     in_place_ = cli_.in_place();
-    if (in_place_ && needs_weights_) {
-      std::cout << "In-place building (-m) does not support weighted graphs"
-                << std::endl;
-      exit(-30);
-    }
   }
 
   DestID_ GetSource(EdgePair<NodeID_, NodeID_> e) {
@@ -185,108 +182,242 @@ class BuilderBase {
     }
   }
 
+  // Value placed in an inverse neighborhood for an edge sourced at u.
+  // Unweighted: the neighbor is just the source node.  Weighted: the inverse
+  // carries the same weight as the forward edge (mirrors GetSource in
+  // MakeCSR's transpose pass).
+  NodeID_ ReverseSource(NodeID_ u, NodeID_) { return u; }
+  NodeWeight<NodeID_, WeightT_> ReverseSource(
+      NodeID_ u, const NodeWeight<NodeID_, WeightT_>& dst) {
+    return NodeWeight<NodeID_, WeightT_>(u, dst.w);
+  }
+
+  // Groups Edge records by source node in place with linear counting + cursor
+  // swaps (no global sort).  A two-level blocked layout keeps the swap targets
+  // cache-resident even when source ids are spread uniformly: level 1 partitions
+  // by a coarse block of kFineNodes source ids, then each coarse region is
+  // grouped by its fine id.  Returns prefix offsets src_off where bucket n is
+  // the Edge-index range [src_off[n], src_off[n+1]).
+  static pvector<SGOffset> GroupEdgesBySource(EdgeList &el,
+                                             NodeID_ n_nodes) {
+    const size_t num_edges = el.size();
+    Edge *a = el.data();
+    const int kFineBits = 10;
+    const int kFineNodes = 1 << kFineBits;
+    const int num_coarse = (static_cast<int64_t>(n_nodes) + kFineNodes - 1)
+                           / kFineNodes;
+
+    // Level 1: coarse partition by source block.
+    pvector<NodeID_> coarse_cnt(num_coarse, 0);
+    #pragma omp parallel for
+    for (size_t i = 0; i < num_edges; i++)
+      fetch_and_add(coarse_cnt[a[i].u >> kFineBits], 1);
+    pvector<SGOffset> coarse_off = ParallelPrefixSum(coarse_cnt);
+    {
+      pvector<SGOffset> cur(coarse_off.begin(), coarse_off.end());
+      for (size_t i = 0; i < num_edges; ++i) {
+        while (true) {
+          int k = static_cast<int>(a[i].u >> kFineBits);
+          SGOffset j = cur[k];
+          if (j >= coarse_off[k + 1])
+            break;
+          cur[k] = j + 1;
+          if (j == static_cast<SGOffset>(i))
+            break;
+          std::swap(a[i], a[static_cast<size_t>(j)]);
+        }
+      }
+    }
+
+    // Level 2: group each coarse region by its fine source id and record the
+    // global per-node prefix offsets.  Regions are disjoint, so the loop is
+    // parallelizable under OpenMP (serial build runs it plainly).
+    pvector<SGOffset> src_off(n_nodes + 1);
+    #pragma omp parallel for
+    for (int c = 0; c < num_coarse; c++) {
+      size_t lo = static_cast<size_t>(coarse_off[c]);
+      size_t hi = static_cast<size_t>(coarse_off[c + 1]);
+      NodeID_ base = static_cast<NodeID_>(
+          static_cast<int64_t>(c) * kFineNodes);
+      int local_keys = std::min(kFineNodes,
+                                static_cast<int>(static_cast<int64_t>(n_nodes)
+                                                 - base));
+      pvector<NodeID_> fine_cnt(local_keys, 0);
+      for (size_t i = lo; i < hi; i++)
+        fine_cnt[a[i].u - base]++;
+      pvector<SGOffset> fine_off = ParallelPrefixSum(fine_cnt);
+      {
+        pvector<SGOffset> cur(fine_off.begin(), fine_off.end());
+        for (size_t i = lo; i < hi; ++i) {
+          while (true) {
+            int k = a[i].u - base;
+            SGOffset j = cur[k];  // local offset within the region
+            if (j >= fine_off[k + 1])
+              break;
+            cur[k] = j + 1;
+            size_t gj = lo + static_cast<size_t>(j);
+            if (gj == i)
+              break;
+            std::swap(a[i], a[gj]);
+          }
+        }
+      }
+      for (int k = 0; k <= local_keys; k++)
+        src_off[base + k] = static_cast<SGOffset>(lo) + fine_off[k];
+    }
+    src_off[n_nodes] = static_cast<SGOffset>(num_edges);
+    return src_off;
+  }
+
+  // Sorts each segment, removes duplicate neighbor nodes and self loops, then
+  // compacts survivors to a fresh prefix-sum layout at the front of store.
+  // Same per-node operations and survivor ordering as SquishCSR, so the
+  // resulting bytes match the default MakeCSR + SquishGraph path.
+  pvector<SGOffset> SquishSegmentsInPlace(DestID_ *store,
+                                         const pvector<SGOffset> &seg_off) {
+    NodeID_ n_nodes = static_cast<NodeID_>(seg_off.size() - 1);
+    pvector<NodeID_> deg(n_nodes);
+    #pragma omp parallel for
+    for (NodeID_ n = 0; n < n_nodes; n++) {
+      DestID_ *b = store + seg_off[n];
+      DestID_ *e = store + seg_off[n + 1];
+      std::sort(b, e);
+      DestID_ *ne = std::unique(b, e);
+      ne = std::remove(b, ne, n);
+      deg[n] = static_cast<NodeID_>(ne - b);
+    }
+    pvector<SGOffset> compact_off = ParallelPrefixSum(deg);
+    for (NodeID_ n = 0; n < n_nodes; n++) {
+      if (deg[n] != 0)
+        std::memmove(store + compact_off[n], store + seg_off[n],
+                     static_cast<size_t>(deg[n]) * sizeof(DestID_));
+    }
+    return compact_off;
+  }
+
   /*
-  In-Place Graph Building Steps
-    - sort edges and squish (remove self loops and redundant edges)
-    - overwrite EdgeList's memory with outgoing neighbors
-    - if graph not being symmetrized
-      - finalize structures and make incoming structures if requested
-    - if being symmetrized
-      - search for needed inverses, make room for them, add them in place
+  In-Place Graph Building Steps (low-memory -m path)
+    Reuses the EdgeList buffer as the CSR neighbor storage (an Edge record is
+    at least as large as one DestID), keeping peak memory near the EdgeList.
+    It avoids the previous implementation's global edge sort and binary
+    searches:
+      1. count destination degrees (symmetrized layout); source degrees come
+         out of the blocked grouping prefix
+      2. linear two-level in-place grouping of edges by source (counting swaps)
+      3. pack Edge records into DestID slots inside the same buffer
+      4a. directed: squish the forward segments, then derive the sorted
+          inverse CSR by transposing the compact forward graph
+      4b. symmetrized: enlarge segments to hold reverse candidates, move the
+          forward entries to segment tails, fill head gaps with reverse
+          candidates, then squish each segment once
+    The returned CSR is already sorted/deduped/self-loop-free with the exact
+    survivor and weight semantics of the default builder.
   */
   void MakeCSRInPlace(EdgeList &el, DestID_*** index, DestID_** neighs,
                       DestID_*** inv_index, DestID_** inv_neighs) {
-    // preprocess EdgeList - sort & squish in place
-    std::sort(el.begin(), el.end());
-    auto new_end = std::unique(el.begin(), el.end());
-    el.resize(new_end - el.begin());
-    auto self_loop = [](Edge e){ return e.u == e.v; };
-    new_end = std::remove_if(el.begin(), el.end(), self_loop);
-    el.resize(new_end - el.begin());
-    // analyze EdgeList and repurpose it for outgoing edges
-    pvector<NodeID_> degrees = CountDegrees(el, false);
-    pvector<SGOffset> offsets = ParallelPrefixSum(degrees);
-    pvector<NodeID_> indegrees = CountDegrees(el, true);
-    *neighs = reinterpret_cast<DestID_*>(el.data());
-    for (Edge e : el)
-      (*neighs)[offsets[e.u]++] = e.v;
-    size_t num_edges = el.size();
-    el.leak();
-    // revert offsets by shifting them down
-    for (NodeID_ n = num_nodes_; n >= 0; n--)
-      offsets[n] = n != 0 ? offsets[n-1] : 0;
-    if (!symmetrize_) {   // not going to symmetrize so no need to add edges
-      size_t new_size = num_edges * sizeof(DestID_);
-      *neighs = static_cast<DestID_*>(std::realloc(*neighs, new_size));
-      *index = CSRGraph<NodeID_, DestID_>::GenIndex(offsets, *neighs);
-      if (invert) {       // create inv_neighs & inv_index for incoming edges
-        pvector<SGOffset> inoffsets = ParallelPrefixSum(indegrees);
-        *inv_neighs = new DestID_[inoffsets[num_nodes_]];
-        *inv_index = CSRGraph<NodeID_, DestID_>::GenIndex(inoffsets,
-                                                          *inv_neighs);
-        for (NodeID_ u = 0; u < num_nodes_; u++) {
-          for (DestID_* it = (*index)[u]; it < (*index)[u+1]; it++) {
-            NodeID_ v = static_cast<NodeID_>(*it);
-            (*inv_neighs)[inoffsets[v]] = u;
-            inoffsets[v]++;
+    const NodeID_ n_nodes = num_nodes_;
+    const size_t num_edges = el.size();
+    const size_t edge_capacity = el.capacity();
+    Edge *a = el.data();
+
+    // Destination counts are needed for the symmetrized segment layout;
+    // source counts come from the grouping prefix returned below.
+    pvector<NodeID_> in_cnt(n_nodes, 0);
+    #pragma omp parallel for
+    for (size_t i = 0; i < num_edges; i++)
+      fetch_and_add(in_cnt[static_cast<NodeID_>(a[i].v)], 1);
+
+    pvector<SGOffset> src_off = GroupEdgesBySource(el, n_nodes);
+
+    // Pack grouped Edge records into DestID slots at the start of the same
+    // buffer.  Each Edge is copied to a local before its destination is read;
+    // the sequential DestID write at slot i stays behind the unread Edge
+    // records because sizeof(DestID_) <= sizeof(Edge).
+    DestID_ *store = reinterpret_cast<DestID_*>(a);
+    for (size_t i = 0; i < num_edges; i++) {
+      Edge e = a[i];
+      store[i] = e.v;
+    }
+    el.leak();  // ownership of the buffer transfers to `store` and the graph
+    if (store == nullptr)
+      store = new DestID_[1];  // empty edgelist: keep a valid neighbor block
+
+    if (!symmetrize_) {
+      // Directed graph: squish the forward CSR ...
+      pvector<SGOffset> out_off = SquishSegmentsInPlace(store, src_off);
+      SGOffset num_out = out_off[n_nodes];
+      *neighs = store;
+      *index = CSRGraph<NodeID_, DestID_, invert>::GenIndex(out_off, store);
+      if (invert) {
+        // ... and derive the inverse CSR by transposing the compact, sorted
+        // forward graph.  Ascending source iteration makes each inverse
+        // segment arrive already sorted by source node.
+        pvector<NodeID_> inv_cnt(n_nodes, 0);
+        for (SGOffset i = 0; i < num_out; i++)
+          inv_cnt[static_cast<NodeID_>(store[i])]++;
+        pvector<SGOffset> in_off = ParallelPrefixSum(inv_cnt);
+        DestID_ *inv_store = new DestID_[in_off[n_nodes]];
+        pvector<SGOffset> cur(in_off.begin(), in_off.end());
+        for (NodeID_ u = 0; u < n_nodes; u++) {
+          for (SGOffset i = out_off[u]; i < out_off[u + 1]; i++) {
+            DestID_ fwd = store[i];
+            NodeID_ v = static_cast<NodeID_>(fwd);
+            inv_store[cur[v]++] = ReverseSource(u, fwd);
           }
         }
+        *inv_neighs = inv_store;
+        *inv_index = CSRGraph<NodeID_, DestID_, invert>::GenIndex(in_off,
+                                                                 inv_store);
       }
-    } else {              // symmetrize graph by adding missing inverse edges
-      // Step 1 - count number of needed inverses
-      pvector<NodeID_> invs_needed(num_nodes_, 0);
-      for (NodeID_ u = 0; u < num_nodes_; u++) {
-        for (SGOffset i = offsets[u]; i < offsets[u+1]; i++) {
-          DestID_ v = (*neighs)[i];
-          bool inv_found = std::binary_search(*neighs + offsets[v],
-                                              *neighs + offsets[v+1],
-                                              static_cast<DestID_>(u));
-          if (!inv_found)
-            invs_needed[v]++;
+    } else {
+      // Symmetrized graph: every raw edge contributes a forward candidate to
+      // its source bucket and a reverse candidate to its destination bucket.
+      pvector<NodeID_> seg_cnt(n_nodes);
+      for (NodeID_ n = 0; n < n_nodes; n++)
+        seg_cnt[n] = static_cast<NodeID_>(src_off[n + 1] - src_off[n])
+                     + in_cnt[n];
+      pvector<SGOffset> sym_off = ParallelPrefixSum(seg_cnt);
+      SGOffset total = sym_off[n_nodes];  // == 2 * num_edges
+
+      size_t needed_bytes = static_cast<size_t>(total) * sizeof(DestID_);
+      size_t have_bytes = edge_capacity * sizeof(Edge);
+      if (have_bytes < needed_bytes) {
+        store = static_cast<DestID_*>(std::realloc(store, needed_bytes));
+        if (store == nullptr) {
+          std::cout << "Call to realloc() failed" << std::endl;
+          exit(-33);
         }
       }
-      // increase offsets to account for missing inverses, realloc neighs
-      SGOffset total_missing_inv = 0;
-      for (NodeID_ n = 0; n < num_nodes_; n++) {
-        offsets[n] += total_missing_inv;
-        total_missing_inv += invs_needed[n];
+
+      // Relocate each bucket's packed forward entries to the TAIL of its
+      // enlarged segment, leaving in_cnt[n] head slots for reverse entries.
+      // Buckets are processed backwards and memmove handles the right shift.
+      for (NodeID_ n = n_nodes - 1; n >= 0; n--) {
+        size_t len = static_cast<size_t>(src_off[n + 1] - src_off[n]);
+        if (len == 0)
+          continue;
+        std::memmove(store + sym_off[n] + static_cast<SGOffset>(in_cnt[n]),
+                     store + src_off[n], len * sizeof(DestID_));
       }
-      offsets[num_nodes_] += total_missing_inv;
-      size_t newsize = (offsets[num_nodes_] * sizeof(DestID_));
-      *neighs = static_cast<DestID_*>(std::realloc(*neighs, newsize));
-      if (*neighs == nullptr) {
-        std::cout << "Call to realloc() failed" << std::endl;
-        exit(-33);
-      }
-      // Step 2 - spread out existing neighs to make room for inverses
-      //   copies backwards (overwrites) and inserts free space at starts
-      SGOffset tail_index = offsets[num_nodes_] - 1;
-      for (NodeID_ n = num_nodes_ - 1; n >= 0; n--) {
-        SGOffset new_start = offsets[n] + invs_needed[n];
-        for (SGOffset i = offsets[n+1]-1; i >= new_start; i--) {
-          (*neighs)[tail_index] = (*neighs)[i - total_missing_inv];
-          tail_index--;
-        }
-        total_missing_inv -= invs_needed[n];
-        tail_index -= invs_needed[n];
-      }
-      // Step 3 - add missing inverse edges into free spaces from Step 2
-      for (NodeID_ u = 0; u < num_nodes_; u++) {
-        for (SGOffset i = offsets[u] + invs_needed[u]; i < offsets[u+1]; i++) {
-          DestID_ v = (*neighs)[i];
-          bool inv_found = std::binary_search(
-                             *neighs + offsets[v] + invs_needed[v],
-                             *neighs + offsets[v+1],
-                             static_cast<DestID_>(u));
-          if (!inv_found) {
-            (*neighs)[offsets[v] + invs_needed[v] -1] = static_cast<DestID_>(u);
-            invs_needed[v]--;
-          }
+
+      // Fill the head gaps with reverse candidates (same weights as the
+      // corresponding forward entries).
+      pvector<SGOffset> fill_cur(sym_off.begin(), sym_off.end());
+      for (NodeID_ u = 0; u < n_nodes; u++) {
+        for (SGOffset i = sym_off[u] + static_cast<SGOffset>(in_cnt[u]);
+             i < sym_off[u + 1]; i++) {
+          DestID_ fwd = store[i];
+          NodeID_ v = static_cast<NodeID_>(fwd);
+          store[fill_cur[v]++] = ReverseSource(u, fwd);
         }
       }
-      for (NodeID_ n = 0; n < num_nodes_; n++)
-        std::sort(*neighs + offsets[n], *neighs + offsets[n+1]);
-      *index = CSRGraph<NodeID_, DestID_>::GenIndex(offsets, *neighs);
+
+      // One canonical squish of the full expanded segments reproduces the
+      // default symmetrize + SquishCSR result, including duplicate edges,
+      // self loops and differing weights on the two directions of a pair.
+      pvector<SGOffset> final_off = SquishSegmentsInPlace(store, sym_off);
+      *neighs = store;
+      *index = CSRGraph<NodeID_, DestID_, invert>::GenIndex(final_off, store);
     }
   }
 
