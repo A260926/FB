@@ -32,6 +32,29 @@ cdef extern from "lib/emd_hat.hpp":
                                                    double) except +
 
 
+# Fast, allocation-light EMD core used for the large grid signatures that the
+# retrieval re-ranking pipeline scores. It reads the NumPy arrays through raw
+# pointers (no vector conversion), compresses zero-mass bins and runs the same
+# quantized EMD-HAT formulation with a flat-array min-cost flow. Inputs outside
+# its well-formed assumptions delegate back to the original implementation
+# inside the C++ header. Small signatures keep the original call path exactly.
+cdef extern from "lib/emd_fast.hpp":
+
+    cdef double emd_fast_double(const double* first_histogram,
+                                 const double* second_histogram,
+                                 int histogram_length,
+                                 const double* distance_matrix,
+                                 int distance_matrix_stride,
+                                 double extra_mass_penalty,
+                                 double* flow_output) except +
+
+
+# Histogram lengths at or below this threshold use the original C++ wrapper
+# directly (covers the bundled unit tests and keeps tiny cases bit-for-bit on
+# the historical path). Larger signatures go through the fast core.
+_EMD_FAST_MIN_LENGTH = 32
+
+
 # Define the API
 # ==============
 
@@ -85,10 +108,23 @@ def emd(np.ndarray[np.float64_t, ndim=1, mode="c"] first_histogram,
         the same length.
     """
     _validate_emd_input(first_histogram, second_histogram, distance_matrix)
-    return emd_hat_gd_metric_double(first_histogram,
-                                    second_histogram,
-                                    distance_matrix,
-                                    extra_mass_penalty)
+    if first_histogram.shape[0] <= _EMD_FAST_MIN_LENGTH:
+        return emd_hat_gd_metric_double(first_histogram,
+                                        second_histogram,
+                                        distance_matrix,
+                                        extra_mass_penalty)
+    # Fast path: raw pointers into the C-contiguous float64 arrays (the typed
+    # signatures above already enforce dtype, contiguity and ndarray type, so
+    # every input rejection still raises exactly as before). The core reads the
+    # current buffer contents on every call, so in-place mutation of a reused
+    # array is always observed.
+    return emd_fast_double(&first_histogram[0],
+                           &second_histogram[0],
+                           <int>first_histogram.shape[0],
+                           &distance_matrix[0, 0],
+                           <int>distance_matrix.shape[1],
+                           extra_mass_penalty,
+                           NULL)
 
 
 def emd_with_flow(np.ndarray[np.float64_t, ndim=1, mode="c"] first_histogram,
