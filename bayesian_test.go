@@ -3,6 +3,8 @@ package bayesian
 import "testing"
 import "fmt"
 import "os"
+import "math"
+import "bytes"
 
 const (
 	Good Class = "good"
@@ -412,19 +414,20 @@ func TestTfIdClassifier_Tf_Checks(t *testing.T) {
 	data := c.datas[Good]
 	// Total words seen in training.
 	Assert(t, data.Total == 6)
+	Assert(t, data.Docs == 3)
 
 	// Plain old counts for words.
 	Assert(t, data.Freqs["tall"] == 3)
 	Assert(t, data.Freqs["blonde"] == 1)
 
-	// Check for term frequency's per 'document' (tall)
-	Assert(t, data.FreqTfs["tall"][0] == float64(0.3333333333333333))
-	Assert(t, data.FreqTfs["tall"][1] == float64(0.5))
-	Assert(t, data.FreqTfs["tall"][2] == float64(1))
-
-	// Check for term frequency's per 'document' (blonde)
-	Assert(t, data.FreqTfs["blonde"][0] == float64(0.5))
-
+	// The TF samples are accumulated per word (sum of log1p(tf)) rather
+	// than stored per document, so the training footprint does not grow
+	// with the number of documents.
+	expectedTall := math.Log1p(float64(1)/3) + math.Log1p(0.5) + math.Log1p(1)
+	Assert(t, data.TfSums["tall"] == expectedTall, "tall tf sum")
+	Assert(t, data.TfSums["blonde"] == math.Log1p(0.5), "blonde tf sum")
+	Assert(t, c.docFreq["tall"] == 3)
+	Assert(t, c.docFreq["blonde"] == 1)
 }
 
 func TestTfIdClassifier_ConvertToTfIdf(t *testing.T) {
@@ -437,20 +440,20 @@ func TestTfIdClassifier_ConvertToTfIdf(t *testing.T) {
 
 	// Now we convert the TF's to Tf/Idf
 	// We can only this after we have learned all the documents and classes.
-	// We can add more learning afterwards but need to call ConvertToTfIdf() again before
-	// we can predict classes.
 	c.ConvertTermsFreqToTfIdf()
 
 	data := c.datas[Good]
 
-	// Tf-Idf after we have converted the tf's
-	Assert(t, data.Freqs["tall"] == float64(0.5620939930012151))
-	Assert(t, data.Freqs["blonde"] == float64(0.16440195389316542))
-	Assert(t, data.Freqs["notseen"] == float64(0))
-	Assert(t, data.FreqTfs["tall"][0] == float64(0.11664504260744213))
-	Assert(t, data.FreqTfs["tall"][1] == float64(0.16440195389316542))
-	Assert(t, data.FreqTfs["tall"][2] == float64(0.28104699650060755))
-
+	// The word weights are the summed TF contributions times the
+	// inverse document frequency. The only other document in the
+	// classifier is not represented at all in these classes, so the
+	// document frequency of every word here is its in-class frequency.
+	idfTall := math.Log1p(float64(c.learned) / float64(1+c.docFreq["tall"]))
+	expectedTall := (math.Log1p(float64(1)/3) + math.Log1p(0.5) + math.Log1p(1)) * idfTall
+	Assert(t, math.Abs(data.Freqs["tall"]-expectedTall) < 1e-12, "tall tf-idf", data.Freqs["tall"], expectedTall)
+	Assert(t, data.Freqs["notseen"] == float64(0), "notseen")
+	Assert(t, data.Converted, "should be converted")
+	Assert(t, data.TfSums == nil, "tf sums should be released")
 }
 
 func TestTfIdClassifier_CheckForDoubleConvert(t *testing.T) {
@@ -619,4 +622,202 @@ func TestWriteClassesToFilePartialError(t *testing.T) {
 	// Clean up
 	os.Remove("good")
 	os.Remove("bad")
+}
+
+// learnBalanced trains a classifier with the given per-class document
+// counts, using documents of very different lengths so that tests catch
+// per-token/per-document scaling mistakes.
+func learnBalanced(tfIdf bool, counts []int) *Classifier {
+	classes := []Class{Good, Bad, "Neutral", "Other"}
+	var c *Classifier
+	if tfIdf {
+		c = NewClassifierTfIdf(classes...)
+	} else {
+		c = NewClassifier(classes...)
+	}
+	for ci, cl := range classes {
+		for i := 0; i < counts[ci]; i++ {
+			doc := make([]string, 20+10*i)
+			for j := range doc {
+				doc[j] = fmt.Sprintf("%s-w%d", cl, (i*7+j)%90)
+			}
+			c.Learn(doc, cl)
+		}
+	}
+	if tfIdf {
+		c.ConvertTermsFreqToTfIdf()
+	}
+	return c
+}
+
+func TestBlankDocumentProbabilitiesMatchClassShares(t *testing.T) {
+	for _, tfIdf := range []bool{false, true} {
+		c := learnBalanced(tfIdf, []int{10, 20, 30, 40})
+		probs, _, _ := c.ProbScores(nil)
+		prior := c.getPriors()
+		for i := range probs {
+			Assert(t, math.Abs(probs[i]-prior[i]) < 0.005,
+				"tfIdf", tfIdf, "blank probability", i, "should match class share", probs[i], prior[i])
+		}
+		sums := 0.0
+		for _, class := range c.Classes {
+			sums += float64(c.datas[class].Docs)
+		}
+		shares := []float64{10.0 / sums, 20.0 / sums, 30.0 / sums, 40.0 / sums}
+		for i, p := range probs {
+			Assert(t, math.Abs(p-shares[i]) <= 0.02,
+				"tfIdf", tfIdf, "blank probability", p, "vs share", shares[i])
+		}
+	}
+}
+
+func TestWordProbabilitiesSumToOne(t *testing.T) {
+	for _, tfIdf := range []bool{false, true} {
+		c := learnBalanced(tfIdf, []int{5, 30, 8, 40})
+		// Sum over every word the classifier has seen. The probability
+		// of each word must add up to one per class, including small
+		// classes and classes with very long documents.
+		seen := map[string]struct{}{}
+		for _, class := range c.Classes {
+			for word := range c.datas[class].Freqs {
+				seen[word] = struct{}{}
+			}
+		}
+		words := make([]string, 0, len(seen))
+		for word := range seen {
+			words = append(words, word)
+		}
+		for i, class := range c.Classes {
+			freqs := c.WordFrequencies(words)
+			sum := 0.0
+			for _, v := range freqs[i] {
+				sum += v
+			}
+			Assert(t, sum >= 0.97 && sum <= 1.0+1e-9,
+				"tfIdf", tfIdf, "class", class, "probability sum", sum)
+		}
+	}
+}
+
+func TestTfIdfMemoryDoesNotGrowPerDocument(t *testing.T) {
+	// The old implementation kept one TF sample per document per word,
+	// so two documents with the same vocabulary took twice the memory.
+	// Now the TF contribution is an aggregate per word.
+	c := NewClassifierTfIdf(Good, Bad)
+	doc := []string{"alpha", "beta", "gamma", "alpha"}
+	c.Learn(doc, Good)
+	c.Learn(doc, Good)
+	data := c.datas[Good]
+	Assert(t, len(data.TfSums) == 3, "one TF entry per distinct word, got", len(data.TfSums))
+	Assert(t, data.TfSums["alpha"] == 2*math.Log1p(0.5), "alpha TF should be aggregated", data.TfSums["alpha"])
+}
+
+func TestGobRoundTripScoreIdentical(t *testing.T) {
+	for _, tfIdf := range []bool{false, true} {
+		c := learnBalanced(tfIdf, []int{4, 9, 3, 12})
+		var buf bytes.Buffer
+		err := c.WriteGob(&buf)
+		Assert(t, err == nil, "write:", err)
+		d, err := NewClassifierFromReader(&buf)
+		Assert(t, err == nil, "read:", err)
+		Assert(t, d.Learned() == c.Learned(), "learned", d.Learned(), c.Learned())
+
+		doc := []string{"good-w0", "good-w1", "term45"}
+		scores, _, _ := c.LogScores(doc)
+		other, _, _ := d.LogScores(doc)
+		for i := range scores {
+			Assert(t, scores[i] == other[i], "tfIdf", tfIdf, "score differs after round trip", scores[i], other[i])
+		}
+	}
+}
+
+func TestPerClassRoundTripScoreIdentical(t *testing.T) {
+	dir := t.TempDir()
+	for _, tfIdf := range []bool{false, true} {
+		c := learnBalanced(tfIdf, []int{4, 9, 3, 12})
+		err := c.WriteClassesToFile(dir)
+		Assert(t, err == nil, "write classes:", err)
+
+		var d *Classifier
+		if tfIdf {
+			d = NewClassifierTfIdf(c.Classes...)
+		} else {
+			d = NewClassifier(c.Classes...)
+		}
+		for _, class := range c.Classes {
+			err := d.ReadClassFromFile(class, dir)
+			Assert(t, err == nil, "read class", class, err)
+		}
+		Assert(t, d.Learned() == c.Learned(), "learned", d.Learned(), c.Learned())
+
+		doc := []string{"good-w0", "good-w1", "term45"}
+		scores, _, _ := c.LogScores(doc)
+		other, _, _ := d.LogScores(doc)
+		for i := range scores {
+			Assert(t, scores[i] == other[i], "tfIdf", tfIdf, "score differs after per-class round trip", scores[i], other[i])
+		}
+	}
+}
+
+func TestIncrementalTrainingMatchesOneShot(t *testing.T) {
+	docs := func() [][]string {
+		out := make([][]string, 60)
+		for i := range out {
+			cl := []Class{Good, Bad, "Neutral", "Other"}[i%4]
+			doc := make([]string, 10+(i%13))
+			for j := range doc {
+				doc[j] = fmt.Sprintf("%s-w%d", cl, (i+j)%40)
+			}
+			out[i] = doc
+		}
+		return out
+	}()
+	classes := []Class{Good, Bad, "Neutral", "Other"}
+	labels := func(i int) Class { return classes[i%4] }
+
+	for _, tfIdf := range []bool{false, true} {
+		// One shot.
+		var one *Classifier
+		if tfIdf {
+			one = NewClassifierTfIdf(classes...)
+		} else {
+			one = NewClassifier(classes...)
+		}
+		for i, doc := range docs {
+			one.Learn(doc, labels(i))
+		}
+		if tfIdf {
+			one.ConvertTermsFreqToTfIdf()
+		}
+
+		// Train half, persist, reload, train the rest, convert.
+		var part *Classifier
+		if tfIdf {
+			part = NewClassifierTfIdf(classes...)
+		} else {
+			part = NewClassifier(classes...)
+		}
+		for i, doc := range docs[:30] {
+			part.Learn(doc, labels(i))
+		}
+		var buf bytes.Buffer
+		Assert(t, part.WriteGob(&buf) == nil, "write")
+		resumed, err := NewClassifierFromReader(&buf)
+		Assert(t, err == nil, "read:", err)
+		for i, doc := range docs[30:] {
+			resumed.Learn(doc, labels(i+30))
+		}
+		if tfIdf {
+			resumed.ConvertTermsFreqToTfIdf()
+		}
+
+		Assert(t, resumed.Learned() == one.Learned(), "tfIdf", tfIdf, "learned", resumed.Learned(), one.Learned())
+		for _, doc := range docs {
+			a, _, _ := one.LogScores(doc)
+			b, _, _ := resumed.LogScores(doc)
+			for i := range a {
+				Assert(t, a[i] == b[i], "tfIdf", tfIdf, "incremental score differs", a[i], b[i])
+			}
+		}
+	}
 }
