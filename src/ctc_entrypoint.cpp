@@ -198,29 +198,12 @@ ctcStatus_t get_workspace_size(const int* const label_lengths,
         *size_bytes += sizeof(float) * alphabet_size * maxT * minibatch;
 
     } else {
-        //cpu can eventually replace all minibatch with
-        //max number of concurrent threads if memory is
-        //really tight
-
-        //per minibatch memory
-        size_t per_minibatch_bytes = 0;
-
-        //output
-        per_minibatch_bytes += sizeof(float) * alphabet_size ;
-
-        //alphas
-        per_minibatch_bytes += sizeof(float) * S * maxT;
-
-        //betas
-        per_minibatch_bytes += sizeof(float) * S;
-
-        //labels w/blanks, e_inc, s_inc
-        per_minibatch_bytes += 3 * sizeof(int) * S;
-
-        *size_bytes = per_minibatch_bytes * minibatch;
-
-        //probs
-        *size_bytes += sizeof(float) * alphabet_size * maxT * minibatch;
+        // CPU storage.  Both the float and double entry points accumulate the
+        // lattice in double precision in private per-example regions; the
+        // layout/size is owned by detail/cpu_ctc.h so the query and the kernel
+        // never drift apart.
+        *size_bytes = ctc_cpu_detail::workspace_bytes<double>(alphabet_size, minibatch,
+                                                             label_lengths, input_lengths);
     }
 
     return CTC_STATUS_SUCCESS;
@@ -280,29 +263,9 @@ ctcStatus_t get_workspace_size_double(const int* const label_lengths,
         *size_bytes += sizeof(double) * alphabet_size * maxT * minibatch;
 
     } else {
-        //cpu can eventually replace all minibatch with
-        //max number of concurrent threads if memory is
-        //really tight
-
-        //per minibatch memory
-        size_t per_minibatch_bytes = 0;
-
-        //output
-        per_minibatch_bytes += sizeof(double) * alphabet_size ;
-
-        //alphas
-        per_minibatch_bytes += sizeof(double) * S * maxT;
-
-        //betas
-        per_minibatch_bytes += sizeof(double) * S;
-
-        //labels w/blanks, e_inc, s_inc
-        per_minibatch_bytes += 3 * sizeof(int) * S;
-
-        *size_bytes = per_minibatch_bytes * minibatch;
-
-        //probs
-        *size_bytes += sizeof(double) * alphabet_size * maxT * minibatch;
+        // CPU storage; see get_workspace_size for the layout ownership.
+        *size_bytes = ctc_cpu_detail::workspace_bytes<double>(alphabet_size, minibatch,
+                                                             label_lengths, input_lengths);
     }
 
     return CTC_STATUS_SUCCESS;
