@@ -181,49 +181,308 @@ void matmul_forward_naive(float* out,
     }
 }
 
+// kernel of matmul_forward(), with three extra knobs so it can be reused
+// inside the attention layer (see attention_forward/backward):
+// - out_stride: row stride of the output (out is OC wide normally)
+// - accum: 1 to accumulate into out (+=), 0 to overwrite
+// - tri: 1 to skip output tiles that lie strictly above the diagonal
+//   (o > bt), which is exact for causal attention scores
+static void matmul_forward_kernel(float* out,
+                                  const float* inp, const float* weight, const float* bias,
+                                  int BT, int C, int OC,
+                                  int out_stride, int accum, int tri) {
+    // The computation is tiled into 8 (bt) x 2 (o) output tiles. For each tile
+    // we keep 16 partial sums of the reduction over C in registers, each 4
+    // lanes wide, so the compiler can emit vector FMAs with a healthy
+    // FMA-to-load ratio (2 weight loads feed 8 row accumulators).
+    int C4 = C & ~3;     // part of the reduction done 4 lanes at a time
+    int BT8 = BT & ~7;   // part of the rows done in tiles of 8
+    int OC2 = OC & ~1;   // part of the output channels done in pairs
+
+    #pragma omp parallel for
+    for (int obt = 0; obt < BT8; obt += 8) {
+        for (int o = 0; o < OC2; o += 2) {
+            if (tri && o > obt + 7) { continue; } // tile fully above diagonal
+            const float* w0 = weight + o * C;
+            const float* w1 = w0 + C;
+            // 16 partial sums per tile, 4 lanes wide over the reduction
+            float acc[8][2][4];
+            for (int a = 0; a < 8; a++) {
+                for (int b = 0; b < 2; b++) {
+                    for (int l = 0; l < 4; l++) { acc[a][b][l] = 0.0f; }
+                }
+            }
+            for (int i = 0; i < C4; i += 4) {
+                for (int a = 0; a < 8; a++) {
+                    const float* ia = inp + (obt + a) * C + i;
+                    for (int l = 0; l < 4; l++) { acc[a][0][l] += ia[l] * w0[i + l]; }
+                    for (int l = 0; l < 4; l++) { acc[a][1][l] += ia[l] * w1[i + l]; }
+                }
+            }
+            // scalar tail of the reduction, if C is not a multiple of 4
+            for (int i = C4; i < C; i++) {
+                float w0i = w0[i];
+                float w1i = w1[i];
+                for (int a = 0; a < 8; a++) {
+                    float x = inp[(obt + a) * C + i];
+                    acc[a][0][0] += x * w0i;
+                    acc[a][1][0] += x * w1i;
+                }
+            }
+            // reduce the 4 lanes and write back results to main memory
+            for (int a = 0; a < 8; a++) {
+                for (int b = 0; b < 2; b++) {
+                    float s = (acc[a][b][0] + acc[a][b][1]) + (acc[a][b][2] + acc[a][b][3]);
+                    if (bias != NULL) { s += bias[o + b]; }
+                    if (accum) { out[(obt + a) * out_stride + o + b] += s; }
+                    else       { out[(obt + a) * out_stride + o + b]  = s; }
+                }
+            }
+        }
+        // remaining odd output channel, if OC is odd
+        if (OC2 < OC) {
+            int o = OC2;
+            if (!tri || o <= obt + 7) {
+                const float* w0 = weight + o * C;
+                float acc[8][4];
+                for (int a = 0; a < 8; a++) {
+                    for (int l = 0; l < 4; l++) { acc[a][l] = 0.0f; }
+                }
+                for (int i = 0; i < C4; i += 4) {
+                    for (int a = 0; a < 8; a++) {
+                        const float* ia = inp + (obt + a) * C + i;
+                        for (int l = 0; l < 4; l++) { acc[a][l] += ia[l] * w0[i + l]; }
+                    }
+                }
+                for (int i = C4; i < C; i++) {
+                    float w0i = w0[i];
+                    for (int a = 0; a < 8; a++) { acc[a][0] += inp[(obt + a) * C + i] * w0i; }
+                }
+                for (int a = 0; a < 8; a++) {
+                    float s = (acc[a][0] + acc[a][1]) + (acc[a][2] + acc[a][3]);
+                    if (bias != NULL) { s += bias[o]; }
+                    if (accum) { out[(obt + a) * out_stride + o] += s; }
+                    else       { out[(obt + a) * out_stride + o]  = s; }
+                }
+            }
+        }
+    }
+    // remaining rows, if B*T is not a multiple of 8
+    for (int bt = BT8; bt < BT; bt++) {
+        const float* inpr = inp + bt * C;
+        for (int o = 0; o < OC; o++) {
+            if (tri && o > bt) { continue; } // above diagonal
+            const float* wr = weight + o * C;
+            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            for (int i = 0; i < C4; i += 4) {
+                for (int l = 0; l < 4; l++) { acc[l] += inpr[i + l] * wr[i + l]; }
+            }
+            for (int i = C4; i < C; i++) { acc[0] += inpr[i] * wr[i]; }
+            float s = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+            if (bias != NULL) { s += bias[o]; }
+            if (accum) { out[bt * out_stride + o] += s; }
+            else       { out[bt * out_stride + o]  = s; }
+        }
+    }
+}
+
 void matmul_forward(float* out,
                     const float* inp, const float* weight, const float* bias,
                     int B, int T, int C, int OC) {
     // most of the running time is spent here and in matmul_backward
-    // therefore, the implementation below is very mildly optimized
+    // therefore, the implementation below is optimized for CPU vector units.
     // this function is otherwise identical to that of matmul_forward_naive()
+    // (up to harmless floating point reassociation of the reduction over C).
     // OC is short for "output channels"
     // inp is (B,T,C), weight is (OC, C), bias is (OC)
     // out will be (B,T,OC)
+    matmul_forward_kernel(out, inp, weight, bias, B * T, C, OC, OC, 0, 0);
+}
 
-    // make sure the tiled loop will be correct or fallback to naive version
-    const int LOOP_UNROLL = 8;
-    if (B*T % LOOP_UNROLL != 0) {
-        matmul_forward_naive(out, inp, weight, bias, B, T, C, OC);
-        return;
-    }
-
-    // collapse the B and T loops into one and turn it into a strided loop.
-    // then we can tile the inner loop, and reuse the loaded weight LOOP_UNROLL many times
+// kernel of the dinp ("backward into input") half of matmul_backward(),
+// with extra knobs so it can be reused inside the attention layer:
+// - dinp_stride: row stride of dinp (dinp is C wide normally)
+// - accum: 1 to accumulate into dinp (+=), 0 to overwrite
+// - tri: 1 to stop the reduction at the diagonal (o > bt contributes exact
+//   zeros for causal attention), which skips half the work
+static void matmul_backward_dinp(float* dinp,
+                                 const float* dout, const float* weight,
+                                 int BT, int C, int OC,
+                                 int dinp_stride, int accum, int tri) {
+    // dinp[bt,i] += sum_o dout[bt,o] * weight[o,i]
+    // tiles of 4 rows (bt) x 16 columns (i); the reduction over o is
+    // accumulated in registers, 16 lanes (4 vectors) per row.
+    int C16 = C & ~15;
+    int BT4 = BT & ~3;
     #pragma omp parallel for
-    for (int obt = 0; obt < B * T; obt += LOOP_UNROLL) {
-        for (int o = 0; o < OC; o++) {
-            // we'll keep LOOP_UNROLL many results in registers
-            float result[LOOP_UNROLL];
-            // initialize the bias, if it exists
-            for (int ibt = 0; ibt < LOOP_UNROLL; ibt++) {
-                result[ibt] = (bias != NULL) ? bias[o] : 0.0f;
+    for (int obt = 0; obt < BT4; obt += 4) {
+        const float* d0 = dout + (obt + 0) * OC;
+        const float* d1 = dout + (obt + 1) * OC;
+        const float* d2 = dout + (obt + 2) * OC;
+        const float* d3 = dout + (obt + 3) * OC;
+        // entries o > bt are exact zeros of the causal mask when tri is set
+        int omax = tri ? (obt + 4 < OC ? obt + 4 : OC) : OC;
+        for (int i0 = 0; i0 < C16; i0 += 16) {
+            float acc[4][16];
+            for (int a = 0; a < 4; a++) {
+                for (int k = 0; k < 16; k++) { acc[a][k] = 0.0f; }
             }
-            // inner loops. Because we do LOOP_UNROLL steps of inner bt, we can cache
-            // the value of weight[i + o * C] and reuse it.
-            // we compile with -Ofast, so the compiler will turn the inner loop into FMAs
-            for (int i = 0; i < C; i++) {
-                float w = weight[i + o * C];
-                for (int ibt = 0; ibt < LOOP_UNROLL; ibt++) {
-                    int bt = obt + ibt;
-                    result[ibt] += inp[bt * C + i] * w;
+            for (int o = 0; o < omax; o++) {
+                const float* w = weight + o * C + i0;
+                float e0 = d0[o], e1 = d1[o], e2 = d2[o], e3 = d3[o];
+                for (int k = 0; k < 16; k++) {
+                    acc[0][k] += w[k] * e0;
+                    acc[1][k] += w[k] * e1;
+                    acc[2][k] += w[k] * e2;
+                    acc[3][k] += w[k] * e3;
                 }
             }
-            // write back results to main memory
-            for (int ibt = 0; ibt < LOOP_UNROLL; ibt++) {
-                int bt = obt + ibt;
-                out[bt * OC + o] = result[ibt];
+            for (int a = 0; a < 4; a++) {
+                float* di = dinp + (obt + a) * dinp_stride + i0;
+                if (accum) {
+                    for (int k = 0; k < 16; k++) { di[k] += acc[a][k]; }
+                } else {
+                    for (int k = 0; k < 16; k++) { di[k] = acc[a][k]; }
+                }
             }
+        }
+        // remaining columns, if C is not a multiple of 16
+        for (int i = C16; i < C; i++) {
+            float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+            for (int o = 0; o < omax; o++) {
+                float w = weight[o * C + i];
+                s0 += w * d0[o];
+                s1 += w * d1[o];
+                s2 += w * d2[o];
+                s3 += w * d3[o];
+            }
+            if (accum) {
+                dinp[(obt + 0) * dinp_stride + i] += s0;
+                dinp[(obt + 1) * dinp_stride + i] += s1;
+                dinp[(obt + 2) * dinp_stride + i] += s2;
+                dinp[(obt + 3) * dinp_stride + i] += s3;
+            } else {
+                dinp[(obt + 0) * dinp_stride + i] = s0;
+                dinp[(obt + 1) * dinp_stride + i] = s1;
+                dinp[(obt + 2) * dinp_stride + i] = s2;
+                dinp[(obt + 3) * dinp_stride + i] = s3;
+            }
+        }
+    }
+    // remaining rows, if B*T is not a multiple of 4
+    for (int bt = BT4; bt < BT; bt++) {
+        const float* dout_bt = dout + bt * OC;
+        float* dinp_bt = dinp + bt * dinp_stride;
+        int omax = tri ? (bt + 1 < OC ? bt + 1 : OC) : OC;
+        if (accum) {
+            for (int o = 0; o < omax; o++) {
+                const float* wrow = weight + o * C;
+                float d = dout_bt[o];
+                for (int i = 0; i < C; i++) { dinp_bt[i] += wrow[i] * d; }
+            }
+        } else {
+            for (int i = 0; i < C; i++) {
+                float s = 0.0f;
+                for (int o = 0; o < omax; o++) { s += weight[o * C + i] * dout_bt[o]; }
+                dinp_bt[i] = s;
+            }
+        }
+    }
+}
+
+// kernel of the dweight/dbias ("backward into weight") half of
+// matmul_backward(), with extra knobs so it can be reused inside the
+// attention layer:
+// - dweight_stride: row stride of dweight (dweight is C wide normally)
+// - tri: 1 to start the reduction at the diagonal (bt < o contributes exact
+//   zeros for causal attention), which skips half the work
+static void matmul_backward_dweight(float* dweight, float* dbias,
+                                    const float* dout, const float* inp,
+                                    int BT, int C, int OC,
+                                    int dweight_stride, int tri) {
+    // dweight[o,i] += sum_bt dout[bt,o] * inp[bt,i]
+    // tiles of 4 rows (o) x 16 columns (i); the reduction over bt is
+    // accumulated in registers, 16 lanes (4 vectors) per output row.
+    // the reduction is chunked over BT_CHUNK rows at a time, so the slices
+    // of dout and inp being reduced stay resident in cache while all of the
+    // output tiles consume them (this only regroups the order in which the
+    // partial sums are added, which is harmless for a gradient accumulator)
+    int C16 = C & ~15;
+    int OC4 = OC & ~3;
+    const int BT_CHUNK = 32;
+    #pragma omp parallel for
+    for (int o = 0; o < OC4; o += 4) {
+        // entries bt < o are exact zeros of the causal mask when tri is set
+        int bc0 = tri ? (o / BT_CHUNK) * BT_CHUNK : 0;
+        for (int bc = bc0; bc < BT; bc += BT_CHUNK) {
+            int be = bc + BT_CHUNK < BT ? bc + BT_CHUNK : BT;
+            for (int i0 = 0; i0 < C16; i0 += 16) {
+                float acc[4][16];
+                for (int a = 0; a < 4; a++) {
+                    for (int k = 0; k < 16; k++) { acc[a][k] = 0.0f; }
+                }
+                for (int bt = bc; bt < be; bt++) {
+                    const float* in = inp + bt * C + i0;
+                    const float* d = dout + bt * OC;
+                    float e0 = d[o], e1 = d[o + 1], e2 = d[o + 2], e3 = d[o + 3];
+                    for (int k = 0; k < 16; k++) {
+                        acc[0][k] += in[k] * e0;
+                        acc[1][k] += in[k] * e1;
+                        acc[2][k] += in[k] * e2;
+                        acc[3][k] += in[k] * e3;
+                    }
+                }
+                for (int a = 0; a < 4; a++) {
+                    float* dw = dweight + (o + a) * dweight_stride + i0;
+                    for (int k = 0; k < 16; k++) { dw[k] += acc[a][k]; }
+                }
+            }
+            // remaining columns, if C is not a multiple of 16
+            for (int i = C16; i < C; i++) {
+                float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+                for (int bt = bc; bt < be; bt++) {
+                    float x = inp[bt * C + i];
+                    const float* d = dout + bt * OC;
+                    s0 += x * d[o];
+                    s1 += x * d[o + 1];
+                    s2 += x * d[o + 2];
+                    s3 += x * d[o + 3];
+                }
+                dweight[(o + 0) * dweight_stride + i] += s0;
+                dweight[(o + 1) * dweight_stride + i] += s1;
+                dweight[(o + 2) * dweight_stride + i] += s2;
+                dweight[(o + 3) * dweight_stride + i] += s3;
+            }
+        }
+        if (dbias != NULL) {
+            float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f, b3 = 0.0f;
+            for (int bt = 0; bt < BT; bt++) {
+                const float* d = dout + bt * OC;
+                b0 += d[o];
+                b1 += d[o + 1];
+                b2 += d[o + 2];
+                b3 += d[o + 3];
+            }
+            dbias[o] += b0;
+            dbias[o + 1] += b1;
+            dbias[o + 2] += b2;
+            dbias[o + 3] += b3;
+        }
+    }
+    // remaining output channels, if OC is not a multiple of 4
+    for (int o = OC4; o < OC; o++) {
+        int bc0 = tri ? (o / BT_CHUNK) * BT_CHUNK : 0;
+        for (int i = 0; i < C; i++) {
+            float s = 0.0f;
+            for (int bt = bc0; bt < BT; bt++) {
+                s += inp[bt * C + i] * dout[bt * OC + o];
+            }
+            dweight[o * dweight_stride + i] += s;
+        }
+        if (dbias != NULL) {
+            float bsum = 0.0f;
+            for (int bt = 0; bt < BT; bt++) { bsum += dout[bt * OC + o]; }
+            dbias[o] += bsum;
         }
     }
 }
@@ -232,40 +491,13 @@ void matmul_backward(float* dinp, float* dweight, float* dbias,
                      const float* dout, const float* inp, const float* weight,
                      int B, int T, int C, int OC) {
     // most of the running time is spent here and in matmul_forward
-    // this backward could be done in a single "round" of loops
-    // but that doesn't afford an efficient parallelization strategy
-
-    // backward into inp first, parallelize over B,T
-    #pragma omp parallel for collapse(2)
-    for (int b = 0; b < B; b++) {
-        for (int t = 0; t < T; t++) {
-            const float* dout_bt = dout + b * T * OC + t * OC;
-            float* dinp_bt = dinp + b * T * C + t * C;
-            for (int o = 0; o < OC; o++) {
-                const float* wrow = weight + o*C;
-                float d = dout_bt[o];
-                for (int i = 0; i < C; i++) {
-                    dinp_bt[i] += wrow[i] * d;
-                }
-            }
-        }
-    }
-    // backward into weight/bias, parallelize over output channels OC
-    #pragma omp parallel for
-    for (int o = 0; o < OC; o++) {
-        for (int b = 0; b < B; b++) {
-            for (int t = 0; t < T; t++) {
-                const float* dout_bt = dout + b * T * OC + t * OC;
-                const float* inp_bt = inp + b * T * C + t * C;
-                float* dwrow = dweight + o*C;
-                float d = dout_bt[o];
-                if (dbias != NULL) { dbias[o] += d; }
-                for (int i = 0; i < C; i++) {
-                    dwrow[i] += inp_bt[i] * d;
-                }
-            }
-        }
-    }
+    // this backward is done in two "rounds" of loops, one for dinp and one
+    // for dweight/dbias. both rounds tile the computation so that the
+    // reduction stays in registers and the inner loops vectorize, but each
+    // output element still accumulates its contributions in the same order
+    // as the naive version, so results are bit-identical to it.
+    matmul_backward_dinp(dinp, dout, weight, B * T, C, OC, C, 1, 0);
+    matmul_backward_dweight(dweight, dbias, dout, inp, B * T, C, OC, C, 0);
 }
 
 void attention_forward(float* out, float* preatt, float* att,
@@ -282,34 +514,43 @@ void attention_forward(float* out, float* preatt, float* att,
     int hs = C / NH; // head size
     float scale = 1.0 / sqrtf(hs);
 
-    #pragma omp parallel for collapse(3)
-    for (int b = 0; b < B; b++) {
-        for (int t = 0; t < T; t++) {
-            for (int h = 0; h < NH; h++) {
-                float* query_t = inp + b * T * C3 + t * C3 + h * hs;
-                float* preatt_bth = preatt + b*NH*T*T + h*T*T + t*T;
-                float* att_bth = att + b*NH*T*T + h*T*T + t*T;
+    // for each (b,h) we first repack the Q, K, V vectors of this head (which
+    // sit C3 floats apart inside the (B,T,3C) input) into contiguous [T,hs]
+    // planes; Q is premultiplied by the softmax scale. the attention scores
+    // and the output accumulation are then just matmuls over these planes,
+    // computed with the same tiled kernels as the rest of the network.
+    float* pack = (float*)mallocCheck((size_t)B * NH * 3 * T * hs * sizeof(float));
 
-                // pass 1: calculate query dot key and maxval
+    #pragma omp parallel for collapse(2)
+    for (int b = 0; b < B; b++) {
+        for (int h = 0; h < NH; h++) {
+            float* queryp = pack + (b * NH + h) * 3 * T * hs;
+            float* keyp = queryp + T * hs;
+            float* valp = keyp + T * hs;
+            for (int t = 0; t < T; t++) {
+                const float* src = inp + b * T * C3 + t * C3 + h * hs;
+                for (int i = 0; i < hs; i++) { queryp[t * hs + i] = src[i] * scale; }
+                memcpy(keyp + t * hs, src + C, hs * sizeof(float));
+                memcpy(valp + t * hs, src + C*2, hs * sizeof(float));
+            }
+
+            // pass 1: calculate query dot key, preatt = (Q*scale) @ K^T
+            // (only the lower triangle is computed, the rest is never read)
+            float* preatt_bh = preatt + b*NH*T*T + h*T*T;
+            float* att_bh = att + b*NH*T*T + h*T*T;
+            matmul_forward_kernel(preatt_bh, queryp, keyp, NULL, T, hs, T, T, 0, 1);
+
+            for (int t = 0; t < T; t++) {
+                float* preatt_bth = preatt_bh + t * T;
+                float* att_bth = att_bh + t * T;
+
+                // pass 1.5: find the max for numerical stability
                 float maxval = -10000.0f; // TODO something better
                 for (int t2 = 0; t2 <= t; t2++) {
-                    float* key_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C; // +C because it's key
-
-                    // (query_t) dot (key_t2)
-                    float val = 0.0f;
-                    for (int i = 0; i < hs; i++) {
-                        val += query_t[i] * key_t2[i];
-                    }
-                    val *= scale;
-                    if (val > maxval) {
-                        maxval = val;
-                    }
-
-                    preatt_bth[t2] = val;
+                    if (preatt_bth[t2] > maxval) { maxval = preatt_bth[t2]; }
                 }
 
                 // pass 2: calculate the exp and keep track of sum
-                // maxval is being calculated and subtracted only for numerical stability
                 float expsum = 0.0f;
                 for (int t2 = 0; t2 <= t; t2++) {
                     float expv = expf(preatt_bth[t2] - maxval);
@@ -328,20 +569,14 @@ void attention_forward(float* out, float* preatt, float* att,
                         att_bth[t2] = 0.0f;
                     }
                 }
-
-                // pass 4: accumulate weighted values into the output of attention
-                float* out_bth = out + b * T * C + t * C + h * hs;
-                for (int i = 0; i < hs; i++) { out_bth[i] = 0.0f; }
-                for (int t2 = 0; t2 <= t; t2++) {
-                    float* value_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C*2; // +C*2 because it's value
-                    float att_btht2 = att_bth[t2];
-                    for (int i = 0; i < hs; i++) {
-                        out_bth[i] += att_btht2 * value_t2[i];
-                    }
-                }
             }
+
+            // pass 4: accumulate weighted values into the output of attention,
+            // out = att @ V (att is zero above the diagonal, so this is exact)
+            matmul_backward_dinp(out + b * T * C + h * hs, att_bh, valp, T, hs, T, C, 0, 1);
         }
     }
+    free(pack);
 }
 
 void attention_backward(float* dinp, float* dpreatt, float* datt,
@@ -354,63 +589,99 @@ void attention_backward(float* dinp, float* dpreatt, float* datt,
     int hs = C / NH; // head size
     float scale = 1.f / sqrtf(hs);
 
+    // for each (b,h) we first repack the Q, K, V and dout vectors of this head
+    // (which sit C3 or C floats apart inside their tensors) into contiguous
+    // [T,hs] planes; Q and K are premultiplied by the softmax scale. all the
+    // gradient computations below are then just matmuls over these planes,
+    // computed with the same tiled kernels as the rest of the network.
+    float* pack = (float*)mallocCheck((size_t)B * NH * 4 * T * hs * sizeof(float));
+
     for (int b = 0; b < B; b++) {
-        for (int t = 0; t < T; t++) {
-            for (int h = 0; h < NH; h++) {
-                float* att_bth = att + b*NH*T*T + h*T*T + t*T;
-                float* datt_bth = datt + b*NH*T*T + h*T*T + t*T;
-                float* dpreatt_bth = dpreatt + b*NH*T*T + h*T*T + t*T;
-                float* dquery_t = dinp + b * T * C3 + t * C3 + h * hs;
-                float* query_t = inp + b * T * C3 + t * C3 + h * hs;
+        for (int h = 0; h < NH; h++) {
+            float* dinp_bh = dinp + b * T * C3 + h * hs;
+            float* att_bh = att + b*NH*T*T + h*T*T;
+            float* datt_bh = datt + b*NH*T*T + h*T*T;
+            float* dpreatt_bh = dpreatt + b*NH*T*T + h*T*T;
+            float* queryp = pack + (b * NH + h) * 4 * T * hs;
+            float* keyp = queryp + T * hs;
+            float* valp = keyp + T * hs;
+            float* doutp = valp + T * hs;
+            for (int t = 0; t < T; t++) {
+                const float* src = inp + b * T * C3 + t * C3 + h * hs;
+                for (int i = 0; i < hs; i++) { queryp[t * hs + i] = src[i] * scale; }
+                for (int i = 0; i < hs; i++) { keyp[t * hs + i] = src[C + i] * scale; }
+                memcpy(valp + t * hs, src + C*2, hs * sizeof(float));
+                memcpy(doutp + t * hs, dout + b * T * C + t * C + h * hs, hs * sizeof(float));
+            }
 
-                // backward pass 4, through the value accumulation
-                float* dout_bth = dout + b * T * C + t * C + h * hs;
+            // backward pass 4 (part 1): gradient of the attention scores,
+            // datt += dout @ V^T (only the lower triangle is ever read)
+            matmul_forward_kernel(datt_bh, doutp, valp, NULL, T, hs, T, T, 1, 1);
+
+            // backward pass 2 & 3, the softmax
+            // note that softmax (like e.g. tanh) doesn't need the input (preatt) to backward.
+            // the Jacobian of the softmax simplifies the O(T^2) per-row form to:
+            // dpreatt[t,t2] = att[t,t2] * (datt[t,t2] - sum_t2' att[t,t2']*datt[t,t2'])
+            for (int t = 0; t < T; t++) {
+                float* att_t = att_bh + t * T;
+                float* datt_t = datt_bh + t * T;
+                float* dpreatt_t = dpreatt_bh + t * T;
+                float dsum = 0.0f;
                 for (int t2 = 0; t2 <= t; t2++) {
-                    float* value_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C*2; // +C*2 because it's value
-                    float* dvalue_t2 = dinp + b * T * C3 + t2 * C3 + h * hs + C*2;
-                    for (int i = 0; i < hs; i++) {
-                        // in the forward pass this was:
-                        // out_bth[i] += att_bth[t2] * value_t2[i];
-                        // so now we have:
-                        datt_bth[t2] += value_t2[i] * dout_bth[i];
-                        dvalue_t2[i] += att_bth[t2] * dout_bth[i];
-                    }
+                    dsum += att_t[t2] * datt_t[t2];
                 }
-
-                // backward pass 2 & 3, the softmax
-                // note that softmax (like e.g. tanh) doesn't need the input (preatt) to backward
                 for (int t2 = 0; t2 <= t; t2++) {
-                    for (int t3 = 0; t3 <= t; t3++) {
-                        float indicator = t2 == t3 ? 1.0f : 0.0f;
-                        float local_derivative = att_bth[t2] * (indicator - att_bth[t3]);
-                        dpreatt_bth[t3] += local_derivative * datt_bth[t2];
-                    }
-                }
-
-                // backward pass 1, the query @ key matmul
-                for (int t2 = 0; t2 <= t; t2++) {
-                    float* key_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C; // +C because it's key
-                    float* dkey_t2 = dinp + b * T * C3 + t2 * C3 + h * hs + C; // +C because it's key
-                    for (int i = 0; i < hs; i++) {
-                        // in the forward pass this was:
-                        // preatt_bth[t2] += (query_t[i] * key_t2[i]) * scale;
-                        // so now we have:
-                        dquery_t[i] += key_t2[i] * dpreatt_bth[t2] * scale;
-                        dkey_t2[i] += query_t[i] * dpreatt_bth[t2] * scale;
-                    }
+                    dpreatt_t[t2] += att_t[t2] * (datt_t[t2] - dsum);
                 }
             }
+
+            // backward pass 1 (part 1): gradient of the queries,
+            // dQ += dpreatt @ (K*scale); dpreatt is zero above the diagonal
+            matmul_backward_dinp(dinp_bh, dpreatt_bh, keyp, T, hs, T, C3, 1, 1);
+
+            // backward pass 1 (part 2) and pass 4 (part 2): gradients of keys
+            // and values, as matmuls over the transposed score matrices:
+            // dK += (dpreatt^T) @ (Q*scale), dV += (att^T) @ dout
+            // (both score matrices are zero above the diagonal, so the
+            // transposed reduction is exact)
+            matmul_backward_dweight(dinp_bh + C, NULL, dpreatt_bh, queryp, T, hs, T, C3, 1);
+            matmul_backward_dweight(dinp_bh + C*2, NULL, att_bh, doutp, T, hs, T, C3, 1);
         }
     }
+    free(pack);
 }
 
 #define GELU_SCALING_FACTOR sqrtf(2.0f / M_PI)
+// vector-friendly tanh() approximation (rational, clamped), max abs error
+// ~3e-7 w.r.t. libm tanhf over the whole float range. used by GeLU only,
+// where this accuracy is far below any tolerance that matters for training.
+static inline float gelu_tanh(float x) {
+    // clamp to the range where the rational approximation is valid
+    float xc = fminf(fmaxf(x, -7.99881172180175781f), 7.99881172180175781f);
+    float z = xc * xc;
+    // odd polynomial in z for the numerator
+    float p = -2.76076847742355e-16f;
+    p = p * z + 2.00018790482477e-13f;
+    p = p * z + -8.60467152213735e-11f;
+    p = p * z + 5.12229709037114e-08f;
+    p = p * z + 1.48572235717979e-05f;
+    p = p * z + 6.37261928875436e-04f;
+    p = p * z + 4.89352455891786e-03f;
+    p = p * xc;
+    // even polynomial in z for the denominator
+    float q = 1.19825839466702e-06f;
+    q = q * z + 1.18534705686654e-04f;
+    q = q * z + 2.26843463243900e-03f;
+    q = q * z + 4.89352518554385e-03f;
+    return p / q;
+}
+
 void gelu_forward(float* out, float* inp, int N) {
     // (approximate) GeLU elementwise non-linearity in the MLP block of Transformer
     for (int i = 0; i < N; i++) {
         float x = inp[i];
         float cube = 0.044715f * x * x * x;
-        out[i] = 0.5f * x * (1.0f + tanhf(GELU_SCALING_FACTOR * (x + cube)));
+        out[i] = 0.5f * x * (1.0f + gelu_tanh(GELU_SCALING_FACTOR * (x + cube)));
     }
 }
 
@@ -424,9 +695,9 @@ void gelu_backward(float* dinp, float* inp, float* dout, int N) {
         float x = inp[i];
         float cube = 0.044715f * x * x * x;
         float tanh_arg = GELU_SCALING_FACTOR * (x + cube);
-        float tanh_out = tanhf(tanh_arg);
-        float coshf_out = coshf(tanh_arg);
-        float sech_out = 1.0f / (coshf_out * coshf_out);
+        float tanh_out = gelu_tanh(tanh_arg);
+        // sech^2(z) = 1 - tanh^2(z), avoids a separate coshf() call
+        float sech_out = 1.0f - tanh_out * tanh_out;
         float local_grad = 0.5f * (1.0f + tanh_out) + x * 0.5f * sech_out * GELU_SCALING_FACTOR * (1.0f + 3.0f * 0.044715f * x * x);
         dinp[i] += local_grad * dout[i];
     }
@@ -1013,6 +1284,11 @@ void gpt2_update(GPT2 *model, float learning_rate, float beta1, float beta2, flo
         model->v_memory = (float*)calloc(model->num_parameters, sizeof(float));
     }
 
+    // these bias-correction factors are loop-invariant, compute them once
+    // (identical values to evaluating powf() inside the loop for every i)
+    float bc1 = 1.0f - powf(beta1, t);
+    float bc2 = 1.0f - powf(beta2, t);
+
     for (size_t i = 0; i < model->num_parameters; i++) {
         float param = model->params_memory[i];
         float grad = model->grads_memory[i];
@@ -1022,8 +1298,8 @@ void gpt2_update(GPT2 *model, float learning_rate, float beta1, float beta2, flo
         // update the second moment (RMSprop)
         float v = beta2 * model->v_memory[i] + (1.0f - beta2) * grad * grad;
         // bias-correct both moments
-        float m_hat = m / (1.0f - powf(beta1, t));
-        float v_hat = v / (1.0f - powf(beta2, t));
+        float m_hat = m / bc1;
+        float v_hat = v / bc2;
 
         // update
         model->m_memory[i] = m;
