@@ -18,6 +18,7 @@
 ****************************************************************/
 #include <stdlib.h>     /* malloc, free, qsort */
 #include <string.h>     /* memcpy, memset */
+#include <stddef.h>     /* PTRDIFF_MAX */
 #include "debug.h"      /* assert */
 #include "bitstream.h"
 #include "compiler.h"
@@ -72,7 +73,7 @@ size_t FSE_buildDTable(FSE_DTable* dt, const short* normalizedCounter, unsigned 
 {
     void* const tdPtr = dt+1;   /* because *dt is unsigned, 32-bits aligned on 32-bits */
     FSE_DECODE_TYPE* const tableDecode = (FSE_DECODE_TYPE*) (tdPtr);
-    U16 symbolNext[FSE_MAX_SYMBOL_VALUE+1];
+    U32 symbolNext[FSE_MAX_SYMBOL_VALUE+1];   /* U32: can reach 2*tableSize */
 
     U32 const maxSV1 = maxSymbolValue + 1;
     U32 const tableSize = 1 << tableLog;
@@ -81,6 +82,26 @@ size_t FSE_buildDTable(FSE_DTable* dt, const short* normalizedCounter, unsigned 
     /* Sanity Checks */
     if (maxSymbolValue > FSE_MAX_SYMBOL_VALUE) return ERROR(maxSymbolValue_tooLarge);
     if (tableLog > FSE_MAX_TABLELOG) return ERROR(tableLog_tooLarge);
+    if (tableLog < FSE_MIN_TABLELOG) return ERROR(GENERIC);   /* tableSize < 32 */
+
+    /* The normalized counters are read from (possibly corrupted) input.
+     * Validate them before writing anything into `tableDecode`:
+     * - only 0, positive counts and the -1 low-probability marker are allowed
+     * - a single count cannot exceed the table size
+     * - the total weight must be exactly the table size, otherwise the
+     *   spread loop below could not fill every cell (and might loop or
+     *   index beyond the table). */
+    {   U32 s;
+        U32 total = 0;
+        for (s=0; s<maxSV1; s++) {
+            int const count = normalizedCounter[s];
+            if (count < -1) return ERROR(corruption_detected);
+            if (count > (int)tableSize) return ERROR(corruption_detected);
+            total += (count < 0) ? (U32)(-count) : (U32)count;
+            if (total > tableSize) return ERROR(corruption_detected);
+        }
+        if (total != tableSize) return ERROR(corruption_detected);
+    }
 
     /* Init, lay down lowprob symbols */
     {   FSE_DTableHeader DTableH;
@@ -94,7 +115,7 @@ size_t FSE_buildDTable(FSE_DTable* dt, const short* normalizedCounter, unsigned 
                     symbolNext[s] = 1;
                 } else {
                     if (normalizedCounter[s] >= largeLimit) DTableH.fastMode=0;
-                    symbolNext[s] = normalizedCounter[s];
+                    symbolNext[s] = (U32)normalizedCounter[s];
         }   }   }
         memcpy(dt, &DTableH, sizeof(DTableH));
     }
@@ -183,7 +204,10 @@ FORCE_INLINE_TEMPLATE size_t FSE_decompress_usingDTable_generic(
     BYTE* const ostart = (BYTE*) dst;
     BYTE* op = ostart;
     BYTE* const omax = op + maxDstSize;
-    BYTE* const olimit = omax-3;
+    /* The unrolled loop writes 4 bytes per iteration: only enter it when
+     * at least 4 bytes remain.  For tiny buffers, keep the bound at the
+     * start of the buffer, so `omax-3` is never formed. */
+    BYTE* const olimit = (maxDstSize >= 4) ? omax-3 : ostart;
 
     BIT_DStream_t bitD;
     FSE_DState_t state1;
@@ -220,16 +244,18 @@ FORCE_INLINE_TEMPLATE size_t FSE_decompress_usingDTable_generic(
     /* tail */
     /* note : BIT_reloadDStream(&bitD) >= FSE_DStream_partiallyFilled; Ends at exactly BIT_DStream_completed */
     while (1) {
-        if (op>(omax-2)) return ERROR(dstSize_tooSmall);
+        if (op > (omax-1)) return ERROR(dstSize_tooSmall);
         *op++ = FSE_GETSYMBOL(&state1);
         if (BIT_reloadDStream(&bitD)==BIT_DStream_overflow) {
+            if (op > (omax-1)) return ERROR(dstSize_tooSmall);
             *op++ = FSE_GETSYMBOL(&state2);
             break;
         }
 
-        if (op>(omax-2)) return ERROR(dstSize_tooSmall);
+        if (op > (omax-1)) return ERROR(dstSize_tooSmall);
         *op++ = FSE_GETSYMBOL(&state2);
         if (BIT_reloadDStream(&bitD)==BIT_DStream_overflow) {
+            if (op > (omax-1)) return ERROR(dstSize_tooSmall);
             *op++ = FSE_GETSYMBOL(&state1);
             break;
     }   }
@@ -245,6 +271,9 @@ size_t FSE_decompress_usingDTable(void* dst, size_t originalSize,
     const void* ptr = dt;
     const FSE_DTableHeader* DTableH = (const FSE_DTableHeader*)ptr;
     const U32 fastMode = DTableH->fastMode;
+
+    if (originalSize == 0) return ERROR(dstSize_tooSmall);              /* avoid pointer underflow below */
+    if (originalSize > (size_t)PTRDIFF_MAX) return ERROR(dstSize_tooSmall);   /* keeps pointer arithmetic representable */
 
     /* select fast mode (static) */
     if (fastMode) return FSE_decompress_usingDTable_generic(dst, originalSize, cSrc, cSrcSize, dt, 1);
@@ -264,7 +293,7 @@ size_t FSE_decompress_wksp(void* dst, size_t dstCapacity, const void* cSrc, size
     size_t const NCountLength = FSE_readNCount (counting, &maxSymbolValue, &tableLog, istart, cSrcSize);
     if (FSE_isError(NCountLength)) return NCountLength;
     if (tableLog > maxLog) return ERROR(tableLog_tooLarge);
-    assert(NCountLength <= cSrcSize);
+    if (NCountLength > cSrcSize) return ERROR(srcSize_wrong);   /* corrupted / truncated header */
     ip += NCountLength;
     cSrcSize -= NCountLength;
 

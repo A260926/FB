@@ -47,13 +47,17 @@
 /* **************************************************************
 *  Byte alignment for workSpace management
 ****************************************************************/
-#define HUF_DECODE_PADDING 16
 #define HUF_ALIGN(x, a)         HUF_ALIGN_MASK((x), (a) - 1)
 #define HUF_ALIGN_MASK(x, mask) (((x) + (mask)) & ~(mask))
 
 
 /* **************************************************************
 *  BMI2 Variant Wrappers
+*
+*  The decoders write directly into `dst`.  The code below must never
+*  touch a byte past `dst + dstSize`; this is checked by the bounds
+*  guards present in every decoding loop.  No scratch buffer is
+*  allocated, so a decoding call does not consume heap on its own.
 ****************************************************************/
 #if DYNAMIC_BMI2
 
@@ -78,17 +82,9 @@
     static size_t fn(void* dst, size_t dstSize, void const* cSrc,           \
                      size_t cSrcSize, HUF_DTable const* DTable, int bmi2)   \
     {                                                                       \
-        BYTE* const pad = (BYTE*)malloc(dstSize + HUF_DECODE_PADDING);      \
-        size_t r;                                                           \
-        if (pad == NULL) return ERROR(GENERIC);                             \
-        if (bmi2) {                                                         \
-            r = fn##_bmi2(pad, dstSize, cSrc, cSrcSize, DTable);            \
-        } else {                                                            \
-            r = fn##_default(pad, dstSize, cSrc, cSrcSize, DTable);         \
-        }                                                                   \
-        if (!HUF_isError(r)) memcpy(dst, pad, r);                           \
-        free(pad);                                                          \
-        return r;                                                           \
+        if (bmi2)                                                           \
+            return fn##_bmi2(dst, dstSize, cSrc, cSrcSize, DTable);          \
+        return fn##_default(dst, dstSize, cSrc, cSrcSize, DTable);           \
     }
 
 #else
@@ -97,14 +93,8 @@
     static size_t fn(void* dst, size_t dstSize, void const* cSrc,           \
                      size_t cSrcSize, HUF_DTable const* DTable, int bmi2)   \
     {                                                                       \
-        BYTE* const pad = (BYTE*)malloc(dstSize + HUF_DECODE_PADDING);      \
-        size_t r;                                                           \
         (void)bmi2;                                                         \
-        if (pad == NULL) return ERROR(GENERIC);                             \
-        r = fn##_body(pad, dstSize, cSrc, cSrcSize, DTable);                \
-        if (!HUF_isError(r)) memcpy(dst, pad, r);                           \
-        free(pad);                                                          \
-        return r;                                                           \
+        return fn##_body(dst, dstSize, cSrc, cSrcSize, DTable);              \
     }
 
 #endif
@@ -231,8 +221,11 @@ HUF_decodeStreamX1(BYTE* p, BIT_DStream_t* const bitDPtr, BYTE* const pEnd, cons
 {
     BYTE* const pStart = p;
 
-    /* up to 4 symbols at a time */
-    while ((BIT_reloadDStream(bitDPtr) == BIT_DStream_unfinished) & (p < pEnd-3)) {
+    /* up to 4 symbols at a time.
+     * `pEnd-3` may sit before the start of the buffer when dstSize < 3:
+     * compare against the start pointer first, so no pointer before the
+     * buffer is ever formed. */
+    while ((BIT_reloadDStream(bitDPtr) == BIT_DStream_unfinished) & (p >= pStart) & ((size_t)(pEnd-p) > 3)) {
         HUF_DECODE_SYMBOLX1_2(p, bitDPtr);
         HUF_DECODE_SYMBOLX1_1(p, bitDPtr);
         HUF_DECODE_SYMBOLX1_2(p, bitDPtr);
@@ -244,11 +237,13 @@ HUF_decodeStreamX1(BYTE* p, BIT_DStream_t* const bitDPtr, BYTE* const pEnd, cons
         while ((BIT_reloadDStream(bitDPtr) == BIT_DStream_unfinished) & (p < pEnd))
             HUF_DECODE_SYMBOLX1_0(p, bitDPtr);
 
-    /* no more data to retrieve from bitstream, no need to reload */
+    /* no more data to retrieve from bitstream, no need to reload.
+     * This also caps the number of symbols written to `pEnd`, even if the
+     * bitStream keeps producing symbols (corrupted data). */
     while (p < pEnd)
         HUF_DECODE_SYMBOLX1_0(p, bitDPtr);
 
-    return pEnd-pStart;
+    return (size_t)(p-pStart);
 }
 
 FORCE_INLINE_TEMPLATE size_t
@@ -265,6 +260,7 @@ HUF_decompress1X1_usingDTable_internal_body(
     DTableDesc const dtd = HUF_getDTableDesc(DTable);
     U32 const dtLog = dtd.tableLog;
 
+    if (dstSize == 0) return ERROR(dstSize_tooSmall);
     CHECK_F( BIT_initDStream(&bitD, cSrc, cSrcSize) );
 
     HUF_decodeStreamX1(op, &bitD, oend, dt, dtLog);
@@ -286,7 +282,9 @@ HUF_decompress4X1_usingDTable_internal_body(
     {   const BYTE* const istart = (const BYTE*) cSrc;
         BYTE* const ostart = (BYTE*) dst;
         BYTE* const oend = ostart + dstSize;
-        BYTE* const olimit = oend - 3;
+        /* The unrolled loop writes 4 symbols per stream per iteration:
+         * only enter it when at least 4 bytes remain in each segment. */
+        BYTE* const olimit = (dstSize > 3) ? oend - 3 : ostart;
         const void* const dtPtr = DTable + 1;
         const HUF_DEltX1* const dt = (const HUF_DEltX1*)dtPtr;
 
@@ -304,9 +302,14 @@ HUF_decompress4X1_usingDTable_internal_body(
         const BYTE* const istart3 = istart2 + length2;
         const BYTE* const istart4 = istart3 + length3;
         const size_t segmentSize = (dstSize+3) / 4;
-        BYTE* const opStart2 = ostart + segmentSize;
-        BYTE* const opStart3 = opStart2 + segmentSize;
-        BYTE* const opStart4 = opStart3 + segmentSize;
+        /* Segment boundaries must never exceed `oend` (when dstSize is not
+         * a multiple of 4, 3*segmentSize > dstSize). */
+        size_t const seg2 = (segmentSize <= dstSize) ? segmentSize : dstSize;
+        size_t const seg3 = (seg2 + segmentSize <= dstSize) ? seg2 + segmentSize : dstSize;
+        size_t const seg4 = (seg3 + segmentSize <= dstSize) ? seg3 + segmentSize : dstSize;
+        BYTE* const opStart2 = ostart + seg2;
+        BYTE* const opStart3 = ostart + seg3;
+        BYTE* const opStart4 = ostart + seg4;
         BYTE* op1 = ostart;
         BYTE* op2 = opStart2;
         BYTE* op3 = opStart3;
@@ -315,6 +318,7 @@ HUF_decompress4X1_usingDTable_internal_body(
         U32 const dtLog = dtd.tableLog;
         U32 endSignal = 1;
 
+        if (dstSize < 4) return ERROR(corruption_detected);   /* 4 streams need at least 1 byte each */
         if (length4 > cSrcSize) return ERROR(corruption_detected);   /* overflow */
         CHECK_F( BIT_initDStream(&bitD1, istart1, length1) );
         CHECK_F( BIT_initDStream(&bitD2, istart2, length2) );
@@ -712,9 +716,14 @@ HUF_decodeStreamX2(BYTE* p, BIT_DStream_t* bitDPtr, BYTE* const pEnd,
                 const HUF_DEltX2* const dt, const U32 dtLog)
 {
     BYTE* const pStart = p;
+    /* A double-symbol table entry writes up to 2 bytes per decoded entry.
+     * All loop bounds are expressed as a byte count, so that no pointer
+     * before the start of the output buffer is ever formed (dstSize can
+     * be as small as 1).  `p` is kept <= pEnd at all times. */
+    size_t const wideRun = sizeof(bitDPtr->bitContainer) - 1;   /* 7 on 64-bit, 3 on 32-bit */
 
     /* up to 8 symbols at a time */
-    while ((BIT_reloadDStream(bitDPtr) == BIT_DStream_unfinished) & (p < pEnd-(sizeof(bitDPtr->bitContainer)-1))) {
+    while ((BIT_reloadDStream(bitDPtr) == BIT_DStream_unfinished) & ((size_t)(pEnd-p) > wideRun)) {
         HUF_DECODE_SYMBOLX2_2(p, bitDPtr);
         HUF_DECODE_SYMBOLX2_1(p, bitDPtr);
         HUF_DECODE_SYMBOLX2_2(p, bitDPtr);
@@ -722,16 +731,16 @@ HUF_decodeStreamX2(BYTE* p, BIT_DStream_t* bitDPtr, BYTE* const pEnd,
     }
 
     /* closer to end : up to 2 symbols at a time */
-    while ((BIT_reloadDStream(bitDPtr) == BIT_DStream_unfinished) & (p <= pEnd-2))
+    while ((BIT_reloadDStream(bitDPtr) == BIT_DStream_unfinished) & ((size_t)(pEnd-p) >= 2))
         HUF_DECODE_SYMBOLX2_0(p, bitDPtr);
 
-    while (p <= pEnd-2)
+    while ((size_t)(pEnd-p) >= 2)
         HUF_DECODE_SYMBOLX2_0(p, bitDPtr);   /* no need to reload : reached the end of DStream */
 
     if (p < pEnd)
         p += HUF_decodeLastSymbolX2(p, bitDPtr, dt, dtLog);
 
-    return p-pStart;
+    return (size_t)(p-pStart);
 }
 
 FORCE_INLINE_TEMPLATE size_t
@@ -743,6 +752,7 @@ HUF_decompress1X2_usingDTable_internal_body(
     BIT_DStream_t bitD;
 
     /* Init */
+    if (dstSize == 0) return ERROR(dstSize_tooSmall);
     CHECK_F( BIT_initDStream(&bitD, cSrc, cSrcSize) );
 
     /* decode */
@@ -772,7 +782,9 @@ HUF_decompress4X2_usingDTable_internal_body(
     {   const BYTE* const istart = (const BYTE*) cSrc;
         BYTE* const ostart = (BYTE*) dst;
         BYTE* const oend = ostart + dstSize;
-        BYTE* const olimit = oend - (sizeof(size_t)-1);
+        /* The unrolled loop can emit up to 8 bytes per iteration (X2 entries
+         * decode 2 symbols each): only enter it when enough room remains. */
+        BYTE* const olimit = (dstSize > sizeof(size_t)-1 + 1) ? oend - (sizeof(size_t)-1) : ostart;
         const void* const dtPtr = DTable+1;
         const HUF_DEltX2* const dt = (const HUF_DEltX2*)dtPtr;
 
@@ -790,9 +802,14 @@ HUF_decompress4X2_usingDTable_internal_body(
         const BYTE* const istart3 = istart2 + length2;
         const BYTE* const istart4 = istart3 + length3;
         size_t const segmentSize = (dstSize+3) / 4;
-        BYTE* const opStart2 = ostart + segmentSize;
-        BYTE* const opStart3 = opStart2 + segmentSize;
-        BYTE* const opStart4 = opStart3 + segmentSize;
+        /* Segment boundaries must never exceed `oend` (when dstSize is not
+         * a multiple of 4, 3*segmentSize > dstSize). */
+        size_t const seg2 = (segmentSize <= dstSize) ? segmentSize : dstSize;
+        size_t const seg3 = (seg2 + segmentSize <= dstSize) ? seg2 + segmentSize : dstSize;
+        size_t const seg4 = (seg3 + segmentSize <= dstSize) ? seg3 + segmentSize : dstSize;
+        BYTE* const opStart2 = ostart + seg2;
+        BYTE* const opStart3 = ostart + seg3;
+        BYTE* const opStart4 = ostart + seg4;
         BYTE* op1 = ostart;
         BYTE* op2 = opStart2;
         BYTE* op3 = opStart3;
@@ -801,6 +818,7 @@ HUF_decompress4X2_usingDTable_internal_body(
         DTableDesc const dtd = HUF_getDTableDesc(DTable);
         U32 const dtLog = dtd.tableLog;
 
+        if (dstSize < 4) return ERROR(corruption_detected);   /* 4 streams need at least 1 byte each */
         if (length4 > cSrcSize) return ERROR(corruption_detected);   /* overflow */
         CHECK_F( BIT_initDStream(&bitD1, istart1, length1) );
         CHECK_F( BIT_initDStream(&bitD2, istart2, length2) );

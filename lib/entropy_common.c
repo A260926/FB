@@ -59,6 +59,7 @@ size_t FSE_readNCount (short* normalizedCounter, unsigned* maxSVPtr, unsigned* t
         {   size_t const countSize = FSE_readNCount(normalizedCounter, maxSVPtr, tableLogPtr,
                                                     buffer, sizeof(buffer));
             if (FSE_isError(countSize)) return countSize;
+            if (countSize > hbSize) return ERROR(srcSize_wrong);   /* header truncated */
             return countSize;
     }   }
     assert(hbSize >= 4);
@@ -149,6 +150,8 @@ size_t FSE_readNCount (short* normalizedCounter, unsigned* maxSVPtr, unsigned* t
     `rankStats` is assumed to be a table of at least HUF_TABLELOG_MAX U32.
     @return : size read from `src` , or an error Code .
     Note : Needed by HUF_readCTable() and HUF_readDTableX?() .
+    Note : the source is untrusted; all checks below must hold before
+           writing anything into `huffWeight` / `rankStats`.
 */
 size_t HUF_readStats(BYTE* huffWeight, size_t hwSize, U32* rankStats,
                      U32* nbSymbolsPtr, U32* tableLogPtr,
@@ -175,10 +178,14 @@ size_t HUF_readStats(BYTE* huffWeight, size_t hwSize, U32* rankStats,
                 huffWeight[n+1] = ip[n/2] & 15;
     }   }   }
     else  {   /* header compressed with FSE (normal case) */
-        FSE_DTable fseWorkspace[FSE_DTABLE_SIZE_U32(6)];  /* 6 is max possible tableLog for HUF header (maybe even 5, to be tested) */
+        /* 6 is max possible tableLog for a HUF header (see HUF_compressWeights()).
+         * The workspace below is sized for that tableLog only: the header
+         * tableLog read from the (untrusted) source must not be trusted. */
+        FSE_DTable fseWorkspace[FSE_DTABLE_SIZE_U32(6)];
         if (iSize+1 > srcSize) return ERROR(srcSize_wrong);
-        oSize = FSE_decompress_wksp(huffWeight, hwSize-1, ip+1, iSize, fseWorkspace, FSE_MAX_TABLELOG);   /* max (hwSize-1) values decoded, as last one is implied */
+        oSize = FSE_decompress_wksp(huffWeight, hwSize-1, ip+1, iSize, fseWorkspace, 6);   /* max (hwSize-1) values decoded, as last one is implied */
         if (FSE_isError(oSize)) return oSize;
+        if (oSize >= hwSize) return ERROR(corruption_detected);   /* must leave room for implied last weight */
     }
 
     /* collect weight stats */
@@ -187,7 +194,7 @@ size_t HUF_readStats(BYTE* huffWeight, size_t hwSize, U32* rankStats,
     {   U32 n; for (n=0; n<oSize; n++) {
             if (huffWeight[n] >= HUF_TABLELOG_MAX) return ERROR(corruption_detected);
             rankStats[huffWeight[n]]++;
-            weightTotal += (1 << huffWeight[n]) >> 1;
+            weightTotal += (1 << huffWeight[n]) >> 1;   /* max: 255 * (1<<10) < 2^20 */
     }   }
     if (weightTotal == 0) return ERROR(corruption_detected);
 
@@ -201,6 +208,8 @@ size_t HUF_readStats(BYTE* huffWeight, size_t hwSize, U32* rankStats,
             U32 const verif = 1 << BIT_highbit32(rest);
             U32 const lastWeight = BIT_highbit32(rest) + 1;
             if (verif != rest) return ERROR(corruption_detected);    /* last value must be a clean power of 2 */
+            if (lastWeight >= HUF_TABLELOG_MAX) return ERROR(corruption_detected);
+            if (oSize >= hwSize) return ERROR(corruption_detected);   /* no room for the implied last weight */
             huffWeight[oSize] = (BYTE)lastWeight;
             rankStats[lastWeight]++;
     }   }
