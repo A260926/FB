@@ -50,6 +50,7 @@
 #include <cstdint>
 #include <cmath>
 #include <array>
+#include <type_traits>
 
 // disable some warnings on Windows
 #if defined (_MSC_VER)
@@ -198,7 +199,24 @@ private:
     //=============================================================
     bool encodeWaveFile (std::vector<uint8_t>& fileData);
     bool encodeAiffFile (std::vector<uint8_t>& fileData);
-    
+
+    //=============================================================
+    // Streaming I/O cores. The same conversion and byte-packing logic
+    // is used for file and in-memory output/input so the bytes are
+    // identical regardless of the sink/source.
+    template <class ByteSource>
+    bool decodeWaveFromSource (ByteSource& source);
+    template <class ByteSource>
+    bool decodeAiffFromSource (ByteSource& source);
+
+    template <class ByteSink>
+    bool encodeWaveToSink (ByteSink& sink);
+    template <class ByteSink>
+    bool encodeAiffToSink (ByteSink& sink);
+
+    bool saveWaveToFile (const std::string& filePath);
+    bool saveAiffToFile (const std::string& filePath);
+
     //=============================================================
     void clearAudioBuffer();
     
@@ -303,6 +321,417 @@ enum AIFFAudioFormat
     Compressed,
     Error
 };
+
+//=============================================================
+// Streaming byte sinks / sources
+//
+// Long recordings are converted in fixed-size blocks instead of building
+// (or reading) the whole file as one growable byte vector. The sinks and
+// sources below are stack-local objects with a fixed 64 KiB staging buffer,
+// so the hot path performs a constant number of heap allocations and the
+// only large allocations are the per-channel sample vectors owned by
+// AudioFile::samples.
+//=============================================================
+namespace AudioFileDetail
+{
+    constexpr size_t kIoBlockBytes = 64u * 1024u;
+
+    enum class IoEndianness
+    {
+        Little,
+        Big
+    };
+
+    //-------------------------------------------------------------
+    inline int16_t loadInt16 (const uint8_t* p, IoEndianness endianness)
+    {
+        uint16_t value;
+        if (endianness == IoEndianness::Little)
+            value = static_cast<uint16_t> (p[0]) | static_cast<uint16_t> (static_cast<uint16_t> (p[1]) << 8);
+        else
+            value = static_cast<uint16_t> (static_cast<uint16_t> (p[0]) << 8) | static_cast<uint16_t> (p[1]);
+
+        return static_cast<int16_t> (value);
+    }
+
+    //-------------------------------------------------------------
+    inline int32_t loadInt32 (const uint8_t* p, IoEndianness endianness)
+    {
+        uint32_t value;
+        if (endianness == IoEndianness::Little)
+        {
+            value = static_cast<uint32_t> (p[0])
+                  | (static_cast<uint32_t> (p[1]) << 8)
+                  | (static_cast<uint32_t> (p[2]) << 16)
+                  | (static_cast<uint32_t> (p[3]) << 24);
+        }
+        else
+        {
+            value = (static_cast<uint32_t> (p[0]) << 24)
+                  | (static_cast<uint32_t> (p[1]) << 16)
+                  | (static_cast<uint32_t> (p[2]) << 8)
+                  | static_cast<uint32_t> (p[3]);
+        }
+
+        return static_cast<int32_t> (value);
+    }
+
+    //-------------------------------------------------------------
+    inline void storeInt16 (uint8_t* p, int16_t i, IoEndianness endianness)
+    {
+        const uint16_t value = static_cast<uint16_t> (i);
+
+        if (endianness == IoEndianness::Little)
+        {
+            p[0] = static_cast<uint8_t> (value & 0xFFu);
+            p[1] = static_cast<uint8_t> ((value >> 8) & 0xFFu);
+        }
+        else
+        {
+            p[0] = static_cast<uint8_t> ((value >> 8) & 0xFFu);
+            p[1] = static_cast<uint8_t> (value & 0xFFu);
+        }
+    }
+
+    //-------------------------------------------------------------
+    inline void storeInt32 (uint8_t* p, int32_t i, IoEndianness endianness)
+    {
+        const uint32_t value = static_cast<uint32_t> (i);
+
+        if (endianness == IoEndianness::Little)
+        {
+            p[0] = static_cast<uint8_t> (value & 0xFFu);
+            p[1] = static_cast<uint8_t> ((value >> 8) & 0xFFu);
+            p[2] = static_cast<uint8_t> ((value >> 16) & 0xFFu);
+            p[3] = static_cast<uint8_t> ((value >> 24) & 0xFFu);
+        }
+        else
+        {
+            p[0] = static_cast<uint8_t> ((value >> 24) & 0xFFu);
+            p[1] = static_cast<uint8_t> ((value >> 16) & 0xFFu);
+            p[2] = static_cast<uint8_t> ((value >> 8) & 0xFFu);
+            p[3] = static_cast<uint8_t> (value & 0xFFu);
+        }
+    }
+
+    //-------------------------------------------------------------
+    struct ChunkInfo
+    {
+        size_t offset = 0;
+        int32_t size = 0;
+        bool found = false;
+    };
+
+    //-------------------------------------------------------------
+    // Walks RIFF/AIFF chunks from the first chunk (offset 12), recording
+    // the locations of the format, data and iXML chunks. Chunk sizes that
+    // run past the end of the source stop the walk (the decoder's sample
+    // bounds checks then report the truncation). Word-alignment pad bytes
+    // after odd-sized chunks are handled whether or not the writer emitted
+    // them, so files with interspersed LIST/JUNK/bext/iXML chunks and
+    // data-before-format ordering are all traversed correctly.
+    template <class ByteSource>
+    void scanAudioChunks (ByteSource& source, size_t startOffset, IoEndianness endianness,
+                          const char* formatChunkId, const char* dataChunkId,
+                          ChunkInfo& formatChunk, ChunkInfo& dataChunk, ChunkInfo& xmlChunk)
+    {
+        const size_t fileSize = source.size();
+        size_t position = startOffset;
+
+        auto looksLikeChunkId = [] (const uint8_t* id)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                if (id[i] < 0x20u || id[i] > 0x7Eu)
+                    return false;
+            }
+            return true;
+        };
+
+        while (position + 8 <= fileSize)
+        {
+            uint8_t header[8];
+            if (! source.readAt (position, header, 8))
+                break;
+
+            const char* id = reinterpret_cast<const char*> (header);
+            const int32_t chunkSize = loadInt32 (header + 4, endianness);
+
+            if (std::memcmp (id, formatChunkId, 4) == 0)
+            {
+                formatChunk.offset = position;
+                formatChunk.size = chunkSize;
+                formatChunk.found = true;
+            }
+            else if (std::memcmp (id, dataChunkId, 4) == 0)
+            {
+                dataChunk.offset = position;
+                dataChunk.size = chunkSize;
+                dataChunk.found = true;
+            }
+            else if (std::memcmp (id, "iXML", 4) == 0)
+            {
+                xmlChunk.offset = position;
+                xmlChunk.size = chunkSize;
+                xmlChunk.found = true;
+            }
+
+            if (chunkSize < 0)
+                break;
+
+            const size_t payloadSize = static_cast<size_t> (chunkSize);
+
+            // A declared size beyond the available bytes means a truncated
+            // file; stop walking and let the decoder validate the data.
+            if (payloadSize > fileSize - position - 8)
+                break;
+
+            size_t nextPosition = position + 8 + payloadSize;
+
+            // RIFF and AIFF pad odd-sized chunks to an even boundary with a
+            // zero byte. Some writers (including this library's own encoder)
+            // omit the pad, so only skip it when the next position does not
+            // look like a chunk header but the padded position does.
+            if ((payloadSize & 1u) != 0 && nextPosition + 8 <= fileSize)
+            {
+                uint8_t atExact[8];
+                uint8_t atPadded[8];
+                const bool haveExact = source.readAt (nextPosition, atExact, 8);
+                const bool havePadded = source.readAt (nextPosition + 1, atPadded, 8);
+
+                if (haveExact && havePadded && ! looksLikeChunkId (atExact) && looksLikeChunkId (atPadded))
+                    nextPosition += 1;
+            }
+
+            position = nextPosition;
+        }
+    }
+
+    //-------------------------------------------------------------
+    // Sink that streams encoded bytes to an std::ofstream through a fixed
+    // stack staging buffer. The sink object itself is a local in
+    // AudioFile::save, so its 64 KiB buffer is on the stack and the encode
+    // loop never allocates per sample or grows a file-sized vector.
+    class FileByteSink
+    {
+    public:
+        bool open (const std::string& filePath)
+        {
+            output_.open (filePath, std::ios::binary | std::ios::out | std::ios::trunc);
+            return output_.is_open();
+        }
+
+        void begin (size_t /*totalBytes*/) {}
+
+        uint8_t* reserve (size_t numBytes)
+        {
+            if (position_ + numBytes > buffer_.size())
+                flushBuffer();
+
+            return buffer_.data() + position_;
+        }
+
+        void commit (size_t numBytes)
+        {
+            position_ += numBytes;
+            bytesWritten_ += numBytes;
+        }
+
+        void writeBytes (const uint8_t* data, size_t numBytes)
+        {
+            flushBuffer();
+            output_.write (reinterpret_cast<const char*> (data), static_cast<std::streamsize> (numBytes));
+            bytesWritten_ += numBytes;
+        }
+
+        bool finish()
+        {
+            // The encoder core and the file helper both may finish the sink;
+            // closing an already-closed ofstream sets failbit, so make this
+            // idempotent.
+            if (! finished_)
+            {
+                flushBuffer();
+                output_.close();
+                finished_ = true;
+            }
+
+            return ! output_.fail();
+        }
+
+        size_t bytesWritten() const
+        {
+            return bytesWritten_;
+        }
+
+    private:
+        void flushBuffer()
+        {
+            if (position_ == 0)
+                return;
+
+            output_.write (reinterpret_cast<const char*> (buffer_.data()),
+                           static_cast<std::streamsize> (position_));
+            position_ = 0;
+        }
+
+        std::ofstream output_;
+        std::array<uint8_t, kIoBlockBytes> buffer_{};
+        size_t position_ = 0;
+        size_t bytesWritten_ = 0;
+        bool finished_ = false;
+    };
+
+    //-------------------------------------------------------------
+    // Sink that writes encoded bytes directly into a caller-provided
+    // vector. The vector is resized once to the exact file length, avoiding
+    // the geometric reallocations of push_back growth.
+    class VectorByteSink
+    {
+    public:
+        explicit VectorByteSink (std::vector<uint8_t>& fileData)
+            : fileData_ (fileData) {}
+
+        void begin (size_t totalBytes)
+        {
+            baseOffset_ = fileData_.size();
+            fileData_.resize (baseOffset_ + totalBytes);
+            position_ = 0;
+            bytesWritten_ = 0;
+        }
+
+        uint8_t* reserve (size_t numBytes)
+        {
+            (void) numBytes;
+            return fileData_.data() + baseOffset_ + position_;
+        }
+
+        void commit (size_t numBytes)
+        {
+            position_ += numBytes;
+            bytesWritten_ += numBytes;
+        }
+
+        void writeBytes (const uint8_t* data, size_t numBytes)
+        {
+            std::memcpy (fileData_.data() + baseOffset_ + position_, data, numBytes);
+            position_ += numBytes;
+            bytesWritten_ += numBytes;
+        }
+
+        bool finish()
+        {
+            return true;
+        }
+
+        size_t bytesWritten() const
+        {
+            return bytesWritten_;
+        }
+
+    private:
+        std::vector<uint8_t>& fileData_;
+        size_t baseOffset_ = 0;
+        size_t position_ = 0;
+        size_t bytesWritten_ = 0;
+    };
+
+    //-------------------------------------------------------------
+    // Source over an in-memory byte vector (used by loadFromMemory).
+    class MemoryByteSource
+    {
+    public:
+        explicit MemoryByteSource (const std::vector<uint8_t>& fileData)
+            : fileData_ (fileData) {}
+
+        size_t size() const
+        {
+            return fileData_.size();
+        }
+
+        bool readAt (size_t offset, uint8_t* destination, size_t numBytes) const
+        {
+            if (offset > fileData_.size() || numBytes > fileData_.size() - offset)
+                return false;
+
+            std::memcpy (destination, fileData_.data() + offset, numBytes);
+            return true;
+        }
+
+    private:
+        const std::vector<uint8_t>& fileData_;
+    };
+
+    //-------------------------------------------------------------
+    // Source over an std::ifstream (used by load from a file path).
+    // Header fields and chunk metadata are read with seek+read; the sample
+    // data is consumed in large frame-aligned blocks by the decoder.
+    class FileByteSource
+    {
+    public:
+        FileByteSource (std::ifstream& input, size_t fileSize)
+            : input_ (input), fileSize_ (fileSize) {}
+
+        size_t size() const
+        {
+            return fileSize_;
+        }
+
+        bool readAt (size_t offset, uint8_t* destination, size_t numBytes)
+        {
+            if (offset > fileSize_ || numBytes > fileSize_ - offset)
+                return false;
+
+            input_.clear();
+            input_.seekg (static_cast<std::streamoff> (offset), std::ios::beg);
+
+            if (! input_)
+                return false;
+
+            input_.read (reinterpret_cast<char*> (destination),
+                         static_cast<std::streamsize> (numBytes));
+
+            return input_.gcount() == static_cast<std::streamsize> (numBytes);
+        }
+
+    private:
+        std::ifstream& input_;
+        size_t fileSize_;
+    };
+
+    //-------------------------------------------------------------
+    // Sink packing helpers. These emit exactly the same bytes as the
+    // original addString/addInt16/addInt32 helpers.
+    template <class Sink>
+    inline void sinkPutId (Sink& sink, const char (&id)[5])
+    {
+        uint8_t* p = sink.reserve (4);
+        std::memcpy (p, id, 4);
+        sink.commit (4);
+    }
+
+    template <class Sink>
+    inline void sinkPutInt16 (Sink& sink, int16_t value, IoEndianness endianness)
+    {
+        uint8_t* p = sink.reserve (2);
+        storeInt16 (p, value, endianness);
+        sink.commit (2);
+    }
+
+    template <class Sink>
+    inline void sinkPutInt32 (Sink& sink, int32_t value, IoEndianness endianness)
+    {
+        uint8_t* p = sink.reserve (4);
+        storeInt32 (p, value, endianness);
+        sink.commit (4);
+    }
+
+    template <class Sink>
+    inline void sinkPutBytes (Sink& sink, const uint8_t* data, size_t numBytes)
+    {
+        sink.writeBytes (data, numBytes);
+    }
+} // namespace AudioFileDetail
 
 //=============================================================
 /* IMPLEMENTATION */
@@ -481,45 +910,64 @@ template <class T>
 bool AudioFile<T>::load (const std::string& filePath)
 {
     std::ifstream file (filePath, std::ios::binary);
-    
+
     // check the file exists
     if (! file.good())
     {
         reportError ("ERROR: File doesn't exist or otherwise can't load file\n"  + filePath);
         return false;
     }
-    
-    std::vector<uint8_t> fileData;
 
-	file.unsetf (std::ios::skipws);
+    file.seekg (0, std::ios::end);
+    const std::streamoff lengthPosition = file.tellg();
 
-	file.seekg (0, std::ios::end);
-	size_t length = file.tellg();
-	file.seekg (0, std::ios::beg);
+    if (lengthPosition < 0)
+    {
+        reportError ("ERROR: Couldn't read entire file\n" + filePath);
+        return false;
+    }
 
-	// allocate
-	fileData.resize (length);
+    const size_t length = static_cast<size_t> (lengthPosition);
+    file.seekg (0, std::ios::beg);
 
-	file.read(reinterpret_cast<char*> (fileData.data()), length);
-	file.close();
-
-	if (file.gcount() != length)
-	{
-		reportError ("ERROR: Couldn't read entire file\n" + filePath);
-		return false;
-	}
-    
     // Handle very small files that will break our attempt to read the
     // first header info from them
-    if (fileData.size() < 12)
+    if (length < 12)
     {
         reportError ("ERROR: File is not a valid audio file\n" + filePath);
         return false;
     }
+
+    uint8_t header[12];
+    file.read (reinterpret_cast<char*> (header), 12);
+
+    if (file.gcount() != 12)
+    {
+        reportError ("ERROR: Couldn't read entire file\n" + filePath);
+        return false;
+    }
+
+    AudioFileFormat fileFormat = AudioFileFormat::Error;
+
+    if (std::memcmp (header, "RIFF", 4) == 0)
+        fileFormat = AudioFileFormat::Wave;
+    else if (std::memcmp (header, "FORM", 4) == 0)
+        fileFormat = AudioFileFormat::Aiff;
     else
     {
-        return loadFromMemory (fileData);
+        reportError ("Audio File Type: Error");
+        return false;
     }
+
+    // Decode directly from the file in blocks; the file bytes are never
+    // accumulated into a second file-sized buffer.
+    audioFileFormat = fileFormat;
+    AudioFileDetail::FileByteSource source (file, length);
+
+    if (fileFormat == AudioFileFormat::Wave)
+        return decodeWaveFromSource (source);
+    else
+        return decodeAiffFromSource (source);
 }
 
 //=============================================================
@@ -548,38 +996,69 @@ bool AudioFile<T>::loadFromMemory (const std::vector<uint8_t>& fileData)
 template <class T>
 bool AudioFile<T>::decodeWaveFile (const std::vector<uint8_t>& fileData)
 {
+    AudioFileDetail::MemoryByteSource source (fileData);
+    return decodeWaveFromSource (source);
+}
+
+//=============================================================
+template <class T>
+template <class ByteSource>
+bool AudioFile<T>::decodeWaveFromSource (ByteSource& source)
+{
+    const size_t fileSize = source.size();
+
     // -----------------------------------------------------------
     // HEADER CHUNK
-    std::string headerChunkID (fileData.begin(), fileData.begin() + 4);
-    //int32_t fileSizeInBytes = fourBytesToInt (fileData, 4) + 8;
-    std::string format (fileData.begin() + 8, fileData.begin() + 12);
-    
-    // -----------------------------------------------------------
-    // try and find the start points of key chunks
-    int indexOfDataChunk = getIndexOfChunk (fileData, "data", 12);
-    int indexOfFormatChunk = getIndexOfChunk (fileData, "fmt ", 12);
-    int indexOfXMLChunk = getIndexOfChunk (fileData, "iXML", 12);
-    
-    // if we can't find the data or format chunks, or the IDs/formats don't seem to be as expected
-    // then it is unlikely we'll able to read this file, so abort
-    if (indexOfDataChunk == -1 || indexOfFormatChunk == -1 || headerChunkID != "RIFF" || format != "WAVE")
+    uint8_t headerId[4];
+    uint8_t waveId[4];
+
+    if (! source.readAt (0, headerId, 4) || ! source.readAt (8, waveId, 4))
     {
         reportError ("ERROR: this doesn't seem to be a valid .WAV file");
         return false;
     }
-    
+
+    // -----------------------------------------------------------
+    // try and find the start points of key chunks. The walker follows
+    // chunk sizes (and alignment padding), so data-before-format ordering
+    // and interspersed LIST/JUNK/bext/iXML chunks are all handled.
+    AudioFileDetail::ChunkInfo indexOfDataChunk;
+    AudioFileDetail::ChunkInfo indexOfFormatChunk;
+    AudioFileDetail::ChunkInfo indexOfXMLChunk;
+
+    AudioFileDetail::scanAudioChunks (source, 12, AudioFileDetail::IoEndianness::Little,
+                                      "fmt ", "data",
+                                      indexOfFormatChunk, indexOfDataChunk, indexOfXMLChunk);
+
+    // if we can't find the data or format chunks, or the IDs/formats don't seem to be as expected
+    // then it is unlikely we'll able to read this file, so abort
+    if (! indexOfDataChunk.found || ! indexOfFormatChunk.found || std::memcmp (headerId, "RIFF", 4) != 0 || std::memcmp (waveId, "WAVE", 4) != 0)
+    {
+        reportError ("ERROR: this doesn't seem to be a valid .WAV file");
+        return false;
+    }
+
     // -----------------------------------------------------------
     // FORMAT CHUNK
-    int f = indexOfFormatChunk;
-    std::string formatChunkID (fileData.begin() + f, fileData.begin() + f + 4);
-    //int32_t formatChunkSize = fourBytesToInt (fileData, f + 4);
-    uint16_t audioFormat = twoBytesToInt (fileData, f + 8);
-    uint16_t numChannels = twoBytesToInt (fileData, f + 10);
-    sampleRate = static_cast<uint32_t> (fourBytesToInt (fileData, f + 12));
-    uint32_t numBytesPerSecond = fourBytesToInt (fileData, f + 16);
-    uint16_t numBytesPerBlock = twoBytesToInt (fileData, f + 20);
-    bitDepth = static_cast<int> (twoBytesToInt (fileData, f + 22));
-    
+    const size_t f = indexOfFormatChunk.offset;
+    // The fields we need (audio format through bits per sample) occupy the
+    // first 16 bytes of the fmt payload; reading exactly that much keeps a
+    // data-first file whose fmt chunk is last and ends at EOF readable.
+    uint8_t formatHeader[16];
+
+    if (! source.readAt (f + 8, formatHeader, sizeof (formatHeader)))
+    {
+        reportError ("ERROR: this doesn't seem to be a valid .WAV file");
+        return false;
+    }
+
+    uint16_t audioFormat = AudioFileDetail::loadInt16 (formatHeader + 0, AudioFileDetail::IoEndianness::Little);
+    uint16_t numChannels = AudioFileDetail::loadInt16 (formatHeader + 2, AudioFileDetail::IoEndianness::Little);
+    sampleRate = static_cast<uint32_t> (AudioFileDetail::loadInt32 (formatHeader + 4, AudioFileDetail::IoEndianness::Little));
+    uint32_t numBytesPerSecond = static_cast<uint32_t> (AudioFileDetail::loadInt32 (formatHeader + 8, AudioFileDetail::IoEndianness::Little));
+    uint16_t numBytesPerBlock = AudioFileDetail::loadInt16 (formatHeader + 12, AudioFileDetail::IoEndianness::Little);
+    bitDepth = static_cast<int> (AudioFileDetail::loadInt16 (formatHeader + 14, AudioFileDetail::IoEndianness::Little));
+
     if (bitDepth > sizeof (T) * 8)
     {
         std::string message = "ERROR: you are trying to read a ";
@@ -590,114 +1069,178 @@ bool AudioFile<T>::decodeWaveFile (const std::vector<uint8_t>& fileData)
         reportError (message);
         return false;
     }
-    
+
     uint16_t numBytesPerSample = static_cast<uint16_t> (bitDepth) / 8;
-    
+
     // check that the audio format is PCM or Float or extensible
     if (audioFormat != WavAudioFormat::PCM && audioFormat != WavAudioFormat::IEEEFloat && audioFormat != WavAudioFormat::Extensible)
     {
         reportError ("ERROR: this .WAV file is encoded in a format that this library does not support at present");
         return false;
     }
-    
+
     // check the number of channels is mono or stereo
     if (numChannels < 1 || numChannels > 128)
     {
         reportError ("ERROR: this WAV file seems to be an invalid number of channels (or corrupted?)");
         return false;
     }
-    
+
     // check header data is consistent
     if (numBytesPerSecond != static_cast<uint32_t> ((numChannels * sampleRate * bitDepth) / 8) || numBytesPerBlock != (numChannels * numBytesPerSample))
     {
         reportError ("ERROR: the header data in this WAV file seems to be inconsistent");
         return false;
     }
-    
+
     // check bit depth is either 8, 16, 24 or 32 bit
     if (bitDepth != 8 && bitDepth != 16 && bitDepth != 24 && bitDepth != 32)
     {
         reportError ("ERROR: this file has a bit depth that is not 8, 16, 24 or 32 bits");
         return false;
     }
-    
+
     // -----------------------------------------------------------
     // DATA CHUNK
-    int d = indexOfDataChunk;
-    std::string dataChunkID (fileData.begin() + d, fileData.begin() + d + 4);
-    int32_t dataChunkSize = fourBytesToInt (fileData, d + 4);
-    
-    int numSamples = dataChunkSize / (numChannels * bitDepth / 8);
-    int samplesStartIndex = indexOfDataChunk + 8;
-    
+    const size_t d = indexOfDataChunk.offset;
+    const int32_t dataChunkSize = indexOfDataChunk.size;
+
+    if (dataChunkSize < 0)
+    {
+        reportError ("ERROR: read file error as the metadata indicates more samples than there are in the file data");
+        return false;
+    }
+
+    const int bytesPerFrame = static_cast<int> (numChannels) * static_cast<int> (numBytesPerSample);
+    int numSamples = dataChunkSize / (static_cast<int> (numChannels) * bitDepth / 8);
+    const size_t samplesStartIndex = d + 8;
+
+    // The original per-sample bounds checks amount to requiring the whole
+    // decoded sample region to lie within the source. Check it up front so
+    // truncated files fail before allocating the sample buffers.
+    if (static_cast<uint64_t> (samplesStartIndex) + static_cast<uint64_t> (numSamples) * static_cast<uint64_t> (bytesPerFrame) > static_cast<uint64_t> (fileSize))
+    {
+        reportError ("ERROR: read file error as the metadata indicates more samples than there are in the file data");
+        return false;
+    }
+
     clearAudioBuffer();
     samples.resize (numChannels);
-    
-    for (int i = 0; i < numSamples; i++)
+
+    for (int channel = 0; channel < numChannels; channel++)
+        samples[channel].resize (numSamples);
+
+    // Decode the interleaved data in frame-aligned blocks. The bit depth is
+    // a compile-time constant inside each instantiation so the hot loop
+    // contains only the relevant conversion and packing code.
+    std::array<uint8_t, AudioFileDetail::kIoBlockBytes> block;
+
+    auto decodeBlocks = [&] (auto bitDepthTag) -> bool
     {
+        constexpr int BD = decltype (bitDepthTag)::value;
+        constexpr int bps = BD / 8;
+        const int frameBytes = static_cast<int> (numChannels) * bps;
+        const size_t framesPerBlock = AudioFileDetail::kIoBlockBytes / static_cast<size_t> (frameBytes);
+
+        T* channelPointers[128];
         for (int channel = 0; channel < numChannels; channel++)
+            channelPointers[channel] = samples[channel].data();
+
+        size_t frameIndex = 0;
+
+        while (frameIndex < static_cast<size_t> (numSamples))
         {
-            size_t sampleIndex = samplesStartIndex + (numBytesPerBlock * i) + channel * numBytesPerSample;
-            
-            if ((sampleIndex + (bitDepth / 8) - 1) >= fileData.size())
+            const size_t framesThisBlock = std::min (framesPerBlock, static_cast<size_t> (numSamples) - frameIndex);
+            const size_t blockByteCount = framesThisBlock * static_cast<size_t> (frameBytes);
+            const size_t blockOffset = samplesStartIndex + frameIndex * static_cast<size_t> (frameBytes);
+
+            if (! source.readAt (blockOffset, block.data(), blockByteCount))
             {
                 reportError ("ERROR: read file error as the metadata indicates more samples than there are in the file data");
                 return false;
             }
-            
-            if (bitDepth == 8)
-            {
-                T sample = AudioSampleConverter<T>::unsignedByteToSample (fileData[sampleIndex]);
-                samples[channel].push_back (sample);
-            }
-            else if (bitDepth == 16)
-            {
-                int16_t sampleAsInt = twoBytesToInt (fileData, sampleIndex);
-                T sample = AudioSampleConverter<T>::sixteenBitIntToSample (sampleAsInt);
-                samples[channel].push_back (sample);
-            }
-            else if (bitDepth == 24)
-            {
-                int32_t sampleAsInt = 0;
-                sampleAsInt = (fileData[sampleIndex + 2] << 16) | (fileData[sampleIndex + 1] << 8) | fileData[sampleIndex];
-                
-                if (sampleAsInt & 0x800000) //  if the 24th bit is set, this is a negative number in 24-bit world
-                    sampleAsInt = sampleAsInt | ~0xFFFFFF; // so make sure sign is extended to the 32 bit float
 
-                T sample = AudioSampleConverter<T>::twentyFourBitIntToSample (sampleAsInt);
-                samples[channel].push_back (sample);
-            }
-            else if (bitDepth == 32)
+            const uint8_t* base = block.data();
+
+            for (size_t i = 0; i < framesThisBlock; i++)
             {
-                int32_t sampleAsInt = fourBytesToInt (fileData, sampleIndex);
-                T sample;
-                
-                if (audioFormat == WavAudioFormat::IEEEFloat && std::is_floating_point_v<T>) 
+                for (int channel = 0; channel < numChannels; channel++)
                 {
-                    float floatValue;
-                    memcpy (&floatValue, &sampleAsInt, sizeof(int32_t));
-                    sample = static_cast<T> (floatValue);
+                    const size_t sampleIndex = i * static_cast<size_t> (frameBytes)
+                                             + static_cast<size_t> (channel) * static_cast<size_t> (bps);
+                    T sample;
+
+                    if constexpr (BD == 8)
+                    {
+                        sample = AudioSampleConverter<T>::unsignedByteToSample (base[sampleIndex]);
+                    }
+                    else if constexpr (BD == 16)
+                    {
+                        int16_t sampleAsInt = AudioFileDetail::loadInt16 (base + sampleIndex, AudioFileDetail::IoEndianness::Little);
+                        sample = AudioSampleConverter<T>::sixteenBitIntToSample (sampleAsInt);
+                    }
+                    else if constexpr (BD == 24)
+                    {
+                        int32_t sampleAsInt = 0;
+                        sampleAsInt = (base[sampleIndex + 2] << 16) | (base[sampleIndex + 1] << 8) | base[sampleIndex];
+
+                        if (sampleAsInt & 0x800000) //  if the 24th bit is set, this is a negative number in 24-bit world
+                            sampleAsInt = sampleAsInt | ~0xFFFFFF; // so make sure sign is extended to the 32 bit float
+
+                        sample = AudioSampleConverter<T>::twentyFourBitIntToSample (sampleAsInt);
+                    }
+                    else // BD == 32
+                    {
+                        int32_t sampleAsInt = AudioFileDetail::loadInt32 (base + sampleIndex, AudioFileDetail::IoEndianness::Little);
+
+                        if (audioFormat == WavAudioFormat::IEEEFloat && std::is_floating_point_v<T>)
+                        {
+                            float floatValue;
+                            memcpy (&floatValue, &sampleAsInt, sizeof (int32_t));
+                            sample = static_cast<T> (floatValue);
+                        }
+                        else // assume PCM
+                        {
+                            sample = AudioSampleConverter<T>::thirtyTwoBitIntToSample (sampleAsInt);
+                        }
+                    }
+
+                    channelPointers[channel][frameIndex + i] = sample;
                 }
-                else // assume PCM
-                {
-                    sample = AudioSampleConverter<T>::thirtyTwoBitIntToSample (sampleAsInt);
-                }
-                
-                samples[channel].push_back (sample);
             }
-            else
-            {
-                assert (false);
-            }
+
+            frameIndex += framesThisBlock;
         }
+
+        return true;
+    };
+
+    bool decodeOK = false;
+
+    switch (bitDepth)
+    {
+        case 8:  decodeOK = decodeBlocks (std::integral_constant<int, 8>{});  break;
+        case 16: decodeOK = decodeBlocks (std::integral_constant<int, 16>{}); break;
+        case 24: decodeOK = decodeBlocks (std::integral_constant<int, 24>{}); break;
+        case 32: decodeOK = decodeBlocks (std::integral_constant<int, 32>{}); break;
+        default: assert (false); return false;
     }
+
+    if (! decodeOK)
+        return false;
 
     // -----------------------------------------------------------
     // iXML CHUNK
-    if (indexOfXMLChunk != -1)
+    if (indexOfXMLChunk.found && indexOfXMLChunk.size > 0)
     {
-        int32_t chunkSize = fourBytesToInt (fileData, indexOfXMLChunk + 4);
-        iXMLChunk = std::string (reinterpret_cast<const char*> (&fileData[indexOfXMLChunk + 8]), chunkSize);
+        const size_t xmlOffset = indexOfXMLChunk.offset + 8;
+        const size_t xmlSize = static_cast<size_t> (indexOfXMLChunk.size);
+
+        if (xmlOffset + xmlSize <= fileSize)
+        {
+            iXMLChunk.resize (xmlSize);
+            source.readAt (xmlOffset, reinterpret_cast<uint8_t*> (&iXMLChunk[0]), xmlSize);
+        }
     }
 
     return true;
@@ -707,23 +1250,46 @@ bool AudioFile<T>::decodeWaveFile (const std::vector<uint8_t>& fileData)
 template <class T>
 bool AudioFile<T>::decodeAiffFile (const std::vector<uint8_t>& fileData)
 {
+    AudioFileDetail::MemoryByteSource source (fileData);
+    return decodeAiffFromSource (source);
+}
+
+//=============================================================
+template <class T>
+template <class ByteSource>
+bool AudioFile<T>::decodeAiffFromSource (ByteSource& source)
+{
+    const size_t fileSize = source.size();
+
     // -----------------------------------------------------------
     // HEADER CHUNK
-    std::string headerChunkID (fileData.begin(), fileData.begin() + 4);
-    //int32_t fileSizeInBytes = fourBytesToInt (fileData, 4, Endianness::BigEndian) + 8;
-    std::string format (fileData.begin() + 8, fileData.begin() + 12);
-    
-    int audioFormat = format == "AIFF" ? AIFFAudioFormat::Uncompressed : format == "AIFC" ? AIFFAudioFormat::Compressed : AIFFAudioFormat::Error;
-    
+    uint8_t formId[4];
+    uint8_t formatId[4];
+
+    if (! source.readAt (0, formId, 4) || ! source.readAt (8, formatId, 4))
+    {
+        reportError ("ERROR: this doesn't seem to be a valid AIFF file");
+        return false;
+    }
+
+    const std::string formatString (reinterpret_cast<const char*> (formatId), 4);
+    int audioFormat = formatString == "AIFF" ? AIFFAudioFormat::Uncompressed
+                    : formatString == "AIFC" ? AIFFAudioFormat::Compressed
+                    : AIFFAudioFormat::Error;
+
     // -----------------------------------------------------------
     // try and find the start points of key chunks
-    int indexOfCommChunk = getIndexOfChunk (fileData, "COMM", 12, Endianness::BigEndian);
-    int indexOfSoundDataChunk = getIndexOfChunk (fileData, "SSND", 12, Endianness::BigEndian);
-    int indexOfXMLChunk = getIndexOfChunk (fileData, "iXML", 12, Endianness::BigEndian);
-    
+    AudioFileDetail::ChunkInfo indexOfCommChunk;
+    AudioFileDetail::ChunkInfo indexOfSoundDataChunk;
+    AudioFileDetail::ChunkInfo indexOfXMLChunk;
+
+    AudioFileDetail::scanAudioChunks (source, 12, AudioFileDetail::IoEndianness::Big,
+                                      "COMM", "SSND",
+                                      indexOfCommChunk, indexOfSoundDataChunk, indexOfXMLChunk);
+
     // if we can't find the data or format chunks, or the IDs/formats don't seem to be as expected
     // then it is unlikely we'll able to read this file, so abort
-    if (indexOfSoundDataChunk == -1 || indexOfCommChunk == -1 || headerChunkID != "FORM" || audioFormat == AIFFAudioFormat::Error)
+    if (! indexOfSoundDataChunk.found || ! indexOfCommChunk.found || std::memcmp (formId, "FORM", 4) != 0 || audioFormat == AIFFAudioFormat::Error)
     {
         reportError ("ERROR: this doesn't seem to be a valid AIFF file");
         return false;
@@ -731,14 +1297,20 @@ bool AudioFile<T>::decodeAiffFile (const std::vector<uint8_t>& fileData)
 
     // -----------------------------------------------------------
     // COMM CHUNK
-    int p = indexOfCommChunk;
-    std::string commChunkID (fileData.begin() + p, fileData.begin() + p + 4);
-    //int32_t commChunkSize = fourBytesToInt (fileData, p + 4, Endianness::BigEndian);
-    int16_t numChannels = twoBytesToInt (fileData, p + 8, Endianness::BigEndian);
-    int32_t numSamplesPerChannel = fourBytesToInt (fileData, p + 10, Endianness::BigEndian);
-    bitDepth = static_cast<int> (twoBytesToInt (fileData, p + 14, Endianness::BigEndian));
-    sampleRate = getAiffSampleRate (fileData, p + 16);
-    
+    const size_t p = indexOfCommChunk.offset;
+    uint8_t commHeader[18];
+
+    if (! source.readAt (p + 8, commHeader, sizeof (commHeader)))
+    {
+        reportError ("ERROR: this doesn't seem to be a valid AIFF file");
+        return false;
+    }
+
+    int16_t numChannels = AudioFileDetail::loadInt16 (commHeader + 0, AudioFileDetail::IoEndianness::Big);
+    int32_t numSamplesPerChannel = AudioFileDetail::loadInt32 (commHeader + 2, AudioFileDetail::IoEndianness::Big);
+    bitDepth = static_cast<int> (AudioFileDetail::loadInt16 (commHeader + 6, AudioFileDetail::IoEndianness::Big));
+    sampleRate = static_cast<uint32_t> (AiffUtilities::decodeAiffSampleRate (commHeader + 8));
+
     if (bitDepth > sizeof (T) * 8)
     {
         std::string message = "ERROR: you are trying to read a ";
@@ -749,112 +1321,175 @@ bool AudioFile<T>::decodeAiffFile (const std::vector<uint8_t>& fileData)
         reportError (message);
         return false;
     }
-    
+
     // check the sample rate was properly decoded
     if (sampleRate == 0)
     {
         reportError ("ERROR: this AIFF file has an unsupported sample rate");
         return false;
     }
-    
+
     // check the number of channels is mono or stereo
-    if (numChannels < 1 ||numChannels > 2)
+    if (numChannels < 1 || numChannels > 2)
     {
         reportError ("ERROR: this AIFF file seems to be neither mono nor stereo (perhaps multi-track, or corrupted?)");
         return false;
     }
-    
+
     // check bit depth is either 8, 16, 24 or 32-bit
     if (bitDepth != 8 && bitDepth != 16 && bitDepth != 24 && bitDepth != 32)
     {
         reportError ("ERROR: this file has a bit depth that is not 8, 16, 24 or 32 bits");
         return false;
     }
-    
+
     // -----------------------------------------------------------
     // SSND CHUNK
-    int s = indexOfSoundDataChunk;
-    std::string soundDataChunkID (fileData.begin() + s, fileData.begin() + s + 4);
-    int32_t soundDataChunkSize = fourBytesToInt (fileData, s + 4, Endianness::BigEndian);
-    int32_t offset = fourBytesToInt (fileData, s + 8, Endianness::BigEndian);
-    //int32_t blockSize = fourBytesToInt (fileData, s + 12, Endianness::BigEndian);
-    
-    int numBytesPerSample = bitDepth / 8;
-    int numBytesPerFrame = numBytesPerSample * numChannels;
-    int totalNumAudioSampleBytes = numSamplesPerChannel * numBytesPerFrame;
-    int samplesStartIndex = s + 16 + static_cast<int> (offset);
-        
-    // sanity check the data
-    if ((soundDataChunkSize - 8) != totalNumAudioSampleBytes || totalNumAudioSampleBytes > static_cast<long> (fileData.size() - samplesStartIndex))
+    const size_t s = indexOfSoundDataChunk.offset;
+    uint8_t ssndHeader[16];
+
+    if (! source.readAt (s, ssndHeader, sizeof (ssndHeader)))
     {
         reportError ("ERROR: the metadatafor this file doesn't seem right");
         return false;
     }
-    
-    clearAudioBuffer();
-    samples.resize (numChannels);
-    
-    for (int i = 0; i < numSamplesPerChannel; i++)
+
+    int32_t soundDataChunkSize = AudioFileDetail::loadInt32 (ssndHeader + 4, AudioFileDetail::IoEndianness::Big);
+    int32_t offset = AudioFileDetail::loadInt32 (ssndHeader + 8, AudioFileDetail::IoEndianness::Big);
+
+    int numBytesPerSample = bitDepth / 8;
+    int numBytesPerFrame = numBytesPerSample * static_cast<int> (numChannels);
+    int64_t totalNumAudioSampleBytes = static_cast<int64_t> (numSamplesPerChannel) * static_cast<int64_t> (numBytesPerFrame);
+    int64_t samplesStartIndexSigned = static_cast<int64_t> (s) + 16 + static_cast<int64_t> (offset);
+
+    // sanity check the data
+    if (numSamplesPerChannel < 0 || samplesStartIndexSigned < 0 ||
+        static_cast<int64_t> (soundDataChunkSize) - 8 != totalNumAudioSampleBytes ||
+        samplesStartIndexSigned + totalNumAudioSampleBytes > static_cast<int64_t> (fileSize))
     {
+        reportError ("ERROR: the metadatafor this file doesn't seem right");
+        return false;
+    }
+
+    const size_t samplesStartIndex = static_cast<size_t> (samplesStartIndexSigned);
+
+    clearAudioBuffer();
+    samples.resize (static_cast<size_t> (numChannels));
+
+    for (int channel = 0; channel < numChannels; channel++)
+        samples[channel].resize (static_cast<size_t> (numSamplesPerChannel));
+
+    std::array<uint8_t, AudioFileDetail::kIoBlockBytes> block;
+    const size_t totalFrames = static_cast<size_t> (numSamplesPerChannel);
+
+    auto decodeBlocks = [&] (auto bitDepthTag) -> bool
+    {
+        constexpr int BD = decltype (bitDepthTag)::value;
+        constexpr int bps = BD / 8;
+        const int frameBytes = static_cast<int> (numChannels) * bps;
+        const size_t framesPerBlock = AudioFileDetail::kIoBlockBytes / static_cast<size_t> (frameBytes);
+
+        T* channelPointers[2];
         for (int channel = 0; channel < numChannels; channel++)
+            channelPointers[channel] = samples[channel].data();
+
+        size_t frameIndex = 0;
+
+        while (frameIndex < totalFrames)
         {
-            size_t sampleIndex = samplesStartIndex + (numBytesPerFrame * i) + channel * numBytesPerSample;
-            
-            if ((sampleIndex + (bitDepth / 8) - 1) >= fileData.size())
+            const size_t framesThisBlock = std::min (framesPerBlock, totalFrames - frameIndex);
+            const size_t blockByteCount = framesThisBlock * static_cast<size_t> (frameBytes);
+            const size_t blockOffset = samplesStartIndex + frameIndex * static_cast<size_t> (frameBytes);
+
+            if (! source.readAt (blockOffset, block.data(), blockByteCount))
             {
                 reportError ("ERROR: read file error as the metadata indicates more samples than there are in the file data");
                 return false;
             }
-            
-            if (bitDepth == 8)
-            {
-                T sample = AudioSampleConverter<T>::signedByteToSample (static_cast<int8_t> (fileData[sampleIndex]));
-                samples[channel].push_back (sample);
-            }
-            else if (bitDepth == 16)
-            {
-                int16_t sampleAsInt = twoBytesToInt (fileData, sampleIndex, Endianness::BigEndian);
-                T sample = AudioSampleConverter<T>::sixteenBitIntToSample (sampleAsInt);
-                samples[channel].push_back (sample);
-            }
-            else if (bitDepth == 24)
-            {
-                int32_t sampleAsInt = 0;
-                sampleAsInt = (fileData[sampleIndex] << 16) | (fileData[sampleIndex + 1] << 8) | fileData[sampleIndex + 2];
-                
-                if (sampleAsInt & 0x800000) //  if the 24th bit is set, this is a negative number in 24-bit world
-                    sampleAsInt = sampleAsInt | ~0xFFFFFF; // so make sure sign is extended to the 32 bit float
 
-                T sample = AudioSampleConverter<T>::twentyFourBitIntToSample (sampleAsInt);
-                samples[channel].push_back (sample);
-            }
-            else if (bitDepth == 32)
+            const uint8_t* base = block.data();
+
+            for (size_t i = 0; i < framesThisBlock; i++)
             {
-                int32_t sampleAsInt = fourBytesToInt (fileData, sampleIndex, Endianness::BigEndian);
-                T sample;
-                
-                if (audioFormat == AIFFAudioFormat::Compressed)
-                    sample = static_cast<T> (reinterpret_cast<float&> (sampleAsInt));
-                else // assume PCM
-                    sample = AudioSampleConverter<T>::thirtyTwoBitIntToSample (sampleAsInt);
-                
-                samples[channel].push_back (sample);
+                for (int channel = 0; channel < numChannels; channel++)
+                {
+                    const size_t sampleIndex = i * static_cast<size_t> (frameBytes)
+                                             + static_cast<size_t> (channel) * static_cast<size_t> (bps);
+                    T sample;
+
+                    if constexpr (BD == 8)
+                    {
+                        sample = AudioSampleConverter<T>::signedByteToSample (static_cast<int8_t> (base[sampleIndex]));
+                    }
+                    else if constexpr (BD == 16)
+                    {
+                        int16_t sampleAsInt = AudioFileDetail::loadInt16 (base + sampleIndex, AudioFileDetail::IoEndianness::Big);
+                        sample = AudioSampleConverter<T>::sixteenBitIntToSample (sampleAsInt);
+                    }
+                    else if constexpr (BD == 24)
+                    {
+                        int32_t sampleAsInt = 0;
+                        sampleAsInt = (base[sampleIndex] << 16) | (base[sampleIndex + 1] << 8) | base[sampleIndex + 2];
+
+                        if (sampleAsInt & 0x800000) //  if the 24th bit is set, this is a negative number in 24-bit world
+                            sampleAsInt = sampleAsInt | ~0xFFFFFF; // so make sure sign is extended to the 32 bit float
+
+                        sample = AudioSampleConverter<T>::twentyFourBitIntToSample (sampleAsInt);
+                    }
+                    else // BD == 32
+                    {
+                        int32_t sampleAsInt = AudioFileDetail::loadInt32 (base + sampleIndex, AudioFileDetail::IoEndianness::Big);
+
+                        if (audioFormat == AIFFAudioFormat::Compressed)
+                        {
+                            float floatValue;
+                            memcpy (&floatValue, &sampleAsInt, sizeof (int32_t));
+                            sample = static_cast<T> (floatValue);
+                        }
+                        else // assume PCM
+                        {
+                            sample = AudioSampleConverter<T>::thirtyTwoBitIntToSample (sampleAsInt);
+                        }
+                    }
+
+                    channelPointers[channel][frameIndex + i] = sample;
+                }
             }
-            else
-            {
-                assert (false);
-            }
+
+            frameIndex += framesThisBlock;
         }
+
+        return true;
+    };
+
+    bool decodeOK = false;
+
+    switch (bitDepth)
+    {
+        case 8:  decodeOK = decodeBlocks (std::integral_constant<int, 8>{});  break;
+        case 16: decodeOK = decodeBlocks (std::integral_constant<int, 16>{}); break;
+        case 24: decodeOK = decodeBlocks (std::integral_constant<int, 24>{}); break;
+        case 32: decodeOK = decodeBlocks (std::integral_constant<int, 32>{}); break;
+        default: assert (false); return false;
     }
+
+    if (! decodeOK)
+        return false;
 
     // -----------------------------------------------------------
     // iXML CHUNK
-    if (indexOfXMLChunk != -1)
+    if (indexOfXMLChunk.found && indexOfXMLChunk.size > 0)
     {
-        int32_t chunkSize = fourBytesToInt (fileData, indexOfXMLChunk + 4);
-        iXMLChunk = std::string (reinterpret_cast<const char*> (&fileData[indexOfXMLChunk + 8]), chunkSize);
+        const size_t xmlOffset = indexOfXMLChunk.offset + 8;
+        const size_t xmlSize = static_cast<size_t> (indexOfXMLChunk.size);
+
+        if (xmlOffset + xmlSize <= fileSize)
+        {
+            iXMLChunk.resize (xmlSize);
+            source.readAt (xmlOffset, reinterpret_cast<uint8_t*> (&iXMLChunk[0]), xmlSize);
+        }
     }
-    
+
     return true;
 }
 
@@ -879,8 +1514,43 @@ void AudioFile<T>::addSampleRateToAiffData (std::vector<uint8_t>& fileData, uint
 template <class T>
 bool AudioFile<T>::save (const std::string& filePath, AudioFileFormat format)
 {
-        std::vector<uint8_t> fileData;
-        return saveToMemory (fileData, format) && writeDataToFile (fileData, filePath);
+    if (format == AudioFileFormat::Wave)
+        return saveWaveToFile (filePath);
+    else if (format == AudioFileFormat::Aiff)
+        return saveAiffToFile (filePath);
+
+    return false;
+}
+
+//=============================================================
+template <class T>
+bool AudioFile<T>::saveWaveToFile (const std::string& filePath)
+{
+    AudioFileDetail::FileByteSink sink;
+
+    // the original writeDataToFile returned false when the file could not be opened
+    if (! sink.open (filePath))
+        return false;
+
+    if (! encodeWaveToSink (sink))
+        return false;
+
+    return sink.finish();
+}
+
+//=============================================================
+template <class T>
+bool AudioFile<T>::saveAiffToFile (const std::string& filePath)
+{
+    AudioFileDetail::FileByteSink sink;
+
+    if (! sink.open (filePath))
+        return false;
+
+    if (! encodeAiffToSink (sink))
+        return false;
+
+    return sink.finish();
 }
 
 //=============================================================
@@ -902,16 +1572,23 @@ bool AudioFile<T>::saveToMemory (std::vector<uint8_t>& fileData, AudioFileFormat
 //=============================================================
 template <class T>
 bool AudioFile<T>::encodeWaveFile (std::vector<uint8_t>& fileData)
-{    
+{
+    AudioFileDetail::VectorByteSink sink (fileData);
+    return encodeWaveToSink (sink);
+}
+
+//=============================================================
+template <class T>
+template <class ByteSink>
+bool AudioFile<T>::encodeWaveToSink (ByteSink& sink)
+{
     int32_t dataChunkSize = getNumSamplesPerChannel() * (getNumChannels() * bitDepth / 8);
     int16_t audioFormat = bitDepth == 32 && std::is_floating_point_v<T> ? WavAudioFormat::IEEEFloat : WavAudioFormat::PCM;
     int32_t formatChunkSize = audioFormat == WavAudioFormat::PCM ? 16 : 18;
     int32_t iXMLChunkSize = static_cast<int32_t> (iXMLChunk.size());
-    
+
     // -----------------------------------------------------------
     // HEADER CHUNK
-    addStringToFileData (fileData, "RIFF");
-    
     // The file size in bytes is the header chunk size (4, not counting RIFF and WAVE) + the format
     // chunk size (24) + the metadata part of the data chunk plus the actual data chunk size
     int32_t fileSizeInBytes = 4 + formatChunkSize + 8 + 8 + dataChunkSize;
@@ -920,126 +1597,160 @@ bool AudioFile<T>::encodeWaveFile (std::vector<uint8_t>& fileData)
         fileSizeInBytes += (8 + iXMLChunkSize);
     }
 
-    addInt32ToFileData (fileData, fileSizeInBytes);
-    
-    addStringToFileData (fileData, "WAVE");
-    
+    sink.begin (static_cast<size_t> (fileSizeInBytes) + 8);
+
+    AudioFileDetail::sinkPutId (sink, "RIFF");
+    AudioFileDetail::sinkPutInt32 (sink, fileSizeInBytes, AudioFileDetail::IoEndianness::Little);
+    AudioFileDetail::sinkPutId (sink, "WAVE");
+
     // -----------------------------------------------------------
     // FORMAT CHUNK
-    addStringToFileData (fileData, "fmt ");
-    addInt32ToFileData (fileData, formatChunkSize); // format chunk size (16 for PCM)
-    addInt16ToFileData (fileData, audioFormat); // audio format
-    addInt16ToFileData (fileData, static_cast<int16_t> (getNumChannels())); // num channels
-    addInt32ToFileData (fileData, static_cast<int32_t> (sampleRate)); // sample rate
-    
+    AudioFileDetail::sinkPutId (sink, "fmt ");
+    AudioFileDetail::sinkPutInt32 (sink, formatChunkSize, AudioFileDetail::IoEndianness::Little); // format chunk size (16 for PCM)
+    AudioFileDetail::sinkPutInt16 (sink, audioFormat, AudioFileDetail::IoEndianness::Little); // audio format
+    AudioFileDetail::sinkPutInt16 (sink, static_cast<int16_t> (getNumChannels()), AudioFileDetail::IoEndianness::Little); // num channels
+    AudioFileDetail::sinkPutInt32 (sink, static_cast<int32_t> (sampleRate), AudioFileDetail::IoEndianness::Little); // sample rate
+
     int32_t numBytesPerSecond = static_cast<int32_t> ((getNumChannels() * sampleRate * bitDepth) / 8);
-    addInt32ToFileData (fileData, numBytesPerSecond);
-    
-    int16_t numBytesPerBlock = getNumChannels() * (bitDepth / 8);
-    addInt16ToFileData (fileData, numBytesPerBlock);
-    
-    addInt16ToFileData (fileData, static_cast<int16_t> (bitDepth));
-    
+    AudioFileDetail::sinkPutInt32 (sink, numBytesPerSecond, AudioFileDetail::IoEndianness::Little);
+
+    int16_t numBytesPerBlock = static_cast<int16_t> (getNumChannels() * (bitDepth / 8));
+    AudioFileDetail::sinkPutInt16 (sink, numBytesPerBlock, AudioFileDetail::IoEndianness::Little);
+
+    AudioFileDetail::sinkPutInt16 (sink, static_cast<int16_t> (bitDepth), AudioFileDetail::IoEndianness::Little);
+
     if (audioFormat == WavAudioFormat::IEEEFloat)
-        addInt16ToFileData (fileData, 0); // extension size
-    
+        AudioFileDetail::sinkPutInt16 (sink, 0, AudioFileDetail::IoEndianness::Little); // extension size
+
     // -----------------------------------------------------------
     // DATA CHUNK
-    addStringToFileData (fileData, "data");
-    addInt32ToFileData (fileData, dataChunkSize);
-    
-    for (int i = 0; i < getNumSamplesPerChannel(); i++)
+    AudioFileDetail::sinkPutId (sink, "data");
+    AudioFileDetail::sinkPutInt32 (sink, dataChunkSize, AudioFileDetail::IoEndianness::Little);
+
+    const int numChannels = getNumChannels();
+    const int numSamplesPerChannel = getNumSamplesPerChannel();
+
+    // The bit depth is a compile-time constant inside each instantiation so
+    // the conversion/packing loop has no per-sample depth dispatch.
+    auto encodeSamples = [&] (auto bitDepthTag) -> bool
     {
-        for (int channel = 0; channel < getNumChannels(); channel++)
+        constexpr int BD = decltype (bitDepthTag)::value;
+
+        for (int i = 0; i < numSamplesPerChannel; i++)
         {
-            if (bitDepth == 8)
+            for (int channel = 0; channel < numChannels; channel++)
             {
-                uint8_t byte = AudioSampleConverter<T>::sampleToUnsignedByte (samples[channel][i]);
-                fileData.push_back (byte);
-            }
-            else if (bitDepth == 16)
-            {
-                int16_t sampleAsInt = AudioSampleConverter<T>::sampleToSixteenBitInt (samples[channel][i]);
-                addInt16ToFileData (fileData, sampleAsInt);
-            }
-            else if (bitDepth == 24)
-            {
-                int32_t sampleAsIntAgain = AudioSampleConverter<T>::sampleToTwentyFourBitInt (samples[channel][i]);
-                
-                uint8_t bytes[3];
-                bytes[2] = static_cast<uint8_t> ((sampleAsIntAgain >> 16) & 0xFF);
-                bytes[1] = static_cast<uint8_t> ((sampleAsIntAgain >>  8) & 0xFF);
-                bytes[0] = static_cast<uint8_t> (sampleAsIntAgain & 0xFF);
-                
-                fileData.push_back (bytes[0]);
-                fileData.push_back (bytes[1]);
-                fileData.push_back (bytes[2]);
-            }
-            else if (bitDepth == 32)
-            {
-                int32_t sampleAsInt = 0;
-                
-                if (audioFormat == WavAudioFormat::IEEEFloat)
+                const T sampleValue = samples[channel][i];
+
+                if constexpr (BD == 8)
                 {
-                    if constexpr (std::is_same_v<T, float>)
-                    {
-                        sampleAsInt = reinterpret_cast<int32_t&> (samples[channel][i]);
-                    }
-                    else if constexpr (std::is_same_v<T, double>)
-                    {
-                        auto sampleAsFloat = static_cast<float> (samples[channel][i]);
-                        float& referenceToSample = sampleAsFloat;
-                        sampleAsInt = reinterpret_cast<int32_t&> (referenceToSample);
-                    }
+                    uint8_t byte = AudioSampleConverter<T>::sampleToUnsignedByte (sampleValue);
+                    uint8_t* p = sink.reserve (1);
+                    p[0] = byte;
+                    sink.commit (1);
                 }
-                else // assume PCM
+                else if constexpr (BD == 16)
                 {
-                    sampleAsInt = AudioSampleConverter<T>::sampleToThirtyTwoBitInt (samples[channel][i]);
+                    int16_t sampleAsInt = AudioSampleConverter<T>::sampleToSixteenBitInt (sampleValue);
+                    AudioFileDetail::sinkPutInt16 (sink, sampleAsInt, AudioFileDetail::IoEndianness::Little);
                 }
-                
-                addInt32ToFileData (fileData, sampleAsInt, Endianness::LittleEndian);
-            }
-            else
-            {
-                assert (false && "Trying to write a file with unsupported bit depth");
-                return false;
+                else if constexpr (BD == 24)
+                {
+                    int32_t sampleAsIntAgain = AudioSampleConverter<T>::sampleToTwentyFourBitInt (sampleValue);
+
+                    uint8_t* p = sink.reserve (3);
+                    p[2] = static_cast<uint8_t> ((sampleAsIntAgain >> 16) & 0xFF);
+                    p[1] = static_cast<uint8_t> ((sampleAsIntAgain >>  8) & 0xFF);
+                    p[0] = static_cast<uint8_t> (sampleAsIntAgain & 0xFF);
+                    sink.commit (3);
+                }
+                else // BD == 32
+                {
+                    int32_t sampleAsInt = 0;
+
+                    if (audioFormat == WavAudioFormat::IEEEFloat)
+                    {
+                        if constexpr (std::is_same_v<T, float>)
+                        {
+                            sampleAsInt = reinterpret_cast<int32_t&> (const_cast<T&> (sampleValue));
+                        }
+                        else if constexpr (std::is_same_v<T, double>)
+                        {
+                            auto sampleAsFloat = static_cast<float> (sampleValue);
+                            float& referenceToSample = sampleAsFloat;
+                            sampleAsInt = reinterpret_cast<int32_t&> (referenceToSample);
+                        }
+                    }
+                    else // assume PCM
+                    {
+                        sampleAsInt = AudioSampleConverter<T>::sampleToThirtyTwoBitInt (sampleValue);
+                    }
+
+                    AudioFileDetail::sinkPutInt32 (sink, sampleAsInt, AudioFileDetail::IoEndianness::Little);
+                }
             }
         }
+
+        return true;
+    };
+
+    bool encodeOK = false;
+
+    switch (bitDepth)
+    {
+        case 8:  encodeOK = encodeSamples (std::integral_constant<int, 8>{});  break;
+        case 16: encodeOK = encodeSamples (std::integral_constant<int, 16>{}); break;
+        case 24: encodeOK = encodeSamples (std::integral_constant<int, 24>{}); break;
+        case 32: encodeOK = encodeSamples (std::integral_constant<int, 32>{}); break;
+        default:
+            assert (false && "Trying to write a file with unsupported bit depth");
+            return false;
     }
-    
+
+    if (! encodeOK)
+        return false;
+
     // -----------------------------------------------------------
     // iXML CHUNK
-    if (iXMLChunkSize > 0) 
+    if (iXMLChunkSize > 0)
     {
-        addStringToFileData (fileData, "iXML");
-        addInt32ToFileData (fileData, iXMLChunkSize);
-        addStringToFileData (fileData, iXMLChunk);
+        AudioFileDetail::sinkPutId (sink, "iXML");
+        AudioFileDetail::sinkPutInt32 (sink, iXMLChunkSize, AudioFileDetail::IoEndianness::Little);
+        AudioFileDetail::sinkPutBytes (sink, reinterpret_cast<const uint8_t*> (iXMLChunk.data()),
+                                       static_cast<size_t> (iXMLChunkSize));
     }
-    
+
     // check that the various sizes we put in the metadata are correct
-    if (fileSizeInBytes != static_cast<int32_t> (fileData.size() - 8) || dataChunkSize != (getNumSamplesPerChannel() * getNumChannels() * (bitDepth / 8)))
+    if (fileSizeInBytes != static_cast<int32_t> (sink.bytesWritten() - 8) || dataChunkSize != (getNumSamplesPerChannel() * getNumChannels() * (bitDepth / 8)))
     {
         reportError ("ERROR: Incorrect file or data chunk size.");
         return false;
     }
-    
-    return true;
+
+    return sink.finish();
 }
 
 //=============================================================
 template <class T>
 bool AudioFile<T>::encodeAiffFile (std::vector<uint8_t>& fileData)
-{    
+{
+    AudioFileDetail::VectorByteSink sink (fileData);
+    return encodeAiffToSink (sink);
+}
+
+//=============================================================
+template <class T>
+template <class ByteSink>
+bool AudioFile<T>::encodeAiffToSink (ByteSink& sink)
+{
     int32_t numBytesPerSample = bitDepth / 8;
     int32_t numBytesPerFrame = numBytesPerSample * getNumChannels();
     int32_t totalNumAudioSampleBytes = getNumSamplesPerChannel() * numBytesPerFrame;
     int32_t soundDataChunkSize = totalNumAudioSampleBytes + 8;
     int32_t iXMLChunkSize = static_cast<int32_t> (iXMLChunk.size());
-    
+
     // -----------------------------------------------------------
     // HEADER CHUNK
-    addStringToFileData (fileData, "FORM");
-    
     // The file size in bytes is the header chunk size (4, not counting FORM and AIFF) + the COMM
     // chunk size (26) + the metadata part of the SSND chunk plus the actual data chunk size
     int32_t fileSizeInBytes = 4 + 26 + 16 + totalNumAudioSampleBytes;
@@ -1048,84 +1759,112 @@ bool AudioFile<T>::encodeAiffFile (std::vector<uint8_t>& fileData)
         fileSizeInBytes += (8 + iXMLChunkSize);
     }
 
-    addInt32ToFileData (fileData, fileSizeInBytes, Endianness::BigEndian);
-    
-    addStringToFileData (fileData, "AIFF");
-    
+    sink.begin (static_cast<size_t> (fileSizeInBytes) + 8);
+
+    AudioFileDetail::sinkPutId (sink, "FORM");
+    AudioFileDetail::sinkPutInt32 (sink, fileSizeInBytes, AudioFileDetail::IoEndianness::Big);
+    AudioFileDetail::sinkPutId (sink, "AIFF");
+
     // -----------------------------------------------------------
     // COMM CHUNK
-    addStringToFileData (fileData, "COMM");
-    addInt32ToFileData (fileData, 18, Endianness::BigEndian); // commChunkSize
-    addInt16ToFileData (fileData, getNumChannels(), Endianness::BigEndian); // num channels
-    addInt32ToFileData (fileData, getNumSamplesPerChannel(), Endianness::BigEndian); // num samples per channel
-    addInt16ToFileData (fileData, bitDepth, Endianness::BigEndian); // bit depth
-    addSampleRateToAiffData (fileData, sampleRate);
-    
+    AudioFileDetail::sinkPutId (sink, "COMM");
+    AudioFileDetail::sinkPutInt32 (sink, 18, AudioFileDetail::IoEndianness::Big); // commChunkSize
+    AudioFileDetail::sinkPutInt16 (sink, static_cast<int16_t> (getNumChannels()), AudioFileDetail::IoEndianness::Big); // num channels
+    AudioFileDetail::sinkPutInt32 (sink, static_cast<int32_t> (getNumSamplesPerChannel()), AudioFileDetail::IoEndianness::Big); // num samples per channel
+    AudioFileDetail::sinkPutInt16 (sink, static_cast<int16_t> (bitDepth), AudioFileDetail::IoEndianness::Big); // bit depth
+
+    std::array<uint8_t, 10> sampleRateData;
+    AiffUtilities::encodeAiffSampleRate (static_cast<double> (sampleRate), sampleRateData.data());
+    AudioFileDetail::sinkPutBytes (sink, sampleRateData.data(), sampleRateData.size());
+
     // -----------------------------------------------------------
     // SSND CHUNK
-    addStringToFileData (fileData, "SSND");
-    addInt32ToFileData (fileData, soundDataChunkSize, Endianness::BigEndian);
-    addInt32ToFileData (fileData, 0, Endianness::BigEndian); // offset
-    addInt32ToFileData (fileData, 0, Endianness::BigEndian); // block size
-    
-    for (int i = 0; i < getNumSamplesPerChannel(); i++)
+    AudioFileDetail::sinkPutId (sink, "SSND");
+    AudioFileDetail::sinkPutInt32 (sink, soundDataChunkSize, AudioFileDetail::IoEndianness::Big);
+    AudioFileDetail::sinkPutInt32 (sink, 0, AudioFileDetail::IoEndianness::Big); // offset
+    AudioFileDetail::sinkPutInt32 (sink, 0, AudioFileDetail::IoEndianness::Big); // block size
+
+    const int numChannels = getNumChannels();
+    const int numSamplesPerChannel = getNumSamplesPerChannel();
+
+    auto encodeSamples = [&] (auto bitDepthTag) -> bool
     {
-        for (int channel = 0; channel < getNumChannels(); channel++)
+        constexpr int BD = decltype (bitDepthTag)::value;
+
+        for (int i = 0; i < numSamplesPerChannel; i++)
         {
-            if (bitDepth == 8)
+            for (int channel = 0; channel < numChannels; channel++)
             {
-                uint8_t byte = static_cast<uint8_t> (AudioSampleConverter<T>::sampleToSignedByte (samples[channel][i]));
-                fileData.push_back (byte);
-            }
-            else if (bitDepth == 16)
-            {
-                int16_t sampleAsInt = AudioSampleConverter<T>::sampleToSixteenBitInt (samples[channel][i]);
-                addInt16ToFileData (fileData, sampleAsInt, Endianness::BigEndian);
-            }
-            else if (bitDepth == 24)
-            {
-                int32_t sampleAsIntAgain = AudioSampleConverter<T>::sampleToTwentyFourBitInt (samples[channel][i]);
-                
-                uint8_t bytes[3];
-                bytes[0] = static_cast<uint8_t> ((sampleAsIntAgain >> 16) & 0xFF);
-                bytes[1] = static_cast<uint8_t> ((sampleAsIntAgain >>  8) & 0xFF);
-                bytes[2] = static_cast<uint8_t> (sampleAsIntAgain & 0xFF);
-                
-                fileData.push_back (bytes[0]);
-                fileData.push_back (bytes[1]);
-                fileData.push_back (bytes[2]);
-            }
-            else if (bitDepth == 32)
-            {
-                // write samples as signed integers (no implementation yet for floating point, but looking at WAV implementation should help)
-                int32_t sampleAsInt = AudioSampleConverter<T>::sampleToThirtyTwoBitInt (samples[channel][i]);
-                addInt32ToFileData (fileData, sampleAsInt, Endianness::BigEndian);
-            }
-            else
-            {
-                assert (false && "Trying to write a file with unsupported bit depth");
-                return false;
+                const T sampleValue = samples[channel][i];
+
+                if constexpr (BD == 8)
+                {
+                    uint8_t byte = static_cast<uint8_t> (AudioSampleConverter<T>::sampleToSignedByte (sampleValue));
+                    uint8_t* p = sink.reserve (1);
+                    p[0] = byte;
+                    sink.commit (1);
+                }
+                else if constexpr (BD == 16)
+                {
+                    int16_t sampleAsInt = AudioSampleConverter<T>::sampleToSixteenBitInt (sampleValue);
+                    AudioFileDetail::sinkPutInt16 (sink, sampleAsInt, AudioFileDetail::IoEndianness::Big);
+                }
+                else if constexpr (BD == 24)
+                {
+                    int32_t sampleAsIntAgain = AudioSampleConverter<T>::sampleToTwentyFourBitInt (sampleValue);
+
+                    uint8_t* p = sink.reserve (3);
+                    p[0] = static_cast<uint8_t> ((sampleAsIntAgain >> 16) & 0xFF);
+                    p[1] = static_cast<uint8_t> ((sampleAsIntAgain >>  8) & 0xFF);
+                    p[2] = static_cast<uint8_t> (sampleAsIntAgain & 0xFF);
+                    sink.commit (3);
+                }
+                else // BD == 32
+                {
+                    // write samples as signed integers (no implementation yet for floating point, but looking at WAV implementation should help)
+                    int32_t sampleAsInt = AudioSampleConverter<T>::sampleToThirtyTwoBitInt (sampleValue);
+                    AudioFileDetail::sinkPutInt32 (sink, sampleAsInt, AudioFileDetail::IoEndianness::Big);
+                }
             }
         }
+
+        return true;
+    };
+
+    bool encodeOK = false;
+
+    switch (bitDepth)
+    {
+        case 8:  encodeOK = encodeSamples (std::integral_constant<int, 8>{});  break;
+        case 16: encodeOK = encodeSamples (std::integral_constant<int, 16>{}); break;
+        case 24: encodeOK = encodeSamples (std::integral_constant<int, 24>{}); break;
+        case 32: encodeOK = encodeSamples (std::integral_constant<int, 32>{}); break;
+        default:
+            assert (false && "Trying to write a file with unsupported bit depth");
+            return false;
     }
+
+    if (! encodeOK)
+        return false;
 
     // -----------------------------------------------------------
     // iXML CHUNK
     if (iXMLChunkSize > 0)
     {
-        addStringToFileData (fileData, "iXML");
-        addInt32ToFileData (fileData, iXMLChunkSize, Endianness::BigEndian);
-        addStringToFileData (fileData, iXMLChunk);
+        AudioFileDetail::sinkPutId (sink, "iXML");
+        AudioFileDetail::sinkPutInt32 (sink, iXMLChunkSize, AudioFileDetail::IoEndianness::Big);
+        AudioFileDetail::sinkPutBytes (sink, reinterpret_cast<const uint8_t*> (iXMLChunk.data()),
+                                       static_cast<size_t> (iXMLChunkSize));
     }
-    
+
     // check that the various sizes we put in the metadata are correct
-    if (fileSizeInBytes != static_cast<int32_t> (fileData.size() - 8) || soundDataChunkSize != getNumSamplesPerChannel() *  numBytesPerFrame + 8)
+    if (fileSizeInBytes != static_cast<int32_t> (sink.bytesWritten() - 8) || soundDataChunkSize != getNumSamplesPerChannel() *  numBytesPerFrame + 8)
     {
         reportError ("ERROR: Incorrect file or data chunk size.");
         return false;
     }
-    
-    return true;
+
+    return sink.finish();
 }
 
 //=============================================================
