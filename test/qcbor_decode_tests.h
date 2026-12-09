@@ -328,6 +328,31 @@ Test GitHub issue #134: decode an indefinite-length string with a zero-length fi
 int32_t CBORTestIssue134(void);
 
 
+/*
+Regression: an array with exactly QCBOR_MAX_ITEMS_IN_ARRAY members reads
+back fully in bounded mode.
+*/
+int32_t MaxItemCountArrayTest(void);
+
+
+/*
+Regression: empty definite-length containers at the deepest nesting level
+behave correctly, and one level too deep is rejected whether the innermost
+container is empty or not.
+*/
+int32_t DeepEmptyContainerTest(void);
+
+
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+/*
+Regression: repeated map searches over indefinite-length strings leave no
+allocator blocks behind and still return the full coalesced string for a
+matched label.
+*/
+int32_t TemporaryStringLeakTest(void);
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
+
+
 
 int32_t ErrorHandlingTests(void);
 

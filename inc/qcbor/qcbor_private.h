@@ -274,9 +274,20 @@ typedef struct __QCBORDecodeNesting  {
        * there is no per-item count of members. For indefinite-length
        * maps and arrays, uCountCursor is UINT16_MAX if not consumed
        * and zero if it is consumed in the pre-order
-       * traversal. Additionally, if entered in bounded mode,
-       * uCountCursor is QCBOR_COUNT_INDICATES_ZERO_LENGTH to indicate
-       * it is empty.
+       * traversal.
+       *
+       * All maps and arrays, including zero-length ones, occupy a
+       * nesting level while they are open (zero-length levels are
+       * opened and closed back-to-back during pre-order traversal and
+       * are only retained when entered in bounded mode). This means the
+       * nesting depth limit applies uniformly, which is important for
+       * zero-length containers at the deepest level.
+       *
+       * bIsBoundedEmpty is set only for a zero-length map or array that
+       * was entered in bounded mode. An explicit flag is used rather
+       * than a sentinel value in uCountCursor so a definite-length
+       * array with QCBOR_MAX_ITEMS_IN_ARRAY members is not mistaken for
+       * an empty one.
        *
        * This also records whether a level is bounded or not. All
        * byte-count tracked levels (the top-level sequence and
@@ -291,10 +302,10 @@ typedef struct __QCBORDecodeNesting  {
        * wasted padding for alignment will be saved.
        */
       uint8_t  uLevelType;
+      uint8_t  bIsBoundedEmpty;
       union {
          struct {
 #define QCBOR_COUNT_INDICATES_INDEFINITE_LENGTH UINT16_MAX
-#define QCBOR_COUNT_INDICATES_ZERO_LENGTH UINT16_MAX-1
             uint16_t uCountTotal;
             uint16_t uCountCursor;
 #define QCBOR_NON_BOUNDED_OFFSET UINT32_MAX
@@ -374,8 +385,31 @@ struct _QCBORDecodeContext {
 
    uint8_t  uDecodeMode;
    uint8_t  bStringAllocateAll;
+   /* When true, strings decoded during an internal traversal that
+    * does not hand the strings back to the caller (a map search, an
+    * array/map consume) are not kept: definite-length strings point
+    * into the input buffer and indefinite-length strings are walked
+    * chunk by chunk without being coalesced. Items that are actually
+    * returned to the caller are copied through the allocator before
+    * this mode is left. */
+   uint8_t  bTemporaryStrings;
    uint8_t  uLastError;  /* QCBORError stuffed into a uint8_t */
    uint8_t  bInExpMantissa; /* Tag recursion guard in QCBORDecode_Private_ExpMantissa() */
+
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   /* Input-buffer offset just past the head of the most recently
+    * lazily-decoded indefinite-length value string (its first chunk).
+    * Re-walked from this offset when the string has to be
+    * materialized through the allocator. Valid only alongside a
+    * QCBORItem marked QCBOR_LAZY_STRING_TYPE. uLazyValueType
+    * remembers whether it was a text or byte string. */
+   uint32_t uLazyValueStart;
+   uint8_t  uLazyValueType;
+   /* True while the item being decoded is a map label. Labels are
+    * coalesced normally even in temporary-strings mode, so a lazy
+    * value's saved offset is never overwritten by a label. */
+   uint8_t  bDecodingLabel;
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
 
    /* See MapTagNumber() for description of how tags are mapped. */
    uint64_t auMappedTags[QCBOR_NUM_MAPPED_TAGS];

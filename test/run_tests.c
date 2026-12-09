@@ -166,7 +166,12 @@ static test_entry s_tests[] = {
 #endif /* QCBOR_DISABLE_EXP_AND_MANTISSA */
     TEST_ENTRY(ParseEmptyMapInMapTest),
     TEST_ENTRY(SubStringTest),
-    TEST_ENTRY(BoolTest)
+    TEST_ENTRY(BoolTest),
+    TEST_ENTRY(MaxItemCountArrayTest),
+    TEST_ENTRY(DeepEmptyContainerTest),
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+    TEST_ENTRY(TemporaryStringLeakTest),
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
 };
 
 

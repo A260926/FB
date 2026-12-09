@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- A definite-length array or map with exactly QCBOR_MAX_ITEMS_IN_ARRAY
+  (65534) members is now decoded correctly. It used to be confused with
+  an empty container because the internal "bounded empty" marker shared
+  that count value, so bounded reads returned no members and pre-order
+  traversal reported one item too many.
+- Empty definite-length maps and arrays now occupy a nesting level like
+  every other container, so the nesting depth limit
+  (QCBOR_MAX_ARRAY_NESTING) is enforced for them too. An empty
+  container one level deeper than the limit is now rejected with
+  QCBOR_ERR_ARRAY_DECODE_NESTING_TOO_DEEP instead of being silently
+  accepted and corrupting the surrounding traversal; an empty container
+  at the deepest allowed level is handled correctly.
+- Map searches and other internal traversals no longer copy every
+  string through the string allocator when bStringAllocateAll is set.
+  Definite-length strings are treated as input-buffer views for the
+  duration of the traversal and only the items actually returned are
+  copied, and indefinite-length filler strings are walked without being
+  coalesced until an item is returned. This cuts the number of
+  allocator calls for large maps roughly to one per returned string and
+  bounds the live allocation to the size of the strings actually handed
+  back, instead of the size of the whole CBOR input.
+- Strings allocated during a traversal that fails or whose items are not
+  returned to the caller (including labels, truncated input and
+  type-mismatched map entries) are now released, so no allocator blocks
+  are leaked on error or during repeated map lookups. The strings handed
+  to the caller still come from the configured allocator and still
+  outlive the input buffer.
 - Map searching by label now errors out on all not-well-formed CBOR. It used
   to silently skip such that could be skipped and are associated with the
   error codes QCBOR_ERR_BAD_TYPE_7, QCBOR_ERR_UNSUPPORTED and QCBOR_ERR_BAD_INT.

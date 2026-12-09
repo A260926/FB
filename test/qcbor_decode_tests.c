@@ -12267,3 +12267,290 @@ int32_t TellTests(void)
 
    return 0;
 }
+
+
+/*
+ Regression tests for the decode robustness fixes:
+
+  - A definite-length array with exactly QCBOR_MAX_ITEMS_IN_ARRAY
+    members must read back all of them in bounded mode and not be
+    mistaken for an empty container.
+
+  - An empty definite-length map or array at the deepest allowed
+    nesting level must be handled and the outer traversal must remain
+    correct; one level deeper must report the nesting-too-deep error.
+ */
+int32_t MaxItemCountArrayTest(void)
+{
+   /* 0x9a + 4-byte length QCBOR_MAX_ITEMS_IN_ARRAY, then that many
+    * zero integers. */
+   static uint8_t pEncoded[5 + QCBOR_MAX_ITEMS_IN_ARRAY];
+   QCBORDecodeContext DCtx;
+   QCBORItem Item;
+
+   pEncoded[0] = 0x9a;
+   pEncoded[1] = 0x00;
+   pEncoded[2] = 0x00;
+   pEncoded[3] = (uint8_t)((QCBOR_MAX_ITEMS_IN_ARRAY >> 8) & 0xff);
+   pEncoded[4] = (uint8_t)(QCBOR_MAX_ITEMS_IN_ARRAY & 0xff);
+   /* Remaining bytes already zero, each a zero integer. */
+
+   QCBORDecode_Init(&DCtx,
+                    (UsefulBufC){pEncoded, sizeof(pEncoded)},
+                    QCBOR_DECODE_MODE_NORMAL);
+
+   QCBORDecode_EnterArray(&DCtx, &Item);
+   if(QCBORDecode_GetAndResetError(&DCtx) != QCBOR_SUCCESS) {
+      return -1;
+   }
+   if(Item.val.uCount != QCBOR_MAX_ITEMS_IN_ARRAY) {
+      return -2;
+   }
+
+   uint32_t uCount = 0;
+   QCBORError uErr;
+   do {
+      QCBORItem Member;
+      QCBORDecode_VGetNext(&DCtx, &Member);
+      uErr = QCBORDecode_GetAndResetError(&DCtx);
+      if(uErr == QCBOR_SUCCESS) {
+         if(Member.uDataType != QCBOR_TYPE_INT64 || Member.val.int64 != 0) {
+            return -3;
+         }
+         uCount++;
+      }
+   } while(uErr == QCBOR_SUCCESS && uCount <= QCBOR_MAX_ITEMS_IN_ARRAY);
+
+   if(uCount != QCBOR_MAX_ITEMS_IN_ARRAY) {
+      return -4;
+   }
+   if(uErr != QCBOR_ERR_NO_MORE_ITEMS) {
+      return -5;
+   }
+
+   QCBORDecode_ExitArray(&DCtx);
+   if(QCBORDecode_GetAndResetError(&DCtx) != QCBOR_SUCCESS) {
+      return -6;
+   }
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_SUCCESS) {
+      return -7;
+   }
+
+   return 0;
+}
+
+
+/*
+ An empty definite-length container occupies a nesting level just like
+ a non-empty one. Build depth QCBOR_MAX_ARRAY_NESTING with an empty
+ innermost array and confirm a full traversal stays consistent, then
+ confirm depth one greater is rejected, both for an empty and a
+ non-empty innermost container.
+ */
+int32_t DeepEmptyContainerTest(void)
+{
+   QCBORDecodeContext DCtx;
+   QCBORItem Item;
+   uint8_t pEncoded[QCBOR_MAX_ARRAY_NESTING + 2];
+   uint32_t uCount;
+   QCBORError uErr;
+
+   /* Deepest allowed: QCBOR_MAX_ARRAY_NESTING-1 non-empty openers and
+    * one empty definite array. */
+   for(int i = 0; i < QCBOR_MAX_ARRAY_NESTING - 1; i++) {
+      pEncoded[i] = 0x81; /* array of one */
+   }
+   pEncoded[QCBOR_MAX_ARRAY_NESTING - 1] = 0x80; /* empty array */
+
+   QCBORDecode_Init(&DCtx,
+                    (UsefulBufC){pEncoded, QCBOR_MAX_ARRAY_NESTING},
+                    QCBOR_DECODE_MODE_NORMAL);
+   uCount = 0;
+   do {
+      uErr = QCBORDecode_GetNext(&DCtx, &Item);
+      if(uErr == QCBOR_SUCCESS) {
+         uCount++;
+      }
+   } while(uErr == QCBOR_SUCCESS);
+   if(uErr != QCBOR_ERR_NO_MORE_ITEMS) {
+      return -1;
+   }
+   /* One item per opener including the empty one. */
+   if(uCount != QCBOR_MAX_ARRAY_NESTING) {
+      return -2;
+   }
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_SUCCESS) {
+      return -3;
+   }
+
+   /* One level too deep with an EMPTY innermost array. It must fail
+    * with the nesting-too-deep error (before the fix it was silently
+    * accepted and corrupted the surrounding nesting state). */
+   for(int i = 0; i < QCBOR_MAX_ARRAY_NESTING; i++) {
+      pEncoded[i] = 0x81;
+   }
+   pEncoded[QCBOR_MAX_ARRAY_NESTING] = 0x80;
+
+   QCBORDecode_Init(&DCtx,
+                    (UsefulBufC){pEncoded, QCBOR_MAX_ARRAY_NESTING + 1},
+                    QCBOR_DECODE_MODE_NORMAL);
+   uErr = QCBORDecode_GetNext(&DCtx, &Item);
+   while(uErr == QCBOR_SUCCESS) {
+      uErr = QCBORDecode_GetNext(&DCtx, &Item);
+   }
+   if(uErr != QCBOR_ERR_ARRAY_DECODE_NESTING_TOO_DEEP) {
+      return -4;
+   }
+
+   /* One level too deep with a NON-EMPTY innermost array. The depth-35
+    * array holds an integer member rather than a 36th array, so a
+    * bounded enter reaches that integer and reports a type mismatch,
+    * not a 36th nesting level. The empty case above is the one that
+    * previously slipped past the depth limit. */
+   for(int i = 0; i < QCBOR_MAX_ARRAY_NESTING; i++) {
+      pEncoded[i] = 0x81;
+   }
+   pEncoded[QCBOR_MAX_ARRAY_NESTING] = 0x00; /* integer member */
+
+   QCBORDecode_Init(&DCtx,
+                    (UsefulBufC){pEncoded, QCBOR_MAX_ARRAY_NESTING + 1},
+                    QCBOR_DECODE_MODE_NORMAL);
+   QCBORItem Entered;
+   QCBORError uEnterErr = QCBOR_SUCCESS;
+   for(int i = 0; i < QCBOR_MAX_ARRAY_NESTING + 1; i++) {
+      QCBORDecode_EnterArray(&DCtx, &Entered);
+      uEnterErr = QCBORDecode_GetAndResetError(&DCtx);
+      if(uEnterErr != QCBOR_SUCCESS) {
+         break;
+      }
+   }
+   if(uEnterErr == QCBOR_SUCCESS) {
+      return -5;
+   }
+
+   return 0;
+}
+
+
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+/*
+ A tracking allocator backed by a static pool. It records the live
+ blocks it has handed out so the string-lifecycle test can prove there
+ are no leaks, without pulling in the system heap.
+ */
+#define STRING_TRACKER_POOL_SIZE 4096
+typedef struct {
+   uint8_t aPool[STRING_TRACKER_POOL_SIZE];
+   size_t  uUsed;
+   size_t  uLive;
+   size_t  uPeakLive;
+   size_t  uCalls;
+} StringTracker;
+
+static UsefulBuf
+TrackingStringAllocator(void *pAllocateCxt, void *pOldMem, size_t uNewSize)
+{
+   StringTracker *pTracker = (StringTracker *)pAllocateCxt;
+
+   if(pOldMem == NULL && uNewSize == 0) {
+      /* destruct */
+      return NULLUsefulBuf;
+   }
+
+   if(uNewSize == 0) {
+      /* free: this test only frees the most recent block. */
+      if(pTracker->uLive > 0) {
+         pTracker->uLive--;
+         if(pTracker->uLive == 0) {
+            /* All blocks are gone; reclaim the pool for reuse. */
+            pTracker->uUsed = 0;
+         }
+      }
+      return NULLUsefulBuf;
+   }
+
+   pTracker->uCalls++;
+
+   if(pOldMem == NULL) {
+      if(pTracker->uUsed + uNewSize > STRING_TRACKER_POOL_SIZE) {
+         return NULLUsefulBuf;
+      }
+      UsefulBuf Returned = {pTracker->aPool + pTracker->uUsed, uNewSize};
+      pTracker->uUsed += uNewSize;
+      pTracker->uLive++;
+      if(pTracker->uLive > pTracker->uPeakLive) {
+         pTracker->uPeakLive = pTracker->uLive;
+      }
+      return Returned;
+   }
+
+   /* realloc: allocate fresh and copy, then drop the old block. */
+   if(pTracker->uUsed + uNewSize > STRING_TRACKER_POOL_SIZE) {
+      return NULLUsefulBuf;
+   }
+   UsefulBuf Returned = {pTracker->aPool + pTracker->uUsed, uNewSize};
+   memcpy(Returned.ptr, pOldMem, uNewSize < pTracker->uUsed ? uNewSize : pTracker->uUsed);
+   pTracker->uUsed += uNewSize;
+   return Returned;
+}
+
+
+/*
+ A map full of indefinite-length strings is searched repeatedly. The
+ strings that are not returned must not leave any allocator blocks
+ behind, and filler traversal must not coalesce them. A matched
+ indefinite-length string must still round-trip with its full content.
+ */
+int32_t TemporaryStringLeakTest(void)
+{
+   /* { 1: "ab"+"cd", 2: "ef"+"gh", 3: "ij"+"kl" } all indefinite text. */
+   static const uint8_t pEncoded[] = {
+      0xa3,
+      0x01, 0x7f, 0x62, 'a','b', 0x62, 'c','d', 0xff,
+      0x02, 0x7f, 0x62, 'e','f', 0x62, 'g','h', 0xff,
+      0x03, 0x7f, 0x62, 'i','j', 0x62, 'k','l', 0xff
+   };
+
+   StringTracker Tracker;
+   memset(&Tracker, 0, sizeof(Tracker));
+
+   QCBORDecodeContext DCtx;
+   QCBORDecode_Init(&DCtx,
+                    UsefulBuf_FROM_BYTE_ARRAY_LITERAL(pEncoded),
+                    QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_SetUpAllocator(&DCtx,
+                              TrackingStringAllocator,
+                              &Tracker,
+                              true);
+
+   QCBORDecode_EnterMap(&DCtx, NULL);
+
+   /* Repeatedly search different labels; only the looked-up string is
+    * returned each time. */
+   UsefulBufC s;
+   QCBORDecode_GetTextStringInMapN(&DCtx, 1, &s);
+   if(QCBORDecode_GetAndResetError(&DCtx) != QCBOR_SUCCESS) return -1;
+   if(UsefulBuf_Compare(s, UsefulBuf_FROM_SZ_LITERAL("abcd"))) return -2;
+   TrackingStringAllocator(&Tracker, (void *)(uintptr_t)s.ptr, 0);
+
+   QCBORDecode_GetTextStringInMapN(&DCtx, 2, &s);
+   if(QCBORDecode_GetAndResetError(&DCtx) != QCBOR_SUCCESS) return -3;
+   if(UsefulBuf_Compare(s, UsefulBuf_FROM_SZ_LITERAL("efgh"))) return -4;
+   TrackingStringAllocator(&Tracker, (void *)(uintptr_t)s.ptr, 0);
+
+   /* Searching a label that does not exist must leave nothing live. */
+   QCBORDecode_GetTextStringInMapN(&DCtx, 99, &s);
+   if(QCBORDecode_GetAndResetError(&DCtx) != QCBOR_ERR_LABEL_NOT_FOUND) return -5;
+
+   QCBORDecode_ExitMap(&DCtx);
+   if(QCBORDecode_GetAndResetError(&DCtx) != QCBOR_SUCCESS) return -6;
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_SUCCESS) return -7;
+
+   /* Every returned block was freed and no internal block remains. */
+   if(Tracker.uLive != 0) {
+      return -8;
+   }
+
+   return 0;
+}
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */

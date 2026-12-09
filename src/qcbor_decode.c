@@ -234,7 +234,7 @@ DecodeNesting_GetMapOrArrayStart(const QCBORDecodeNesting *pNesting)
 static bool
 DecodeNesting_IsBoundedEmpty(const QCBORDecodeNesting *pNesting)
 {
-   if(pNesting->pCurrentBounded->u.ma.uCountCursor == QCBOR_COUNT_INDICATES_ZERO_LENGTH) {
+   if(pNesting->pCurrentBounded->bIsBoundedEmpty) {
       return true;
    } else {
       return false;
@@ -309,7 +309,7 @@ DecodeNesting_SetMapOrArrayBoundedMode(QCBORDecodeNesting *pNesting, bool bIsEmp
    pNesting->pCurrent->u.ma.uStartOffset = (uint32_t)uStart;
 
    if(bIsEmpty) {
-      pNesting->pCurrent->u.ma.uCountCursor = QCBOR_COUNT_INDICATES_ZERO_LENGTH;
+      pNesting->pCurrent->bIsBoundedEmpty = 1;
    }
 }
 
@@ -336,13 +336,16 @@ DecodeNesting_IsAtEndOfBoundedLevel(const QCBORDecodeNesting *pNesting)
       /* In a traveral at a level deeper than the bounded level */
       return false;
    }
-   /* Works for both definite- and indefinitelength maps/arrays */
-   if(pNesting->pCurrentBounded->u.ma.uCountCursor != 0 &&
-      pNesting->pCurrentBounded->u.ma.uCountCursor != QCBOR_COUNT_INDICATES_ZERO_LENGTH) {
+   /* Works for both definite- and indefinitelength maps/arrays.
+    * A zero-length bounded container has bIsBoundedEmpty set instead
+    * of a count-cursor sentinel and is handled below. */
+   if(!DecodeNesting_IsBoundedEmpty(pNesting) &&
+      pNesting->pCurrentBounded->u.ma.uCountCursor != 0) {
       /* Count is not zero, still unconsumed item */
       return false;
    }
-   /* All checks passed, got to the end of an array or map*/
+   /* All checks passed, got to the end of an array or map, or it is
+    * a zero-length bounded map or array. */
    return true;
 }
 
@@ -427,6 +430,10 @@ DecodeNesting_Descend(QCBORDecodeNesting *pNesting, uint8_t uType)
    pNesting->pCurrent++;
 
    pNesting->pCurrent->uLevelType = uType;
+   /* A re-used level may still be marked from an earlier bounded
+    * entry; every fresh descend starts as a non-empty, non-bounded
+    * level. */
+   pNesting->pCurrent->bIsBoundedEmpty = 0;
 
    return QCBOR_SUCCESS;
 }
@@ -467,13 +474,11 @@ DecodeNesting_DescendMapOrArray(QCBORDecodeNesting *pNesting,
 {
    QCBORError uError = QCBOR_SUCCESS;
 
-   if(uCount == 0) {
-      /* Nothing to do for empty definite-length arrays. They are just are
-       * effectively the same as an item that is not a map or array.
-       */
-      goto Done;
-      /* Empty indefinite-length maps and arrays are handled elsewhere */
-   }
+   /* Every map and array occupies a nesting level while open,
+    * including zero-length ones. A zero-length level is opened here
+    * and closed again immediately by the nest level ascender. Having
+    * it occupy a level means the nesting depth limit in
+    * DecodeNesting_Descend() is enforced for empty containers too. */
 
    /* Rely on check in QCBOR_Private_DecodeArrayOrMap() for definite-length
     * arrays and maps that are too long */
@@ -553,7 +558,7 @@ DecodeNesting_ZeroMapOrArrayCount(QCBORDecodeNesting *pNesting)
 static void
 DecodeNesting_ResetMapOrArrayCount(QCBORDecodeNesting *pNesting)
 {
-   if(pNesting->pCurrent->u.ma.uCountCursor != QCBOR_COUNT_INDICATES_ZERO_LENGTH) {
+   if(!pNesting->pCurrent->bIsBoundedEmpty) {
       pNesting->pCurrentBounded->u.ma.uCountCursor = pNesting->pCurrentBounded->u.ma.uCountTotal;
    }
 }
@@ -637,6 +642,197 @@ StringAllocator_Destruct(const QCBORInternalAllocator *pMe)
       (pMe->pfAllocator)(pMe->pAllocateCxt, NULL, 0);
    }
 }
+
+
+/* Internal marker stored in QCBORItem.uDataType while an
+ * indefinite-length string has been walked but not coalesced during a
+ * temporary-strings traversal. It never leaves the decoder: a lazily
+ * decoded item is materialized into QCBOR_TYPE_BYTE_STRING or
+ * QCBOR_TYPE_TEXT_STRING before it is returned. The value sits in a
+ * gap of the public type numbering. */
+#define QCBOR_LAZY_STRING_TYPE 8
+
+
+/* Return true and the value-string slot for data items whose value
+ * is a byte/text string, including the tag-derived types that reuse
+ * the string slot (bignums, URIs, dates...) and the big-number
+ * mantissa of decimal fractions and big floats. */
+static bool
+QCBORItem_GetValueString(const QCBORItem *pItem, UsefulBufC *pString)
+{
+   switch(pItem->uDataType) {
+      case QCBOR_LAZY_STRING_TYPE:
+      case QCBOR_TYPE_BYTE_STRING:
+      case QCBOR_TYPE_TEXT_STRING:
+      case QCBOR_TYPE_POSBIGNUM:
+      case QCBOR_TYPE_NEGBIGNUM:
+      case QCBOR_TYPE_DATE_STRING:
+      case QCBOR_TYPE_URI:
+      case QCBOR_TYPE_BASE64URL:
+      case QCBOR_TYPE_BASE64:
+      case QCBOR_TYPE_REGEX:
+      case QCBOR_TYPE_MIME:
+      case QCBOR_TYPE_UUID:
+      case QCBOR_TYPE_BINARY_MIME:
+      case QCBOR_TYPE_DAYS_STRING:
+         *pString = pItem->val.string;
+         return true;
+
+#ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
+      case QCBOR_TYPE_DECIMAL_FRACTION_POS_BIGNUM:
+      case QCBOR_TYPE_DECIMAL_FRACTION_NEG_BIGNUM:
+      case QCBOR_TYPE_BIGFLOAT_POS_BIGNUM:
+      case QCBOR_TYPE_BIGFLOAT_NEG_BIGNUM:
+         *pString = pItem->val.expAndMantissa.Mantissa.bigNum;
+         return true;
+#endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+      default:
+         return false;
+   }
+}
+
+
+/* Write a value string back into the union member appropriate for the
+ * item's type. Mirrors QCBORItem_GetValueString(). */
+static void
+QCBORItem_SetValueString(QCBORItem *pItem, UsefulBufC String)
+{
+   switch(pItem->uDataType) {
+#ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
+      case QCBOR_TYPE_DECIMAL_FRACTION_POS_BIGNUM:
+      case QCBOR_TYPE_DECIMAL_FRACTION_NEG_BIGNUM:
+      case QCBOR_TYPE_BIGFLOAT_POS_BIGNUM:
+      case QCBOR_TYPE_BIGFLOAT_NEG_BIGNUM:
+         pItem->val.expAndMantissa.Mantissa.bigNum = String;
+         break;
+#endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+      default:
+         pItem->val.string = String;
+         break;
+   }
+}
+
+
+/* Free the allocator-owned strings of an item that is not being
+ * handed back to the caller. Only strings marked as allocated are
+ * involved; definite-length strings decoded in temporary-strings
+ * mode point into the input buffer and are never freed here. */
+static void
+StringAllocator_ReleaseItem(QCBORDecodeContext *pMe, const QCBORItem *pItem)
+{
+   UsefulBufC ValueString;
+   if(pItem->uDataAlloc &&
+      QCBORItem_GetValueString(pItem, &ValueString) &&
+      ValueString.ptr != NULL) {
+      StringAllocator_Free(&(pMe->StringAllocator), ValueString.ptr);
+   }
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+   if(pItem->uLabelAlloc && pItem->label.string.ptr != NULL) {
+      StringAllocator_Free(&(pMe->StringAllocator), pItem->label.string.ptr);
+   }
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
+}
+
+
+/* Copy one string through the allocator so it can outlive the input
+ * buffer and be owned by the caller. A string already allocated
+ * (e.g. a coalesced indefinite-length string) is kept and ownership
+ * transfers to the caller. */
+static QCBORError
+StringAllocator_PersistString(const QCBORInternalAllocator *pAllocator,
+                              UsefulBufC                    String,
+                              bool                          bAlreadyAllocated,
+                              UsefulBufC                   *pPersisted)
+{
+   if(bAlreadyAllocated || String.ptr == NULL) {
+      /* Nothing to do; an allocated string is already caller-owned
+       * and a zero-length string needs no storage. */
+      *pPersisted = String;
+      return QCBOR_SUCCESS;
+   }
+
+   UsefulBuf NewMem = StringAllocator_Allocate(pAllocator, String.len);
+   if(UsefulBuf_IsNULL(NewMem)) {
+      /* A zero-length request may legitimately return NULL. */
+      if(String.len != 0) {
+         return QCBOR_ERR_STRING_ALLOCATE;
+      }
+      *pPersisted = NULLUsefulBufC;
+      return QCBOR_SUCCESS;
+   }
+
+   *pPersisted = UsefulBuf_Copy(NewMem, String);
+   return QCBOR_SUCCESS;
+}
+
+
+/* Make the value string of an item allocator-owned so the item can be
+ * returned to the caller in temporary-strings mode. Sets the value
+ * allocation flag on success. */
+static QCBORError
+StringAllocator_PersistItemValue(QCBORDecodeContext *pMe, QCBORItem *pItem)
+{
+   UsefulBufC ValueString;
+
+   if(!QCBORItem_GetValueString(pItem, &ValueString)) {
+      return QCBOR_SUCCESS;
+   }
+
+   UsefulBufC Persisted;
+   QCBORError uReturn = StringAllocator_PersistString(&(pMe->StringAllocator),
+                                                      ValueString,
+                                                      pItem->uDataAlloc,
+                                                      &Persisted);
+   if(uReturn != QCBOR_SUCCESS) {
+      return uReturn;
+   }
+   QCBORItem_SetValueString(pItem, Persisted);
+   pItem->uDataAlloc = 1;
+   return QCBOR_SUCCESS;
+}
+
+
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+/* Make the string label of an item allocator-owned so the full item,
+ * including its label, can be returned to the caller. Sets the label
+ * allocation flag on success. */
+static QCBORError
+StringAllocator_PersistItemLabel(QCBORDecodeContext *pMe, QCBORItem *pItem)
+{
+   if(pItem->uLabelType != QCBOR_TYPE_TEXT_STRING &&
+      pItem->uLabelType != QCBOR_TYPE_BYTE_STRING) {
+      return QCBOR_SUCCESS;
+   }
+
+   UsefulBufC Persisted;
+   QCBORError uReturn = StringAllocator_PersistString(&(pMe->StringAllocator),
+                                                      pItem->label.string,
+                                                      pItem->uLabelAlloc,
+                                                      &Persisted);
+   if(uReturn != QCBOR_SUCCESS) {
+      return uReturn;
+   }
+   pItem->label.string = Persisted;
+   pItem->uLabelAlloc = 1;
+   return QCBOR_SUCCESS;
+}
+
+
+/* Release an allocator-owned string label that is not being returned
+ * to the caller. Definite-length labels are input-buffer views with
+ * uLabelAlloc clear and need no cleanup. */
+static void
+StringAllocator_ReleaseItemLabel(QCBORDecodeContext *pMe, QCBORItem *pItem)
+{
+   if(pItem->uLabelAlloc && pItem->label.string.ptr != NULL) {
+      StringAllocator_Free(&(pMe->StringAllocator), pItem->label.string.ptr);
+      pItem->uLabelAlloc = 0;
+      pItem->label.string = NULLUsefulBufC;
+   }
+}
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
 #endif /* QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
 
 
@@ -978,7 +1174,7 @@ QCBOR_Private_DecodeString(QCBORDecodeContext  *pMe,
          goto Done;
       }
 
-      if(bAllocate) {
+      if(bAllocate && !pMe->bTemporaryStrings) {
 #ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
          /* --- Put string in allocated memory --- */
 
@@ -1005,6 +1201,10 @@ QCBOR_Private_DecodeString(QCBORDecodeContext  *pMe,
 #endif /*  ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
       } else {
          /* --- Normal case with no string allocator --- */
+         /* In temporary-strings mode even a caller that asked for all
+          * strings to be allocated gets an input-pointer view for the
+          * duration of the internal traversal; the strings it keeps
+          * are persisted before the traversal ends. */
          pDecodedItem->val.string = Bytes;
       }
    }
@@ -1452,6 +1652,45 @@ QCBORDecode_Private_GetNextFullString(QCBORDecodeContext *pMe,
       goto Done;
    }
 
+   if(pMe->bTemporaryStrings && !pMe->bDecodingLabel) {
+      /* Internal traversal that does not keep the string. Walk the
+       * chunks through the input buffer without coalescing, so an
+       * indefinite-length filler string costs no allocator calls. The
+       * item is marked lazy and the offset to its first chunk is
+       * remembered so the string can be re-walked and materialized if
+       * it turns out to be an item the caller wants. */
+      const size_t uFirstChunkOffset = UsefulInputBuf_Tell(&(pMe->InBuf));
+      size_t       uTotalLen = 0;
+
+      for(;;) {
+         QCBORItem StringChunkItem;
+         uReturn = QCBOR_Private_DecodeAtomicDataItem(pMe, false, &StringChunkItem);
+         if(uReturn != QCBOR_SUCCESS) {
+            goto Done;
+         }
+         if(StringChunkItem.uDataType == QCBOR_TYPE_BREAK) {
+            break;
+         }
+         if(StringChunkItem.uDataType != uStringType ||
+            StringChunkItem.val.string.len == QCBOR_STRING_LENGTH_INDEFINITE) {
+            uReturn = QCBOR_ERR_INDEFINITE_STRING_CHUNK;
+            goto Done;
+         }
+         uTotalLen += StringChunkItem.val.string.len;
+      }
+
+      pMe->uLazyValueStart = (uint32_t)uFirstChunkOffset;
+      pMe->uLazyValueType  = uStringType;
+      /* A placeholder length keeps later bookkeeping sane; the
+       * materialized length is recomputed from the chunks. */
+      pDecodedItem->val.string.len  = uTotalLen;
+      pDecodedItem->val.string.ptr  = NULL;
+      pDecodedItem->uDataAlloc      = 0;
+      pDecodedItem->uDataType       = QCBOR_LAZY_STRING_TYPE;
+      uReturn = QCBOR_SUCCESS;
+      goto Done;
+   }
+
    /* Loop getting chunks of the indefinite-length string */
    UsefulBufC FullString = NULLUsefulBufC;
 
@@ -1515,6 +1754,162 @@ QCBORDecode_Private_GetNextFullString(QCBORDecodeContext *pMe,
 
 Done:
    return uReturn;
+}
+
+
+/*
+ * Temporary-strings mode for internal traversals.
+ *
+ * Map searches and item consumption traverse CBOR that the caller
+ * never sees item by item. With bStringAllocateAll set, every
+ * definite-length string would otherwise be copied through the
+ * allocator and most of the copies would be abandoned, which is both
+ * very allocation-heavy and leaks the unclaimed copies. In
+ * temporary-strings mode definite-length strings are returned as
+ * input-buffer pointers for the life of the traversal and only the
+ * items actually handed back to the caller are copied through the
+ * allocator. Indefinite-length value strings are walked chunk by
+ * chunk without being coalesced; they are coalesced through the
+ * allocator only if the item that holds them is returned to the
+ * caller.
+ */
+static void
+QCBORDecode_Private_BeginTemporaryStrings(QCBORDecodeContext *pMe)
+{
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   if(pMe->bStringAllocateAll) {
+      pMe->bTemporaryStrings = 1;
+   }
+#else
+   (void)pMe;
+#endif
+}
+
+
+/* A lazily-decoded indefinite-length string has a real text/byte
+ * string type but no backing pointer: it was walked without being
+ * coalesced. A definite-length empty string can also have a NULL
+ * pointer, but its length is zero, so it is not lazy. */
+static bool
+QCBORDecode_Private_IsLazyString(const QCBORItem *pItem)
+{
+   return (pItem->uDataType == QCBOR_TYPE_BYTE_STRING ||
+           pItem->uDataType == QCBOR_TYPE_TEXT_STRING) &&
+          pItem->val.string.ptr == NULL &&
+          pItem->val.string.len != 0 &&
+          pItem->uDataAlloc == 0;
+}
+
+
+/* Re-walk the chunks of a lazily-decoded indefinite-length value
+ * string starting at the saved offset and coalesce them into one
+ * allocator-owned buffer. Restores the input cursor before returning
+ * so the caller's traversal position is unaffected. */
+static QCBORError
+QCBORDecode_Private_MaterializeLazyValue(QCBORDecodeContext *pMe,
+                                         QCBORItem          *pItem)
+{
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   const size_t uSavePos = UsefulInputBuf_Tell(&(pMe->InBuf));
+   UsefulBufC   FullString = NULLUsefulBufC;
+   QCBORError   uReturn;
+
+   UsefulInputBuf_Seek(&(pMe->InBuf), pMe->uLazyValueStart);
+
+   for(;;) {
+      QCBORItem Chunk;
+      uReturn = QCBOR_Private_DecodeAtomicDataItem(pMe, false, &Chunk);
+      if(uReturn != QCBOR_SUCCESS) {
+         goto Done;
+      }
+      if(Chunk.uDataType == QCBOR_TYPE_BREAK) {
+         break;
+      }
+      if(Chunk.uDataType != pMe->uLazyValueType ||
+         Chunk.val.string.len == QCBOR_STRING_LENGTH_INDEFINITE) {
+         uReturn = QCBOR_ERR_INDEFINITE_STRING_CHUNK;
+         goto Done;
+      }
+      if(Chunk.val.string.len > 0) {
+         UsefulBuf NewMem =
+            StringAllocator_Reallocate(&(pMe->StringAllocator),
+                                       FullString.ptr,
+                                       FullString.len + Chunk.val.string.len);
+         if(UsefulBuf_IsNULL(NewMem)) {
+            uReturn = QCBOR_ERR_STRING_ALLOCATE;
+            goto Done;
+         }
+         FullString = UsefulBuf_CopyOffset(NewMem, FullString.len, Chunk.val.string);
+      }
+   }
+
+   pItem->val.string = FullString;
+   pItem->uDataAlloc = 1;
+   uReturn = QCBOR_SUCCESS;
+
+Done:
+   if(uReturn != QCBOR_SUCCESS && !UsefulBuf_IsNULLC(FullString)) {
+      StringAllocator_Free(&(pMe->StringAllocator), FullString.ptr);
+   }
+   UsefulInputBuf_Seek(&(pMe->InBuf), uSavePos);
+   return uReturn;
+#else
+   (void)pMe;
+   (void)pItem;
+   return QCBOR_ERR_INDEF_LEN_STRINGS_DISABLED;
+#endif
+}
+
+
+static void
+QCBORDecode_Private_EndTemporaryStrings(QCBORDecodeContext *pMe)
+{
+   pMe->bTemporaryStrings = 0;
+}
+
+
+/* Free the strings of an item that was decoded during an internal
+ * traversal and is not being returned to the caller. Only
+ * allocator-owned strings are affected; input-buffer views need no
+ * cleanup. */
+static void
+QCBORDecode_Private_ReleaseConsumedItem(QCBORDecodeContext *pMe,
+                                        const QCBORItem    *pItem)
+{
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   if(pMe->StringAllocator.pfAllocator) {
+      StringAllocator_ReleaseItem(pMe, pItem);
+   }
+#else
+   (void)pMe;
+   (void)pItem;
+#endif
+}
+
+
+/* Make the value and, for the full-item getters, the string label of
+ * an item allocator-owned. The value is always persisted for an item
+ * handed back out of an internal traversal; the label is persisted
+ * separately by MapSearch only when the caller asked for a full
+ * QCBORItem. */
+static QCBORError
+QCBORDecode_Private_PersistReturnedItem(QCBORDecodeContext *pMe,
+                                        QCBORItem          *pItem)
+{
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   if(pMe->bTemporaryStrings) {
+      if(QCBORDecode_Private_IsLazyString(pItem)) {
+         /* A lazily-walked indefinite-length string is coalesced now,
+          * only because this item is actually being returned. */
+         return QCBORDecode_Private_MaterializeLazyValue(pMe, pItem);
+      }
+      return StringAllocator_PersistItemValue(pMe, pItem);
+   }
+#else
+   (void)pMe;
+   (void)pItem;
+#endif
+   return QCBOR_SUCCESS;
 }
 
 
@@ -1668,6 +2063,14 @@ QCBORDecode_Private_GetNextTagNumber(QCBORDecodeContext *pMe,
 
       if(pDecodedItem->uDataType != QCBOR_TYPE_TAG) {
          /* Successful exit from loop; maybe got some tags, maybe not */
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+         if(pDecodedItem->uDataType == QCBOR_LAZY_STRING_TYPE) {
+            /* Restore the real string type. The item is still lazy:
+             * it has no backing pointer and is identified as such by
+             * QCBORDecode_Private_IsLazyString(). */
+            pDecodedItem->uDataType = pMe->uLazyValueType;
+         }
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
          memcpy(pDecodedItem->uTags, auItemsTags, sizeof(auItemsTags));
          break;
       }
@@ -1700,7 +2103,16 @@ QCBORDecode_Private_GetNextTagNumber(QCBORDecodeContext *pMe,
 
 #else /* QCBOR_DISABLE_TAGS */
 
-   return QCBORDecode_Private_GetNextFullString(pMe, pDecodedItem);
+   QCBORError uNoTagsReturn = QCBORDecode_Private_GetNextFullString(pMe, pDecodedItem);
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   if(uNoTagsReturn == QCBOR_SUCCESS &&
+      pDecodedItem->uDataType == QCBOR_LAZY_STRING_TYPE) {
+      /* Restore the real string type; the item stays lazy (no backing
+       * pointer) until it is materialized on return. */
+      pDecodedItem->uDataType = pMe->uLazyValueType;
+   }
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
+   return uNoTagsReturn;
 
 #endif /* QCBOR_DISABLE_TAGS */
 }
@@ -1750,10 +2162,20 @@ static QCBORError
 QCBORDecode_Private_GetNextMapEntry(QCBORDecodeContext *pMe,
                                     QCBORItem          *pDecodedItem)
 {
-   QCBORItem  LabelItem;
+   QCBORItem  LabelItem = {0};
    QCBORError uErr;
+   bool       bLabelAttached = false;
 
+   /* The first item of a map entry is the label. Mark label context
+    * so an indefinite-length label is coalesced normally rather than
+    * lazily walked; lazy walking is only for values. */
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   pMe->bDecodingLabel = 1;
+#endif
    uErr = QCBORDecode_Private_GetNextTagNumber(pMe, pDecodedItem);
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   pMe->bDecodingLabel = 0;
+#endif
    if(QCBORDecode_IsUnrecoverableError(uErr)) {
       goto Done;
    }
@@ -1811,8 +2233,27 @@ QCBORDecode_Private_GetNextMapEntry(QCBORDecodeContext *pMe,
          uErr = QCBOR_ERR_MAP_LABEL_TYPE;
          goto Done;
    }
+   bLabelAttached = true;
 
 Done:
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   if(uErr != QCBOR_SUCCESS && pMe->StringAllocator.pfAllocator) {
+      /* The map entry is not being returned, so any strings the
+       * allocator still owns for its label and value must not be
+       * abandoned. This covers truncated input and a label/value type
+       * mismatch. */
+      if(!bLabelAttached && LabelItem.uDataAlloc &&
+         LabelItem.val.string.ptr != NULL) {
+         StringAllocator_Free(&(pMe->StringAllocator), LabelItem.val.string.ptr);
+      }
+      UsefulBufC ValueString;
+      if(pDecodedItem->uDataAlloc &&
+         QCBORItem_GetValueString(pDecodedItem, &ValueString) &&
+         ValueString.ptr != NULL) {
+         StringAllocator_Free(&(pMe->StringAllocator), ValueString.ptr);
+      }
+   }
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
    return uErr;
 }
 
@@ -1903,11 +2344,17 @@ QCBORDecode_Private_NestLevelAscender(QCBORDecodeContext *pMe, struct ItemEndTra
       } else if(DecodeNesting_IsCurrentDefiniteLength(&(pMe->nesting))) {
          /* Level is a definite-length array/map */
 
-         /* Decrement the item count the definite-length array/map */
-         DecodeNesting_DecrementDefiniteLengthMapOrArrayCount(&(pMe->nesting));
-         if(!DecodeNesting_IsEndOfDefiniteLengthMapOrArray(&(pMe->nesting))) {
-             /* Didn't close out array/map, so all work here is done */
-             break;
+         if(DecodeNesting_IsEndOfDefiniteLengthMapOrArray(&(pMe->nesting))) {
+            /* A zero-length definite-length map/array was opened and
+             * occupies this level. It has no item to count, so it is
+             * closed out right away without decrementing the count. */
+         } else {
+            /* Decrement the item count of the definite-length array/map */
+            DecodeNesting_DecrementDefiniteLengthMapOrArrayCount(&(pMe->nesting));
+            if(!DecodeNesting_IsEndOfDefiniteLengthMapOrArray(&(pMe->nesting))) {
+                /* Didn't close out array/map, so all work here is done */
+               break;
+             }
           }
           /* All items in a definite-length array were consumed so it
            * is time to ascend one level. This happens below.
@@ -3174,6 +3621,12 @@ QCBORDecode_Private_ConsumeItem(QCBORDecodeContext    *pMe,
        * arrays by using the nesting level */
       do {
          uReturn = QCBORDecode_Private_GetNextMapOrArray(pMe, pEnd, &Item);
+         if(uReturn == QCBOR_SUCCESS) {
+            /* Every item decoded while consuming the contents belongs
+             * to the traversal, not to the caller, so any
+             * allocator-owned strings it holds are released here. */
+            QCBORDecode_Private_ReleaseConsumedItem(pMe, &Item);
+         }
       } while(uReturn == QCBOR_SUCCESS && Item.uNextNestLevel >= pItemToConsume->uNextNestLevel);
 
       /* On error, Item may not have been written, for example when
@@ -3340,7 +3793,8 @@ static QCBORError
 QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
                               QCBORItem          *pItemArray,
                               MapSearchInfo      *pInfo,
-                              MapSearchCallBack  *pCallBack)
+                              MapSearchCallBack  *pCallBack,
+                              bool                bRetainLabels)
 {
    QCBORError uReturn;
    uint64_t   uFoundItemBitMap = 0;
@@ -3387,6 +3841,11 @@ QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
    size_t uSavePos = UsefulInputBuf_Tell(&(pMe->InBuf));
    DecodeNesting_PrepareForMapSearch(&(pMe->nesting), &SaveNesting);
 
+   /* The items traversed here are internal. Avoid copying every
+    * definite-length string through the allocator and make sure
+    * anything allocated for an unclaimed item is released. */
+   QCBORDecode_Private_BeginTemporaryStrings(pMe);
+
    /* Reposition to search from the start of the map / array */
    QCBORDecode_Private_RewindMapOrArray(pMe);
 
@@ -3408,18 +3867,31 @@ QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
     */
    const uint8_t uMapNestLevel = DecodeNesting_GetBoundedModeLevel(&(pMe->nesting));
    uint8_t       uNextNestLevel;
+   /* Declared at function scope so the single cleanup point at Done
+    * can release strings held by the item being processed when an
+    * error jumps out of the loop. */
+   QCBORItem     Item = {0};
+   /* True while Item may still hold allocator-owned strings that no
+    * one else has taken ownership of. */
+   bool          bItemOutstanding = false;
    do {
-      QCBORItem   Item;
       bool        bMatched;
       QCBORError  uResult;
       /* Remember offset of the item because sometimes it has to be returned */
       const size_t uOffset = UsefulInputBuf_Tell(&(pMe->InBuf));
+
+      Item = (QCBORItem){0};
+      bItemOutstanding = false;
 
       /* Get the item */
       /* QCBORDecode_Private_GetNextTagContent() rather than GetNext()
        * because a label match is performed on recoverable errors to
        * be able to return the the error code for the found item. */
       uResult = QCBORDecode_Private_GetNextTagContent(pMe, &Item);
+      /* The item may hold allocator-owned strings even when a later
+       * check rejects it, so mark it outstanding immediately; the
+       * cleanup at Done releases anything still held. */
+      bItemOutstanding = true;
       if(QCBORDecode_IsUnrecoverableError(uResult)) {
          /* The map/array can't be decoded when unrecoverable errors occur */
          uReturn = uResult;
@@ -3465,7 +3937,44 @@ QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
                goto Done;
             }
 
-            /* Successful match. Return the item. */
+            /* Successful match. The value is going to be handed back
+             * to the caller, so it must outlive the input buffer and
+             * the temporary-strings traversal. Persist it through the
+             * allocator before the item is consumed. */
+            uResult = QCBORDecode_Private_PersistReturnedItem(pMe, &Item);
+            if(uResult != QCBOR_SUCCESS) {
+               uReturn = uResult;
+               goto Done;
+            }
+
+#if !defined(QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS) && \
+    !defined(QCBOR_DISABLE_NON_INTEGER_LABELS)
+            if(bRetainLabels) {
+               /* A full-item getter also returns the label, so make
+                * it allocator-owned too. Only needed in
+                * temporary-strings mode; otherwise the label was
+                * either allocated in the normal path or is an
+                * input-buffer view the caller does not own. */
+               if(pMe->bTemporaryStrings) {
+                  uResult = StringAllocator_PersistItemLabel(pMe, &Item);
+                  if(uResult != QCBOR_SUCCESS) {
+                     uReturn = uResult;
+                     goto Done;
+                  }
+               }
+            } else if(pMe->bTemporaryStrings) {
+               /* Value-only getters discard the label. A definite
+                * length label is just an input-buffer view, but a
+                * coalesced indefinite-length label is allocator-owned
+                * and must be released so it is not abandoned. */
+               StringAllocator_ReleaseItemLabel(pMe, &Item);
+            }
+#endif /* ! INDEFINITE_LENGTH_STRINGS && ! NON_INTEGER_LABELS */
+
+            /* Successful match. Return the item. Ownership of any
+             * remaining strings moves to pItemArray, so this loop must
+             * not release them. */
+            bItemOutstanding = false;
             pItemArray[nIndex] = Item;
             uFoundItemBitMap |= 0x01ULL << nIndex;
             if(pInfo != NULL) {
@@ -3496,6 +4005,16 @@ QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
          goto Done;
       }
 
+      if(bItemOutstanding) {
+         /* The item and everything in it was consumed and it is not
+          * being returned to the caller. Release any strings the
+          * allocator still holds for it. A matched item was persisted
+          * and its ownership now belongs to pItemArray, so it is not
+          * released. */
+         QCBORDecode_Private_ReleaseConsumedItem(pMe, &Item);
+         bItemOutstanding = false;
+      }
+
       if(pInfo != NULL) {
          pInfo->uItemCount++;
       }
@@ -3520,6 +4039,29 @@ QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
    pMe->uMapEndOffsetCache = (uint32_t)uEndOffset;
 
  Done:
+   if(bItemOutstanding) {
+      /* An error jumped out of the loop while Item still owned
+       * allocator strings (or the loop ended before the normal
+       * release). Make sure nothing remains allocated. */
+      QCBORDecode_Private_ReleaseConsumedItem(pMe, &Item);
+      bItemOutstanding = false;
+   }
+
+   if(uReturn != QCBOR_SUCCESS) {
+      /* The whole search failed, so no matched item is returned to
+       * the caller. Release the strings of every item that was
+       * matched and persisted before the error, so nothing is
+       * abandoned in the allocator. */
+      for(int i = 0; i < QCBOR_DECODE_MAX_GET_ITEMS &&
+                      pItemArray[i].uLabelType != QCBOR_TYPE_NONE; i++) {
+         if(uFoundItemBitMap & (0x01ULL << i)) {
+            QCBORDecode_Private_ReleaseConsumedItem(pMe, &pItemArray[i]);
+            uFoundItemBitMap &= ~(0x01ULL << i);
+         }
+      }
+   }
+
+   QCBORDecode_Private_EndTemporaryStrings(pMe);
    DecodeNesting_RestoreFromMapSearch(&(pMe->nesting), &SaveNesting);
    UsefulInputBuf_Seek(&(pMe->InBuf), uSavePos);
 
@@ -3555,7 +4097,8 @@ QCBORDecode_GetItemInMapN(QCBORDecodeContext *pMe,
    OneItemSearch[0].uDataType   = uQcborType;
    OneItemSearch[1].uLabelType  = QCBOR_TYPE_NONE; // Indicates end of array
 
-   QCBORError uReturn = QCBORDecode_Private_MapSearch(pMe, OneItemSearch, NULL, NULL);
+   QCBORError uReturn = QCBORDecode_Private_MapSearch(pMe, OneItemSearch, NULL, NULL,
+                                                      true);
 
    if(uReturn != QCBOR_SUCCESS) {
       pItem->uDataType  = QCBOR_TYPE_NONE;
@@ -3595,7 +4138,8 @@ QCBORDecode_GetItemInMapSZ(QCBORDecodeContext *pMe,
    OneItemSearch[0].uDataType    = uQcborType;
    OneItemSearch[1].uLabelType   = QCBOR_TYPE_NONE; // Indicates end of array
 
-   QCBORError uReturn = QCBORDecode_Private_MapSearch(pMe, OneItemSearch, NULL, NULL);
+   QCBORError uReturn = QCBORDecode_Private_MapSearch(pMe, OneItemSearch, NULL, NULL,
+                                                      true);
 
    if(uReturn != QCBOR_SUCCESS) {
       pItem->uDataType  = QCBOR_TYPE_NONE;
@@ -3622,6 +4166,103 @@ Done:
    pMe->uLastError = (uint8_t)uReturn;
 }
 
+
+/* Internal value-only item lookup. The matched label is not returned
+ * to the caller, so unlike QCBORDecode_GetItemInMapN() it is not
+ * persisted through the string allocator. Used by the typed value
+ * getters (GetInt64InMapN, GetTextStringInMapN, ...) that discard the
+ * label. */
+static void
+QCBORDecode_Private_GetValueItemInMapN(QCBORDecodeContext *pMe,
+                                       int64_t             nLabel,
+                                       uint8_t             uQcborType,
+                                       QCBORItem          *pItem)
+{
+   if(pMe->uLastError != QCBOR_SUCCESS) {
+      return;
+   }
+
+   QCBORItem OneItemSearch[2];
+   OneItemSearch[0].uLabelType  = QCBOR_TYPE_INT64;
+   OneItemSearch[0].label.int64 = nLabel;
+   OneItemSearch[0].uDataType   = uQcborType;
+   OneItemSearch[1].uLabelType  = QCBOR_TYPE_NONE;
+
+   QCBORError uReturn = QCBORDecode_Private_MapSearch(pMe, OneItemSearch, NULL, NULL,
+                                                      false);
+   if(uReturn != QCBOR_SUCCESS) {
+      pItem->uDataType  = QCBOR_TYPE_NONE;
+      pItem->uLabelType = QCBOR_TYPE_NONE;
+      goto Done;
+   }
+   if(OneItemSearch[0].uDataType == QCBOR_TYPE_NONE) {
+      uReturn = QCBOR_ERR_LABEL_NOT_FOUND;
+      goto Done;
+   }
+   *pItem = OneItemSearch[0];
+   /* Keep the last-item tag list populated, the same as the public
+    * item getter, so QCBORDecode_GetNthTagOfLast() works. */
+   QCBORDecode_Private_CopyTags(pMe, pItem);
+
+Done:
+   pMe->uLastError = (uint8_t)uReturn;
+}
+
+
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+/* String-label counterpart of
+ * QCBORDecode_Private_GetValueItemInMapN(). */
+static void
+QCBORDecode_Private_GetValueItemInMapSZ(QCBORDecodeContext *pMe,
+                                        const char         *szLabel,
+                                        uint8_t             uQcborType,
+                                        QCBORItem          *pItem)
+{
+   if(pMe->uLastError != QCBOR_SUCCESS) {
+      return;
+   }
+
+   QCBORItem OneItemSearch[2];
+   OneItemSearch[0].uLabelType   = QCBOR_TYPE_TEXT_STRING;
+   OneItemSearch[0].label.string = UsefulBuf_FromSZ(szLabel);
+   OneItemSearch[0].uDataType    = uQcborType;
+   OneItemSearch[1].uLabelType   = QCBOR_TYPE_NONE;
+
+   QCBORError uReturn = QCBORDecode_Private_MapSearch(pMe, OneItemSearch, NULL, NULL,
+                                                      false);
+   if(uReturn != QCBOR_SUCCESS) {
+      pItem->uDataType  = QCBOR_TYPE_NONE;
+      pItem->uLabelType = QCBOR_TYPE_NONE;
+      goto Done;
+   }
+   if(OneItemSearch[0].uDataType == QCBOR_TYPE_NONE) {
+      uReturn = QCBOR_ERR_LABEL_NOT_FOUND;
+      goto Done;
+   }
+   *pItem = OneItemSearch[0];
+   /* Keep the last-item tag list populated, the same as the public
+    * item getter, so QCBORDecode_GetNthTagOfLast() works. */
+   QCBORDecode_Private_CopyTags(pMe, pItem);
+
+Done:
+   pMe->uLastError = (uint8_t)uReturn;
+}
+#else
+/* String labels are disabled, so this lookup can never succeed. The
+ * body mirrors the stub in the public QCBORDecode_GetItemInMapSZ(). */
+static void
+QCBORDecode_Private_GetValueItemInMapSZ(QCBORDecodeContext *pMe,
+                                        const char         *szLabel,
+                                        uint8_t             uQcborType,
+                                        QCBORItem          *pItem)
+{
+   (void)szLabel;
+   (void)uQcborType;
+   pItem->uDataType  = QCBOR_TYPE_NONE;
+   pItem->uLabelType = QCBOR_TYPE_NONE;
+   pMe->uLastError = QCBOR_ERR_LABEL_NOT_FOUND;
+}
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
 
 
 /**
@@ -3752,7 +4393,8 @@ QCBORDecode_Private_SearchAndGetArrayOrMap(QCBORDecodeContext *pMe,
    size_t             uSaveCursor;
 
    /* Find the array or map of interest */
-   pMe->uLastError = (uint8_t)QCBORDecode_Private_MapSearch(pMe, pTarget, &Info, NULL);
+   pMe->uLastError = (uint8_t)QCBORDecode_Private_MapSearch(pMe, pTarget, &Info, NULL,
+                                                             false);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -3900,10 +4542,24 @@ QCBORDecode_GetTaggedItemInMapN(QCBORDecodeContext         *pMe,
                                 const QCBOR_Private_TagSpec TagSpec,
                                 QCBORItem                  *pItem)
 {
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+   /* This is only used by value-only getters, so the matched label
+    * is not retained (no label allocation). */
+   QCBORItem OneItemSearch[2];
+   OneItemSearch[0].uLabelType  = QCBOR_TYPE_INT64;
+   OneItemSearch[0].label.int64 = nLabel;
+   OneItemSearch[0].uDataType   = QCBOR_TYPE_ANY;
+   OneItemSearch[1].uLabelType  = QCBOR_TYPE_NONE;
+
+   pMe->uLastError = (uint8_t)QCBORDecode_Private_MapSearch(pMe, OneItemSearch,
+                                                            NULL, NULL, false);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
+   if(OneItemSearch[0].uDataType == QCBOR_TYPE_NONE) {
+      pMe->uLastError = QCBOR_ERR_LABEL_NOT_FOUND;
+      return;
+   }
+   *pItem = OneItemSearch[0];
 
    pMe->uLastError = (uint8_t)QCBOR_Private_CheckTagRequirement(TagSpec, pItem);
 }
@@ -3927,12 +4583,34 @@ QCBORDecode_GetTaggedItemInMapSZ(QCBORDecodeContext          *pMe,
                                  const QCBOR_Private_TagSpec  TagSpec,
                                  QCBORItem                   *pItem)
 {
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+   /* This is only used by value-only getters, so the matched label
+    * is not retained (no label allocation). */
+   QCBORItem OneItemSearch[2];
+   OneItemSearch[0].uLabelType   = QCBOR_TYPE_TEXT_STRING;
+   OneItemSearch[0].label.string = UsefulBuf_FromSZ(szLabel);
+   OneItemSearch[0].uDataType    = QCBOR_TYPE_ANY;
+   OneItemSearch[1].uLabelType   = QCBOR_TYPE_NONE;
+
+   pMe->uLastError = (uint8_t)QCBORDecode_Private_MapSearch(pMe, OneItemSearch,
+                                                            NULL, NULL, false);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
+   if(OneItemSearch[0].uDataType == QCBOR_TYPE_NONE) {
+      pMe->uLastError = QCBOR_ERR_LABEL_NOT_FOUND;
+      return;
+   }
+   *pItem = OneItemSearch[0];
 
    pMe->uLastError = (uint8_t)QCBOR_Private_CheckTagRequirement(TagSpec, pItem);
+#else
+   (void)szLabel;
+   (void)TagSpec;
+   pItem->uDataType  = QCBOR_TYPE_NONE;
+   pItem->uLabelType = QCBOR_TYPE_NONE;
+   pMe->uLastError = QCBOR_ERR_LABEL_NOT_FOUND;
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
 }
 
 
@@ -3993,7 +4671,8 @@ QCBORDecode_Private_GetTaggedStringInMapSZ(QCBORDecodeContext         *pMe,
 void
 QCBORDecode_GetItemsInMap(QCBORDecodeContext *pMe, QCBORItem *pItemList)
 {
-   QCBORError uErr = QCBORDecode_Private_MapSearch(pMe, pItemList, NULL, NULL);
+   QCBORError uErr = QCBORDecode_Private_MapSearch(pMe, pItemList, NULL, NULL,
+                                                   true);
    pMe->uLastError = (uint8_t)uErr;
 }
 
@@ -4010,7 +4689,8 @@ QCBORDecode_GetItemsInMapWithCallback(QCBORDecodeContext *pMe,
    CallBack.pCBContext = pCallbackCtx;
    CallBack.pfCallback = pfCB;
 
-   QCBORError uErr = QCBORDecode_Private_MapSearch(pMe, pItemList, NULL, &CallBack);
+   QCBORError uErr = QCBORDecode_Private_MapSearch(pMe, pItemList, NULL, &CallBack,
+                                                   true);
 
    pMe->uLastError = (uint8_t)uErr;
 }
@@ -4040,7 +4720,8 @@ QCBORDecode_Private_SearchAndEnter(QCBORDecodeContext *pMe, QCBORItem pSearch[])
    }
 
    MapSearchInfo Info;
-   pMe->uLastError = (uint8_t)QCBORDecode_Private_MapSearch(pMe, pSearch, &Info, NULL);
+   pMe->uLastError = (uint8_t)QCBORDecode_Private_MapSearch(pMe, pSearch, &Info, NULL,
+                                                             false);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -4205,14 +4886,24 @@ QCBORDecode_Private_EnterBoundedMapOrArray(QCBORDecodeContext *pMe,
 
    const bool bIsEmpty = (Item.uNextNestLevel <= Item.uNestingLevel);
    if(bIsEmpty) {
+      /* QCBORDecode_GetNext() opens and immediately closes an empty
+       * map/array, so the level it opened has already been ascended
+       * out of and pCurrent is back at the enclosing level. Entering
+       * it in bounded mode re-descends to the same level. The depth
+       * limit is enforced here so an empty definite-length container
+       * at the deepest level is rejected just like any other
+       * container. */
       if(DecodeNesting_IsCurrentDefiniteLength(&(pMe->nesting))) {
-         // Undo decrement done by QCBORDecode_GetNext() so the the
-         // the decrement when exiting the map/array works correctly
-         pMe->nesting.pCurrent->u.ma.uCountCursor++;
+         /* GetNext() decremented the enclosing definite-length
+          * map/array count when the empty item was closed out. Undo
+          * that so the count is decremented exactly once, when the
+          * bounded empty map/array is exited. */
+         DecodeNesting_ReverseDecrement(&(pMe->nesting));
       }
-      // Special case to increment nesting level for zero-length maps
-      // and arrays entered in bounded mode.
-      DecodeNesting_Descend(&(pMe->nesting), uType);
+      uErr = DecodeNesting_Descend(&(pMe->nesting), uType);
+      if(uErr != QCBOR_SUCCESS) {
+         goto Done;
+      }
    }
 
    pMe->uMapEndOffsetCache = QCBOR_MAP_OFFSET_CACHE_INVALID;
@@ -4328,7 +5019,7 @@ QCBORDecode_Private_ExitBoundedMapOrArray(QCBORDecodeContext *pMe,
       QCBORItem Dummy[2];
       Dummy[0].uLabelType = QCBOR_TYPE_ARRAY_END_SEARCH;
       Dummy[1].uLabelType = QCBOR_TYPE_NONE;
-      uErr = QCBORDecode_Private_MapSearch(pMe, Dummy, NULL, NULL);
+      uErr = QCBORDecode_Private_MapSearch(pMe, Dummy, NULL, NULL, false);
       if(uErr != QCBOR_SUCCESS) {
          goto Done;
       }
@@ -4479,7 +5170,7 @@ QCBORDecode_EnterBstrWrappedFromMapN(QCBORDecodeContext *pMe,
 {
    QCBORItem Item;
 
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_EnterBstrWrapped(pMe, &Item, uTagRequirement, pBstr);
 }
 
@@ -4495,7 +5186,7 @@ QCBORDecode_EnterBstrWrappedFromMapSZ(QCBORDecodeContext *pMe,
 {
    QCBORItem Item;
 
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_EnterBstrWrapped(pMe, &Item, uTagRequirement, pBstr);
 }
 
@@ -4589,7 +5280,7 @@ QCBORDecode_GetBoolInMapN(QCBORDecodeContext *pMe,
                           bool               *pValue)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessBool(pMe, &Item, pValue);
 }
 
@@ -4603,7 +5294,7 @@ QCBORDecode_GetBoolInMapSZ(QCBORDecodeContext *pMe,
                            bool               *pValue)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessBool(pMe, &Item, pValue);
 }
 
@@ -4678,7 +5369,7 @@ QCBORDecode_GetSimpleInMapN(QCBORDecodeContext *pMe,
                             uint8_t            *puSimpleValue)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessSimple(pMe, &Item, puSimpleValue);
 }
 
@@ -4691,7 +5382,7 @@ QCBORDecode_GetSimpleInMapSZ(QCBORDecodeContext *pMe,
                              uint8_t            *puSimpleValue)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessSimple(pMe, &Item, puSimpleValue);
 }
 
@@ -4772,7 +5463,7 @@ QCBORDecode_GetEpochDateInMapN(QCBORDecodeContext *pMe,
                                int64_t            *pnTime)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessEpochDate(pMe, &Item, uTagRequirement, pnTime);
 }
 
@@ -4787,7 +5478,7 @@ QCBORDecode_GetEpochDateInMapSZ(QCBORDecodeContext *pMe,
                                 int64_t            *pnTime)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessEpochDate(pMe, &Item, uTagRequirement, pnTime);
 }
 
@@ -4868,7 +5559,7 @@ QCBORDecode_GetEpochDaysInMapN(QCBORDecodeContext *pMe,
                                int64_t            *pnDays)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessEpochDays(pMe, &Item, uTagRequirement, pnDays);
 }
 
@@ -4883,7 +5574,7 @@ QCBORDecode_GetEpochDaysInMapSZ(QCBORDecodeContext *pMe,
                                 int64_t            *pnDays)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
    QCBORDecode_Private_ProcessEpochDays(pMe, &Item, uTagRequirement, pnDays);
 }
 
@@ -4991,7 +5682,7 @@ QCBORDecode_GetBignumInMapN(QCBORDecodeContext *pMe,
                             bool               *pbIsNegative)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -5014,7 +5705,7 @@ QCBORDecode_GetBignumInMapSZ(QCBORDecodeContext *pMe,
                              bool               *pbIsNegative)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -5616,7 +6307,7 @@ QCBORDecode_Private_GetInt64ConvertInMapN(QCBORDecodeContext *pMe,
                                           int64_t            *pnValue,
                                           QCBORItem          *pItem)
 {
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -5644,7 +6335,7 @@ QCBORDecode_Private_GetInt64ConvertInMapSZ(QCBORDecodeContext *pMe,
                                            int64_t             *pnValue,
                                            QCBORItem           *pItem)
 {
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -6019,7 +6710,7 @@ QCBORDecode_Private_GetUInt64ConvertInMapN(QCBORDecodeContext *pMe,
                                            uint64_t            *puValue,
                                            QCBORItem          *pItem)
 {
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -6048,7 +6739,7 @@ QCBORDecode_Private_GetUInt64ConvertInMapSZ(QCBORDecodeContext *pMe,
                                             uint64_t           *puValue,
                                             QCBORItem          *pItem)
 {
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -6395,7 +7086,7 @@ QCBORDecode_Private_GetDoubleConvertInMapN(QCBORDecodeContext *pMe,
                                            double             *pdValue,
                                            QCBORItem          *pItem)
 {
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -6424,7 +7115,7 @@ QCBORDecode_Private_GetDoubleConvertInMapSZ(QCBORDecodeContext *pMe,
                                             double             *pdValue,
                                             QCBORItem          *pItem)
 {
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
@@ -7026,7 +7717,7 @@ QCBORDecode_GetDecimalFractionInMapN(QCBORDecodeContext *pMe,
                                      int64_t             *pnExponent)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
@@ -7055,7 +7746,7 @@ QCBORDecode_GetDecimalFractionInMapSZ(QCBORDecodeContext *pMe,
                                       int64_t             *pnExponent)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
@@ -7119,7 +7810,7 @@ QCBORDecode_GetDecimalFractionBigInMapN(QCBORDecodeContext *pMe,
 {
 
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
@@ -7152,7 +7843,7 @@ QCBORDecode_GetDecimalFractionBigInMapSZ(QCBORDecodeContext *pMe,
                                          int64_t            *pnExponent)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
@@ -7211,7 +7902,7 @@ QCBORDecode_GetBigFloatInMapN(QCBORDecodeContext *pMe,
                               int64_t            *pnExponent)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
@@ -7240,7 +7931,7 @@ QCBORDecode_GetBigFloatInMapSZ(QCBORDecodeContext *pMe,
                                int64_t            *pnExponent)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
@@ -7303,7 +7994,7 @@ QCBORDecode_GetBigFloatBigInMapN(QCBORDecodeContext *pMe,
                                  int64_t            *pnExponent)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
@@ -7336,7 +8027,7 @@ QCBORDecode_GetBigFloatBigInMapSZ(QCBORDecodeContext *pMe,
                                   int64_t            *pnExponent)
 {
    QCBORItem Item;
-   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
+   QCBORDecode_Private_GetValueItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, &Item);
 
    const QCBOR_Private_TagSpec TagSpec =
    {
