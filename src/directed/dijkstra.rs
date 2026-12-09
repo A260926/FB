@@ -447,6 +447,164 @@ where
     (parents, target_reached)
 }
 
+/// Per-search state of a node identified by its stable id in
+/// [`DijkstraWorkspace::nodes`]. The epoch stamps which search the values
+/// belong to, so a reused workspace does not need to clear the dense arrays.
+#[derive(Clone, Copy)]
+struct SearchState<C> {
+    dist: C,
+    parent: usize,
+    epoch: u64,
+}
+
+/// Reusable working storage for a sequence of Dijkstra searches that share the
+/// same node and cost types, such as the spur searches performed by
+/// [`crate::directed::yen::yen`].
+///
+/// Node values are mapped once to stable integer ids (the registry persists
+/// across all searches of one `yen` call), while distances, parents and epoch
+/// stamps live in a dense vector indexed by id and the binary heap is cleared
+/// between searches. This keeps the hot relaxation loop on contiguous arrays
+/// and performs only a handful of allocations for the whole Yen call. The
+/// search semantics are identical to [`run_dijkstra`]: the same strict
+/// relaxation rule, the same cost-only heap ordering and the same parent
+/// pointers, so the selected paths are unchanged.
+pub(crate) struct DijkstraWorkspace<N, C>
+where
+    N: Eq + Hash + Clone,
+    C: Zero + Ord + Copy,
+{
+    id_of: rustc_hash::FxHashMap<N, usize>,
+    nodes: Vec<N>,
+    states: Vec<SearchState<C>>,
+    queue: BinaryHeap<SmallestHolder<C>>,
+    epoch: u64,
+}
+
+impl<N, C> DijkstraWorkspace<N, C>
+where
+    N: Eq + Hash + Clone,
+    C: Zero + Ord + Copy,
+{
+    /// Build a workspace with a starting capacity large enough for typical
+    /// city-sized graphs. Larger graphs simply grow the buffers as needed.
+    pub(crate) fn new() -> Self {
+        const PRECAP: usize = 1024;
+        Self {
+            id_of: rustc_hash::FxHashMap::with_capacity_and_hasher(
+                PRECAP,
+                rustc_hash::FxBuildHasher::default(),
+            ),
+            nodes: Vec::with_capacity(PRECAP),
+            states: Vec::with_capacity(PRECAP),
+            queue: BinaryHeap::with_capacity(PRECAP),
+            epoch: 0,
+        }
+    }
+
+    /// Return the stable id of `node`, registering it (and its dense state
+    /// slot) on first encounter.
+    #[inline]
+    fn intern(&mut self, node: N) -> usize {
+        if let Some(&id) = self.id_of.get(&node) {
+            return id;
+        }
+        let id = self.nodes.len();
+        self.id_of.insert(node.clone(), id);
+        self.nodes.push(node);
+        self.states.push(SearchState {
+            dist: C::zero(),
+            parent: usize::MAX,
+            epoch: 0,
+        });
+        id
+    }
+
+    /// Run Dijkstra from `start`, stopping when `success` returns `true` for
+    /// the settled node. On success, the path from `start` to the target is
+    /// written into `out` (cleared first) and its total cost is returned.
+    /// `None` means the target was not reachable.
+    #[inline]
+    pub(crate) fn search_into<FN, IN, FS>(
+        &mut self,
+        start: &N,
+        successors: &mut FN,
+        success: &mut FS,
+        out: &mut Vec<N>,
+    ) -> Option<C>
+    where
+        FN: FnMut(&N) -> IN,
+        IN: IntoIterator<Item = (N, C)>,
+        FS: FnMut(&N) -> bool,
+    {
+        self.epoch = self.epoch.wrapping_add(1);
+        let epoch = self.epoch;
+        let start_id = self.intern(start.clone());
+        self.states[start_id] = SearchState {
+            dist: Zero::zero(),
+            parent: usize::MAX,
+            epoch,
+        };
+        self.queue.clear();
+        self.queue.push(SmallestHolder {
+            cost: Zero::zero(),
+            index: start_id,
+        });
+        let mut target_reached = None;
+        while let Some(SmallestHolder { cost, index: id }) = self.queue.pop() {
+            let node = &self.nodes[id];
+            // The goal predicate is checked before the stale-entry test,
+            // exactly as in `run_dijkstra`.
+            if success(node) {
+                target_reached = Some(id);
+                break;
+            }
+            let state = &self.states[id];
+            if state.epoch != epoch || cost > state.dist {
+                // We may have inserted a node several time into the binary heap if we found
+                // a better way to access it. Ensure that we are currently dealing with the
+                // best path and discard the others.
+                continue;
+            }
+            let neighbours = successors(node);
+            for (successor, move_cost) in neighbours {
+                let new_cost = cost + move_cost;
+                let successor_id = self.intern(successor);
+                let successor_state = &mut self.states[successor_id];
+                if successor_state.epoch != epoch {
+                    // First time this node is reached in this search.
+                    successor_state.epoch = epoch;
+                    successor_state.dist = new_cost;
+                    successor_state.parent = id;
+                    self.queue.push(SmallestHolder {
+                        cost: new_cost,
+                        index: successor_id,
+                    });
+                } else if new_cost < successor_state.dist {
+                    // A cheaper path to the node was found: update its state and
+                    // enqueue the new tentative distance.
+                    successor_state.dist = new_cost;
+                    successor_state.parent = id;
+                    self.queue.push(SmallestHolder {
+                        cost: new_cost,
+                        index: successor_id,
+                    });
+                }
+            }
+        }
+        let target = target_reached?;
+        let cost = self.states[target].dist;
+        out.clear();
+        let mut current = target;
+        while current != usize::MAX {
+            out.push(self.nodes[current].clone());
+            current = self.states[current].parent;
+        }
+        out.reverse();
+        Some(cost)
+    }
+}
+
 /// Build a path leading to a target according to a parents map, which must
 /// contain no loop. This function can be used after [`dijkstra_all`] or
 /// [`dijkstra_partial`] to build a path from a starting point to a reachable target.
