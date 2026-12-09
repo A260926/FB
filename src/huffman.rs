@@ -1,20 +1,37 @@
-use alloc::borrow::ToOwned;
+use crate::marker::Marker;
+use crate::parser::ScanInfo;
+use crate::read_u8;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::iter;
 use std::io::Read;
-use crate::read_u8;
-use crate::error::{Error, Result};
-use crate::marker::Marker;
-use crate::parser::ScanInfo;
 
 const LUT_BITS: u8 = 8;
+
+/// Error returned by the entropy-coded bit reader.
+///
+/// Reaching the end of the underlying reader is *not* an error: the reader
+/// transparently fills zero bits instead (mirroring libjpeg's behavior), so
+/// only an invalid Huffman code, i.e. a bit prefix that matches no symbol of
+/// the active table, is reported here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HuffmanError {
+    /// The buffered bits do not start with a valid Huffman code.
+    InvalidCode,
+}
 
 #[derive(Debug)]
 pub struct HuffmanDecoder {
     bits: u64,
     num_bits: u8,
     marker: Option<Marker>,
+    /// Set once the underlying reader returned an error or EOF. From that
+    /// point on the bit reader only yields zero bits.
+    eof: bool,
+    /// Set once at least one entropy-coded data byte has been consumed. This
+    /// distinguishes a scan whose data never started from a truncated scan
+    /// that decoded at least part of the image.
+    data_byte_seen: bool,
 }
 
 impl HuffmanDecoder {
@@ -23,14 +40,37 @@ impl HuffmanDecoder {
             bits: 0,
             num_bits: 0,
             marker: None,
+            eof: false,
+            data_byte_seen: false,
         }
+    }
+
+    /// Whether any entropy-coded data byte was consumed for this scan.
+    pub fn consumed_data(&self) -> bool {
+        self.data_byte_seen
+    }
+
+    /// Whether the underlying reader itself reached its end.
+    pub fn is_eof(&self) -> bool {
+        self.eof
+    }
+
+    /// The marker read ahead while consuming entropy data, without taking it.
+    /// Used to detect that the entropy-coded segment has ended while MCU rows
+    /// are still expected.
+    pub fn pending_marker(&self) -> Option<Marker> {
+        self.marker
     }
 
     // Section F.2.2.3
     // Figure F.16
-    pub fn decode<R: Read>(&mut self, reader: &mut R, table: &HuffmanTable) -> Result<u8> {
+    pub fn decode<R: Read>(
+        &mut self,
+        reader: &mut R,
+        table: &HuffmanTable,
+    ) -> core::result::Result<u8, HuffmanError> {
         if self.num_bits < 16 {
-            self.read_bits(reader)?;
+            self.read_bits(reader);
         }
 
         let (value, size) = table.lut[self.peek_bits(LUT_BITS) as usize];
@@ -38,11 +78,10 @@ impl HuffmanDecoder {
         if size > 0 {
             self.consume_bits(size);
             Ok(value)
-        }
-        else {
+        } else {
             let bits = self.peek_bits(16);
 
-            for i in LUT_BITS .. 16 {
+            for i in LUT_BITS..16 {
                 let code = (bits >> (15 - i)) as i32;
 
                 if code <= table.maxcode[i as usize] {
@@ -53,14 +92,52 @@ impl HuffmanDecoder {
                 }
             }
 
-            Err(Error::Format("failed to decode huffman code".to_owned()))
+            Err(HuffmanError::InvalidCode)
         }
     }
 
-    pub fn decode_fast_ac<R: Read>(&mut self, reader: &mut R, table: &HuffmanTable) -> Result<Option<(i16, u8)>> {
+    /// Decode a symbol, resynchronizing after an invalid Huffman code.
+    ///
+    /// Corrupt entropy data can contain bit sequences that no code of the
+    /// active Huffman table starts with. libjpeg skips such a prefix and
+    /// continues decoding at the next bit boundary instead of aborting the
+    /// whole image. We discard the remainder of the current byte (or a full
+    /// byte when already aligned) and try again. Once the stream is depleted
+    /// the zero filled bits always form a valid code, so the retry loop is
+    /// bounded; a hard cap keeps it bounded for malformed tables as well.
+    pub fn decode_resync<R: Read>(&mut self, reader: &mut R, table: &HuffmanTable) -> u8 {
+        for _ in 0..32 {
+            match self.decode(reader, table) {
+                Ok(value) => return value,
+                Err(HuffmanError::InvalidCode) => self.skip_to_next_byte(),
+            }
+        }
+
+        // The table is so broken that no resynchronization succeeded. Emit a
+        // zero symbol (difference category 0 / AC byte 0x00) rather than
+        // spinning forever.
+        0
+    }
+
+    /// Drop buffered bits up to the next byte boundary; at least one bit is
+    /// always consumed so callers cannot loop on the same prefix.
+    fn skip_to_next_byte(&mut self) {
+        if self.num_bits == 0 {
+            return;
+        }
+        let skip = self.num_bits % 8;
+        let skip = if skip == 0 { 8 } else { skip };
+        self.consume_bits(skip.min(self.num_bits));
+    }
+
+    pub fn decode_fast_ac<R: Read>(
+        &mut self,
+        reader: &mut R,
+        table: &HuffmanTable,
+    ) -> Option<(i16, u8)> {
         if let Some(ref ac_lut) = table.ac_lut {
             if self.num_bits < LUT_BITS {
-                self.read_bits(reader)?;
+                self.read_bits(reader);
             }
 
             let (value, run_size) = ac_lut[self.peek_bits(LUT_BITS) as usize];
@@ -70,29 +147,29 @@ impl HuffmanDecoder {
                 let size = run_size & 0x0f;
 
                 self.consume_bits(size);
-                return Ok(Some((value, run)));
+                return Some((value, run));
             }
         }
 
-        Ok(None)
+        None
     }
 
     #[inline]
-    pub fn get_bits<R: Read>(&mut self, reader: &mut R, count: u8) -> Result<u16> {
+    pub fn get_bits<R: Read>(&mut self, reader: &mut R, count: u8) -> u16 {
         if self.num_bits < count {
-            self.read_bits(reader)?;
+            self.read_bits(reader);
         }
 
         let bits = self.peek_bits(count);
         self.consume_bits(count);
 
-        Ok(bits)
+        bits
     }
 
     #[inline]
-    pub fn receive_extend<R: Read>(&mut self, reader: &mut R, count: u8) -> Result<i16> {
-        let value = self.get_bits(reader, count)?;
-        Ok(extend(value, count))
+    pub fn receive_extend<R: Read>(&mut self, reader: &mut R, count: u8) -> i16 {
+        let value = self.get_bits(reader, count);
+        extend(value, count)
     }
 
     pub fn reset(&mut self) {
@@ -100,8 +177,11 @@ impl HuffmanDecoder {
         self.num_bits = 0;
     }
 
-    pub fn take_marker<R: Read>(&mut self, reader: &mut R) -> Result<Option<Marker>> {
-        self.read_bits(reader).map(|_| self.marker.take())
+    /// Drain buffered entropy data and return the marker that terminated the
+    /// segment, if any. A depleted stream yields `None`.
+    pub fn take_marker<R: Read>(&mut self, reader: &mut R) -> Option<Marker> {
+        self.read_bits(reader);
+        self.marker.take()
     }
 
     #[inline]
@@ -120,43 +200,84 @@ impl HuffmanDecoder {
         self.num_bits -= count;
     }
 
-    fn read_bits<R: Read>(&mut self, reader: &mut R) -> Result<()> {
+    fn read_bits<R: Read>(&mut self, reader: &mut R) {
         while self.num_bits <= 56 {
-            // Fill with zero bits if we have reached the end.
-            let byte = match self.marker {
-                Some(_) => 0,
-                None => read_u8(reader)?,
+            // Fill with zero bits if we have reached the end of the stream,
+            // either because the reader is exhausted or a marker terminated
+            // the entropy-coded segment.
+            if self.eof || self.marker.is_some() {
+                // Make eight zero bits available. The target byte slot may
+                // still hold stale data, so clear it explicitly.
+                let shift = 56 - self.num_bits;
+                self.bits &= !(0xFFu64 << shift);
+                self.num_bits += 8;
+                continue;
+            }
+
+            let byte = match read_u8(reader) {
+                Ok(byte) => byte,
+                Err(_) => {
+                    // Truncated entropy data: remember the condition and keep
+                    // supplying zero bits, exactly like libjpeg.
+                    self.eof = true;
+                    let shift = 56 - self.num_bits;
+                    self.bits &= !(0xFFu64 << shift);
+                    self.num_bits += 8;
+                    continue;
+                }
             };
 
             if byte == 0xFF {
-                let mut next_byte = read_u8(reader)?;
+                let next_byte = match read_u8(reader) {
+                    Ok(next_byte) => next_byte,
+                    Err(_) => {
+                        self.eof = true;
+                        let shift = 56 - self.num_bits;
+                        self.bits &= !(0xFFu64 << shift);
+                        self.num_bits += 8;
+                        continue;
+                    }
+                };
 
                 // Check for byte stuffing.
-                if next_byte != 0x00 {
-                    // We seem to have reached the end of entropy-coded data and encountered a
-                    // marker. Since we can't put data back into the reader, we have to continue
-                    // reading to identify the marker so we can pass it on.
-
-                    // Section B.1.1.2
-                    // "Any marker may optionally be preceded by any number of fill bytes, which are bytes assigned code X’FF’."
-                    while next_byte == 0xFF {
-                        next_byte = read_u8(reader)?;
-                    }
-
-                    match next_byte {
-                        0x00 => return Err(Error::Format("FF 00 found where marker was expected".to_owned())),
-                        _    => self.marker = Some(Marker::from_u8(next_byte).unwrap()),
-                    }
-
+                if next_byte == 0x00 {
+                    // A stuffed 0xFF 0x00 represents a single 0xFF data byte;
+                    // fall through to add it to the bit buffer.
+                    self.data_byte_seen = true;
+                    self.bits |= 0xFFu64 << (56 - self.num_bits);
+                    self.num_bits += 8;
                     continue;
                 }
+
+                // We seem to have reached the end of entropy-coded data and encountered a
+                // marker. Since we can't put data back into the reader, we have to continue
+                // reading to identify the marker so we can pass it on.
+
+                // Section B.1.1.2
+                // "Any marker may optionally be preceded by any number of fill bytes, which are bytes assigned code X’FF’."
+                let mut next_byte = next_byte;
+                while next_byte == 0xFF {
+                    match read_u8(reader) {
+                        Ok(b) => next_byte = b,
+                        Err(_) => {
+                            self.eof = true;
+                            break;
+                        }
+                    }
+                }
+
+                if next_byte != 0x00 {
+                    self.marker = Marker::from_u8(next_byte);
+                }
+                continue;
             }
 
+            // This is an actual entropy-coded byte. Record that the scan
+            // contained data.
+            self.data_byte_seen = true;
             self.bits |= (byte as u64) << (56 - self.num_bits);
             self.num_bits += 8;
         }
-
-        Ok(())
     }
 }
 
@@ -188,7 +309,11 @@ pub struct HuffmanTable {
 }
 
 impl HuffmanTable {
-    pub fn new(bits: &[u8; 16], values: &[u8], class: HuffmanTableClass) -> Result<HuffmanTable> {
+    pub fn new(
+        bits: &[u8; 16],
+        values: &[u8],
+        class: HuffmanTableClass,
+    ) -> Result<HuffmanTable, crate::error::Error> {
         let (huffcode, huffsize) = derive_huffman_codes(bits)?;
 
         // Section F.2.2.3
@@ -198,7 +323,7 @@ impl HuffmanTable {
         let mut maxcode = [-1i32; 16];
         let mut j = 0;
 
-        for i in 0 .. 16 {
+        for i in 0..16 {
             if bits[i] != 0 {
                 delta[i] = j as i32 - huffcode[j] as i32;
                 j += bits[i] as usize;
@@ -209,7 +334,11 @@ impl HuffmanTable {
         // Build a lookup table for faster decoding.
         let mut lut = [(0u8, 0u8); 1 << LUT_BITS];
 
-        for (i, &size) in huffsize.iter().enumerate().filter(|&(_, &size)| size <= LUT_BITS) {
+        for (i, &size) in huffsize
+            .iter()
+            .enumerate()
+            .filter(|&(_, &size)| size <= LUT_BITS)
+        {
             let bits_remaining = LUT_BITS - size;
             let start = (huffcode[i] << bits_remaining) as usize;
 
@@ -231,7 +360,9 @@ impl HuffmanTable {
                     let magnitude_category = value & 0x0f;
 
                     if magnitude_category > 0 && size + magnitude_category <= LUT_BITS {
-                        let unextended_ac_value = (((i << size) & ((1 << LUT_BITS) - 1)) >> (LUT_BITS - magnitude_category)) as u16;
+                        let unextended_ac_value = (((i << size) & ((1 << LUT_BITS) - 1))
+                            >> (LUT_BITS - magnitude_category))
+                            as u16;
                         let ac_value = extend(unextended_ac_value, magnitude_category);
 
                         table[i] = (ac_value, (run_length << 4) | (size + magnitude_category));
@@ -239,7 +370,7 @@ impl HuffmanTable {
                 }
 
                 Some(table)
-            },
+            }
         };
 
         Ok(HuffmanTable {
@@ -253,14 +384,15 @@ impl HuffmanTable {
 }
 
 // Section C.2
-fn derive_huffman_codes(bits: &[u8; 16]) -> Result<(Vec<u16>, Vec<u8>)> {
+fn derive_huffman_codes(bits: &[u8; 16]) -> Result<(Vec<u16>, Vec<u8>), crate::error::Error> {
     // Figure C.1
-    let huffsize = bits.iter()
-                       .enumerate()
-                       .fold(Vec::new(), |mut acc, (i, &value)| {
-                           acc.extend(iter::repeat((i + 1) as u8).take(value as usize));
-                           acc
-                       });
+    let huffsize = bits
+        .iter()
+        .enumerate()
+        .fold(Vec::new(), |mut acc, (i, &value)| {
+            acc.extend(iter::repeat((i + 1) as u8).take(value as usize));
+            acc
+        });
 
     // Figure C.2
     let mut huffcode = vec![0u16; huffsize.len()];
@@ -274,7 +406,9 @@ fn derive_huffman_codes(bits: &[u8; 16]) -> Result<(Vec<u16>, Vec<u8>)> {
         }
 
         if code >= (1u32 << size) {
-            return Err(Error::Format("bad huffman code length".to_owned()));
+            return Err(crate::error::Error::Format(
+                "bad huffman code length".to_owned(),
+            ));
         }
 
         huffcode[i] = code as u16;
@@ -292,55 +426,99 @@ fn derive_huffman_codes(bits: &[u8; 16]) -> Result<(Vec<u16>, Vec<u8>)> {
 //  MJPEG frames and decode them with a regular JPEG decoder, but you have to prepend the DHT
 //  segment to them, or else the decoder won't have any idea how to decompress the data.
 //  The exact table necessary is given in the OpenDML spec.""
-pub fn fill_default_mjpeg_tables(scan: &ScanInfo,
-                                 dc_huffman_tables: &mut[Option<HuffmanTable>],
-                                 ac_huffman_tables: &mut[Option<HuffmanTable>]) {
+pub fn fill_default_mjpeg_tables(
+    scan: &ScanInfo,
+    dc_huffman_tables: &mut [Option<HuffmanTable>],
+    ac_huffman_tables: &mut [Option<HuffmanTable>],
+) {
     // Section K.3.3
 
     if dc_huffman_tables[0].is_none() && scan.dc_table_indices.iter().any(|&i| i == 0) {
         // Table K.3
-        dc_huffman_tables[0] = Some(HuffmanTable::new(
-            &[0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
-            &[0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B], HuffmanTableClass::DC).unwrap());
+        dc_huffman_tables[0] = Some(
+            HuffmanTable::new(
+                &[
+                    0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00,
+                ],
+                &[
+                    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+                ],
+                HuffmanTableClass::DC,
+            )
+            .unwrap(),
+        );
     }
     if dc_huffman_tables[1].is_none() && scan.dc_table_indices.iter().any(|&i| i == 1) {
         // Table K.4
-        dc_huffman_tables[1] = Some(HuffmanTable::new(
-            &[0x00, 0x03, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00],
-            &[0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B], HuffmanTableClass::DC).unwrap());
+        dc_huffman_tables[1] = Some(
+            HuffmanTable::new(
+                &[
+                    0x00, 0x03, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00,
+                    0x00, 0x00, 0x00,
+                ],
+                &[
+                    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+                ],
+                HuffmanTableClass::DC,
+            )
+            .unwrap(),
+        );
     }
     if ac_huffman_tables[0].is_none() && scan.ac_table_indices.iter().any(|&i| i == 0) {
         // Table K.5
-        ac_huffman_tables[0] = Some(HuffmanTable::new(
-            &[0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05, 0x05, 0x04, 0x04, 0x00, 0x00, 0x01, 0x7D],
-            &[0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
-              0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0,
-              0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28,
-              0x29, 0x2A, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
-              0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
-              0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
-              0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
-              0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5,
-              0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2,
-              0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
-              0xF9, 0xFA
-            ], HuffmanTableClass::AC).unwrap());
+        ac_huffman_tables[0] = Some(
+            HuffmanTable::new(
+                &[
+                    0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05, 0x05, 0x04, 0x04, 0x00,
+                    0x00, 0x01, 0x7D,
+                ],
+                &[
+                    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13,
+                    0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42,
+                    0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A,
+                    0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x34, 0x35,
+                    0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A,
+                    0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67,
+                    0x68, 0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84,
+                    0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98,
+                    0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3,
+                    0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7,
+                    0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1,
+                    0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4,
+                    0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA,
+                ],
+                HuffmanTableClass::AC,
+            )
+            .unwrap(),
+        );
     }
     if ac_huffman_tables[1].is_none() && scan.ac_table_indices.iter().any(|&i| i == 1) {
         // Table K.6
-        ac_huffman_tables[1] = Some(HuffmanTable::new(
-            &[0x00, 0x02, 0x01, 0x02, 0x04, 0x04, 0x03, 0x04, 0x07, 0x05, 0x04, 0x04, 0x00, 0x01, 0x02, 0x77],
-            &[0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
-              0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0,
-              0x15, 0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26,
-              0x27, 0x28, 0x29, 0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
-              0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
-              0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
-              0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5,
-              0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3,
-              0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA,
-              0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
-              0xF9, 0xFA
-            ], HuffmanTableClass::AC).unwrap());
+        ac_huffman_tables[1] = Some(
+            HuffmanTable::new(
+                &[
+                    0x00, 0x02, 0x01, 0x02, 0x04, 0x04, 0x03, 0x04, 0x07, 0x05, 0x04, 0x04, 0x00,
+                    0x01, 0x02, 0x77,
+                ],
+                &[
+                    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51,
+                    0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1,
+                    0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0, 0x15, 0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24,
+                    0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26, 0x27, 0x28, 0x29, 0x2A,
+                    0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+                    0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66,
+                    0x67, 0x68, 0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82,
+                    0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96,
+                    0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA,
+                    0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5,
+                    0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9,
+                    0xDA, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4,
+                    0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA,
+                ],
+                HuffmanTableClass::AC,
+            )
+            .unwrap(),
+        );
     }
 }

@@ -51,7 +51,7 @@ impl<R: Read> Decoder<R> {
             for _mcu_x in 0..width {
                 if self.restart_interval > 0 {
                     if mcus_left_until_restart == 0 {
-                        match huffman.take_marker(reader)? {
+                        match huffman.take_marker(reader) {
                             Some(Marker::RST(n)) => {
                                 if n != expected_rst_num {
                                     return Err(Error::Format(format!(
@@ -87,10 +87,10 @@ impl<R: Read> Decoder<R> {
                     let dc_table = self.dc_huffman_tables[scan.dc_table_indices[i]]
                         .as_ref()
                         .unwrap();
-                    let value = huffman.decode(reader, dc_table)?;
+                    let value = huffman.decode_resync(reader, dc_table);
                     let diff = match value {
                         0 => 0,
-                        1..=15 => huffman.receive_extend(reader, value)? as i32,
+                        1..=15 => huffman.receive_extend(reader, value) as i32,
                         16 => 32768,
                         _ => {
                             // Section F.1.2.1.1
@@ -176,7 +176,15 @@ impl<R: Read> Decoder<R> {
             }
         }
 
-        let mut marker = huffman.take_marker(&mut self.reader)?;
+        // Lossless scans have no progressive partial-image semantics: if the
+        // reader ran out before the scan's terminating marker, keep reporting
+        // this as the original I/O error rather than rendering the zero-filled
+        // remainder. This also preserves the I/O vs. format error distinction.
+        if huffman.is_eof() {
+            return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
+        }
+
+        let mut marker = huffman.take_marker(&mut self.reader);
         while let Some(Marker::RST(_)) = marker {
             marker = self.read_marker().ok();
         }

@@ -135,53 +135,6 @@ impl Worker for Scoped {
         let result = self.inner.get_result_immediate(index);
         Ok(result)
     }
-
-    // Magic sauce, these _may_ run in parallel.
-    fn append_rows(&mut self, iter: &mut dyn Iterator<Item = (usize, Vec<i16>)>) -> Result<()> {
-        let inner = &mut self.inner;
-        rayon::in_place_scope(|scope| {
-            let metadatas = [
-                inner.component_metadata(0),
-                inner.component_metadata(1),
-                inner.component_metadata(2),
-                inner.component_metadata(3),
-            ];
-
-            let [res0, res1, res2, res3] = &mut inner.results;
-
-            // Lazily get the blocks. Note: if we've already collected results from a component
-            // then the result vector has already been deallocated/taken. But no more tasks should
-            // be created for it.
-            let mut result_blocks = [
-                res0.get_mut(inner.offsets[0]..).unwrap_or(&mut []),
-                res1.get_mut(inner.offsets[1]..).unwrap_or(&mut []),
-                res2.get_mut(inner.offsets[2]..).unwrap_or(&mut []),
-                res3.get_mut(inner.offsets[3]..).unwrap_or(&mut []),
-            ];
-
-            // First we schedule everything, making sure their index is right etc.
-            for (index, data) in iter {
-                let metadata = metadatas[index].unwrap();
-                let quantization_table = inner.quantization_tables[index].as_ref().unwrap().clone();
-
-                inner.offsets[index] += metadata.bytes_used();
-                let (result_block, tail) =
-                    core::mem::take(&mut result_blocks[index]).split_at_mut(metadata.bytes_used());
-                result_blocks[index] = tail;
-
-                scope.spawn(move |_| {
-                    ImmediateWorker::append_row_locked(
-                        quantization_table,
-                        metadata,
-                        data,
-                        result_block,
-                    )
-                });
-            }
-        });
-
-        Ok(())
-    }
 }
 
 impl ComponentMetadata {

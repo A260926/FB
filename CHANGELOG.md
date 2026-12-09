@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 
+## Unreleased
+
+- Recover from damaged entropy-coded data instead of failing the whole image:
+  - truncated scans now decode everything received and fill the remainder with
+    neutral gray, matching libjpeg's output,
+    - progressive JPEGs keep the content of every scan that completed,
+    - renumbered, shifted or dropped restart markers resynchronize the stream
+    and keep later intervals positioned correctly,
+    - an invalid Huffman code resynchronizes to the next byte and decoding
+    continues with the following blocks.
+- A truncation before the first scan's entropy data, a broken file header or a
+  non-JPEG input still returns its original error; I/O and format errors are no
+  longer conflated. Lossless scans keep their strict truncation behavior.
+- Reduced progressive JPEG heap usage so the total bytes allocated while
+  decoding stay within four times the output size: progressive coefficient
+  planes are now transformed in place instead of being copied per MCU row and
+  per scan, and the upsampler reuses its scratch lines across rows.
+
 ## v0.3.2 (2025-06-15)
 
 - Depend on wasm-bindgen 0.2.89 or higher

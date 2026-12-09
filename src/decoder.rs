@@ -16,9 +16,15 @@ use alloc::{format, vec};
 use core::cmp;
 use core::mem;
 use core::ops::Range;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 
 pub const MAX_COMPONENTS: usize = 4;
+
+/// Maximum number of MCU rows still expected when an early segment-ending
+/// marker is tolerated without truncating the scan. Beyond this the scan is
+/// stopped early and the remaining rows are rendered as neutral gray, which
+/// bounds work on truncated files declaring huge dimensions.
+const MCU_ROW_EARLY_STOP_CAP: usize = 16;
 
 mod lossless;
 use self::lossless::compute_image_lossless;
@@ -125,6 +131,11 @@ pub struct Decoder<R> {
     // Bitmask of which coefficients has been completely decoded.
     coefficients_finished: [u64; MAX_COMPONENTS],
 
+    // Set once entropy-coded data has actually been consumed by a scan. This
+    // distinguishes a truncated first scan (no data at all, still an error)
+    // from a partially decoded one (render what we have).
+    entropy_data_seen: bool,
+
     // Maximum allowed size of decoded image buffer
     decoding_buffer_size_limit: usize,
 }
@@ -149,6 +160,7 @@ impl<R: Read> Decoder<R> {
             psir_data: None,
             coefficients: Vec::new(),
             coefficients_finished: [0; MAX_COMPONENTS],
+            entropy_data_seen: false,
             decoding_buffer_size_limit: usize::MAX,
         }
     }
@@ -330,7 +342,12 @@ impl<R: Read> Decoder<R> {
         loop {
             let marker = match pending_marker.take() {
                 Some(m) => m,
-                None => self.read_marker()?,
+                None => match recover_eof(self.entropy_data_seen, self.read_marker())? {
+                    Some(marker) => marker,
+                    // A truncated tail after at least one scan: stop reading
+                    // markers and render what was decoded.
+                    None => break,
+                },
             };
 
             match marker {
@@ -463,12 +480,12 @@ impl<R: Read> Decoder<R> {
                             })?;
 
                         if let Some(data) = data {
-                            for (i, plane) in data
-                                .into_iter()
-                                .enumerate()
-                                .filter(|(_, plane)| !plane.is_empty())
-                            {
-                                if self.coefficients_finished[i] == !0 {
+                            // Baseline/sequential scans stream their rendered
+                            // planes directly. Progressive scans return `None`
+                            // here and are rendered from `self.coefficients`
+                            // once the whole frame has been processed.
+                            for (i, plane) in data.into_iter().enumerate() {
+                                if !plane.is_empty() {
                                     planes[i] = plane;
                                 }
                             }
@@ -483,7 +500,11 @@ impl<R: Read> Decoder<R> {
                 // Table-specification and miscellaneous markers
                 // Quantization table-specification
                 Marker::DQT => {
-                    let tables = parse_dqt(&mut self.reader)?;
+                    let tables =
+                        match recover_eof(self.entropy_data_seen, parse_dqt(&mut self.reader))? {
+                            Some(tables) => tables,
+                            None => break,
+                        };
 
                     for (i, &table) in tables.iter().enumerate() {
                         if let Some(table) = table {
@@ -500,7 +521,13 @@ impl<R: Read> Decoder<R> {
                 // Huffman table-specification
                 Marker::DHT => {
                     let is_baseline = self.frame.as_ref().map(|frame| frame.is_baseline);
-                    let (dc_tables, ac_tables) = parse_dht(&mut self.reader, is_baseline)?;
+                    let (dc_tables, ac_tables) = match recover_eof(
+                        self.entropy_data_seen,
+                        parse_dht(&mut self.reader, is_baseline),
+                    )? {
+                        Some(tables) => tables,
+                        None => break,
+                    };
 
                     let current_dc_tables = mem::take(&mut self.dc_huffman_tables);
                     self.dc_huffman_tables = dc_tables
@@ -523,14 +550,28 @@ impl<R: Read> Decoder<R> {
                     ))
                 }
                 // Restart interval definition
-                Marker::DRI => self.restart_interval = parse_dri(&mut self.reader)?,
+                Marker::DRI => {
+                    match recover_eof(self.entropy_data_seen, parse_dri(&mut self.reader))? {
+                        Some(interval) => self.restart_interval = interval,
+                        None => break,
+                    }
+                }
                 // Comment
                 Marker::COM => {
-                    let _comment = parse_com(&mut self.reader)?;
+                    if recover_eof(self.entropy_data_seen, parse_com(&mut self.reader))?.is_none() {
+                        break;
+                    }
                 }
                 // Application data
                 Marker::APP(..) => {
-                    if let Some(data) = parse_app(&mut self.reader, marker)? {
+                    let data = match recover_eof(
+                        self.entropy_data_seen,
+                        parse_app(&mut self.reader, marker),
+                    )? {
+                        Some(data) => data,
+                        None => break,
+                    };
+                    if let Some(data) = data {
                         match data {
                             AppData::Adobe(color_transform) => {
                                 self.adobe_color_transform = Some(color_transform)
@@ -559,13 +600,11 @@ impl<R: Read> Decoder<R> {
                 }
                 // Restart
                 Marker::RST(..) => {
-                    // Some encoders emit a final RST marker after entropy-coded data, which
-                    // decode_scan does not take care of. So if we encounter one, we ignore it.
-                    if previous_marker != Marker::SOS {
-                        return Err(Error::Format(
-                            "RST found outside of entropy-coded data".to_owned(),
-                        ));
-                    }
+                    // Restart markers only ever delimit entropy-coded data.
+                    // Encoders may emit a trailing one after a scan, and
+                    // damaged streams may surface one here after a missed or
+                    // renumbered restart. In all cases it is a resynchronization
+                    // point, never a fatal error, so it is simply skipped.
                 }
 
                 // Define number of lines
@@ -616,7 +655,7 @@ impl<R: Read> Decoder<R> {
 
     fn decode_planes(
         &mut self,
-        worker: &mut dyn Worker,
+        _worker: &mut dyn Worker,
         mut planes: Vec<Vec<u8>>,
         planes_u16: Vec<Vec<u16>>,
     ) -> Result<Vec<u8>> {
@@ -640,46 +679,30 @@ impl<R: Read> Decoder<R> {
             ));
         }
 
-        // If we're decoding a progressive jpeg and a component is unfinished, render what we've got
+        // Progressive JPEGs keep their coefficients in per-component buffers.
+        // Run the IDCT once over each whole plane instead of streaming copies
+        // of every MCU row out of every scan. Blocks the truncated scans never
+        // reached stay zero and render as neutral gray.
         if frame.coding_process == CodingProcess::DctProgressive
             && self.coefficients.len() == frame.components.len()
         {
             for (i, component) in frame.components.iter().enumerate() {
-                // Only dealing with unfinished components
-                if self.coefficients_finished[i] == !0 {
-                    continue;
-                }
-
                 let quantization_table =
                     match self.quantization_tables[component.quantization_table_index].clone() {
                         Some(quantization_table) => quantization_table,
                         None => continue,
                     };
 
-                // Get the worker prepared
-                let row_data = RowData {
-                    index: i,
-                    component: component.clone(),
-                    quantization_table,
-                };
-                worker.start(row_data)?;
-
-                // Send the rows over to the worker and collect the result
-                let coefficients_per_mcu_row = usize::from(component.block_size.width)
-                    * usize::from(component.vertical_sampling_factor)
-                    * 64;
-
-                let mut tasks = (0..frame.mcu_size.height).map(|mcu_y| {
-                    let offset = usize::from(mcu_y) * coefficients_per_mcu_row;
-                    let row_coefficients =
-                        self.coefficients[i][offset..offset + coefficients_per_mcu_row].to_vec();
-                    (i, row_coefficients)
-                });
-
-                // FIXME: additional potential work stealing opportunities for rayon case if we
-                // also internally can parallelize over components.
-                worker.append_rows(&mut tasks)?;
-                planes[i] = worker.get_result(i)?;
+                // Take the coefficient buffer so it is dropped as soon as the
+                // IDCT plane is built, instead of keeping every i16 coefficient
+                // plane alive alongside every u8 output plane at peak memory.
+                let mut coefficient_plane = mem::take(&mut self.coefficients[i]);
+                planes[i] = crate::worker::decode_component_plane(
+                    component,
+                    &quantization_table,
+                    &coefficient_plane,
+                );
+                coefficient_plane.clear();
             }
         }
 
@@ -790,7 +813,7 @@ impl<R: Read> Decoder<R> {
         }
     }
 
-#[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity)]
     fn decode_scan(
         &mut self,
         frame: &FrameInfo,
@@ -844,24 +867,33 @@ impl<R: Read> Decoder<R> {
             ));
         }
 
-        // Prepare the worker thread for the work to come.
-        for (i, component) in components.iter().enumerate() {
-            if finished[i] {
-                let row_data = RowData {
-                    index: i,
-                    component: component.clone(),
-                    quantization_table: self.quantization_tables
-                        [component.quantization_table_index]
-                        .clone()
-                        .unwrap(),
-                };
+        let is_progressive = frame.coding_process == CodingProcess::DctProgressive;
+        let is_interleaved = components.len() > 1;
 
-                worker.start(row_data)?;
+        // Only baseline/sequential scans stream their rows into the worker.
+        // Progressive scans accumulate into `self.coefficients` and run the
+        // IDCT once, over the whole component plane, when the frame is
+        // finalized (see `decode_planes`).
+        let streams_to_worker = !is_progressive;
+
+        // Prepare the worker thread for the work to come.
+        if streams_to_worker {
+            for (i, component) in components.iter().enumerate() {
+                if finished[i] {
+                    let row_data = RowData {
+                        index: i,
+                        component: component.clone(),
+                        quantization_table: self.quantization_tables
+                            [component.quantization_table_index]
+                            .clone()
+                            .unwrap(),
+                    };
+
+                    worker.start(row_data)?;
+                }
             }
         }
 
-        let is_progressive = frame.coding_process == CodingProcess::DctProgressive;
-        let is_interleaved = components.len() > 1;
         let mut dummy_block = [0i16; 64];
         let mut huffman = HuffmanDecoder::new();
         let mut dc_predictors = [0i16; MAX_COMPONENTS];
@@ -870,7 +902,7 @@ impl<R: Read> Decoder<R> {
         let mut eob_run = 0;
         let mut mcu_row_coefficients = vec![vec![]; components.len()];
 
-        if !is_progressive {
+        if streams_to_worker {
             for (i, component) in components.iter().enumerate().filter(|&(i, _)| finished[i]) {
                 let coefficients_per_mcu_row = component.block_size.width as usize
                     * component.vertical_sampling_factor as usize
@@ -907,52 +939,92 @@ impl<R: Read> Decoder<R> {
             )
         };
 
+        // Set when a marker other than RST ends the entropy-coded segment early,
+        // or the underlying reader runs out of data. Remaining MCUs are left at
+        // their default (zero coefficients, which render as neutral gray).
+        let mut scan_terminated = false;
+        // Marker that ended the scan early, so the outer marker loop can
+        // continue from it instead of trying to read past the end.
+        let mut early_marker: Option<Marker> = None;
+        // Number of MCU rows handed to the worker per scan component, so a
+        // truncated scan can be padded up to the full plane afterwards.
+        let mut rows_flushed = vec![0usize; components.len()];
+
         for mcu_y in 0..max_mcu_y {
-            if mcu_y * 8 >= frame.image_size.height {
+            if usize::from(mcu_y) * 8 >= frame.image_size.height as usize {
+                break;
+            }
+            // Once the entropy data is exhausted or a segment-ending marker is
+            // read ahead, no further data can be decoded. A well-formed stream
+            // only reaches that state on its final MCU row; if it happens while
+            // a large number of rows is still expected the file is truncated or
+            // declares absurd dimensions, so stop and fill the rest with gray.
+            // A short remaining tail is left to the (bounded) row loop so that
+            // a marker read slightly early on a small image keeps exact output.
+            let marker_ends_early = matches!(
+                huffman.pending_marker(),
+                Some(marker) if !matches!(marker, Marker::RST(_))
+            );
+            let rows_remaining = usize::from(max_mcu_y) - usize::from(mcu_y);
+            if huffman.is_eof() || (marker_ends_early && rows_remaining > MCU_ROW_EARLY_STOP_CAP) {
+                scan_terminated = true;
                 break;
             }
 
             for mcu_x in 0..max_mcu_x {
-                if mcu_x * 8 >= frame.image_size.width {
+                if usize::from(mcu_x) * 8 >= frame.image_size.width as usize {
                     break;
                 }
 
-                if self.restart_interval > 0 {
+                if self.restart_interval > 0 && !scan_terminated {
                     if mcus_left_until_restart == 0 {
-                        match huffman.take_marker(&mut self.reader)? {
-                            Some(Marker::RST(n)) => {
-                                if n != expected_rst_num {
-                                    return Err(Error::Format(format!(
-                                        "found RST{} where RST{} was expected",
-                                        n, expected_rst_num
-                                    )));
-                                }
-
+                        match self.read_restart_marker(&mut huffman, expected_rst_num) {
+                            RestartOutcome::Restarted(found) => {
                                 huffman.reset();
                                 // Section F.2.1.3.1
                                 dc_predictors = [0i16; MAX_COMPONENTS];
                                 // Section G.1.2.2
                                 eob_run = 0;
 
-                                expected_rst_num = (expected_rst_num + 1) % 8;
+                                // Resynchronize onto the marker number that was
+                                // actually present instead of trusting it.
+                                expected_rst_num = (found + 1) % 8;
                                 mcus_left_until_restart = self.restart_interval;
                             }
-                            Some(marker) => {
-                                return Err(Error::Format(format!(
-                                    "found marker {:?} inside scan where RST{} was expected",
-                                    marker, expected_rst_num
-                                )))
+                            RestartOutcome::SegmentEnd(marker) => {
+                                // The scan ended where a restart was expected.
+                                // Keep everything decoded so far and stop.
+                                scan_terminated = true;
+                                early_marker = Some(marker);
+                                break;
                             }
-                            None => {
-                                return Err(Error::Format(format!(
-                                    "no marker found where RST{} was expected",
-                                    expected_rst_num
-                                )))
+                            RestartOutcome::Depleted => {
+                                if huffman.is_eof() {
+                                    // The reader genuinely ran out; render what
+                                    // was decoded and fill the rest with gray.
+                                    scan_terminated = true;
+                                    break;
+                                }
+
+                                // No restart marker was present where one was
+                                // expected but entropy data still follows: a
+                                // restart interval was dropped. Resynchronize
+                                // the prediction state without discarding the
+                                // buffered bits (they are valid entropy data),
+                                // then keep decoding. The next interval meets
+                                // its real marker and positions stay aligned.
+                                // Section F.2.1.3.1
+                                dc_predictors = [0i16; MAX_COMPONENTS];
+                                // Section G.1.2.2
+                                eob_run = 0;
+                                mcus_left_until_restart = self.restart_interval;
                             }
                         }
                     }
 
                     mcus_left_until_restart -= 1;
+                } else if scan_terminated {
+                    break;
                 }
 
                 for (i, component) in components.iter().enumerate() {
@@ -1015,15 +1087,21 @@ impl<R: Read> Decoder<R> {
                 }
             }
 
-            // Send the coefficients from this MCU row to the worker thread for dequantization and idct.
-            for (i, component) in components.iter().enumerate() {
-                if finished[i] {
-                    // In the event of non-interleaved streams, if we're still building the buffer out,
-                    // keep going; don't send it yet. We also need to ensure we don't skip over the last
-                    // row(s) of the image.
-                    if !is_interleaved
-                        && (mcu_y + 1) * 8 < frame.image_size.height
-                        && (mcu_y + 1) % component.vertical_sampling_factor as u16 > 0
+            // Send the coefficients from this MCU row to the worker thread for
+            // dequantization and idct (baseline/sequential scans only).
+            if streams_to_worker {
+                for (i, component) in components.iter().enumerate() {
+                    if !finished[i] {
+                        continue;
+                    }
+                    // In the event of non-interleaved streams, if we're still
+                    // building the buffer out, keep going; don't send it yet.
+                    // When the scan ends early the partial row is flushed
+                    // regardless so its zeroed blocks render as gray.
+                    if !scan_terminated
+                        && !is_interleaved
+                        && usize::from(mcu_y + 1) * 8 < frame.image_size.height as usize
+                        && usize::from(mcu_y + 1) % component.vertical_sampling_factor as usize > 0
                     {
                         continue;
                     }
@@ -1032,46 +1110,58 @@ impl<R: Read> Decoder<R> {
                         * component.vertical_sampling_factor as usize
                         * 64;
 
-                    let row_coefficients = if is_progressive {
-                        // Because non-interleaved streams will have multiple MCU rows concatenated together,
-                        // the row for calculating the offset is different.
-                        let worker_mcu_y = if is_interleaved {
-                            mcu_y
-                        } else {
-                            // Explicitly doing floor-division here
-                            mcu_y / component.vertical_sampling_factor as u16
-                        };
+                    // Reuse the row allocation instead of allocating a fresh
+                    // buffer for every MCU row.
+                    let mut row = mem::replace(&mut mcu_row_coefficients[i], Vec::new());
+                    if row.is_empty() {
+                        row = vec![0i16; coefficients_per_mcu_row];
+                    }
+                    mcu_row_coefficients[i] = vec![0i16; coefficients_per_mcu_row];
 
-                        let offset = worker_mcu_y as usize * coefficients_per_mcu_row;
-                        self.coefficients[scan.component_indices[i]]
-                            [offset..offset + coefficients_per_mcu_row]
-                            .to_vec()
-                    } else {
-                        mem::replace(
-                            &mut mcu_row_coefficients[i],
-                            vec![0i16; coefficients_per_mcu_row],
-                        )
-                    };
-
-                    // FIXME: additional potential work stealing opportunities for rayon case if we
-                    // also internally can parallelize over components.
-                    worker.append_row((i, row_coefficients))?;
+                    worker.append_row((i, row))?;
+                    rows_flushed[i] += 1;
                 }
             }
         }
 
-        let mut marker = huffman.take_marker(&mut self.reader)?;
+        if huffman.consumed_data() {
+            self.entropy_data_seen = true;
+        }
+
+        let mut marker = match early_marker {
+            Some(marker) => Some(marker),
+            None => huffman.take_marker(&mut self.reader),
+        };
         while let Some(Marker::RST(_)) = marker {
             marker = self.read_marker().ok();
         }
 
-        if finished.iter().any(|&c| c) {
+        if streams_to_worker && finished.iter().any(|&c| c) {
             // Retrieve all the data from the worker thread.
             let mut data = vec![Vec::new(); frame.components.len()];
 
             for (i, &component_index) in scan.component_indices.iter().enumerate() {
                 if finished[i] {
-                    data[component_index] = worker.get_result(i)?;
+                    let mut plane = worker.get_result(i)?;
+
+                    // A truncated scan leaves the trailing MCU rows untouched.
+                    // The worker's result plane is zero initialized, but zero
+                    // samples are black; neutral gray is sample value 128, so
+                    // fill the un-decoded tail directly instead of running the
+                    // IDCT over millions of zero coefficient rows.
+                    if scan_terminated {
+                        let component = &components[i];
+                        let bytes_per_row = component.block_size.width as usize
+                            * component.vertical_sampling_factor as usize
+                            * component.dct_scale
+                            * component.dct_scale;
+                        let covered = rows_flushed[i] * bytes_per_row;
+                        if covered < plane.len() {
+                            plane[covered..].fill(128);
+                        }
+                    }
+
+                    data[component_index] = plane;
                 }
             }
 
@@ -1080,6 +1170,51 @@ impl<R: Read> Decoder<R> {
             Ok((marker, None))
         }
     }
+
+    /// Read the restart marker that should follow a restart interval.
+    ///
+    /// Unlike a strict decoder this tolerates the damage seen in the wild:
+    /// - a restart marker with any number resynchronizes the stream (the
+    ///   caller adopts the number that was actually found),
+    /// - a missing restart interval (no marker before the data runs out)
+    ///   ends the scan as depleted rather than aborting it,
+    /// - any other marker terminates the scan and is passed on.
+    fn read_restart_marker(
+        &mut self,
+        huffman: &mut HuffmanDecoder,
+        _expected: u8,
+    ) -> RestartOutcome {
+        match huffman.take_marker(&mut self.reader) {
+            Some(Marker::RST(n)) => RestartOutcome::Restarted(n),
+            Some(marker) => RestartOutcome::SegmentEnd(marker),
+            None => RestartOutcome::Depleted,
+        }
+    }
+}
+
+/// Map a recoverable post-scan EOF to `None` so the caller can stop the
+/// marker loop and render the partial image. Other errors propagate.
+fn recover_eof<T>(entropy_data_seen: bool, result: Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(ref err)
+            if entropy_data_seen
+                && matches!(err, Error::Io(io_err) if io_err.kind() == ErrorKind::UnexpectedEof) =>
+        {
+            Ok(None)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Result of attempting to consume a restart marker during entropy decoding.
+enum RestartOutcome {
+    /// An RST marker with the given number was found.
+    Restarted(u8),
+    /// A different marker terminated the entropy-coded segment.
+    SegmentEnd(Marker),
+    /// No marker was available; the entropy data ran out.
+    Depleted,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1099,16 +1234,20 @@ fn decode_block<R: Read>(
     if spectral_selection.start == 0 {
         // Section F.2.2.1
         // Figure F.12
-        let value = huffman.decode(reader, dc_table.unwrap())?;
+        // `decode_resync` skips past an invalid (unmatched) Huffman prefix and
+        // keeps decoding, but if the symbol it does decode is semantically
+        // impossible here (a DC difference category above 11) the stream is
+        // genuinely broken; surface that as a format error instead of silently
+        // producing garbage.
+        let value = huffman.decode_resync(reader, dc_table.unwrap());
         let diff = match value {
             0 => 0,
-            1..=11 => huffman.receive_extend(reader, value)?,
+            1..=11 => huffman.receive_extend(reader, value),
+            // Section F.1.2.1.1 / Table F.1 only define categories 0..=11.
             _ => {
-                // Section F.1.2.1.1
-                // Table F.1
                 return Err(Error::Format(
                     "invalid DC difference magnitude category".to_owned(),
-                ));
+                ))
             }
         };
 
@@ -1127,7 +1266,7 @@ fn decode_block<R: Read>(
 
     // Section F.1.2.2.1
     while index < spectral_selection.end {
-        if let Some((value, run)) = huffman.decode_fast_ac(reader, ac_table.unwrap())? {
+        if let Some((value, run)) = huffman.decode_fast_ac(reader, ac_table.unwrap()) {
             index += run;
 
             if index >= spectral_selection.end {
@@ -1137,7 +1276,7 @@ fn decode_block<R: Read>(
             coefficients[UNZIGZAG[index as usize] as usize] = value << successive_approximation_low;
             index += 1;
         } else {
-            let byte = huffman.decode(reader, ac_table.unwrap())?;
+            let byte = huffman.decode_resync(reader, ac_table.unwrap());
             let r = byte >> 4;
             let s = byte & 0x0f;
 
@@ -1148,7 +1287,7 @@ fn decode_block<R: Read>(
                         *eob_run = (1 << r) - 1;
 
                         if r > 0 {
-                            *eob_run += huffman.get_bits(reader, r)?;
+                            *eob_run += huffman.get_bits(reader, r);
                         }
 
                         break;
@@ -1162,7 +1301,7 @@ fn decode_block<R: Read>(
                 }
 
                 coefficients[UNZIGZAG[index as usize] as usize] =
-                    huffman.receive_extend(reader, s)? << successive_approximation_low;
+                    huffman.receive_extend(reader, s) << successive_approximation_low;
                 index += 1;
             }
         }
@@ -1187,7 +1326,7 @@ fn decode_block_successive_approximation<R: Read>(
     if spectral_selection.start == 0 {
         // Section G.1.2.1
 
-        if huffman.get_bits(reader, 1)? == 1 {
+        if huffman.get_bits(reader, 1) == 1 {
             coefficients[0] |= bit;
         }
     } else {
@@ -1195,14 +1334,14 @@ fn decode_block_successive_approximation<R: Read>(
 
         if *eob_run > 0 {
             *eob_run -= 1;
-            refine_non_zeroes(reader, coefficients, huffman, spectral_selection, 64, bit)?;
+            refine_non_zeroes(reader, coefficients, huffman, spectral_selection, 64, bit);
             return Ok(());
         }
 
         let mut index = spectral_selection.start;
 
         while index < spectral_selection.end {
-            let byte = huffman.decode(reader, ac_table.unwrap())?;
+            let byte = huffman.decode_resync(reader, ac_table.unwrap());
             let r = byte >> 4;
             let s = byte & 0x0f;
 
@@ -1222,7 +1361,7 @@ fn decode_block_successive_approximation<R: Read>(
                             *eob_run = (1 << r) - 1;
 
                             if r > 0 {
-                                *eob_run += huffman.get_bits(reader, r)?;
+                                *eob_run += huffman.get_bits(reader, r);
                             }
 
                             // Force end of block.
@@ -1231,20 +1370,26 @@ fn decode_block_successive_approximation<R: Read>(
                     }
                 }
                 1 => {
-                    if huffman.get_bits(reader, 1)? == 1 {
+                    if huffman.get_bits(reader, 1) == 1 {
                         value = bit;
                     } else {
                         value = -bit;
                     }
                 }
-                _ => return Err(Error::Format("unexpected huffman code".to_owned())),
+                // Valid progressive AC symbols only have an s (low nibble) of
+                // 0 or 1. A symbol with any other value comes from corrupt
+                // entropy data; libjpeg warns and ends the current block
+                // rather than discarding the whole image, so we do the same:
+                // keep the coefficients decoded so far and continue with the
+                // following blocks.
+                _ => break,
             }
 
             let range = Range {
                 start: index,
                 end: spectral_selection.end,
             };
-            index = refine_non_zeroes(reader, coefficients, huffman, range, zero_run_length, bit)?;
+            index = refine_non_zeroes(reader, coefficients, huffman, range, zero_run_length, bit);
 
             if value != 0 {
                 coefficients[UNZIGZAG[index as usize] as usize] = value;
@@ -1264,7 +1409,7 @@ fn refine_non_zeroes<R: Read>(
     range: Range<u8>,
     zrl: u8,
     bit: i16,
-) -> Result<u8> {
+) -> u8 {
     debug_assert_eq!(coefficients.len(), 64);
 
     let last = range.end - 1;
@@ -1277,24 +1422,22 @@ fn refine_non_zeroes<R: Read>(
 
         if *coefficient == 0 {
             if zero_run_length == 0 {
-                return Ok(i);
+                return i;
             }
 
             zero_run_length -= 1;
-        } else if huffman.get_bits(reader, 1)? == 1 && *coefficient & bit == 0 {
+        } else if huffman.get_bits(reader, 1) == 1 && *coefficient & bit == 0 {
+            // Corrupt data could push a coefficient past i16 range; saturate
+            // instead of aborting the whole image.
             if *coefficient > 0 {
-                *coefficient = coefficient
-                    .checked_add(bit)
-                    .ok_or_else(|| Error::Format("Coefficient overflow".to_owned()))?;
+                *coefficient = coefficient.saturating_add(bit);
             } else {
-                *coefficient = coefficient
-                    .checked_sub(bit)
-                    .ok_or_else(|| Error::Format("Coefficient overflow".to_owned()))?;
+                *coefficient = coefficient.saturating_sub(bit);
             }
         }
     }
 
-    Ok(last)
+    last
 }
 
 fn compute_image(

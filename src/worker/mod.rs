@@ -8,10 +8,12 @@ mod rayon;
 
 use crate::decoder::{choose_color_convert_func, ColorTransform};
 use crate::error::Result;
+use crate::idct::dequantize_and_idct_block;
 use crate::parser::{Component, Dimensions};
 use crate::upsampler::Upsampler;
 
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
@@ -25,13 +27,6 @@ pub trait Worker {
     fn start(&mut self, row_data: RowData) -> Result<()>;
     fn append_row(&mut self, row: (usize, Vec<i16>)) -> Result<()>;
     fn get_result(&mut self, index: usize) -> Result<Vec<u8>>;
-    /// Default implementation for spawning multiple tasks.
-    fn append_rows(&mut self, row: &mut dyn Iterator<Item = (usize, Vec<i16>)>) -> Result<()> {
-        for item in row {
-            self.append_row(item)?;
-        }
-        Ok(())
-    }
 }
 
 #[allow(dead_code)]
@@ -125,4 +120,44 @@ pub fn compute_image_parallel(
 
         Ok(image)
     }
+}
+
+/// Dequantize and inverse-DCT an entire component plane directly from its
+/// coefficient buffer.
+///
+/// Progressive JPEGs keep all coefficients in one buffer per component. The
+/// previous implementation copied each MCU row into a fresh `Vec` and handed
+/// those copies to the worker, which multiplied allocations with the number of
+/// scans and MCU rows. Running the IDCT in place over the whole plane allocates
+/// exactly one output buffer (the plane itself) per component.
+pub fn decode_component_plane(
+    component: &Component,
+    quantization_table: &Arc<[u16; 64]>,
+    coefficients: &[i16],
+) -> Vec<u8> {
+    let block_width = component.block_size.width as usize;
+    let block_height = component.block_size.height as usize;
+    let line_stride = block_width * component.dct_scale;
+    let mut plane =
+        vec![0u8; block_width * block_height * component.dct_scale * component.dct_scale];
+
+    for block_y in 0..block_height {
+        for block_x in 0..block_width {
+            let block_offset = (block_y * block_width + block_x) * 64;
+            let block: &[i16; 64] = coefficients[block_offset..block_offset + 64]
+                .try_into()
+                .unwrap();
+            let output_offset =
+                block_y * component.dct_scale * line_stride + block_x * component.dct_scale;
+            dequantize_and_idct_block(
+                component.dct_scale,
+                block,
+                quantization_table,
+                line_stride,
+                &mut plane[output_offset..],
+            );
+        }
+    }
+
+    plane
 }
