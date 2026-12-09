@@ -463,7 +463,29 @@ namespace detail
       if (monitor && monitor(result, std::fabs(residual_norm / norm_rhs_host), monitor_data))
         break;
       if (residual_norm / norm_rhs_host < tag.tolerance() || residual_norm < tag.abs_tolerance())
-        break;
+      {
+        // 'residual' is maintained in the preconditioned space and is only
+        // updated through the BiCGStab recurrence, so it can detach from the
+        // true residual through round-off. The mismatch is severe for matrices
+        // assembled in physical (SI) units: the preconditioned residual is then
+        // scaled down by ~h^2/k, so comparing it with the unpreconditioned
+        // ||b|| declares convergence while ||b - A x|| is still far from the
+        // requested tolerance. Recompute the true (unpreconditioned) residual
+        // and make it the authoritative convergence check.
+        tmp1 = rhs - viennacl::linalg::prod(matrix, result);
+        CPU_NumericType true_residual_norm = viennacl::linalg::norm_2(tmp1);
+
+        if (true_residual_norm / norm_rhs_host < tag.tolerance() || true_residual_norm < tag.abs_tolerance())
+        {
+          residual_norm = true_residual_norm;
+          break;
+        }
+
+        // Recursive residual was optimistic. Reinitialise the search direction
+        // from the true residual on the next iteration via the restart path,
+        // which recomputes and preconditions b - A x consistently.
+        restart_flag = true;
+      }
 
       new_ip_rr0star = viennacl::linalg::inner_prod(residual, r0star);
 

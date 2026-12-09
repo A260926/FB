@@ -24,6 +24,7 @@
 
 #include <vector>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include "viennacl/forwards.h"
 #include "viennacl/tools/tools.hpp"
@@ -120,6 +121,184 @@ namespace detail
     std::vector<NumericT>     elements_;
   };
 
+  /** @brief Growable contiguous array whose backing buffer can be released (ownership transferred) without copying. For internal use only.
+    *
+    * Backed by malloc/realloc/free (not new[]) so that the storage can be shrunk
+    * in place after the sizing pass. A shrinking realloc never raises the RSS
+    * high-water mark (it either truncates the existing mapping or allocates a
+    * strictly smaller block), which lets pass 2 run against exact-fit buffers
+    * instead of carrying geometric growth slack. Geometric growth keeps the
+    * number of reallocations logarithmic. Only trivially copyable numeric scalar
+    * types are stored, so realloc is valid.
+    */
+  template<typename T>
+  class ilut_growing_array
+  {
+  public:
+    explicit ilut_growing_array(vcl_size_t initial_capacity = 0) : data_(NULL), size_(0), capacity_(0)
+    {
+      if (initial_capacity > 0)
+      {
+        data_ = static_cast<T*>(std::malloc(sizeof(T) * initial_capacity));
+        capacity_ = initial_capacity;
+      }
+    }
+    ~ilut_growing_array() { std::free(data_); }
+
+    void reserve(vcl_size_t new_capacity)
+    {
+      if (new_capacity <= capacity_)
+        return;
+      // Doubling keeps the number of reallocations logarithmic; fewer, larger
+      // reallocations give a lower RSS high-water mark than many small ones,
+      // because freed large blocks remain resident in the OS peak accounting.
+      vcl_size_t grown = capacity_ ? capacity_ : 1;
+      while (grown < new_capacity)
+        grown *= 2;
+      data_ = static_cast<T*>(std::realloc(data_, sizeof(T) * grown));
+      capacity_ = grown;
+    }
+
+    void push_back(T const & value)
+    {
+      if (size_ == capacity_)
+        reserve(size_ + 1);
+      data_[size_++] = value;
+    }
+
+    /** @brief Resets the logical size to zero without releasing the backing storage, so a second sweep can reuse it. */
+    void clear() { size_ = 0; }
+
+    /** @brief Reallocates to an exact-fit, never-larger buffer. Cannot raise the RSS high-water mark. */
+    void shrink_to_fit()
+    {
+      if (capacity_ == size_)
+        return;
+      if (size_ == 0)
+      {
+        std::free(data_);
+        data_ = NULL;
+        capacity_ = 0;
+        return;
+      }
+      T * shrunk = static_cast<T*>(std::realloc(data_, sizeof(T) * size_));
+      if (shrunk != NULL)   // a shrinking realloc only fails in pathological cases; then keep the old buffer
+      {
+        data_ = shrunk;
+        capacity_ = size_;
+      }
+    }
+
+    /** @brief Relinquishes ownership of the buffer; the caller becomes responsible for free()-ing it. */
+    T * release()
+    {
+      T * released = data_;
+      data_ = NULL;
+      size_ = 0;
+      capacity_ = 0;
+      return released;
+    }
+
+    vcl_size_t size() const { return size_; }
+    T       * data()       { return data_; }
+    T const * data() const { return data_; }
+    T       * ptr(vcl_size_t j)       { return data_ + j; }
+    T const * ptr(vcl_size_t j) const { return data_ + j; }
+    void begin_row(vcl_size_t) {}   // contiguous storage: rows never straddle
+    T       & operator[](vcl_size_t j)       { return data_[j]; }
+    T const & operator[](vcl_size_t j) const { return data_[j]; }
+
+  private:
+    ilut_growing_array(ilut_growing_array const &);
+    ilut_growing_array & operator=(ilut_growing_array const &);
+
+    T * data_;
+    vcl_size_t size_;
+    vcl_size_t capacity_;
+  };
+
+  /** @brief Deleter that frees a malloc-backed typed array held through a char* memory handle. */
+  template<typename T>
+  struct ilut_typed_array_deleter
+  {
+    void operator()(char * p) const { std::free(reinterpret_cast<void*>(p)); }
+  };
+
+  /** @brief Write-only sink that only counts appended entries, allocating no storage. For internal use only.
+    *
+    * Used in the sizing pass for the L factor: lower-triangular entries are
+    * never read back during the factorization (only previously computed U rows
+    * are), so the first pass merely needs their per-row counts.
+    */
+  template<typename T>
+  class ilut_counting_array
+  {
+  public:
+    explicit ilut_counting_array(vcl_size_t = 0) : size_(0) {}
+    void push_back(T const &) { ++size_; }
+    void begin_row(vcl_size_t) {}
+    vcl_size_t size() const  { return size_; }
+    // Never dereferenced: counting sinks are only used for write-only factors.
+    T       * data()        { return NULL; }
+    T const * data() const  { return NULL; }
+    T       * ptr(vcl_size_t)       { return NULL; }
+    T const * ptr(vcl_size_t) const { return NULL; }
+  private:
+    vcl_size_t size_;
+  };
+
+  /** @brief Exact-fit, non-growing buffer populated in the second factorization pass. For internal use only.
+    *
+    * Its capacity is the exact number of entries determined by the first pass,
+    * so there is neither geometric slack nor any reallocation transient.
+    */
+  template<typename T>
+  class ilut_fixed_array
+  {
+  public:
+    explicit ilut_fixed_array(vcl_size_t capacity)
+      : data_(capacity ? static_cast<T*>(std::malloc(sizeof(T) * capacity)) : NULL), size_(0), capacity_(capacity) {}
+    ~ilut_fixed_array() { std::free(data_); }
+
+    void push_back(T const & value) { data_[size_++] = value; }
+    void begin_row(vcl_size_t) {}   // contiguous exact-fit storage
+
+    /** @brief Relinquishes ownership of the exact-fit buffer. */
+    T * release()
+    {
+      T * released = data_;
+      data_ = NULL;
+      size_ = 0;
+      capacity_ = 0;
+      return released;
+    }
+
+    vcl_size_t size() const { return size_; }
+    T       * data()       { return data_; }
+    T const * data() const { return data_; }
+    T       * ptr(vcl_size_t j)       { return data_ + j; }
+    T const * ptr(vcl_size_t j) const { return data_ + j; }
+
+  private:
+    ilut_fixed_array(ilut_fixed_array const &);
+    ilut_fixed_array & operator=(ilut_fixed_array const &);
+
+    T * data_;
+    vcl_size_t size_;
+    vcl_size_t capacity_;
+  };
+
+  /** @brief Wraps an owned raw array in a ViennaCL host memory handle without copying. */
+  template<typename T>
+  viennacl::backend::mem_handle adopt_as_mem_handle(T * data, vcl_size_t count)
+  {
+    viennacl::backend::mem_handle handle;
+    handle.switch_active_handle_id(viennacl::MAIN_MEMORY);
+    handle.ram_handle() = viennacl::tools::shared_ptr<char>(reinterpret_cast<char*>(data), detail::ilut_typed_array_deleter<T>());
+    handle.raw_size(sizeof(T) * count);
+    return handle;
+  }
+
   /** @brief Subtracts a scaled sparse vector u from a sparse vector w and writes the output to z: z = w - alpha * u
     *
     * Sparsity pattern of u and w are usually different.
@@ -190,75 +369,91 @@ namespace detail
 
 }
 
-/** @brief Implementation of a ILU-preconditioner with threshold. Optimized implementation for compressed_matrix.
-*
-* refer to Algorithm 10.6 by Saad's book (1996 edition)
-*
-*  @param A       The input matrix. Either a compressed_matrix or of type std::vector< std::map<T, U> >
-*  @param L       The output matrix for L.
-*  @param U       The output matrix for U.
-*  @param tag     An ilut_tag in order to dispatch among several other preconditioners.
-*/
-template<typename NumericT>
-void precondition(viennacl::compressed_matrix<NumericT> const & A,
-                  viennacl::compressed_matrix<NumericT>       & L,
-                  viennacl::compressed_matrix<NumericT>       & U,
-                  ilut_tag const & tag)
+/** @brief Single ILUT factorization sweep writing into the supplied factor sinks.
+    *
+    * Templated on the storage behind the L and U factors so it can run once with
+    * counting/growing sinks (sizing pass) and once with exact-fit fixed sinks
+    * (assembly pass). The L sinks are write-only (lower rows are never read
+    * back), whereas the U sinks must support data() because previously computed
+    * U rows enter the elimination.
+    */
+template<typename NumericT, typename LColArrayT, typename LValArrayT, typename UColArrayT, typename UValArrayT>
+void ilut_factorize_impl(viennacl::compressed_matrix<NumericT> const & A,
+                         ilut_tag const & tag,
+                         std::vector<unsigned int> & row_buffer_L,
+                         std::vector<unsigned int> & row_buffer_U,
+                         LColArrayT & col_buffer_L,
+                         LValArrayT & elements_L,
+                         UColArrayT & col_buffer_U,
+                         UValArrayT & elements_U)
 {
-  assert(A.size1() == L.size1() && bool("Output matrix size mismatch") );
-  assert(A.size1() == U.size1() && bool("Output matrix size mismatch") );
-
-  L.reserve(A.nnz());
-  U.reserve(A.nnz() + A.size1());
-
+  vcl_size_t const N = A.size1();
   vcl_size_t avg_nnz_per_row = static_cast<vcl_size_t>(A.nnz() / A.size1());
+
+  // Ping-pong work vectors for the row currently being eliminated. They grow on
+  // demand to the largest row working set, so no fixed upper bound on fill-in
+  // (and hence no fixed-size buffer) is assumed.
   detail::ilut_sparse_vector<NumericT> w1(tag.get_entries_per_row() * (avg_nnz_per_row + 10));
   detail::ilut_sparse_vector<NumericT> w2(tag.get_entries_per_row() * (avg_nnz_per_row + 10));
   detail::ilut_sparse_vector<NumericT> * w_in  = &w1;
   detail::ilut_sparse_vector<NumericT> * w_out = &w2;
-  std::vector<NumericT> diagonal_U(A.size1());
 
   NumericT     const * elements_A   = viennacl::linalg::host_based::detail::extract_raw_pointer<NumericT>(A.handle());
   unsigned int const * row_buffer_A = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(A.handle1());
   unsigned int const * col_buffer_A = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(A.handle2());
 
-  NumericT           * elements_L   = viennacl::linalg::host_based::detail::extract_raw_pointer<NumericT>(L.handle());
-  unsigned int       * row_buffer_L = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(L.handle1()); row_buffer_L[0] = 0;
-  unsigned int       * col_buffer_L = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(L.handle2());
-
-  NumericT           * elements_U   = viennacl::linalg::host_based::detail::extract_raw_pointer<NumericT>(U.handle());
-  unsigned int       * row_buffer_U = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(U.handle1()); row_buffer_U[0] = 0;
-  unsigned int       * col_buffer_U = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(U.handle2());
-
   std::vector<std::pair<unsigned int, NumericT> > sorted_entries_L(tag.get_entries_per_row());
   std::vector<std::pair<unsigned int, NumericT> > sorted_entries_U(tag.get_entries_per_row());
 
-  for (vcl_size_t i=0; i<viennacl::traits::size1(A); ++i)  // Line 1
+  for (vcl_size_t i=0; i<N; ++i)  // Line 1
   {
     std::fill(sorted_entries_L.begin(), sorted_entries_L.end(), std::pair<unsigned int, NumericT>(0, NumericT(0)));
     std::fill(sorted_entries_U.begin(), sorted_entries_U.end(), std::pair<unsigned int, NumericT>(0, NumericT(0)));
 
+    // begin_row() is a no-op for contiguous sinks; it is retained only to share
+    // this routine with non-contiguous sink implementations. A factor row holds
+    // at most entries_per_row entries plus the U diagonal.
+    vcl_size_t max_row_size = static_cast<vcl_size_t>(tag.get_entries_per_row()) + 1;
+    col_buffer_L.begin_row(max_row_size);
+    elements_L.begin_row(max_row_size);
+    col_buffer_U.begin_row(max_row_size);
+    elements_U.begin_row(max_row_size);
+
     //line 2: set up w
     w_in->resize_if_bigger(row_buffer_A[i+1] - row_buffer_A[i]);
     NumericT row_norm = 0;
+    NumericT diag_ref = 0;   // original diagonal entry A[i][i], captured while filling the row
     unsigned int k = 0;
     for (unsigned int j = row_buffer_A[i]; j < row_buffer_A[i+1]; ++j, ++k)
     {
-      w_in->col_indices_[k] = col_buffer_A[j];
+      unsigned int col = col_buffer_A[j];
       NumericT entry = elements_A[j];
+      w_in->col_indices_[k] = col;
       w_in->elements_[k] = entry;
       row_norm += entry * entry;
+      if (col == static_cast<unsigned int>(i))
+        diag_ref = entry;
     }
     row_norm = std::sqrt(row_norm);
-    NumericT tau_i = static_cast<NumericT>(tag.get_drop_tolerance()) * row_norm;
+    diag_ref = std::fabs(diag_ref);
+    // The quantities tested against this threshold below are the elimination
+    // multipliers w_k/a_kk, which are dimensionless. Comparing them with an
+    // absolute row norm makes the dropping depend on the physical scaling of
+    // the matrix: for an SI-assembled matrix the row norm carries the factor
+    // k/h^2 (up to ~1e8 here), so every O(1) multiplier was silently dropped
+    // and the preconditioner degenerated. Normalising the row norm by the
+    // row's own (same-scale) diagonal entry yields a scale-invariant threshold
+    // and reproduces the dimensionless-assembly behaviour for any units.
+    NumericT relative_row_norm = (diag_ref > NumericT(0)) ? (row_norm / diag_ref) : row_norm;
+    NumericT tau_i = static_cast<NumericT>(tag.get_drop_tolerance()) * relative_row_norm;
 
     //line 3: Iterate over lower diagonal parts of A:
     k = 0;
     unsigned int current_col = (row_buffer_A[i+1] > row_buffer_A[i]) ? w_in->col_indices_[k] : static_cast<unsigned int>(i); // mind empty rows here!
     while (current_col < i)
     {
-      //line 4:
-      NumericT a_kk = diagonal_U[current_col];
+      //line 4: pivot U[k][k], stored as the first entry of the finalized U row k
+      NumericT a_kk = elements_U.ptr(row_buffer_U[current_col])[0];
 
       NumericT w_k_entry = w_in->elements_[k] / a_kk;
       w_in->elements_[k] = w_k_entry;
@@ -274,7 +469,7 @@ void precondition(viennacl::compressed_matrix<NumericT> const & A,
         {
           w_out->resize_if_bigger(w_in->size_ + (row_U_end - row_U_begin) - 1);
           w_out->size_ = detail::merge_subtract_sparse_rows(&(w_in->col_indices_[0]), &(w_in->elements_[0]), static_cast<unsigned int>(w_in->size_),
-                                                            col_buffer_U + row_U_begin + 1, elements_U + row_U_begin + 1, (row_U_end - row_U_begin) - 1, w_k_entry,
+                                                            col_buffer_U.ptr(row_U_begin + 1), elements_U.ptr(row_U_begin + 1), (row_U_end - row_U_begin) - 1, w_k_entry,
                                                             &(w_out->col_indices_[0]), &(w_out->elements_[0])
                                                            );
           ++k;
@@ -306,6 +501,7 @@ void precondition(viennacl::compressed_matrix<NumericT> const & A,
 
     // Line 10: Apply a dropping rule to w
     // To do so, we write values to a temporary array
+    NumericT diag_value = 0;   // U[i][i] for this row, stored as the first U entry below
     for (unsigned int r = 0; r < w_in->size_; ++r)
     {
       unsigned int col   = w_in->col_indices_[r];
@@ -315,7 +511,7 @@ void precondition(viennacl::compressed_matrix<NumericT> const & A,
         detail::insert_with_value_sort(sorted_entries_L, col, value);
       else if (col == i) // do not drop diagonal element
       {
-        diagonal_U[i] = value;
+        diag_value = value;
         if (value <= 0 && value >= 0)
         {
           std::cerr << "ViennaCL: FATAL ERROR in ILUT(): Diagonal entry computed to zero (" << value << ") in row " << i << "!" << std::endl;
@@ -326,33 +522,112 @@ void precondition(viennacl::compressed_matrix<NumericT> const & A,
         detail::insert_with_value_sort(sorted_entries_U, col, value);
     }
 
-    //Lines 10-12: Apply a dropping rule to w, write the largest p values to L and U
-    unsigned int offset_L = row_buffer_L[i];
+    // Lines 10-12: Apply the dropping rule to w, then retain the largest p
+    // surviving values for L and U. The threshold drop (Saad Alg. 10.6 drops
+    // every entry below the row's relative threshold before keeping the p
+    // largest) is applied here as well; without it the upper factor retained
+    // up to p entries per row regardless of the user-supplied drop tolerance,
+    // inflating the factors far beyond their useful size.
     std::sort(sorted_entries_L.begin(), sorted_entries_L.end());
     for (unsigned int j=0; j<tag.get_entries_per_row(); ++j)
-      if (std::fabs(sorted_entries_L[j].second) > 0)
+      if (std::fabs(sorted_entries_L[j].second) > tau_i)
       {
-        col_buffer_L[offset_L] = sorted_entries_L[j].first;
-        elements_L[offset_L]   = sorted_entries_L[j].second;
-        ++offset_L;
+        col_buffer_L.push_back(sorted_entries_L[j].first);
+        elements_L.push_back(sorted_entries_L[j].second);
       }
-    row_buffer_L[i+1] = offset_L;
+    row_buffer_L[i+1] = static_cast<unsigned int>(elements_L.size());
 
-    unsigned int offset_U = row_buffer_U[i];
-    col_buffer_U[offset_U] = static_cast<unsigned int>(i);
-    elements_U[offset_U]   = diagonal_U[i];
-    ++offset_U;
+    col_buffer_U.push_back(static_cast<unsigned int>(i));
+    elements_U.push_back(diag_value);
     std::sort(sorted_entries_U.begin(), sorted_entries_U.end());
     for (unsigned int j=0; j<tag.get_entries_per_row(); ++j)
-      if (std::fabs(sorted_entries_U[j].second) > 0)
+      if (std::fabs(sorted_entries_U[j].second) > tau_i)
       {
-        col_buffer_U[offset_U] = sorted_entries_U[j].first;
-        elements_U[offset_U]   = sorted_entries_U[j].second;
-        ++offset_U;
+        col_buffer_U.push_back(sorted_entries_U[j].first);
+        elements_U.push_back(sorted_entries_U[j].second);
       }
-    row_buffer_U[i+1] = offset_U;
-
+    row_buffer_U[i+1] = static_cast<unsigned int>(elements_U.size());
   } //for i
+}
+
+/** @brief Implementation of a ILU-preconditioner with threshold. Optimized implementation for compressed_matrix.
+*
+* refer to Algorithm 10.6 by Saad's book (1996 edition)
+*
+* Two host passes are run. The sizing pass stores U (which the elimination must
+* read back) in growable buffers and only counts L, yielding the exact retained
+* factor sizes. The assembly pass then reruns the identical factorization into
+* exact-fit, non-growing buffers for L and reuses the (already large enough) U
+* buffers, so no second full-size U allocation is made and the high-water mark
+* stays close to the live factor size.
+*
+*  @param A       The input matrix. Either a compressed_matrix or of type std::vector< std::map<T, U> >
+*  @param L       The output matrix for L.
+*  @param U       The output matrix for U.
+*  @param tag     An ilut_tag in order to dispatch among several other preconditioners.
+*/
+template<typename NumericT>
+void precondition(viennacl::compressed_matrix<NumericT> const & A,
+                  viennacl::compressed_matrix<NumericT>       & L,
+                  viennacl::compressed_matrix<NumericT>       & U,
+                  ilut_tag const & tag)
+{
+  assert(A.size1() == L.size1() && bool("Output matrix size mismatch") );
+  assert(A.size1() == U.size1() && bool("Output matrix size mismatch") );
+
+  vcl_size_t const N = A.size1();
+  vcl_size_t nnz_L = 0, nnz_U = 0;
+
+  // ---- Pass 1: determine the exact retained factor sizes. L is only counted;
+  // U is stored because subsequent rows read it during elimination. The U
+  // buffers are retained and reused by pass 2 (their capacity covers nnz_U).
+  std::vector<unsigned int> row_buffer_L(N + 1, 0);
+  std::vector<unsigned int> row_buffer_U(N + 1, 0);
+  detail::ilut_growing_array<unsigned int>  col_buffer_U(A.nnz() + A.size1());
+  detail::ilut_growing_array<NumericT>      elements_U(A.nnz() + A.size1());
+  {
+    detail::ilut_counting_array<unsigned int>  col_buffer_L;
+    detail::ilut_counting_array<NumericT>      elements_L;
+
+    ilut_factorize_impl<NumericT>(A, tag, row_buffer_L, row_buffer_U,
+                                  col_buffer_L, elements_L, col_buffer_U, elements_U);
+    nnz_L = col_buffer_L.size();
+    nnz_U = col_buffer_U.size();
+  }
+
+  // Trim the geometric growth slack from the reused U buffers. This is a
+  // shrinking reallocation: it can never increase the RSS high-water mark (it
+  // truncates in place or returns a strictly smaller block), so pass 2 runs
+  // against exact-fit U storage without introducing a new large allocation.
+  col_buffer_U.shrink_to_fit();
+  elements_U.shrink_to_fit();
+
+  // ---- Pass 2: assemble L into exact-fit buffers (no reallocation) and refill
+  // the reused U buffers in place. The row offset arrays are reused.
+  std::fill(row_buffer_L.begin(), row_buffer_L.end(), 0);
+  std::fill(row_buffer_U.begin(), row_buffer_U.end(), 0);
+  detail::ilut_fixed_array<unsigned int> col_buffer_L(nnz_L);
+  detail::ilut_fixed_array<NumericT>     elements_L(nnz_L);
+  col_buffer_U.clear();
+  elements_U.clear();
+
+  ilut_factorize_impl<NumericT>(A, tag, row_buffer_L, row_buffer_U,
+                                col_buffer_L, elements_L, col_buffer_U, elements_U);
+
+  // Transfer ownership of the factor buffers to the output matrices (no copy);
+  // only the small row-start arrays are copied.
+  viennacl::backend::mem_handle row_handle_L, col_handle_L, elem_handle_L;
+  viennacl::backend::mem_handle row_handle_U, col_handle_U, elem_handle_U;
+  viennacl::context host_ctx(viennacl::MAIN_MEMORY);
+  viennacl::backend::memory_create(row_handle_L, sizeof(unsigned int) * (N + 1), host_ctx, &(row_buffer_L[0]));
+  col_handle_L  = detail::adopt_as_mem_handle(col_buffer_L.release(), nnz_L);
+  elem_handle_L = detail::adopt_as_mem_handle(elements_L.release(), nnz_L);
+  viennacl::backend::memory_create(row_handle_U, sizeof(unsigned int) * (N + 1), host_ctx, &(row_buffer_U[0]));
+  col_handle_U  = detail::adopt_as_mem_handle(col_buffer_U.release(), nnz_U);
+  elem_handle_U = detail::adopt_as_mem_handle(elements_U.release(), nnz_U);
+
+  L.adopt_host_csr(row_handle_L, col_handle_L, elem_handle_L, N, N, nnz_L);
+  U.adopt_host_csr(row_handle_U, col_handle_U, elem_handle_U, N, N, nnz_U);
 }
 
 

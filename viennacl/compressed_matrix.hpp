@@ -943,6 +943,47 @@ public:
     generate_row_block_information();
   }
 
+  /** @brief Adopts caller-owned host (CPU RAM) CSR buffers without copying them.
+    *
+    * The memory handles carry ViennaCL reference-counted pointers with a
+    * matching array deleter, so the matrix takes ownership and frees the buffers
+    * through the standard backend machinery. Host backend only; other backends
+    * should populate the matrix via set() instead. Used by host-side
+    * preconditioner assembly to avoid holding a second, transient copy of
+    * potentially large factor arrays.
+    *
+    * @param row_handle     Handle owning the row-start array (rows + 1 entries)
+    * @param col_handle     Handle owning the column-index array (nnz entries)
+    * @param element_handle Handle owning the value array (nnz entries)
+    * @param rows           Number of rows
+    * @param cols           Number of columns
+    * @param nonzeros       Number of nonzeros
+    */
+  void adopt_host_csr(viennacl::backend::mem_handle & row_handle,
+                      viennacl::backend::mem_handle & col_handle,
+                      viennacl::backend::mem_handle & element_handle,
+                      vcl_size_t rows,
+                      vcl_size_t cols,
+                      vcl_size_t nonzeros)
+  {
+    row_buffer_.switch_active_handle_id(viennacl::MAIN_MEMORY);
+    col_buffer_.switch_active_handle_id(viennacl::MAIN_MEMORY);
+    elements_.switch_active_handle_id(viennacl::MAIN_MEMORY);
+
+    row_buffer_.ram_handle()  = row_handle.ram_handle();
+    col_buffer_.ram_handle()  = col_handle.ram_handle();
+    elements_.ram_handle()    = element_handle.ram_handle();
+    row_buffer_.raw_size(row_handle.raw_size());
+    col_buffer_.raw_size(col_handle.raw_size());
+    elements_.raw_size(element_handle.raw_size());
+
+    rows_ = rows;
+    cols_ = cols;
+    nonzeros_ = nonzeros;
+
+    generate_row_block_information();
+  }
+
   /** @brief Allocate memory for the supplied number of nonzeros in the matrix. Old values are preserved. */
   void reserve(vcl_size_t new_nonzeros, bool preserve = true)
   {
