@@ -2,74 +2,105 @@ package parser
 
 import (
 	"bufio"
-	"bytes"
 	"io"
 )
 
-// splitFunc is a split function for a bufio.Scanner that splits a sequence of
-// bytes into SSE events. Each event ends with two consecutive newlines.
-// The input must have its line endings normalized to "\n" (see lfReader).
-func splitFunc(data []byte, atEOF bool) (advance int, token []byte, err error) {
+// nextNewlineSeq returns the start index of the next line ending in data at
+// or after off, together with its length: 1 for a LF or a bare CR and 2 for
+// a CRLF sequence.
+//
+// complete is false only when the scan ends on a trailing CR that might be
+// the first byte of a CRLF sequence split across two Read calls and atEOF is
+// false. In that case the caller must ask for more data instead of framing
+// the CR as a line ending.
+func nextNewlineSeq(data []byte, off int, atEOF bool) (start, length int, complete bool) {
+	for i := off; i < len(data); i++ {
+		switch data[i] {
+		case '\n':
+			return i, 1, true
+		case '\r':
+			if i+1 < len(data) {
+				if data[i+1] == '\n' {
+					return i, 2, true
+				}
+				return i, 1, true
+			}
+			if atEOF {
+				return i, 1, true
+			}
+			return 0, 0, false
+		}
+	}
+	return 0, 0, false
+}
+
+// splitSSE is a bufio.SplitFunc that frames a raw SSE byte stream into event
+// tokens. Each token contains one event's fields and the blank line that
+// dispatches it. Unlike splitFunc it does not require the input to be
+// normalized to LF first: LF, CR and CRLF line endings are all understood,
+// including when a CRLF sequence is cut across Read calls – a trailing CR is
+// held back until the next byte resolves it, so an event is never framed
+// before its terminating blank line is complete.
+//
+// The partitioning mirrors splitFunc's historical behaviour: blank lines
+// preceding the first field of a buffered prefix are skipped, while the
+// blank line following a non-empty line is consumed as the event delimiter
+// and included in the returned token (the FieldParser turns it into the
+// empty Field that marks the end of an event).
+func splitSSE(data []byte, atEOF bool) (advance int, token []byte, err error) {
 	if len(data) == 0 {
 		return 0, nil, nil
 	}
 
 	var start int
+
 	for {
-		index := bytes.IndexByte(data[advance:], '\n')
-		if index == -1 {
+		nl, eolLen, ok := nextNewlineSeq(data, advance, atEOF)
+		if !ok {
+			// No complete line ending ahead. At EOF the remaining bytes are
+			// the final, possibly unterminated line; hand them to the caller
+			// so the FieldParser can report the unexpected end of input.
 			advance = len(data)
 			break
 		}
-		advance += index + 1
-		if index == 0 {
-			// If it was a blank line, skip it.
-			start++
+
+		lineLen := nl - advance
+		advance = nl + eolLen
+
+		if lineLen == 0 {
+			// This ending terminates an empty line at the current scan
+			// frontier. Leading empty lines carry no fields and are not part
+			// of an event token.
+			start = advance
 		}
-		// We've reached the end of data or a second newline follows and the line isn't blank.
-		// The latter means we have an event.
-		if advance == len(data) || (data[advance] == '\n' && index > 0) {
+
+		// A non-empty line immediately followed by another line ending means
+		// the following empty line is the event delimiter. The ending just
+		// consumed belongs to the last field line; data[advance] starts the
+		// blank line's own ending.
+		if lineLen > 0 && advance < len(data) && isNewlineChar(data[advance]) {
+			if data[advance] == '\r' && advance+1 == len(data) && !atEOF {
+				// The blank line's CR may be the first half of a CRLF that
+				// arrives with the next read. Wait for it before dispatching.
+				return 0, nil, nil
+			}
+
+			_, blankLen, _ := nextNewlineSeq(data, advance, atEOF)
+			advance += blankLen
+			return advance, data[start:advance], nil
+		}
+
+		if advance == len(data) {
 			break
 		}
 	}
 
-	if l := len(data); advance == l && !atEOF {
-		// We have reached the end of the buffer but have not yet seen two consecutive
-		// newlines, so we request more data.
+	if advance == len(data) && !atEOF {
+		// The buffer ended without an event delimiter: request more data.
 		return 0, nil, nil
-	} else if advance < l {
-		// We have found the blank line. Consume it.
-		advance++
 	}
 
-	token = data[start:advance]
-
-	return advance, token, nil
-}
-
-var (
-	crlf = []byte("\r\n")
-	cr   = []byte("\r")
-	lf   = []byte("\n")
-)
-
-// lfReader converts the "\r\n" and "\r" line endings allowed by the
-// Event Stream standard to "\n", so that the scanner only has to look
-// for a single byte.
-type lfReader struct {
-	r io.Reader
-}
-
-func (l *lfReader) Read(p []byte) (int, error) {
-	n, err := l.r.Read(p)
-	if n == 0 {
-		return n, err
-	}
-
-	b := bytes.ReplaceAll(p[:n], crlf, lf)
-	b = bytes.ReplaceAll(b, cr, lf)
-
-	return copy(p, b), err
+	return advance, data[start:advance], nil
 }
 
 // Parser extracts fields from a reader. Reading is buffered using a bufio.Scanner.
@@ -136,8 +167,11 @@ func (r *Parser) Buffer(buf []byte, maxSize int) {
 
 // New returns a Parser that extracts fields from a reader.
 func New(r io.Reader) *Parser {
-	sc := bufio.NewScanner(&lfReader{r: r})
-	sc.Split(splitFunc)
+	sc := bufio.NewScanner(r)
+	// splitSSE handles LF, CR and CRLF directly on the raw stream, so line
+	// endings split across reads are framed correctly without any per-read
+	// normalization allocations.
+	sc.Split(splitSSE)
 
 	fsc := NewFieldParser("")
 	fsc.RemoveBOM(true)

@@ -71,10 +71,34 @@ func read(pf func() *parser.Parser, lastEventID string, onRetry func(int64), ign
 	return func(yield func(Event, error) bool) {
 		p := pf()
 
-		typ, sb, dirty := "", strings.Builder{}, false
-		doYield := func(data string) bool {
-			if data != "" {
-				data = data[:len(data)-1]
+		typ := ""
+		dirty := false
+
+		// Data fields of the current event are joined with LF, as required by
+		// the SSE specification. dataBuf is reused across events – it is reset
+		// by slicing, which keeps its backing array – so joining does not
+		// allocate per event once it has grown to the largest event seen.
+		var dataBuf []byte
+		// An event with exactly one data field can use the field value
+		// directly: it is a substring of the parser's per-event token string,
+		// which remains alive for as long as the yielded Event references it.
+		// This avoids a copy (and the corresponding heap allocation) for the
+		// overwhelmingly common single-line data event.
+		var singleData string
+		dataFields := 0
+
+		doYield := func() bool {
+			var data string
+			switch dataFields {
+			case 0:
+				data = ""
+			case 1:
+				data = singleData
+			default:
+				// dataBuf ends with the LF appended after the last data field;
+				// remove exactly that final separator, leaving the fields joined
+				// by LF – the same result the strings.Builder path produced.
+				data = string(dataBuf[:len(dataBuf)-1])
 			}
 			return yield(Event{LastEventID: lastEventID, Data: data, Type: typ}, nil)
 		}
@@ -82,8 +106,17 @@ func read(pf func() *parser.Parser, lastEventID string, onRetry func(int64), ign
 		for f := (parser.Field{}); p.Next(&f); {
 			switch f.Name { //nolint:exhaustive // Comment fields are not parsed.
 			case parser.FieldNameData:
-				sb.WriteString(f.Value)
-				sb.WriteByte('\n')
+				dataFields++
+				if dataFields == 1 {
+					singleData = f.Value
+				} else {
+					if dataFields == 2 {
+						dataBuf = append(dataBuf, singleData...)
+						dataBuf = append(dataBuf, '\n')
+					}
+					dataBuf = append(dataBuf, f.Value...)
+					dataBuf = append(dataBuf, '\n')
+				}
 				dirty = true
 			case parser.FieldNameEvent:
 				typ = f.Value
@@ -108,10 +141,12 @@ func read(pf func() *parser.Parser, lastEventID string, onRetry func(int64), ign
 				}
 			default:
 				if dirty {
-					if !doYield(sb.String()) {
+					if !doYield() {
 						return
 					}
-					sb.Reset()
+					dataBuf = dataBuf[:0]
+					singleData = ""
+					dataFields = 0
 					typ = ""
 					dirty = false
 				}
