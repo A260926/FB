@@ -4,6 +4,7 @@
 */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <tridiagLU.h>
 #ifndef serial
@@ -104,6 +105,28 @@ int tridiagLUInit(
   }
 #endif
 
+  /* scratch arrays are allocated lazily in tridiagLU() */
+  t->scratch_xs1  = NULL;
+  t->scratch_xp1  = NULL;
+  t->scratch_size = 0;
+
+  return(0);
+}
+
+/*!
+Free the reusable scratch arrays allocated by tridiagLU(). Safe to call on
+an object whose scratch was never used.
+*/
+int tridiagLUCleanup(void *r)
+{
+  TridiagLU *t = (TridiagLU*) r;
+  if (t) {
+    free(t->scratch_xs1);
+    free(t->scratch_xp1);
+    t->scratch_xs1  = NULL;
+    t->scratch_xp1  = NULL;
+    t->scratch_size = 0;
+  }
   return(0);
 }
 

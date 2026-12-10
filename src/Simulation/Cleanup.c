@@ -153,7 +153,7 @@ int Cleanup(  void  *s,   /*!< Array of simulation objects of type #SimulationOb
       IERR CompactSchemeCleanup(solver->compact); CHECKERR(ierr);
     }
     if (solver->compact)  free(solver->compact);
-    if (solver->lusolver) free(solver->lusolver);
+    if (solver->lusolver) { tridiagLUCleanup(solver->lusolver); free(solver->lusolver); }
 
     /* Free the communicators created */
     IERR MPIFreeCommunicators(solver->ndims,mpi); CHECKERR(ierr);

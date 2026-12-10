@@ -1,0 +1,1 @@
+phys_footprint_bytes=1212800 resident_bytes=1736704 virtual_bytes=500512489472

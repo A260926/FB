@@ -1,0 +1,26 @@
+begin
+	ndims              2
+	nvars              1
+	size               37 37
+	iproc              1 1
+	ghost              3
+	n_iter             93
+	restart_iter       0
+	time_scheme        rk
+	time_scheme_type   44
+	hyp_space_scheme   crweno5
+	hyp_flux_split     no
+	hyp_interp_type    components
+	par_space_type     nonconservative-1stage
+	par_space_scheme   4
+	dt                 1.07526881720430116e-02
+	conservation_check yes
+	screen_op_iter     93
+	file_op_iter       93
+	op_file_format     text
+	ip_file_type       ascii
+	input_mode         serial
+	output_mode        serial
+	op_overwrite       yes
+	model              linear-advection-diffusion-reaction
+end

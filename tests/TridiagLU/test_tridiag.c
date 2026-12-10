@@ -69,8 +69,8 @@ int test_tridiag_lu_simple() {
     rhs_orig[i] = rhs[i];
   }
 
-  /* Initialize TridiagLU structure */
-  TridiagLU params;
+  /* Initialize TridiagLU structure (zero-init so lazy scratch fields start NULL) */
+  TridiagLU params = {0};
   params.evaluate_norm = 0;
   params.maxiter = 10;
   params.atol = 1e-12;
@@ -108,6 +108,7 @@ int test_tridiag_lu_simple() {
   free(c);
   free(x);
   free(rhs);
+  tridiagLUCleanup(&params);
   return test_result;
 }
 
@@ -142,7 +143,7 @@ int test_tridiag_lu_diag_dominant() {
     rhs_orig[i] = rhs[i];
   }
 
-  TridiagLU params;
+  TridiagLU params = {0};
   params.evaluate_norm = 0;
   params.maxiter = 10;
   params.atol = 1e-12;
@@ -180,6 +181,7 @@ int test_tridiag_lu_diag_dominant() {
   free(c);
   free(x);
   free(rhs);
+  tridiagLUCleanup(&params);
   return test_result;
 }
 
@@ -210,7 +212,7 @@ int test_tridiag_lu_known_solution() {
   }
 
   /* Solve the system (tridiagLU modifies inputs) */
-  TridiagLU params;
+  TridiagLU params = {0};
   params.evaluate_norm = 0;
   params.maxiter = 10;
   params.atol = 1e-12;
@@ -240,6 +242,7 @@ int test_tridiag_lu_known_solution() {
   free(x);
   free(rhs);
   free(x_exact);
+  tridiagLUCleanup(&params);
   return test_result;
 }
 

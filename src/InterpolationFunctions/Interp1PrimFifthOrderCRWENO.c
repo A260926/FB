@@ -117,13 +117,10 @@ int Interp1PrimFifthOrderCRWENO(
   _ArrayCopy1D_(dim,bounds_inter,ndims); bounds_inter[dir] += 1;
   int N_outer; _ArrayProduct1D_(bounds_outer,ndims,N_outer);
 
-  /* Lines are assembled and solved in blocks: in serial runs the workspace
-     only holds _CRWENO_LINE_BLOCK_ lines at a time (see CompactSchemeInitialize()) */
-#ifdef serial
-  int nlines = (N_outer < _CRWENO_LINE_BLOCK_ ? N_outer : _CRWENO_LINE_BLOCK_);
-#else
+  /* In serial runs the compact-scheme workspace holds all grid lines for one
+     dimension, so all tridiagonal systems are assembled and solved in a single
+     pass (see CompactSchemeInitialize()). */
   int nlines = N_outer;
-#endif
 
   /* Allocate arrays for tridiagonal system */
   double *A = compact->A;
@@ -134,11 +131,16 @@ int Interp1PrimFifthOrderCRWENO(
   int line0;
   for (line0 = 0; line0 < N_outer; line0 += nlines) {
 
+    /* the last block may hold fewer than nlines lines; only touch the
+       lines that actually exist so no out-of-bounds "phantom" lines are
+       assembled or solved */
+    int nblock = (N_outer - line0 < nlines ? N_outer - line0 : nlines);
+
     /* number of tridiagonal systems in this block */
-    Nsys = nlines * nvars;
+    Nsys = nblock * nvars;
 
 #pragma omp parallel for schedule(auto) default(shared) private(sys,d,index_outer,indexC,indexI)
-    for (sys=0; sys < nlines; sys++) {
+    for (sys=0; sys < nblock; sys++) {
       _ArrayIndexnD_(ndims,line0+sys,bounds_outer,index_outer,0);
       _ArrayCopy1D_(index_outer,indexC,ndims);
       _ArrayCopy1D_(index_outer,indexI,ndims);
@@ -235,7 +237,7 @@ int Interp1PrimFifthOrderCRWENO(
 
     /* save the solution to fI */
 #pragma omp parallel for schedule(auto) default(shared) private(sys,d,index_outer,indexC,indexI)
-    for (sys=0; sys < nlines; sys++) {
+    for (sys=0; sys < nblock; sys++) {
       _ArrayIndexnD_(ndims,line0+sys,bounds_outer,index_outer,0);
       _ArrayCopy1D_(index_outer,indexI,ndims);
       for (indexI[dir] = 0; indexI[dir] < dim[dir]+1; indexI[dir]++) {

@@ -28,8 +28,8 @@ int BoundaryIntegral(
   int ghosts  = solver->ghosts;
   int d,v,k;
 
-  double *local_integral  = (double*) calloc (nvars,sizeof(double));
-  double *global_integral = (double*) calloc (nvars,sizeof(double));
+  double local_integral[nvars];
+  double global_integral[nvars];
 
   /* calculate the local boundary integral on each process */
   _ArraySetValue_(local_integral,nvars,0.0);
@@ -54,7 +54,5 @@ int BoundaryIntegral(
   /* add to the total boundary integral */
   _ArrayAXPY_(global_integral,1.0,solver->TotalBoundaryIntegral,nvars);
 
-  free(local_integral);
-  free(global_integral);
   return(0);
 }

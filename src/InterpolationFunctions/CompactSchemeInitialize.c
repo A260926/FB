@@ -31,10 +31,19 @@ int CompactSchemeInitialize(
 #ifdef serial
   if (    (!strcmp(solver->spatial_scheme_hyp,_FIFTH_ORDER_CRWENO_))
        && (!strcmp(solver->interp_type,_COMPONENTS_)) ) {
-    /* lines are solved in blocks of _CRWENO_LINE_BLOCK_ */
-    int maxdim = 0;
-    for (d=0; d<solver->ndims; d++) maxdim = (solver->dim_local[d] > maxdim ? solver->dim_local[d] : maxdim);
-    size = (maxdim+1) * _CRWENO_LINE_BLOCK_;
+    /* One tridiagonal solve processes all grid lines along one dimension:
+       size for the largest such line count across dimensions. This holds the
+       full system for any single solve without over-allocating (the previous
+       fixed-line-block sizing both wasted memory in 1D and forced repeated
+       solves in multi-D). */
+    int maxlines = 0;
+    for (d=0; d<solver->ndims; d++) {
+      int lines = 1, i;
+      for (i=0; i<solver->ndims; i++)
+        lines *= (i == d ? (solver->dim_local[i]+1) : solver->dim_local[i]);
+      if (lines > maxlines) maxlines = lines;
+    }
+    size = maxlines;
   } else {
     for (d=0; d<solver->ndims; d++) size *= (solver->dim_local[d]+1);
   }

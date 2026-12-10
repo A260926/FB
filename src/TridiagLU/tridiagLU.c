@@ -122,9 +122,21 @@ int tridiagLU(
   gettimeofday(&start,NULL);
 
   if ((ns == 0) || (n == 0)) return(0);
-  double *xs1, *xp1;
-  xs1 = (double*) calloc (ns, sizeof(double));
-  xp1 = (double*) calloc (ns, sizeof(double));
+  /* reuse solver-owned scratch across calls so that time stepping does not
+     allocate on the heap; grow the arrays if a larger system is encountered */
+  if (params->scratch_size < ns) {
+    free(params->scratch_xs1);
+    free(params->scratch_xp1);
+    params->scratch_xs1 = (double*) calloc (ns, sizeof(double));
+    params->scratch_xp1 = (double*) calloc (ns, sizeof(double));
+    if ((!params->scratch_xs1) || (!params->scratch_xp1)) {
+      fprintf(stderr,"Error in tridiagLU(): Could not allocate scratch arrays.\n");
+      return(1);
+    }
+    params->scratch_size = ns;
+  }
+  double *xs1 = params->scratch_xs1;
+  double *xp1 = params->scratch_xp1;
   for (i=0; i<ns; i++) xs1[i] = xp1[i] = 0;
 
   /* Stage 1 - Parallel elimination of subdiagonal entries */
@@ -255,8 +267,6 @@ int tridiagLU(
   gettimeofday(&stage4,NULL);
 
   /* Done - now x contains the solution */
-  free(xs1);
-  free(xp1);
 
   /* save runtimes if needed */
   long long walltime;

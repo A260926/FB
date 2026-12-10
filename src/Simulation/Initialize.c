@@ -121,6 +121,7 @@ int Initialize( void *s,    /*!< Array of simulation objects of type #Simulation
 
     simobj[n].solver.bc_ghost_time  = 0.0;
     simobj[n].solver.bc_ghost_valid = 0;
+    simobj[n].solver.bc_ghost_ptr   = NULL;
 
     simobj[n].solver.npoints_global
       = simobj[n].solver.npoints_local

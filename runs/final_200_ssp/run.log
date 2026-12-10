@@ -1,0 +1,55 @@
+HyPar - Serial Version
+Allocated simulation object(s).
+Reading solver inputs from file "solver.inp".
+  No. of dimensions                          : 1
+  No. of variables                           : 1
+  Domain size                                : 200 
+  Exact solution domain size                 : 200 
+  No. of ghosts pts                          : 3
+  No. of iter.                               : 500
+  Restart iteration                          : 0
+  Time integration scheme                    : rk (ssprk3)
+  Spatial discretization scheme (hyperbolic) : crweno5
+  Split hyperbolic flux term?                : no
+  Interpolation type for hyperbolic term     : components
+  Spatial discretization type   (parabolic ) : nonconservative-1stage
+  Spatial discretization scheme (parabolic ) : 4
+  Time Step                                  : 2.000000E-03
+  Check for conservation                     : yes
+  Screen output iterations                   : 500
+  File output iterations                     : 500
+  Initial solution file type                 : ascii
+  Initial solution read mode                 : serial
+  Solution file write mode                   : serial
+  Solution file format                       : text
+  Overwrite solution file                    : yes
+  Physical model                             : linear-advection-diffusion-reaction
+Partitioning domain and allocating data arrays.
+Reading array from ASCII file initial.inp (Serial mode).
+Volume integral of the initial solution:
+ 0:  1.2065472485132953E-16
+Reading boundary conditions from boundary.inp.
+  Boundary                       periodic:  Along dimension  0 and face +1
+  Boundary                       periodic:  Along dimension  0 and face -1
+2 boundary condition(s) read.
+Initializing solvers.
+Reading WENO parameters from weno.inp.
+Initializing physics. Model = "linear-advection-diffusion-reaction"
+Reading physical model inputs from file "physics.inp".
+Setting up time integration.
+Solving in time (from 0 to 500 iterations)
+Writing solution file op.dat.
+iter=    500  t=1.000E+00  CFL=4.000E-01  norm=8.8857E-03  wctime: 1.1E-04 (s)    cons_err=3.1028E-16
+Completed time integration (Final time: 1.000000), total wctime: 0.048157 (seconds).
+Reading array from ASCII file exact.inp (Serial mode).
+Writing solution file op.dat.
+Computed errors for domain 0:
+  L1         Error           : 5.1990224327479885E-07
+  L2         Error           : 5.1984410275868135E-07
+  Linfinity  Error           : 5.1981788917743188E-07
+Conservation Errors:
+	3.1028456708589654E-16
+Solver runtime (in seconds): 4.8912999999999998E-02
+Total  runtime (in seconds): 4.9135999999999999E-02
+Deallocating arrays.
+Finished.

@@ -104,6 +104,13 @@ typedef struct _tridiagLU_ {
   double  stage3_time;    /*!< Wall time (in seconds) for stage 3 of tridiagLU() or blocktridiagLU() */
   double  stage4_time;    /*!< Wall time (in seconds) for stage 4 of tridiagLU() or blocktridiagLU() */
 
+  /* Reusable scratch space (allocated on first use, grown as needed, freed in
+     tridiagLUCleanup()) so that repeated tridiagLU() calls do not allocate on
+     the heap during time stepping. */
+  double *scratch_xs1;    /*!< Workspace of size #TridiagLU::scratch_size */
+  double *scratch_xp1;    /*!< Workspace of size #TridiagLU::scratch_size */
+  int     scratch_size;   /*!< Allocated size (in doubles) of the scratch arrays */
+
 #ifdef with_scalapack
   int blacs_ctxt;         /*!< Context variable for ScaLAPACK (relevant if compiled with ScaLAPACK
                                support (-Dwith_scalapack) \sa tridiagScaLPK */
@@ -115,6 +122,7 @@ int tridiagLU         (double*,double*,double*,double*,int,int,void*,void*);
 int tridiagLUGS       (double*,double*,double*,double*,int,int,void*,void*);
 int tridiagIterJacobi (double*,double*,double*,double*,int,int,void*,void*);
 int tridiagLUInit     (void*,void*);
+int tridiagLUCleanup  (void*);
 
 /* Block solvers */
 int blocktridiagLU         (double*,double*,double*,double*,int,int,int,void*,void*);

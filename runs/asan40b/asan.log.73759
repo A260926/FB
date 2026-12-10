@@ -1,0 +1,53 @@
+=================================================================
+==73759==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x62900004f420 at pc 0x000100c3ff38 bp 0x00016f960210 sp 0x00016f960208
+READ of size 8 at 0x62900004f420 thread T0
+    #0 0x000100c3ff34  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1007a3f34)
+    #1 0x00010051c7d4  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1000807d4)
+    #2 0x000100580a7c  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1000e4a7c)
+    #3 0x000100583ea0  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1000e7ea0)
+    #4 0x00010058697c  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1000ea97c)
+    #5 0x000100513878  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x100077878)
+    #6 0x00010049dde0  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x100001de0)
+    #7 0x00019c143e7c  (/usr/lib/dyld:arm64e+0x31e7c)
+
+0x62900004f420 is located 0 bytes after 16928-byte region [0x62900004b200,0x62900004f420)
+allocated by thread T0 here:
+    #0 0x000101891560  (/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin/libclang_rt.asan_osx_dynamic.dylib:arm64e+0x41560)
+    #1 0x000100577818  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1000db818)
+    #2 0x0001005135b0  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1000775b0)
+    #3 0x00010049dde0  (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x100001de0)
+    #4 0x00019c143e7c  (/usr/lib/dyld:arm64e+0x31e7c)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow (/Volumes/UserFBWorkspace/questions/FS650FA5B20E56U70571R1211E607A0C90/attempts/20261210T173553923407Z/repo/build-asan/src/HyPar:arm64+0x1007a3f34) 
+Shadow bytes around the buggy address:
+  0x62900004f180: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62900004f200: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62900004f280: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62900004f300: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62900004f380: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x62900004f400: 00 00 00 00[fa]fa fa fa fa fa fa fa fa fa fa fa
+  0x62900004f480: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62900004f500: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62900004f580: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62900004f600: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62900004f680: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==73759==ABORTING

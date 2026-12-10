@@ -1,0 +1,57 @@
+HyPar - Serial Version
+Allocated simulation object(s).
+Reading solver inputs from file "solver.inp".
+  No. of dimensions                          : 2
+  No. of variables                           : 1
+  Domain size                                : 64 64 
+  Exact solution domain size                 : 64 64 
+  No. of ghosts pts                          : 3
+  No. of iter.                               : 80
+  Restart iteration                          : 0
+  Time integration scheme                    : rk (33)
+  Spatial discretization scheme (hyperbolic) : weno5
+  Split hyperbolic flux term?                : no
+  Interpolation type for hyperbolic term     : components
+  Spatial discretization type   (parabolic ) : nonconservative-1stage
+  Spatial discretization scheme (parabolic ) : 4
+  Time Step                                  : 6.250000E-03
+  Check for conservation                     : yes
+  Screen output iterations                   : 80
+  File output iterations                     : 80
+  Initial solution file type                 : ascii
+  Initial solution read mode                 : serial
+  Solution file write mode                   : serial
+  Solution file format                       : text
+  Overwrite solution file                    : yes
+  Physical model                             : linear-advection-diffusion-reaction
+Partitioning domain and allocating data arrays.
+Reading array from ASCII file initial.inp (Serial mode).
+Volume integral of the initial solution:
+ 0:  -3.0425423465374468E-18
+Reading boundary conditions from boundary.inp.
+  Boundary                       periodic:  Along dimension  0 and face +1
+  Boundary                       periodic:  Along dimension  0 and face -1
+  Boundary                       periodic:  Along dimension  1 and face +1
+  Boundary                       periodic:  Along dimension  1 and face -1
+4 boundary condition(s) read.
+Initializing solvers.
+Reading WENO parameters from weno.inp.
+Initializing physics. Model = "linear-advection-diffusion-reaction"
+Reading physical model inputs from file "physics.inp".
+Setting up time integration.
+Solving in time (from 0 to 80 iterations)
+Writing solution file op.dat.
+iter=     80  t=5.000E-01  CFL=4.000E-01  norm=2.7757E-02  wctime: 1.7E-03 (s)    cons_err=9.7510E-18
+Completed time integration (Final time: 0.500000), total wctime: 0.147080 (seconds).
+Reading array from ASCII file exact.inp (Serial mode).
+Writing solution file op.dat.
+Computed errors for domain 0:
+  L1         Error           : 1.0053948420527313E-04
+  L2         Error           : 9.0345776705770761E-05
+  Linfinity  Error           : 6.4314731502812528E-05
+Conservation Errors:
+	9.7510432887915055E-18
+Solver runtime (in seconds): 1.5489600000000001E-01
+Total  runtime (in seconds): 1.5564400000000000E-01
+Deallocating arrays.
+Finished.

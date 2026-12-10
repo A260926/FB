@@ -164,6 +164,11 @@ typedef struct main_parameters {
   double bc_ghost_time;
   /*! Whether #HyPar::bc_ghost_time is valid for the current time step */
   int    bc_ghost_valid;
+  /*! Array whose ghost points were filled when the cache in
+      ApplyBoundaryConditions() was last populated. The cache is only valid
+      for this specific array, since different stage/working arrays may be
+      passed at the same simulation time. */
+  double *bc_ghost_ptr;
 
   /*! pointer to the time-integration object */
   void *time_integrator;

@@ -48,8 +48,9 @@ int ApplyBoundaryConditions(void    *s,     /*!< Object of type #HyPar containin
   }
 #endif
 
-  /* ghost points are already filled for this time level */
-  if (solver->bc_ghost_valid && (waqt == solver->bc_ghost_time)) return(0);
+  /* ghost points are already filled for this time level and this array */
+  if (solver->bc_ghost_valid && (waqt == solver->bc_ghost_time) && (x == solver->bc_ghost_ptr))
+    return(0);
 
   /* Apply domain boundary conditions to x */
   int n;
@@ -58,6 +59,7 @@ int ApplyBoundaryConditions(void    *s,     /*!< Object of type #HyPar containin
                             dim_local,solver->ghosts,x,waqt);
   }
   solver->bc_ghost_time  = waqt;
+  solver->bc_ghost_ptr   = x;
   solver->bc_ghost_valid = 1;
 
   return(0);

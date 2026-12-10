@@ -26,8 +26,6 @@
 #define _FIFTH_ORDER_WENO_      "weno5"
 /*! Fifth order Compact Reconstruction Weighted Essentially Non-Oscillatory (CRWENO) scheme: Interp1PrimFifthOrderCRWENO(), Interp1PrimFifthOrderCRWENOChar() */
 #define _FIFTH_ORDER_CRWENO_    "crweno5"
-/*! Number of grid lines assembled and solved together by the serial CRWENO5 (component-wise) implementation */
-#define _CRWENO_LINE_BLOCK_     32
 /*! Fifth order hybrid compact-WENO scheme: Interp1PrimFifthOrderHCWENO(), Interp1PrimFifthOrderHCWENOChar() */
 #define _FIFTH_ORDER_HCWENO_    "hcweno5"
 
