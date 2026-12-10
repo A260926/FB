@@ -18,10 +18,15 @@
 
 #pragma once
 
+#include <memory>
+
 #include "Common.hpp"
 #include "Segmentation.hpp"
 
 namespace opencc {
+
+class FastConverter;
+
 /**
  * Controller of segmentation and conversion
  * @ingroup opencc_cpp_api
@@ -29,9 +34,10 @@ namespace opencc {
 class OPENCC_EXPORT Converter {
 public:
   Converter(const std::string& _name, SegmentationPtr _segmentation,
-            ConversionChainPtr _conversionChain)
-      : name(_name), segmentation(_segmentation),
-        conversionChain(_conversionChain) {}
+            ConversionChainPtr _conversionChain);
+
+  // Defined in the .cpp where FastConverter is complete.
+  ~Converter();
 
   std::string Convert(const std::string& text) const;
 
@@ -47,5 +53,9 @@ private:
   const std::string name;
   const SegmentationPtr segmentation;
   const ConversionChainPtr conversionChain;
+  // Allocation-light engine for the built-in maximal-match segmenter. When
+  // unavailable (e.g. a pluggable segmenter), the legacy path is used. Kept
+  // behind a shared_ptr so Converter retains its pre-existing copyability.
+  std::shared_ptr<FastConverter> fastPath;
 };
 } // namespace opencc

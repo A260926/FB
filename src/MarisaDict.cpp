@@ -51,7 +51,11 @@ Optional<const DictEntry*> MarisaDict::Match(const char* word,
     return Optional<const DictEntry*>::Null();
   }
   const marisa::Trie& trie = *internal->marisa;
-  marisa::Agent agent;
+  // Reuse one agent per thread: constructing a fresh marisa::Agent makes the
+  // trie allocate a search State on every lookup. A reusable agent keeps that
+  // allocation across calls (set_query() resets the retained state). Lookups
+  // are never nested, so a single thread-local agent serves every dictionary.
+  static thread_local marisa::Agent agent;
   agent.set_query(word, len);
   if (trie.lookup(agent)) {
     return Optional<const DictEntry*>(lexicon->At(agent.key().id()));
@@ -63,7 +67,9 @@ Optional<const DictEntry*> MarisaDict::Match(const char* word,
 Optional<const DictEntry*> MarisaDict::MatchPrefix(const char* word,
                                                    size_t len) const {
   const marisa::Trie& trie = *internal->marisa;
-  marisa::Agent agent;
+  // See Match(): reuse the per-thread agent instead of allocating a State on
+  // every common-prefix search.
+  static thread_local marisa::Agent agent;
   agent.set_query(word, (std::min)(maxLength, len));
   const DictEntry* match = nullptr;
   while (trie.common_prefix_search(agent)) {

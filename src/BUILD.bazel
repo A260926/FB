@@ -19,6 +19,7 @@ cc_library(
         ":dict_entry",
         ":dict_group",
         ":exception",
+        ":fast_converter",
         ":lexicon",
         ":marisa_dict",
         ":max_match_segmentation",
@@ -167,8 +168,34 @@ cc_library(
     deps = [
         ":common",
         ":conversion_chain",
+        ":fast_converter",
         ":segmentation",
         ":segments",
+    ],
+)
+
+cc_library(
+    name = "fast_converter",
+    srcs = [
+        "FastConverter.cpp",
+        "FastDictIndex.cpp",
+    ],
+    hdrs = [
+        "FastConverter.hpp",
+        "FastDictIndex.hpp",
+    ],
+    deps = [
+        ":common",
+        ":conversion",
+        ":conversion_chain",
+        ":dict",
+        ":dict_entry",
+        ":dict_group",
+        ":exception",
+        ":lexicon",
+        ":max_match_segmentation",
+        ":segmentation",
+        ":utf8_util",
     ],
 )
 

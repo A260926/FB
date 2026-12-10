@@ -56,6 +56,8 @@ set(
   DictConverter.cpp
   DictEntry.cpp
   DictGroup.cpp
+  FastConverter.cpp
+  FastDictIndex.cpp
   Lexicon.cpp
   MarisaDict.cpp
   MaxMatchSegmentation.cpp

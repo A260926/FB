@@ -20,11 +20,24 @@
 
 #include "ConversionChain.hpp"
 #include "Converter.hpp"
+#include "FastConverter.hpp"
 #include "Segments.hpp"
 
 using namespace opencc;
 
+Converter::Converter(const std::string& _name, SegmentationPtr _segmentation,
+                     ConversionChainPtr _conversionChain)
+    : name(_name), segmentation(_segmentation),
+      conversionChain(_conversionChain),
+      fastPath(std::make_shared<FastConverter>(_segmentation,
+                                                _conversionChain)) {}
+
+Converter::~Converter() = default;
+
 std::string Converter::Convert(const std::string& text) const {
+  if (fastPath->IsAvailable()) {
+    return fastPath->Convert(text);
+  }
   const SegmentsPtr& segments = segmentation->Segment(text);
   const SegmentsPtr& converted = conversionChain->Convert(segments);
   return converted->ToString();
