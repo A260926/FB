@@ -6,8 +6,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-
-	"gonum.org/v1/gonum/mat"
 )
 
 var (
@@ -150,67 +148,77 @@ func (r *Regression) Run() error {
 
 	observations := len(r.data)
 	numOfvars := len(r.data[0].Variables)
+	n := numOfvars + 1 // design columns: intercept plus the variables (crosses included)
 
-	if observations < (numOfvars + 1) {
+	if observations < n {
 		return ErrTooManyVars
 	}
 
-	// Create some blank variable space
-	observed := mat.NewDense(observations, 1, nil)
-	variables := mat.NewDense(observations, numOfvars+1, nil)
+	// Column norms of the raw design. Column 0 is the intercept (all ones);
+	// column j >= 1 is variable j-1, with feature crosses already appended by
+	// applyCrosses.
+	norms := make([]float64, n)
+	norms[0] = math.Sqrt(float64(observations))
+	for j := 1; j < n; j++ {
+		var sum float64
+		for _, point := range r.data {
+			v := point.Variables[j-1]
+			sum += v * v
+		}
+		norms[j] = math.Sqrt(sum)
+		if norms[j] == 0 {
+			// An all-zero column carries no scale; the rank test below marks
+			// it redundant.
+			norms[j] = 1
+		}
+	}
 
-	for i := 0; i < observations; i++ {
-		observed.Set(i, 0, r.data[i].Observed)
-		for j := 0; j < numOfvars+1; j++ {
-			if j == 0 {
-				variables.Set(i, 0, 1)
+	// Unit-normalize the columns for the scale-invariant rank test. Dividing
+	// a column by its norm is a pure unit rescaling: it leaves column spans
+	// (and hence redundancy decisions) unchanged and makes the QR residual
+	// threshold independent of the units the data was recorded in.
+	z := make([]float64, observations*n)
+	for i, point := range r.data {
+		row := i * n
+		z[row] = 1 / norms[0]
+		for j := 1; j < n; j++ {
+			z[row+j] = point.Variables[j-1] / norms[j]
+		}
+	}
+
+	// Columns that are linear combinations of earlier columns (duplicated
+	// features, totals of other features, crosses of constant inputs, ...)
+	// make the system singular. Solve on the independent columns only and
+	// report a coefficient of exactly 0 for the redundant ones.
+	keep := independentColumns(z, observations, n)
+	k := len(keep)
+
+	a := make([]float64, observations*k)
+	y := make([]float64, observations)
+	for i, point := range r.data {
+		y[i] = point.Observed
+		row := i * k
+		for q, col := range keep {
+			if col == 0 {
+				a[row+q] = 1 / norms[0]
 			} else {
-				variables.Set(i, j, r.data[i].Variables[j-1])
+				a[row+q] = point.Variables[col-1] / norms[col]
 			}
 		}
 	}
 
-	// Now run the regression
-	_, n := variables.Dims() // cols
-
-	// Columns that are linear combinations of earlier columns (duplicated
-	// features, totals of other features, crosses of constant inputs, ...)
-	// make R singular. Solve on the independent columns only and report a
-	// zero coefficient for the redundant ones.
-	keep := independentColumns(variables)
-	solveOn := variables
-	if len(keep) < n {
-		solveOn = selectColumns(variables, keep)
-	}
-	k := len(keep)
-
-	qr := new(mat.QR)
-	qr.Factorize(solveOn)
-	q := new(mat.Dense)
-	reg := new(mat.Dense)
-	qr.QTo(q)
-	qr.RTo(reg)
-
-	qtr := q.T()
-	qty := new(mat.Dense)
-	qty.Mul(qtr, observed)
-
-	solved := make([]float64, k)
-	for i := k - 1; i >= 0; i-- {
-		solved[i] = qty.At(i, 0)
-		for j := i + 1; j < k; j++ {
-			solved[i] -= solved[j] * reg.At(i, j)
-		}
-		solved[i] /= reg.At(i, i)
-	}
+	// QR solve in normalized column space, then undo the normalization so the
+	// coefficients are expressed in the units of the supplied features.
+	alpha := householderSolve(a, observations, k, y)
+	cleanNoiseCoeffs(alpha)
 
 	c := make([]float64, n)
-	for i, col := range keep {
-		c[col] = solved[i]
+	for q, col := range keep {
+		c[col] = alpha[q] / norms[col]
 	}
 
 	// Output the regression results
-	r.coeff = make(map[int]float64, numOfvars)
+	r.coeff = make(map[int]float64, n)
 	for i, val := range c {
 		r.coeff[i] = val
 		if i == 0 {
@@ -246,17 +254,20 @@ func (r *Regression) GetCoeffs() []float64 {
 	return coeffs
 }
 
-func (r *Regression) calcPredicted() string {
-	observations := len(r.data)
-	var predicted float64
-	var output string
-	for i := 0; i < observations; i++ {
-		r.data[i].Predicted, _ = r.Predict(r.data[i].Variables)
-		r.data[i].Error = r.data[i].Predicted - r.data[i].Observed
-
-		output += fmt.Sprintf("%v. observed = %v, Predicted = %v, Error = %v", i, r.data[i].Observed, predicted, r.data[i].Error)
+// calcPredicted fills in the Predicted and Error fields of every data point.
+// Feature crosses have already been appended to each point's Variables by
+// applyCrosses, so the coefficient map (key 0 is the intercept, key j is
+// variable j-1) lines up directly with the extended variable slice.
+func (r *Regression) calcPredicted() {
+	for i := 0; i < len(r.data); i++ {
+		vars := r.data[i].Variables
+		predicted := r.Coeff(0)
+		for j := 1; j <= len(vars); j++ {
+			predicted += r.Coeff(j) * vars[j-1]
+		}
+		r.data[i].Predicted = predicted
+		r.data[i].Error = predicted - r.data[i].Observed
 	}
-	return output
 }
 
 func (r *Regression) calcVariance() string {
