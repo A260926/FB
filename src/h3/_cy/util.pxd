@@ -6,6 +6,9 @@ cdef (double, double) coord2deg(LatLng c) nogil
 cpdef H3int str_to_int(H3str h) except? 0
 cpdef H3str int_to_str(H3int x)
 
+cpdef H3int[:] strs_to_mv(cells) except *
+cpdef list mv_to_strs(const H3int[:] mv)
+
 cdef check_cell(H3int h)
 cdef check_edge(H3int e)
 cdef check_vertex(H3int v)

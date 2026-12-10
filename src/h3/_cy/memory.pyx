@@ -148,6 +148,29 @@ cdef H3int[:] _create_mv(H3MemoryManager x):
     return mv
 
 
+cdef H3int[:] mv_from_ptr(H3int* ptr, size_t n):
+    """Wrap malloc'd memory in a memoryview that frees it on GC.
+
+    Takes ownership of `ptr`; on failure the memory is freed.
+    """
+    cdef:
+        array arr
+
+    if n == 0:
+        h3_free(ptr)
+        return empty_memory_view()
+
+    try:
+        arr = <H3int[:n]> ptr
+    except:
+        h3_free(ptr)
+        raise
+
+    arr.callback_free_data = h3_free
+
+    return arr
+
+
 """
 TODO: The not None declaration for the argument automatically rejects None values as input, which would otherwise be allowed. The reason why None is allowed by default is that it is conveniently used for return arguments:
       https://cython.readthedocs.io/en/latest/src/userguide/memoryviews.html#syntax

@@ -83,6 +83,8 @@ from .util import (
     c_version,
     str_to_int,
     int_to_str,
+    strs_to_mv,
+    mv_to_strs,
 )
 
 from .memory import (

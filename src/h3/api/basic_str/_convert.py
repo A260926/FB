@@ -5,10 +5,10 @@ _out_scalar = _cy.int_to_str
 
 
 def _in_collection(cells):
-    it = [_cy.str_to_int(h) for h in cells]
-
-    return _cy.iter_to_mv(it)
+    # Convert straight into the integer buffer rather than building an
+    # intermediate list of parsed integers.
+    return _cy.strs_to_mv(cells)
 
 
 def _out_collection(mv):
-    return list(_cy.int_to_str(h) for h in mv)
+    return _cy.mv_to_strs(mv)

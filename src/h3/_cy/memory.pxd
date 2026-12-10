@@ -10,3 +10,6 @@ cdef class H3MemoryManager:
 
 cdef int[:] int_mv(size_t n)
 cpdef H3int[:] iter_to_mv(cells)
+
+cdef H3int[:] mv_from_ptr(H3int* ptr, size_t n)
+cdef H3int[:] empty_memory_view()
