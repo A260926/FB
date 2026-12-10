@@ -1,3 +1,22 @@
+# Unreleased
+
+Bugfixes:
+- Decoding malformed or truncated files no longer allocates memory proportional
+to the declared frame dimensions. Pixel buffers grow lazily with the data that
+is actually decoded, so a tiny file declaring a huge frame stays small.
+- Frames whose pixel data does not fill the declared dimensions now consistently
+report `DecodingError::Truncated` in every output mode, including
+`skip_frame_decoding` / `FrameDecoder` expansion. Previously the copy path
+silently returned partial data (and could allocate gigabytes), and LZW streams
+that ended early could make decoding spin forever.
+- Frames with a zero width or height are handed out as empty frames in all
+output modes instead of erroring with `odd-sized buffer`.
+- Truncated or wrongly sized application/comment extensions, incomplete color
+tables, and zero-length image sub-blocks are detected cleanly instead of being
+misparsed or ignored.
+- Valid frames decoded to RGBA now have peak memory within 10% of the frame
+buffer instead of reallocating to up to ~2x its size.
+
 # v0.14.2
 
 Bugfixes:

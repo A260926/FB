@@ -18,6 +18,8 @@ pub use self::decoder::{
     PLTE_CHANNELS, StreamingDecoder, Version,
 };
 
+pub(crate) use self::decoder::count_lzw_output;
+
 pub use self::converter::ColorOutput;
 use self::converter::PixelConverter;
 
@@ -451,7 +453,13 @@ where
                 Some(Decoded::FrameMetadata(frame_data_type)) => {
                     self.current_frame = self.decoder.decoder.current_frame_mut().take();
                     self.current_frame_data_type = frame_data_type;
-                    if self.current_frame.palette.is_none() && self.global_palette().is_none() {
+                    // Empty frames (zero width or height) carry no color indices
+                    // and thus do not need a palette.
+                    let empty = self.current_frame.width == 0 || self.current_frame.height == 0;
+                    if !empty
+                        && self.current_frame.palette.is_none()
+                        && self.global_palette().is_none()
+                    {
                         return Err(DecodingError::format(
                             "no color table available for current frame",
                         ));
@@ -490,7 +498,8 @@ where
                         &mut self.current_frame,
                         &mut |out| self.decoder.decode_next_bytes(out),
                         &self.memory_limit,
-                    )?;
+                    )
+                    .map_err(normalize_pixel_error)?;
                 }
                 FrameDataType::Lzw { min_code_size } => {
                     let mut vec = if matches!(self.current_frame.buffer, Cow::Owned(_)) {
@@ -502,15 +511,18 @@ where
                     } else {
                         Vec::new()
                     };
-                    // Guesstimate 2bpp
-                    vec.try_reserve(
-                        usize::from(self.current_frame.width)
-                            * usize::from(self.current_frame.height)
-                            / 4,
-                    )
-                    .map_err(|_| DecodingError::OutOfMemory)?;
+                    // Grow lazily: a frame may declare huge dimensions while
+                    // carrying only a tiny amount of compressed data.
                     self.copy_lzw_into_buffer(min_code_size, &mut vec)?;
-                    self.current_frame.buffer = Cow::Owned(vec);
+                    if self.check_copied_frame_complete(&vec)? {
+                        self.current_frame.buffer = Cow::Owned(vec);
+                    } else {
+                        // The compressed data does not expand to enough pixels
+                        // to fill the declared frame. This frame is truncated,
+                        // just like in pixel output modes.
+                        self.current_frame.buffer = Cow::Owned(Vec::new());
+                        return Err(DecodingError::Truncated);
+                    }
                 }
             }
             Ok(Some(&self.current_frame))
@@ -519,9 +531,42 @@ where
         }
     }
 
+    /// Verifies that a copied, compressed frame actually expands to the number
+    /// of pixels implied by its declared dimensions.
+    ///
+    /// Only the LZW output length is counted; no pixels are materialized. Empty
+    /// frames (zero width or height) carry no pixel data by definition.
+    ///
+    /// Frames whose declared size alone exceeds the memory limit are not checked:
+    /// the copy mode is documented to be able to extract such a frame (without
+    /// allocating memory proportional to its declared size).
+    fn check_copied_frame_complete(&self, copied: &[u8]) -> Result<bool, DecodingError> {
+        let frame = &self.current_frame;
+        if frame.width == 0 || frame.height == 0 {
+            return Ok(true);
+        }
+        let expected = u64::from(frame.width) * u64::from(frame.height);
+        let over_limit = match usize::try_from(expected) {
+            Ok(expected) => self.memory_limit.check_size(expected).is_err(),
+            // Not even representable on this platform.
+            Err(_) => true,
+        };
+        if over_limit {
+            // The declared size is over the limit, so the frame is oversized.
+            return Ok(true);
+        }
+        if copied.is_empty() {
+            return Ok(false);
+        }
+        let actual = count_lzw_output(copied[0], &copied[1..])?;
+        Ok(actual >= expected)
+    }
+
     /// This is private for iterator's use
     fn take_current_frame(&mut self) -> Option<Frame<'static>> {
-        if self.current_frame.buffer.is_empty() {
+        // A frame with a zero width or height has an empty buffer by design.
+        let empty = self.current_frame.width == 0 || self.current_frame.height == 0;
+        if self.current_frame.buffer.is_empty() && !empty {
             return None;
         }
         Some(self.current_frame.take())
@@ -533,10 +578,22 @@ where
     /// The length of `buf` must be at least `Self::buffer_size`.
     /// Deinterlaces the result.
     pub fn read_into_buffer(&mut self, buf: &mut [u8]) -> Result<(), DecodingError> {
-        self.pixel_converter
-            .read_into_buffer(&self.current_frame, buf, &mut |out| {
-                self.decoder.decode_next_bytes(out)
-            })
+        let result = self.pixel_converter.read_into_buffer(
+            &self.current_frame,
+            buf,
+            &mut |out| self.decoder.decode_next_bytes(out),
+        );
+        self.map_pixel_errors(result)
+    }
+
+    /// Normalizes pixel-data errors from the conversion callbacks into the
+    /// library's documented error types.
+    ///
+    /// If the image's pixel data ends prematurely (end of file while frame
+    /// pixels are still expected), the frame is truncated. All output modes
+    /// report this as [`DecodingError::Truncated`].
+    fn map_pixel_errors(&self, result: Result<(), DecodingError>) -> Result<(), DecodingError> {
+        result.map_err(normalize_pixel_error)
     }
 
     fn copy_lzw_into_buffer(
@@ -545,12 +602,20 @@ where
         buf: &mut Vec<u8>,
     ) -> Result<(), DecodingError> {
         // `write_lzw_pre_encoded_frame` smuggles `min_code_size` in the first byte.
-        buf.push(min_code_size);
+        // Zero-sized frames carry no pixel data and are handed out totally empty.
+        if self.current_frame.width != 0 && self.current_frame.height != 0 {
+            buf.push(min_code_size);
+        }
         loop {
-            match self.decoder.decode_next(&mut OutputBuffer::Vec(buf))? {
-                Some(Decoded::LzwDataCopied(_len)) => {}
-                Some(Decoded::DataEnd) => return Ok(()),
-                _ => return Err(DecodingError::format("unexpected data")),
+            match self.decoder.decode_next(&mut OutputBuffer::Vec(buf)) {
+                Ok(Some(Decoded::LzwDataCopied(_len))) => {}
+                Ok(Some(Decoded::DataEnd)) => return Ok(()),
+                Ok(Some(_)) => return Err(DecodingError::format("unexpected data")),
+                Ok(None) => return Ok(()),
+                // The file's compressed image data ended before the frame was
+                // complete: report it like any other truncated pixel data.
+                Err(DecodingError::UnexpectedEof) => return Err(DecodingError::Truncated),
+                Err(e) => return Err(e),
             }
         }
     }
@@ -651,6 +716,15 @@ where
     #[inline]
     pub fn repeat(&self) -> Repeat {
         self.repeat
+    }
+}
+
+/// Converts low-level pixel decoding errors into the documented error types.
+fn normalize_pixel_error(err: DecodingError) -> DecodingError {
+    match err {
+        // The file ended while frame pixels were still expected.
+        DecodingError::UnexpectedEof => DecodingError::Truncated,
+        other => other,
     }
 }
 

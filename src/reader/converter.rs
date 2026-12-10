@@ -9,6 +9,45 @@ use crate::common::Frame;
 
 pub(crate) const N_CHANNELS: usize = 4;
 
+/// Maximum number of bytes by which an output buffer may grow in one step while
+/// decoding. Growth aims at roughly sixteen steps per frame; bounding the step
+/// keeps the transient allocation overshoot (capacity beyond length) small even
+/// for multi-megabyte frames, while a frame whose declared size is huge but whose
+/// actual pixel data is tiny never allocates anywhere near its declared size.
+const MAX_STEP: usize = 256 * 1024;
+
+/// Maximum size of the indexed scratch buffer used when expanding to RGBA.
+const RGBA_CHUNK: usize = 4 * 1024;
+
+/// Number of bytes to add to the output buffer in one decoding step.
+///
+/// The step always covers whole pixels, and is aligned to the output's pixel
+/// size so that the decoder is never handed a partial pixel.
+#[inline]
+fn growth_step(target: usize, color_output: ColorOutput) -> usize {
+    let unit = match color_output {
+        ColorOutput::Indexed => 1,
+        ColorOutput::RGBA => N_CHANNELS,
+    };
+    // `div_ceil` keeps the step >= 1 even for tiny frames.
+    let step = target.div_ceil(16).clamp(1, MAX_STEP);
+    step.div_ceil(unit) * unit
+}
+
+/// Ensures `vec` has at least `len` bytes, zero-filling the added range.
+///
+/// The `Vec` is grown with exact reservations so that its capacity tracks the
+/// amount of pixel data actually decoded as closely as possible.
+#[inline]
+fn grow_to(vec: &mut Vec<u8>, len: usize) -> Result<(), DecodingError> {
+    if len > vec.len() {
+        vec.try_reserve_exact(len - vec.len())
+            .map_err(|_| DecodingError::OutOfMemory)?;
+        vec.resize(len, 0);
+    }
+    Ok(())
+}
+
 /// Output mode for the image data
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u8)]
@@ -42,6 +81,9 @@ impl PixelConverter {
         }
     }
 
+    /// Enforces the configured memory limit for a frame.
+    ///
+    /// Returns the number of bytes an output buffer for the frame has.
     pub(crate) fn check_buffer_size(
         &self,
         frame: &Frame<'_>,
@@ -66,19 +108,116 @@ impl PixelConverter {
         data_callback: FillBufferCallback<'_>,
         memory_limit: &MemoryLimit,
     ) -> Result<(), DecodingError> {
+        // This both enforces the declared-size memory limit (and thus the
+        // `OutOfMemory` behaviour for oversized frames) and gives us the target
+        // size of the buffer.
         let pixel_bytes = self.check_buffer_size(frame, memory_limit)?;
+        // A buffer left over from a previous frame can be reused as is; the
+        // decoding loop below starts empty and grows lazily.
         let mut vec = match mem::replace(&mut frame.buffer, Cow::Borrowed(&[])) {
-            // reuse buffer if possible without reallocating
-            Cow::Owned(mut vec) if vec.capacity() >= pixel_bytes => {
-                vec.resize(pixel_bytes, 0);
-                vec
-            }
-            // resizing would realloc anyway, and 0-init is faster than a copy
-            _ => vec![0; pixel_bytes],
+            Cow::Owned(vec) if vec.capacity() >= pixel_bytes => vec,
+            _ => Vec::new(),
         };
-        self.read_into_buffer(frame, &mut vec, data_callback)?;
+        let result = self.decode_frame_into_vec(frame, &mut vec, pixel_bytes, data_callback);
         frame.buffer = Cow::Owned(vec);
         frame.interlaced = false;
+        result
+    }
+
+    /// Decodes the current frame into `out`, growing it only as pixel data is
+    /// actually produced.
+    ///
+    /// `target` is the number of bytes a fully decoded frame occupies. The
+    /// buffer is never grown beyond what has been decoded so far (plus one small
+    /// step), which keeps peak memory proportional to the real content of a
+    /// (possibly malformed or truncated) frame rather than to its declared
+    /// dimensions.
+    pub(crate) fn decode_frame_into_vec(
+        &mut self,
+        frame: &Frame<'_>,
+        out: &mut Vec<u8>,
+        target: usize,
+        data_callback: FillBufferCallback<'_>,
+    ) -> Result<(), DecodingError> {
+        out.clear();
+        if target == 0 {
+            // Frames with a zero width or height carry no pixels; hand them out
+            // as empty frames in every output mode.
+            return Ok(());
+        }
+        if frame.interlaced {
+            self.decode_interlaced(frame, out, target, data_callback)
+        } else {
+            self.decode_contiguous(frame, out, target, data_callback)
+        }
+    }
+
+    fn decode_contiguous(
+        &mut self,
+        frame: &Frame<'_>,
+        out: &mut Vec<u8>,
+        target: usize,
+        data_callback: FillBufferCallback<'_>,
+    ) -> Result<(), DecodingError> {
+        let mut written = 0usize;
+        while written < target {
+            let end = (written + growth_step(target, self.color_output)).min(target);
+            grow_to(out, end)?;
+            match self.fill_buffer(frame, &mut out[written..end], data_callback) {
+                Ok(filled) if filled == end - written => {}
+                // The frame's pixel data ended before the declared size was
+                // reached, or the stream ended prematurely (also reported as
+                // `UnexpectedEof` by the callback).
+                Ok(_) | Err(DecodingError::UnexpectedEof) => {
+                    return Err(DecodingError::Truncated);
+                }
+                Err(e) => return Err(e),
+            }
+            written = end;
+        }
+        debug_assert_eq!(out.len(), target);
+        Ok(())
+    }
+
+    fn decode_interlaced(
+        &mut self,
+        frame: &Frame<'_>,
+        out: &mut Vec<u8>,
+        target: usize,
+        data_callback: FillBufferCallback<'_>,
+    ) -> Result<(), DecodingError> {
+        let width = self.line_length(frame);
+        let mut row_iter = InterlaceIterator {
+            len: frame.height,
+            next: 0,
+            pass: Pass(0),
+        };
+        for (row, pass) in &mut row_iter {
+            // this can't overflow 32-bit, because row never equals (maximum) height
+            let start = row * width;
+            let end = start + width;
+            grow_to(out, end)?;
+            let filled = match self.fill_buffer(frame, &mut out[start..end], data_callback) {
+                Ok(filled) => filled,
+                Err(DecodingError::UnexpectedEof) => 0,
+                Err(e) => return Err(e),
+            };
+            if filled < width {
+                match pass.0 {
+                    0 => out[start + filled..end].fill(0),
+                    1 => out.copy_within((row - 4) * width..(row - 4) * width + width, start),
+                    2 => out.copy_within((row - 2) * width..(row - 2) * width + width, start),
+                    3 => out.copy_within((row - 1) * width..(row - 1) * width + width, start),
+                    _ => unreachable!(),
+                };
+                // The pixel data ended here; nothing that follows can contain
+                // more pixels. Stop decoding and leave the buffer at the size
+                // of the rows decoded so far, instead of allocating the rest of
+                // the declared frame.
+                return Err(DecodingError::Truncated);
+            }
+        }
+        debug_assert_eq!(out.len(), target);
         Ok(())
     }
 
@@ -105,6 +244,12 @@ impl PixelConverter {
         data_callback: FillBufferCallback<'_>,
     ) -> Result<usize, DecodingError> {
         let original_len = buf.len();
+        if original_len == 0 || self.line_length(current_frame) == 0 {
+            // Frames with a zero width or height carry no pixel data, and an
+            // empty buffer has nothing to fill. Both are valid "empty frame"
+            // inputs rather than malformed ones.
+            return Ok(0);
+        }
         loop {
             let decode_into = match self.color_output {
                 // When decoding indexed data, LZW can write the pixels directly
@@ -112,19 +257,29 @@ impl PixelConverter {
                 // When decoding RGBA, the pixel data will be expanded by a factor of 4,
                 // and it's simpler to decode indexed pixels to another buffer first
                 ColorOutput::RGBA => {
-                    let buffer_size = buf.len() / N_CHANNELS;
-                    if buffer_size == 0 {
+                    let needed = buf.len() / N_CHANNELS;
+                    if needed == 0 {
                         return Err(DecodingError::format("odd-sized buffer"));
                     }
-                    if self.buffer.len() < buffer_size {
-                        self.buffer.resize(buffer_size, 0);
+                    // Keep the scratch buffer small: a malformed frame must not
+                    // make us allocate an indexed buffer of its declared size.
+                    if self.buffer.len() < RGBA_CHUNK {
+                        self.buffer
+                            .try_reserve(RGBA_CHUNK - self.buffer.len())
+                            .map_err(|_| DecodingError::OutOfMemory)?;
+                        self.buffer.resize(RGBA_CHUNK, 0);
                     }
+                    let buffer_size = needed.min(RGBA_CHUNK);
                     &mut self.buffer[..buffer_size]
                 }
             };
+            let decode_into_len = decode_into.len();
             match data_callback(&mut OutputBuffer::Slice(decode_into)) {
                 Ok(0) => return Ok(original_len - buf.len()),
                 Ok(bytes_decoded) => {
+                    if bytes_decoded > decode_into_len {
+                        return Err(DecodingError::format("decoder produced too much data"));
+                    }
                     match self.color_output {
                         ColorOutput::RGBA => {
                             let transparent = current_frame.transparent;
@@ -139,7 +294,7 @@ impl PixelConverter {
 
                             for (rgba, idx) in pixels
                                 .chunks_exact_mut(N_CHANNELS)
-                                .zip(self.buffer.iter().copied().take(bytes_decoded))
+                                .zip(self.buffer[..bytes_decoded].iter().copied())
                             {
                                 let plte_offset = PLTE_CHANNELS * idx as usize;
                                 if let Some(colors) =

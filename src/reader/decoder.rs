@@ -199,6 +199,11 @@ enum State {
     DecodeSubBlock(usize),
     /// Keeps LZW compressed
     CopySubBlock(usize),
+    /// Discards image data sub-blocks (for zero-sized frames without pixels)
+    SkipSubBlock(usize),
+    /// Skips the rest of a frame whose metadata was already emitted but whose
+    /// pixel buffer ended up empty (e.g. a zero-length first sub-block).
+    DiscardFrame(usize),
     FrameDecoded,
     Trailer,
 }
@@ -239,10 +244,39 @@ impl FrameDecoder {
         let pixel_bytes = self
             .pixel_converter
             .check_buffer_size(frame, &self.memory_limit)?;
-        let mut vec = vec![0; pixel_bytes];
-        self.decode_lzw_encoded_frame_into_buffer(frame, &mut vec)?;
+        let mut vec = Vec::new();
+        self.decode_lzw_encoded_frame_into_vec(frame, &mut vec, pixel_bytes)?;
         frame.buffer = Cow::Owned(vec);
         frame.interlaced = false;
+        Ok(())
+    }
+
+    /// Like [`Self::decode_lzw_encoded_frame`], but grows the output buffer
+    /// lazily so that a frame whose compressed data cannot fill its declared
+    /// size never allocates that size up front.
+    fn decode_lzw_encoded_frame_into_vec(
+        &mut self,
+        frame: &Frame<'_>,
+        out: &mut Vec<u8>,
+        pixel_bytes: usize,
+    ) -> Result<(), DecodingError> {
+        let (&min_code_size, data) = frame.buffer.split_first().unwrap_or((&2, &[]));
+        self.lzw_reader.reset(min_code_size)?;
+        let lzw_reader = &mut self.lzw_reader;
+        let mut data = data;
+        self.pixel_converter
+            .decode_frame_into_vec(frame, out, pixel_bytes, &mut move |output| loop {
+                let (bytes_read, bytes_written, status) = lzw_reader.decode_bytes(data, output)?;
+                data = data.get(bytes_read..).unwrap_or_default();
+                if bytes_written > 0 || matches!(status, LzwStatus::NoProgress) {
+                    return Ok(bytes_written);
+                }
+                if data.is_empty() {
+                    // The compressed data is exhausted without having filled
+                    // the output: the frame is truncated.
+                    return Ok(bytes_written);
+                }
+            })?;
         Ok(())
     }
 
@@ -264,6 +298,11 @@ impl FrameDecoder {
                 if bytes_written > 0 || matches!(status, LzwStatus::NoProgress) {
                     return Ok(bytes_written);
                 }
+                if data.is_empty() {
+                    // The compressed data is exhausted without having filled
+                    // the output: the frame is truncated.
+                    return Ok(bytes_written);
+                }
             })?;
         Ok(())
     }
@@ -273,6 +312,40 @@ impl FrameDecoder {
     #[must_use]
     pub fn buffer_size(&self, frame: &Frame<'_>) -> usize {
         self.pixel_converter.buffer_size(frame).unwrap()
+    }
+}
+
+/// Counts how many pixel bytes a compressed LZW stream decodes to.
+///
+/// This never materializes the pixels, so it can validate arbitrarily large
+/// declared frames without using memory proportional to their size. It is used
+/// by the metadata/copy path, which otherwise would not notice that a frame's
+/// compressed data is too short to fill the declared dimensions.
+pub(crate) fn count_lzw_output(min_code_size: u8, data: &[u8]) -> Result<u64, DecodingError> {
+    LzwReader::check_code_size(min_code_size)?;
+    let mut decoder = LzwDecoder::new(BitOrder::Lsb, min_code_size);
+    let mut scratch = [0u8; 4096];
+    let mut data = data;
+    let mut total: u64 = 0;
+    loop {
+        let decoded = decoder.decode_bytes(data, &mut scratch);
+        let progressed = decoded.consumed_in > 0 || decoded.consumed_out > 0;
+        total += decoded.consumed_out as u64;
+        data = data.get(decoded.consumed_in..).unwrap_or_default();
+        match decoded.status? {
+            LzwStatus::Done => return Ok(total),
+            // Without an explicit end code, the stream simply runs out. Count
+            // what could be decoded and let the caller compare the result.
+            LzwStatus::NoProgress => return Ok(total),
+            LzwStatus::Ok => {
+                // Keep going while there is input to read or output being
+                // flushed (the decoder may still hold a pending string even
+                // after consuming all input).
+                if !progressed {
+                    return Ok(total);
+                }
+            }
+        }
     }
 }
 
@@ -378,6 +451,10 @@ pub struct StreamingDecoder {
     width: u16,
     height: u16,
     global_color_table: Vec<u8>,
+    /// Number of bytes the global color table is declared to contain.
+    global_color_table_len: usize,
+    /// Number of bytes the current frame's local color table is declared to contain.
+    local_palette_len: usize,
     /// ext buffer
     ext: ExtensionData,
     /// Frame data
@@ -461,6 +538,8 @@ impl StreamingDecoder {
             width: 0,
             height: 0,
             global_color_table: Vec::new(),
+            global_color_table_len: 0,
+            local_palette_len: 0,
             ext: ExtensionData {
                 id: AnyExtension(0),
                 data: Vec::with_capacity(256), // 0xFF + 1 byte length
@@ -621,8 +700,10 @@ impl StreamingDecoder {
                     self.global_color_table
                         .try_reserve_exact(table_size)
                         .map_err(|_| DecodingError::OutOfMemory)?;
+                    self.global_color_table_len = table_size;
                     table_size
                 } else {
+                    self.global_color_table_len = 0;
                     0usize
                 };
 
@@ -643,6 +724,9 @@ impl StreamingDecoder {
                 frame.top = u16::from_le_bytes(header[2..4].try_into().unwrap());
                 frame.width = u16::from_le_bytes(header[4..6].try_into().unwrap());
                 frame.height = u16::from_le_bytes(header[6..8].try_into().unwrap());
+
+                // The min code size follows in the next state, so it is not in
+                // `header`; `frame_is_empty()` remains valid from here on.
 
                 let flags = header[8];
                 frame.interlaced = (flags & 0b0100_0000) != 0;
@@ -665,8 +749,12 @@ impl StreamingDecoder {
                         .get_or_insert_with(Vec::new)
                         .try_reserve_exact(pal_len)
                         .map_err(|_| DecodingError::OutOfMemory)?;
+                    // Record the declared size so that a short table is
+                    // distinguishable from an exactly-sized one later on.
+                    self.local_palette_len = pal_len;
                     goto!(consumed, LocalPalette(pal_len))
                 } else {
+                    self.local_palette_len = 0;
                     goto!(consumed, LocalPalette(0))
                 }
             }
@@ -678,6 +766,10 @@ impl StreamingDecoder {
                         self.global_color_table.extend_from_slice(&buf[..n]);
                     }
                     goto!(n, GlobalPalette(left - n))
+                } else if self.global_color_table.len() < self.global_color_table_len {
+                    // The color table is incomplete. This is malformed input;
+                    // surface it instead of handing out a partial palette.
+                    Err(DecodingError::Truncated)
                 } else {
                     goto!(BlockStart(b), emit Decoded::GlobalPalette(
                         mem::take(&mut self.global_color_table).into_boxed_slice()
@@ -780,14 +872,46 @@ impl StreamingDecoder {
                     }
                     goto!(n, LocalPalette(left - n))
                 } else {
+                    let expected = self.local_palette_len;
+                    let frame = self.try_current_frame()?;
+                    let incomplete = frame
+                        .palette
+                        .as_ref()
+                        .is_some_and(|pal| pal.len() < expected);
+                    if incomplete {
+                        // The local color table is incomplete.
+                        return Err(DecodingError::Truncated);
+                    }
                     goto!(LzwInit(b))
                 }
             }
             LzwInit(min_code_size) => {
-                if !self.skip_frame_decoding {
+                // Zero-sized frames carry no pixels. Treat them as empty frames
+                // without requiring any image data at all. Note that this must
+                // not depend on the output mode, since metadata-only decoding
+                // (`next_frame_info`) also reaches this state.
+                if self.frame_is_empty() {
+                    // Validate the min code size as usual, then discard whatever
+                    // image data is present. Empty frames have no pixel data and
+                    // can be handed out without it.
+                    self.lzw_reader.reset(min_code_size)?;
+                    if self.skip_frame_decoding {
+                        goto!(SkipSubBlock(b as usize), emit Decoded::FrameMetadata(FrameDataType::Lzw { min_code_size }))
+                    } else {
+                        goto!(SkipSubBlock(b as usize), emit Decoded::FrameMetadata(FrameDataType::Pixels))
+                    }
+                } else if !self.skip_frame_decoding {
                     // Reset validates the min code size
                     self.lzw_reader.reset(min_code_size)?;
-                    goto!(DecodeSubBlock(b as usize), emit Decoded::FrameMetadata(FrameDataType::Pixels))
+                    if b == 0 {
+                        // Zero-length image data: the block terminator follows
+                        // the min code size directly. Emit the metadata and end
+                        // the frame, so that callers see an empty (truncated)
+                        // pixel buffer instead of looping forever.
+                        goto!(0, DiscardFrame(0), emit Decoded::FrameMetadata(FrameDataType::Pixels))
+                    } else {
+                        goto!(DecodeSubBlock(b as usize), emit Decoded::FrameMetadata(FrameDataType::Pixels))
+                    }
                 } else {
                     LzwReader::check_code_size(min_code_size)?;
                     goto!(CopySubBlock(b as usize), emit Decoded::FrameMetadata(FrameDataType::Lzw { min_code_size }))
@@ -844,6 +968,28 @@ impl StreamingDecoder {
                     }
                 }
             }
+            SkipSubBlock(left) => {
+                // Discard the (unusable) image data of a zero-sized frame.
+                if left > 0 {
+                    let n = cmp::min(left, buf.len());
+                    goto!(n, SkipSubBlock(left - n))
+                } else if b != 0 {
+                    goto!(SkipSubBlock(b as usize))
+                } else {
+                    goto!(0, FrameDecoded)
+                }
+            }
+            DiscardFrame(left) => {
+                // Skip over an image whose data consists only of empty sub-blocks.
+                if left > 0 {
+                    let n = cmp::min(left, buf.len());
+                    goto!(n, DiscardFrame(left - n))
+                } else if b != 0 {
+                    goto!(DiscardFrame(b as usize))
+                } else {
+                    goto!(0, FrameDecoded)
+                }
+            }
             FrameDecoded => {
                 // end of image data reached
                 self.current = None;
@@ -852,6 +998,13 @@ impl StreamingDecoder {
             }
             Trailer => goto!(0, Trailer, emit Decoded::Nothing),
         }
+    }
+
+    /// Whether the current frame has zero width or height, i.e. carries no pixel data.
+    fn frame_is_empty(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_none_or(|frame| frame.width == 0 || frame.height == 0)
     }
 
     fn read_control_extension(&mut self) -> Result<(), DecodingError> {
