@@ -11,6 +11,11 @@ namespace ctc_helper {
 
 static const float threshold = 1e-1;
 
+// Activations at or below this value are treated as a hard "impossible"
+// symbol (-infinity in log space), matching the convention used by callers
+// that mask out symbols with -1e30.
+static const double impossible_logit = -1e29;
+
 template<typename T>
 HOSTDEVICE
 T neg_inf() { return -T(INFINITY); }

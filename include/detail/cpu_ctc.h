@@ -5,6 +5,7 @@
 #include <limits>
 #include <algorithm>
 #include <numeric>
+#include <vector>
 
 #if !defined(CTC_DISABLE_OMP) && !defined(APPLE)
 #include <omp.h>
@@ -12,6 +13,70 @@
 
 #include "ctc_helper.h"
 
+namespace ctc_helper {
+
+// log(exp(x) + exp(y)) is evaluated as max(x, y) + log1p(exp(-|x - y|)).
+// The transcendental is replaced by a lookup table: log1p(exp(-a)) is smooth
+// and sampled on [0, 16) at 1/1024.  Interpolating in double and rounding
+// once gives a maximum error of ~5e-7 in the float result, below the float
+// rounding of the values it is added to.
+static const int log_plus_table_size = 16384;
+static const float log_plus_cutoff = 16.0f;
+static const double log_plus_table_step = 1.0 / 1024.0;
+
+inline const float* log_plus_table() {
+    static const std::vector<float> table = []() {
+        std::vector<float> values(log_plus_table_size + 1);
+        for (int i = 0; i <= log_plus_table_size; ++i) {
+            values[i] = static_cast<float>(std::log1p(
+                std::exp(-static_cast<double>(i) * log_plus_table_step)));
+        }
+        return values;
+    }();
+    return table.data();
+}
+
+inline float log_plus_fast(const float* table, float x, float y) {
+    // -infinity needs no explicit special case: -inf - -inf produces NaN, and
+    // the non-finite branch below then returns max(x, y) (which is -infinity
+    // if both are), exactly like the branchy definition.
+    float d = x - y;
+    float a = std::fabs(d);
+    if (!(a < log_plus_cutoff)) return x < y ? y : x; // also handles NaN
+    double scaled = static_cast<double>(a) / log_plus_table_step;
+    int i = static_cast<int>(scaled);
+    double frac = scaled - static_cast<double>(i);
+    double correction = static_cast<double>(table[i]) +
+                        frac * (static_cast<double>(table[i + 1]) -
+                                static_cast<double>(table[i]));
+    return static_cast<float>(static_cast<double>(x < y ? y : x) + correction);
+}
+
+inline double log_plus_reference(double x, double y) {
+    if (x == -INFINITY) return y;
+    if (y == -INFINITY) return x;
+    return std::log1p(std::exp(-std::fabs(x - y))) + (x < y ? y : x);
+}
+
+// Precision-dispatching log-sum-exp.  Float uses the lookup table above; the
+// double instantiation stays exact.
+template<typename ProbT> struct log_plus_op;
+
+template<> struct log_plus_op<float> {
+    const float* table;
+    log_plus_op() : table(log_plus_table()) {}
+    inline float operator()(float x, float y) const {
+        return log_plus_fast(table, x, y);
+    }
+};
+
+template<> struct log_plus_op<double> {
+    inline double operator()(double x, double y) const {
+        return log_plus_reference(x, y);
+    }
+};
+
+}
 
 template<typename ProbT>
 class CpuCTC {
@@ -21,7 +86,8 @@ public:
            int blank_label) :
             alphabet_size_(alphabet_size), minibatch_(minibatch),
             num_threads_(num_threads), workspace_(workspace),
-            blank_label_(blank_label) {
+            blank_label_(blank_label),
+            log_plus_() {
 #if defined(CTC_DISABLE_OMP) || defined(APPLE)
 #else
         if (num_threads > 0) {
@@ -75,22 +141,26 @@ private:
     int num_threads_;
     int blank_label_;
     void* workspace_;
+    ctc_helper::log_plus_op<ProbT> log_plus_;
 
-    void softmax(const ProbT* const activations, ProbT* probs,
-                 const int* const input_lengths);
+    // Computes log-probabilities (activation - log_sum_exp(activation)) for
+    // every frame.  Nothing is exponentiated into the probability domain, so
+    // arbitrarily sharp activations keep full accuracy.
+    void softmax_log(const ProbT* const activations, ProbT* log_probs,
+                     const int* const input_lengths);
 
     std::tuple<ProbT, bool>
-            cost_and_grad_kernel(ProbT *grad, const ProbT* const probs,
+            cost_and_grad_kernel(ProbT *grad, const ProbT* const log_probs,
                                  const int* const labels, int T, int L,
                                  int mb, size_t bytes_used);
 
-    ProbT compute_alphas(const ProbT* probs, int repeats, int S, int T,
+    ProbT compute_alphas(const ProbT* log_probs, int repeats, int S, int T,
                          const int* const e_inc,
                          const int* const s_inc,
                          const int* const labels,
                          ProbT* alphas);
 
-    ProbT compute_betas_and_grad(ProbT* grad, const ProbT* const probs,
+    ProbT compute_betas_and_grad(ProbT* grad, const ProbT* const log_probs,
                                  ProbT log_partition, int repeats,
                                  int S, int T, const int* const e_inc,
                                  const int* const s_inc,
@@ -161,29 +231,51 @@ int CpuCTC<ProbT>::CpuCTC_metadata::setup_labels(const int* const labels,
 
 template<typename ProbT>
 void
-CpuCTC<ProbT>::softmax(const ProbT* const activations, ProbT* probs,
-                       const int* const input_lengths) {
-    ProbT min_T = std::numeric_limits<ProbT>::min();
+CpuCTC<ProbT>::softmax_log(const ProbT* const activations, ProbT* log_probs,
+                           const int* const input_lengths) {
+    const int stride = alphabet_size_ * minibatch_;
+    const int alphabet_size = alphabet_size_;
 
 #pragma omp parallel for
     for (int mb = 0; mb < minibatch_; ++mb) {
+        const ProbT* act_mb = activations + mb * alphabet_size;
+        ProbT* logp_mb = log_probs + mb * alphabet_size;
         for(int c = 0; c < input_lengths[mb]; ++c) {
-            int col_offset = (mb + minibatch_ * c) * alphabet_size_;
-            ProbT max_activation = -std::numeric_limits<ProbT>::infinity();
-            for(int r = 0; r < alphabet_size_; ++r)
-                max_activation = std::max(max_activation, activations[r + col_offset]);
+            const ProbT* act = act_mb + c * stride;
+            ProbT* logp = logp_mb + c * stride;
 
-            ProbT denom = ProbT(0.);
-            for(int r = 0; r < alphabet_size_; ++r) {
-                probs[r + col_offset] = std::exp(activations[r + col_offset] - max_activation);
-                denom += probs[r + col_offset];
+            // First pass: the maximum over the alphabet is also used to
+            // normalise; the shifted exponentials are kept for the sum.
+            ProbT max_activation = -std::numeric_limits<ProbT>::infinity();
+            for(int r = 0; r < alphabet_size; ++r)
+                max_activation = std::max(max_activation, act[r]);
+
+            if (!(max_activation > -std::numeric_limits<ProbT>::infinity())) {
+                // all activations are -inf (or NaN): every symbol has zero
+                // probability, i.e. an infinite negative log-probability.
+                for(int r = 0; r < alphabet_size; ++r)
+                    logp[r] = ctc_helper::neg_inf<ProbT>();
+                continue;
             }
 
-            for(int r = 0; r < alphabet_size_; ++r) {
-                probs[r + col_offset] /= denom;
-                if (probs[r + col_offset] < min_T) {
-                    probs[r + col_offset] = min_T;
-                }
+            ProbT denom = ProbT(0.);
+            for(int r = 0; r < alphabet_size; ++r) {
+                logp[r] = static_cast<ProbT>(act[r] - max_activation);
+                denom += static_cast<ProbT>(std::exp(logp[r]));
+            }
+
+            ProbT log_z = static_cast<ProbT>(max_activation + std::log(denom));
+            for(int r = 0; r < alphabet_size; ++r) {
+                // Keep the result in log space.  Converting a zero probability
+                // back to a log probability (via log(FLT_MIN) or similar) adds
+                // spurious mass to unreachable states and destroys the loss and
+                // gradient for sharp activations.  Only the conventional
+                // "impossible" sentinel (-1e30, used e.g. by a hard mask) is
+                // mapped to -infinity.
+                if (static_cast<double>(act[r]) <= ctc_helper::impossible_logit)
+                    logp[r] = ctc_helper::neg_inf<ProbT>();
+                else
+                    logp[r] = static_cast<ProbT>(act[r] - log_z);
             }
         }
     }
@@ -191,7 +283,7 @@ CpuCTC<ProbT>::softmax(const ProbT* const activations, ProbT* probs,
 
 template<typename ProbT>
 std::tuple<ProbT, bool>
-CpuCTC<ProbT>::cost_and_grad_kernel(ProbT *grad, const ProbT* const probs,
+CpuCTC<ProbT>::cost_and_grad_kernel(ProbT *grad, const ProbT* const log_probs,
                                     const int* const labels,
                                     int T, int L, int mb, size_t bytes_used) {
 
@@ -205,11 +297,11 @@ CpuCTC<ProbT>::cost_and_grad_kernel(ProbT *grad, const ProbT* const probs,
         return std::make_tuple(ProbT(0), over_threshold); // TODO, not right to return 0
     }
 
-    ProbT llForward = compute_alphas(probs, ctcm.repeats, S, T, ctcm.e_inc,
+    ProbT llForward = compute_alphas(log_probs, ctcm.repeats, S, T, ctcm.e_inc,
                                      ctcm.s_inc, ctcm.labels_w_blanks,
                                      ctcm.alphas);
 
-    ProbT llBackward = compute_betas_and_grad(grad, probs, llForward, ctcm.repeats,
+    ProbT llBackward = compute_betas_and_grad(grad, log_probs, llForward, ctcm.repeats,
                                               S, T, ctcm.e_inc, ctcm.s_inc,
                                               ctcm.labels_w_blanks,
                                               ctcm.alphas,
@@ -224,18 +316,19 @@ CpuCTC<ProbT>::cost_and_grad_kernel(ProbT *grad, const ProbT* const probs,
     return std::make_tuple(-llForward, over_threshold);
 }
 
-// Computes forward probabilities
+// Computes forward probabilities in log space.
 template<typename ProbT>
-ProbT CpuCTC<ProbT>::compute_alphas(const ProbT* probs, int repeats, int S, int T,
+ProbT CpuCTC<ProbT>::compute_alphas(const ProbT* log_probs, int repeats, int S, int T,
                                     const int* const e_inc,
                                     const int* const s_inc,
                                     const int* const labels,
                                     ProbT* alphas) {
     int start =  (((S /2) + repeats - T) < 0) ? 0 : 1,
             end = S > 1 ? 2 : 1;
+    const int stride = alphabet_size_ * minibatch_;
 
     for (int i = start; i < end; ++i) {
-        alphas[i] = std::log(probs[labels[i]]);
+        alphas[i] = log_probs[labels[i]];
     }
 
     for(int t = 1; t < T; ++t) {
@@ -245,27 +338,28 @@ ProbT CpuCTC<ProbT>::compute_alphas(const ProbT* probs, int repeats, int S, int 
         if(t <= (S / 2) + repeats)
             end += e_inc[t - 1];
         int startloop = start;
-        int idx1 = t * S, idx2 = (t - 1) * S, idx3 = t * (alphabet_size_ * minibatch_);
+        int idx1 = t * S, idx2 = (t - 1) * S;
+        const ProbT* logp = log_probs + t * stride;
 
         if (start == 0) {
-            alphas[idx1] = alphas[idx2] + std::log(probs[blank_label_ + idx3]);
+            alphas[idx1] = alphas[idx2] + logp[blank_label_];
             startloop += 1;
         }
 
         for(int i = startloop; i < end; ++i) {
-            ProbT prev_sum = ctc_helper::log_plus<ProbT>()(alphas[i + idx2], alphas[(i-1) + idx2]);
+            ProbT prev_sum = log_plus_(alphas[i + idx2], alphas[(i-1) + idx2]);
 
             // Skip two if not on blank and not on repeat.
             if (labels[i] != blank_label_ && i != 1 && labels[i] != labels[i-2])
-                prev_sum = ctc_helper::log_plus<ProbT>()(prev_sum, alphas[(i-2) + idx2]);
+                prev_sum = log_plus_(prev_sum, alphas[(i-2) + idx2]);
 
-            alphas[i + idx1] = prev_sum + std::log(probs[labels[i] + idx3]);
+            alphas[i + idx1] = prev_sum + logp[labels[i]];
         }
     }
 
     ProbT loglike = ctc_helper::neg_inf<ProbT>();
     for(int i = start; i < end; ++i) {
-        loglike = ctc_helper::log_plus<ProbT>()(loglike, alphas[i + (T - 1) * S]);
+        loglike = log_plus_(loglike, alphas[i + (T - 1) * S]);
     }
 
     return loglike;
@@ -275,9 +369,8 @@ ProbT CpuCTC<ProbT>::compute_alphas(const ProbT* probs, int repeats, int S, int 
 // of betas as we go.  At each position we can update product alpha * beta and then
 // sum into the gradient associated with each label.
 // NOTE computes gradient w.r.t UNNORMALIZED final layer activations.
-// Assumed passed in grads are already zeroed!
 template<typename ProbT>
-ProbT CpuCTC<ProbT>::compute_betas_and_grad(ProbT* grad, const ProbT* const probs,
+ProbT CpuCTC<ProbT>::compute_betas_and_grad(ProbT* grad, const ProbT* const log_probs,
                                             ProbT log_partition, int repeats,
                                             int S, int T, const int* const e_inc,
                                             const int* const s_inc,
@@ -287,12 +380,15 @@ ProbT CpuCTC<ProbT>::compute_betas_and_grad(ProbT* grad, const ProbT* const prob
                                             ProbT* output) {
     int start = S > 1 ? (S - 2) : 0,
             end = (T > (S / 2) + repeats) ? S : S-1;
+    const int stride = alphabet_size_ * minibatch_;
+    const ProbT neg_inf = ctc_helper::neg_inf<ProbT>();
 
-    std::fill(output, output + alphabet_size_, ctc_helper::neg_inf<ProbT>());
+    std::fill(output, output + alphabet_size_, neg_inf);
 
     //set the starting values in the beta column at the very right edge
+    const ProbT* logp_end = log_probs + (T - 1) * stride;
     for (int i = start; i < end; ++i) {
-        betas[i] = std::log(probs[labels[i] + (T - 1) * (alphabet_size_ * minibatch_)]);
+        betas[i] = logp_end[labels[i]];
 
         //compute alpha * beta in log space at this position in (S, T) space
         alphas[i + (T - 1) * S] += betas[i];
@@ -300,19 +396,20 @@ ProbT CpuCTC<ProbT>::compute_betas_and_grad(ProbT* grad, const ProbT* const prob
         //update the gradient associated with this label
         //essentially performing a reduce-by-key in a sequential manner
         output[labels[i]] =
-                ctc_helper::log_plus<ProbT>()(alphas[i + (T - 1) * S], output[labels[i]]);
+                log_plus_(alphas[i + (T - 1) * S], output[labels[i]]);
     }
 
     //update the gradient wrt to each unique label
     for (int i = 0; i < alphabet_size_; ++i) {
-        int idx3 = (T - 1) * alphabet_size_ * minibatch_ + i;
+        int idx3 = (T - 1) * stride + i;
 
-        if (output[i] == 0.0 || output[i] == ctc_helper::neg_inf<ProbT>() ||
-            probs[idx3] == 0.0) {
-            grad[idx3] = probs[idx3];
+        if (output[i] == neg_inf || logp_end[i] == neg_inf ||
+            log_partition == neg_inf) {
+            grad[idx3] = std::exp(logp_end[i]);
         } else {
-            grad[idx3] = probs[idx3] - std::exp(output[i] -
-                                                std::log(probs[idx3]) - log_partition);
+            ProbT exponent = output[i] - logp_end[i] - log_partition;
+            if (exponent > ProbT(0)) exponent = ProbT(0);
+            grad[idx3] = std::exp(logp_end[i]) - std::exp(exponent);
         }
     }
 
@@ -325,52 +422,54 @@ ProbT CpuCTC<ProbT>::compute_betas_and_grad(ProbT* grad, const ProbT* const prob
             end -= e_inc[t];
 
         int endloop = end == S ? end - 1 : end;
-        int idx1 = t * S, idx3 = t * (alphabet_size_ * minibatch_);
+        int idx1 = t * S, idx3 = t * stride;
+        const ProbT* logp = log_probs + idx3;
 
-        std::fill(output, output + alphabet_size_, ctc_helper::neg_inf<ProbT>());
+        std::fill(output, output + alphabet_size_, neg_inf);
 
         for(int i = start; i < endloop; ++i) {
-            ProbT next_sum = ctc_helper::log_plus<ProbT>()(betas[i], betas[(i+1)]);
+            ProbT next_sum = log_plus_(betas[i], betas[(i+1)]);
             // Skip two if not on blank and not on repeat.
             if (labels[i] != blank_label_ && i != (S-2) && labels[i] != labels[i+2]){
-                next_sum = ctc_helper::log_plus<ProbT>()(next_sum, betas[(i+2)]);
+                next_sum = log_plus_(next_sum, betas[(i+2)]);
             }
-            betas[i] = next_sum + std::log(probs[labels[i] + idx3]);
+            betas[i] = next_sum + logp[labels[i]];
 
             //compute alpha * beta in log space
             alphas[i + idx1] += betas[i];
 
             //update the gradient associated with this label
             output[labels[i]] =
-                    ctc_helper::log_plus<ProbT>()(alphas[i + idx1], output[labels[i]]);
+                    log_plus_(alphas[i + idx1], output[labels[i]]);
         }
 
         if (end == S) {
-            betas[(S-1)] = betas[(S-1)] + std::log(probs[blank_label_ + idx3]);
+            betas[(S-1)] = betas[(S-1)] + logp[blank_label_];
             alphas[(S-1) + idx1] += betas[(S-1)];
 
             output[labels[S-1]] =
-                    ctc_helper::log_plus<ProbT>()(alphas[S-1 + idx1], output[labels[S-1]]);
+                    log_plus_(alphas[S-1 + idx1], output[labels[S-1]]);
         }
 
         //go over the unique labels and compute the final grad
         // wrt to each one at this time step
         for (int i = 0; i < alphabet_size_; ++i) {
+            const ProbT lp = logp[i];
 
-            if (output[i] == 0.0 || output[i] == ctc_helper::neg_inf<ProbT>() ||
-                probs[idx3] == 0.0) {
-                grad[idx3] = probs[idx3];
+            if (output[i] == neg_inf || lp == neg_inf ||
+                log_partition == neg_inf) {
+                grad[idx3 + i] = std::exp(lp);
             } else {
-                grad[idx3] = probs[idx3] - std::exp(output[i] -
-                                                    std::log(probs[idx3]) - log_partition);
+                ProbT exponent = output[i] - lp - log_partition;
+                if (exponent > ProbT(0)) exponent = ProbT(0);
+                grad[idx3 + i] = std::exp(lp) - std::exp(exponent);
             }
-            ++idx3;
         }
     }
 
     ProbT loglike = ctc_helper::neg_inf<ProbT>();
     for(int i = start; i < end; ++i) {
-        loglike = ctc_helper::log_plus<ProbT>()(loglike, betas[i]);
+        loglike = log_plus_(loglike, betas[i]);
     }
 
     return loglike;
@@ -393,7 +492,7 @@ CpuCTC<ProbT>::cost_and_grad(const ProbT* const activations,
         )
         return CTC_STATUS_INVALID_VALUE;
 
-    ProbT* probs = static_cast<ProbT *>(workspace_);
+    ProbT* log_probs = static_cast<ProbT *>(workspace_);
 
     int maxT = *std::max_element(input_lengths, input_lengths + minibatch_);
 
@@ -406,18 +505,18 @@ CpuCTC<ProbT>::cost_and_grad(const ProbT* const activations,
     int maxS = 2 * maxL + 1;
 
     //output
-    per_minibatch_bytes += sizeof(float) * alphabet_size_;
+    per_minibatch_bytes += sizeof(ProbT) * alphabet_size_;
 
     //alphas
-    per_minibatch_bytes += sizeof(float) * maxS * maxT;
+    per_minibatch_bytes += sizeof(ProbT) * maxS * maxT;
 
     //betas
-    per_minibatch_bytes += sizeof(float) * maxS;
+    per_minibatch_bytes += sizeof(ProbT) * maxS;
 
     //labels w/blanks, e_inc, s_inc
     per_minibatch_bytes += 3 * sizeof(int) * maxS;
 
-    softmax(activations, probs, input_lengths);
+    softmax_log(activations, log_probs, input_lengths);
 
 #pragma omp parallel for
     for (int mb = 0; mb < minibatch_; ++mb) {
@@ -428,7 +527,7 @@ CpuCTC<ProbT>::cost_and_grad(const ProbT* const activations,
 
         std::tie(costs[mb], mb_status) =
                 cost_and_grad_kernel(grads + mb * alphabet_size_,
-                                     probs + mb * alphabet_size_,
+                                     log_probs + mb * alphabet_size_,
                                      flat_labels + std::accumulate(label_lengths, label_lengths + mb, 0),
                                      T, L, mb,
                                      bytes_used + mb * per_minibatch_bytes);
@@ -451,7 +550,7 @@ ctcStatus_t CpuCTC<ProbT>::score_forward(const ProbT* const activations,
         )
         return CTC_STATUS_INVALID_VALUE;
 
-    ProbT* probs = static_cast<ProbT *>(workspace_);
+    ProbT* log_probs = static_cast<ProbT *>(workspace_);
 
     int maxT = *std::max_element(input_lengths, input_lengths + minibatch_);
 
@@ -464,18 +563,18 @@ ctcStatus_t CpuCTC<ProbT>::score_forward(const ProbT* const activations,
     int maxS = 2 * maxL + 1;
 
     //output
-    per_minibatch_bytes += sizeof(float) * alphabet_size_;
+    per_minibatch_bytes += sizeof(ProbT) * alphabet_size_;
 
     //alphas
-    per_minibatch_bytes += sizeof(float) * maxS * maxT;
+    per_minibatch_bytes += sizeof(ProbT) * maxS * maxT;
 
     //betas
-    per_minibatch_bytes += sizeof(float) * maxS;
+    per_minibatch_bytes += sizeof(ProbT) * maxS;
 
     //labels w/blanks, e_inc, s_inc
     per_minibatch_bytes += 3 * sizeof(int) * maxS;
 
-    softmax(activations, probs, input_lengths);
+    softmax_log(activations, log_probs, input_lengths);
 
 #pragma omp parallel for
     for (int mb = 0; mb < minibatch_; ++mb) {
@@ -491,7 +590,7 @@ ctcStatus_t CpuCTC<ProbT>::score_forward(const ProbT* const activations,
         if (L + ctcm.repeats > T)
             costs[mb] = ProbT(0);
         else {
-            costs[mb] = -compute_alphas(probs + mb * alphabet_size_, ctcm.repeats, S, T,
+            costs[mb] = -compute_alphas(log_probs + mb * alphabet_size_, ctcm.repeats, S, T,
                                         ctcm.e_inc, ctcm.s_inc, ctcm.labels_w_blanks,
                                         ctcm.alphas);
         }
