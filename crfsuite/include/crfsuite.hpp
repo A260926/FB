@@ -383,13 +383,15 @@ void Tagger::set(const ItemSequence& xseq)
     }
 
     // Build an instance.
-    crfsuite_instance_init_n(&_inst, xseq.size());
+    crfsuite_instance_init_n(&_inst, (int)xseq.size());
     for (size_t t = 0;t < xseq.size();++t) {
         const Item& item = xseq[t];
         crfsuite_item_t* _item = &_inst.items[t];
 
-        // Set the attributes in the item.
-        crfsuite_item_init(_item);
+        // Pre-size the attribute array so that appending does not have to
+        // grow (and copy) it one attribute at a time.
+        crfsuite_item_init_n(_item, (int)item.size());
+        _item->num_contents = 0;
         for (size_t i = 0;i < item.size();++i) {
             int aid = attrs->to_id(attrs, item[i].attr.c_str());
             if (0 <= aid) {

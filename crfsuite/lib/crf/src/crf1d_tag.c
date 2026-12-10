@@ -57,19 +57,72 @@ typedef struct {
     int num_labels;         /**< Number of distinct output labels (L). */
     int num_attributes;     /**< Number of distinct attributes (A). */
     int level;
+
+    /*
+     * Flattened state-feature index: for attribute ``a`` the features are
+     * attr_dst/attr_weight[attr_offset[a] .. attr_offset[a+1]).  It turns
+     * the per-attribute, per-feature model decoding of crf1dt_state_score
+     * into a pair of plain array walks, and is built once when the tagger
+     * is created from the model.
+     */
+    int *attr_offset;
+    int *attr_dst;
+    floatval_t *attr_weight;
 } crf1dt_t;
+
+static int crf1dt_build_attr_index(crf1dt_t* crf1dt)
+{
+    int a, r, fid, k = 0, total = 0;
+    crf1dm_feature_t f;
+    feature_refs_t attr;
+    const int A = crf1dt->num_attributes;
+
+    if (A < 0) {
+        return -1;
+    }
+    for (a = 0;a < A;++a) {
+        crf1dm_get_attrref(crf1dt->model, a, &attr);
+        total += attr.num_features;
+    }
+
+    crf1dt->attr_offset = (int*)malloc((size_t)(A + 1) * sizeof(int));
+    crf1dt->attr_dst = (int*)malloc((size_t)(total > 0 ? total : 1) * sizeof(int));
+    crf1dt->attr_weight = (floatval_t*)malloc((size_t)(total > 0 ? total : 1) * sizeof(floatval_t));
+    if (crf1dt->attr_offset == NULL || crf1dt->attr_dst == NULL ||
+            crf1dt->attr_weight == NULL) {
+        free(crf1dt->attr_offset); crf1dt->attr_offset = NULL;
+        free(crf1dt->attr_dst); crf1dt->attr_dst = NULL;
+        free(crf1dt->attr_weight); crf1dt->attr_weight = NULL;
+        return -1;
+    }
+
+    for (a = 0;a < A;++a) {
+        crf1dt->attr_offset[a] = k;
+        crf1dm_get_attrref(crf1dt->model, a, &attr);
+        for (r = 0;r < attr.num_features;++r) {
+            fid = crf1dm_get_featureid(&attr, r);
+            crf1dm_get_feature(crf1dt->model, fid, &f);
+            crf1dt->attr_dst[k] = f.dst;
+            crf1dt->attr_weight[k] = f.weight;
+            ++k;
+        }
+    }
+    crf1dt->attr_offset[A] = k;
+    return 0;
+}
 
 static void crf1dt_state_score(crf1dt_t *crf1dt, const crfsuite_instance_t *inst)
 {
-    int a, i, l, t, r, fid;
-    crf1dm_feature_t f;
-    feature_refs_t attr;
+    int a, i, k, t;
     floatval_t value, *state = NULL;
-    crf1dm_t* model = crf1dt->model;
     crf1d_context_t* ctx = crf1dt->ctx;
     const crfsuite_item_t* item = NULL;
     const int T = inst->num_items;
-    const int L = crf1dt->num_labels;
+    const int A = crf1dt->num_attributes;
+
+    if (crf1dt->attr_offset == NULL) {
+        return;
+    }
 
     /* Loop over the items in the sequence. */
     for (t = 0;t < T;++t) {
@@ -78,20 +131,13 @@ static void crf1dt_state_score(crf1dt_t *crf1dt, const crfsuite_instance_t *inst
 
         /* Loop over the contents (attributes) attached to the item. */
         for (i = 0;i < item->num_contents;++i) {
-            /* Access the list of state features associated with the attribute. */
             a = item->contents[i].aid;
-            crf1dm_get_attrref(model, a, &attr);
-            /* A scale usually represents the atrribute frequency in the item. */
+            if (a < 0 || A <= a) {
+                continue;
+            }
             value = item->contents[i].value;
-
-            /* Loop over the state features associated with the attribute. */
-            for (r = 0;r < attr.num_features;++r) {
-                /* The state feature #(attr->fids[r]), which is represented by
-                   the attribute #a, outputs the label #(f->dst). */
-                fid = crf1dm_get_featureid(&attr, r);
-                crf1dm_get_feature(model, fid, &f);
-                l = f.dst;
-                state[l] += f.weight * value;
+            for (k = crf1dt->attr_offset[a];k < crf1dt->attr_offset[a+1];++k) {
+                state[crf1dt->attr_dst[k]] += crf1dt->attr_weight[k] * value;
             }
         }
     }
@@ -141,6 +187,9 @@ static void crf1dt_delete(crf1dt_t* crf1dt)
         crf1dc_delete(crf1dt->ctx);
         crf1dt->ctx = NULL;
     }
+    free(crf1dt->attr_offset);
+    free(crf1dt->attr_dst);
+    free(crf1dt->attr_weight);
     free(crf1dt);
 }
 
@@ -158,6 +207,10 @@ static crf1dt_t *crf1dt_new(crf1dm_t* crf1dm)
             crf1dc_reset(crf1dt->ctx, RF_TRANS);
             crf1dt_transition_score(crf1dt);
             crf1dc_exp_transition(crf1dt->ctx);
+            if (crf1dt_build_attr_index(crf1dt)) {
+                crf1dt_delete(crf1dt);
+                return NULL;
+            }
         } else {
             crf1dt_delete(crf1dt);
             crf1dt = NULL;
@@ -193,13 +246,79 @@ static int tagger_release(crfsuite_tagger_t* tagger)
 
 static int tagger_set(crfsuite_tagger_t* tagger, crfsuite_instance_t *inst)
 {
+    int ret;
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
     crf1d_context_t* ctx = crf1dt->ctx;
-    crf1dc_set_num_items(ctx, inst->num_items);
+    if (ret = crf1dc_set_num_items(ctx, inst->num_items)) {
+        return ret;
+    }
     crf1dc_reset(crf1dt->ctx, RF_STATE);
     crf1dt_state_score(crf1dt, inst);
     crf1dt->level = LEVEL_SET;
     return 0;
+}
+
+/*
+ * Streaming interface for the Python wrapper.
+ *
+ * These entry points let the binding feed a sequence to the tagger one
+ * attribute at a time, accumulating the state scores in place.  They avoid
+ * building a crfsuite_instance_t (and, on the Python side, an intermediate
+ * item sequence) for very long documents, which keeps the peak memory of a
+ * single tag() call proportional to T * L instead of the number of
+ * attributes.  They are internal to the binding; crfsuite.h is unchanged.
+ */
+
+int crf1dt_stream_begin(crfsuite_tagger_t* tagger, int num_items)
+{
+    int ret;
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+    crf1d_context_t* ctx = crf1dt->ctx;
+
+    if (crf1dt->model == NULL) {
+        return CRFSUITEERR_INTERNAL_LOGIC;
+    }
+    if (ret = crf1dc_set_num_items(ctx, num_items)) {
+        return ret;
+    }
+    crf1dc_reset(ctx, RF_STATE);
+    crf1dt->level = LEVEL_SET;
+    return 0;
+}
+
+int crf1dt_stream_end(crfsuite_tagger_t* tagger)
+{
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+    crf1dt->level = LEVEL_SET;
+    return 0;
+}
+
+/*
+ * Expose the flat attribute index and the per-item state vector so the
+ * binding can accumulate scores itself, without any call per attribute.
+ */
+floatval_t* crf1dt_stream_state(crfsuite_tagger_t* tagger, int t)
+{
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+    if (t < 0 || t >= crf1dt->ctx->num_items) {
+        return NULL;
+    }
+    return STATE_SCORE(crf1dt->ctx, t);
+}
+
+const int* crf1dt_attr_index(crfsuite_tagger_t* tagger,
+                             const int** dst, const floatval_t** weight)
+{
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+    *dst = crf1dt->attr_dst;
+    *weight = crf1dt->attr_weight;
+    return crf1dt->attr_offset;
+}
+
+int crf1dt_num_attrs(crfsuite_tagger_t* tagger)
+{
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+    return crf1dt->attr_offset != NULL ? crf1dt->num_attributes : -1;
 }
 
 static int tagger_length(crfsuite_tagger_t* tagger)
@@ -216,6 +335,9 @@ static int tagger_viterbi(crfsuite_tagger_t* tagger, int *labels, floatval_t *pt
     crf1d_context_t* ctx = crf1dt->ctx;
 
     score = crf1dc_viterbi(ctx, labels);
+    if (ctx->oom) {
+        return CRFSUITEERR_OUTOFMEMORY;
+    }
     if (ptr_score != NULL) {
         *ptr_score = score;
     }
@@ -239,6 +361,9 @@ static int tagger_lognorm(crfsuite_tagger_t* tagger, floatval_t *ptr_norm)
 {
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
     crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    if (crf1dt->ctx->oom) {
+        return CRFSUITEERR_OUTOFMEMORY;
+    }
     *ptr_norm = crf1dc_lognorm(crf1dt->ctx);
     return 0;
 }
@@ -247,6 +372,9 @@ static int tagger_marginal_point(crfsuite_tagger_t *tagger, int l, int t, floatv
 {
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
     crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    if (crf1dt->ctx->oom) {
+        return CRFSUITEERR_OUTOFMEMORY;
+    }
     *ptr_prob = crf1dc_marginal_point(crf1dt->ctx, l, t);
     return 0;
 }
@@ -255,6 +383,9 @@ static int tagger_marginal_path(crfsuite_tagger_t *tagger, const int *path, int 
 {
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
     crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    if (crf1dt->ctx->oom) {
+        return CRFSUITEERR_OUTOFMEMORY;
+    }
     *ptr_prob = crf1dc_marginal_path(crf1dt->ctx, path, begin, end);
     return 0;
 }

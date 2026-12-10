@@ -57,8 +57,9 @@ cdef extern from "tagger_wrapper.hpp" namespace "CRFSuiteWrapper":
         int open(const void*, size_t) except +
         void close() except +
         StringList labels() except +
-        StringList tag(ItemSequence) except +
-        void set(ItemSequence) except +
+        StringList tag(const ItemSequence&) except +
+        void set(const ItemSequence&) except +
+        void set_pyseq(object) except +
         StringList viterbi() except +
         double probability(StringList) except +
         double marginal(string, int) except +

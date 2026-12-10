@@ -36,7 +36,7 @@ class CRFSuiteError(Exception):
 
 cdef string _SEP = b':'
 
-cdef extern crfsuite_api.Item to_item(x) except+:
+cdef crfsuite_api.Item to_item(x) except *:
     """ Convert a Python object to an Item. """
     cdef crfsuite_api.Item c_item
     cdef double c_value
@@ -86,7 +86,7 @@ cdef extern crfsuite_api.Item to_item(x) except+:
     return c_item
 
 
-cdef extern crfsuite_api.ItemSequence to_seq(pyseq) except+:
+cdef crfsuite_api.ItemSequence to_seq(pyseq) except *:
     """
     Convert an iterable to an ItemSequence.
     Elements of an iterable could be:
@@ -685,7 +685,23 @@ cdef class Tagger(object):
             in :class:`~ItemSequence` docs.
 
         """
-        self.c_tagger.set(to_seq(xseq))
+        self._set_stream(xseq)
+
+    cdef _set_stream(self, pyseq):
+        """ Feed ``pyseq`` to the tagger one item at a time.
+
+        This avoids keeping a full ItemSequence (and then a full
+        crfsuite_instance_t) alive, so the peak memory of a long document is
+        dominated by the T x L score matrix instead of the attributes.
+        """
+        cdef crfsuite_api.ItemSequence c_seq
+
+        if isinstance(pyseq, ItemSequence):
+            c_seq = (<ItemSequence>pyseq).c_seq
+            self.c_tagger.set(c_seq)
+            return
+
+        self.c_tagger.set_pyseq(pyseq)
 
     def dump(self, filename=None):
         """

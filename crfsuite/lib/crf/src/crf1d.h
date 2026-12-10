@@ -168,6 +168,11 @@ typedef struct {
     floatval_t *mexp_state;
 
     /**
+     * Non-zero when a lazy allocation failed (out of memory).
+     */
+    int oom;
+
+    /**
      * Model expectations of transitions.
      *  This is a [L][L] matrix whose element [i][j] presents the model
      *  expectation of the transition (i--j).

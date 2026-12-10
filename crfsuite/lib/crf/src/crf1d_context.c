@@ -57,6 +57,7 @@ crf1d_context_t* crf1dc_new(int flag, int L, int T)
     if (ctx != NULL) {
         ctx->flag = flag;
         ctx->num_labels = L;
+        ctx->oom = 0;
 
         ctx->trans = (floatval_t*)calloc(L * L, sizeof(floatval_t));
         if (ctx->trans == NULL) goto error_exit;
@@ -88,44 +89,93 @@ int crf1dc_set_num_items(crf1d_context_t* ctx, int T)
     const int L = ctx->num_labels;
 
     ctx->num_items = T;
+    ctx->oom = 0;
 
     if (ctx->cap_items < T) {
-        free(ctx->backward_edge);
-        free(ctx->mexp_state);
-        _aligned_free(ctx->exp_state);
-        free(ctx->scale_factor);
-        free(ctx->row);
-        free(ctx->beta_score);
-        free(ctx->alpha_score);
-        free(ctx->state);
+        /*
+            Only the arrays unconditionally needed by both the Viterbi and
+            the forward-backward code paths are allocated here.  The larger
+            work arrays (beta scores, exponents, marginals, backward edges)
+            are allocated lazily on first use in the functions below; this
+            keeps the peak memory of a plain `tag()` call low.
+         */
+        free(ctx->backward_edge);   ctx->backward_edge = NULL;
+        free(ctx->mexp_state);      ctx->mexp_state = NULL;
+        _aligned_free(ctx->exp_state); ctx->exp_state = NULL;
+        free(ctx->scale_factor);    ctx->scale_factor = NULL;
+        free(ctx->row);             ctx->row = NULL;
+        free(ctx->beta_score);      ctx->beta_score = NULL;
+        free(ctx->alpha_score);     ctx->alpha_score = NULL;
+        free(ctx->state);           ctx->state = NULL;
 
         ctx->alpha_score = (floatval_t*)calloc(T * L, sizeof(floatval_t));
         if (ctx->alpha_score == NULL) return CRFSUITEERR_OUTOFMEMORY;
-        ctx->beta_score = (floatval_t*)calloc(T * L, sizeof(floatval_t));
-        if (ctx->beta_score == NULL) return CRFSUITEERR_OUTOFMEMORY;
-        ctx->scale_factor = (floatval_t*)calloc(T, sizeof(floatval_t));
-        if (ctx->scale_factor == NULL) return CRFSUITEERR_OUTOFMEMORY;
-        ctx->row = (floatval_t*)calloc(L, sizeof(floatval_t));
-        if (ctx->row == NULL) return CRFSUITEERR_OUTOFMEMORY;
-
-        if (ctx->flag & CTXF_VITERBI) {
-            ctx->backward_edge = (int*)calloc(T * L, sizeof(int));
-            if (ctx->backward_edge == NULL) return CRFSUITEERR_OUTOFMEMORY;
-        }
 
         ctx->state = (floatval_t*)calloc(T * L, sizeof(floatval_t));
         if (ctx->state == NULL) return CRFSUITEERR_OUTOFMEMORY;
 
-        if (ctx->flag & CTXF_MARGINALS) {
-            ctx->exp_state = (floatval_t*)_aligned_malloc((T * L + 4) * sizeof(floatval_t), 16);
-            if (ctx->exp_state == NULL) return CRFSUITEERR_OUTOFMEMORY;
-            ctx->mexp_state = (floatval_t*)calloc(T * L, sizeof(floatval_t));
-            if (ctx->mexp_state == NULL) return CRFSUITEERR_OUTOFMEMORY;
-        }
-
         ctx->cap_items = T;
     }
 
+    return 0;
+}
+
+static int crf1dc_ensure_exp_state(crf1d_context_t* ctx)
+{
+    const int cap = ctx->cap_items;
+    const int L = ctx->num_labels;
+
+    if (ctx->exp_state == NULL) {
+        ctx->exp_state = (floatval_t*)_aligned_malloc((cap * L + 4) * sizeof(floatval_t), 16);
+        if (ctx->exp_state == NULL) {
+            ctx->oom = 1;
+            return CRFSUITEERR_OUTOFMEMORY;
+        }
+    }
+    return 0;
+}
+
+static int crf1dc_ensure_beta(crf1d_context_t* ctx)
+{
+    const int cap = ctx->cap_items;
+    const int L = ctx->num_labels;
+
+    if (ctx->beta_score == NULL) {
+        ctx->beta_score = (floatval_t*)calloc(cap * L, sizeof(floatval_t));
+        if (ctx->beta_score == NULL) {
+            ctx->oom = 1;
+            return CRFSUITEERR_OUTOFMEMORY;
+        }
+    }
+    if (ctx->scale_factor == NULL) {
+        ctx->scale_factor = (floatval_t*)calloc(cap, sizeof(floatval_t));
+        if (ctx->scale_factor == NULL) {
+            ctx->oom = 1;
+            return CRFSUITEERR_OUTOFMEMORY;
+        }
+    }
+    if (ctx->row == NULL) {
+        ctx->row = (floatval_t*)calloc(L, sizeof(floatval_t));
+        if (ctx->row == NULL) {
+            ctx->oom = 1;
+            return CRFSUITEERR_OUTOFMEMORY;
+        }
+    }
+    return 0;
+}
+
+static int crf1dc_ensure_mexp_state(crf1d_context_t* ctx)
+{
+    const int cap = ctx->cap_items;
+    const int L = ctx->num_labels;
+
+    if (ctx->mexp_state == NULL) {
+        ctx->mexp_state = (floatval_t*)calloc(cap * L, sizeof(floatval_t));
+        if (ctx->mexp_state == NULL) {
+            ctx->oom = 1;
+            return CRFSUITEERR_OUTOFMEMORY;
+        }
+    }
     return 0;
 }
 
@@ -160,7 +210,9 @@ void crf1dc_reset(crf1d_context_t* ctx, int flag)
     }
 
     if (ctx->flag & CTXF_MARGINALS) {
-        veczero(ctx->mexp_state, T*L);
+        if (ctx->mexp_state != NULL) {
+            veczero(ctx->mexp_state, T*L);
+        }
         veczero(ctx->mexp_trans, L*L);
         ctx->log_norm = 0;
     }
@@ -171,6 +223,9 @@ void crf1dc_exp_state(crf1d_context_t* ctx)
     const int T = ctx->num_items;
     const int L = ctx->num_labels;
 
+    if (crf1dc_ensure_exp_state(ctx)) {
+        return;
+    }
     veccopy(ctx->exp_state, ctx->state, L * T);
     vecexp(ctx->exp_state, L * T);
 }
@@ -187,10 +242,18 @@ void crf1dc_alpha_score(crf1d_context_t* ctx)
 {
     int i, t;
     floatval_t sum, *cur = NULL;
-    floatval_t *scale = &ctx->scale_factor[0];
+    floatval_t *scale = NULL;
     const floatval_t *prev = NULL, *trans = NULL, *state = NULL;
     const int T = ctx->num_items;
     const int L = ctx->num_labels;
+
+    if (T <= 0) {
+        return;
+    }
+    if (crf1dc_ensure_beta(ctx)) {
+        return;
+    }
+    scale = &ctx->scale_factor[0];
 
     /* Compute the alpha scores on nodes (0, *).
         alpha[0][j] = state[0][j]
@@ -234,11 +297,20 @@ void crf1dc_beta_score(crf1d_context_t* ctx)
 {
     int i, t;
     floatval_t *cur = NULL;
-    floatval_t *row = ctx->row;
+    floatval_t *row = NULL;
     const floatval_t *next = NULL, *state = NULL, *trans = NULL;
     const int T = ctx->num_items;
     const int L = ctx->num_labels;
-    const floatval_t *scale = &ctx->scale_factor[T-1];
+    const floatval_t *scale = NULL;
+
+    if (T <= 0) {
+        return;
+    }
+    if (crf1dc_ensure_beta(ctx)) {
+        return;
+    }
+    row = ctx->row;
+    scale = &ctx->scale_factor[T-1];
 
     /* Compute the beta scores at (T-1, *). */
     cur = BETA_SCORE(ctx, T-1);
@@ -269,6 +341,10 @@ void crf1dc_marginals(crf1d_context_t* ctx)
     int i, j, t;
     const int T = ctx->num_items;
     const int L = ctx->num_labels;
+
+    if (crf1dc_ensure_mexp_state(ctx)) {
+        return;
+    }
 
     /*
         Compute the model expectations of states.
@@ -472,6 +548,15 @@ floatval_t crf1dc_viterbi(crf1d_context_t* ctx, int *labels)
     const floatval_t *prev = NULL, *state = NULL, *trans = NULL;
     const int T = ctx->num_items;
     const int L = ctx->num_labels;
+
+    if (ctx->backward_edge == NULL) {
+        ctx->backward_edge = (int*)calloc(ctx->cap_items * L, sizeof(int));
+        if (ctx->backward_edge == NULL) {
+            ctx->oom = 1;
+            return 0.;
+        }
+    }
+    back = ctx->backward_edge;
 
     /*
         This function assumes state and trans scores to be in the logarithm domain.
