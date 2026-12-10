@@ -120,7 +120,11 @@ void        dtw_settings_print(DTWSettings *settings);
 typedef seq_t (*DTWFnPtr)(seq_t *s1, idx_t l1, seq_t *s2, idx_t l2, DTWSettings *settings);
 
 seq_t dtw_distance(seq_t *s1, idx_t l1, seq_t *s2, idx_t l2, DTWSettings *settings);
+seq_t dtw_distance_work(seq_t *s1, idx_t l1, seq_t *s2, idx_t l2, DTWSettings *settings,
+                        seq_t **work, idx_t *work_cap);
 seq_t dtw_distance_ndim(seq_t *s1, idx_t l1, seq_t *s2, idx_t l2, int ndim, DTWSettings *settings);
+seq_t dtw_distance_ndim_work(seq_t *s1, idx_t l1, seq_t *s2, idx_t l2, int ndim, DTWSettings *settings,
+                             seq_t **work, idx_t *work_cap);
 seq_t dtw_distance_euclidean(seq_t *s1, idx_t l1, seq_t *s2, idx_t l2, DTWSettings *settings);
 seq_t dtw_distance_ndim_euclidean(seq_t *s1, idx_t l1, seq_t *s2, idx_t l2, int ndim, DTWSettings *settings);
 

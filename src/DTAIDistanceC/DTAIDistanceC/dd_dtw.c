@@ -74,14 +74,21 @@ Compute the DTW between two series.
 Use the Squared Euclidean inner distance.
 
 @param s1 First sequence
-@param l1 Length of first sequence. 
+@param l1 Length of first sequence.
 @param s2 Second sequence
-@param l2 Length of second sequence. 
+@param l2 Length of second sequence.
 @param settings A DTWSettings struct with options for the DTW algorithm.
+@param work Optional reusable scratch buffer (pointer to a pointer and its
+       capacity in seq_t elements). When non-NULL, the compact two-line DP
+       buffer is reused and grown with realloc instead of allocated and
+       freed per call; the buffer is owned by the caller. Pass NULL for the
+       original allocate-and-free behaviour.
+@param work_cap Capacity of *work in seq_t elements (updated when grown).
 */
-seq_t dtw_distance(seq_t *s1, idx_t l1,
-                      seq_t *s2, idx_t l2, 
-                      DTWSettings *settings) {
+seq_t dtw_distance_work(seq_t *s1, idx_t l1,
+                      seq_t *s2, idx_t l2,
+                      DTWSettings *settings,
+                      seq_t **work, idx_t *work_cap) {
     if (settings->inner_dist == 1) {
         return dtw_distance_euclidean(s1, l1, s2, l2,  settings);
     }
@@ -136,10 +143,29 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
     // rows is for series 1, columns is for series 2
     idx_t length = MIN(l2+1, ldiff + 2*window + 1);
     assert(length > 0);
-    seq_t * dtw = (seq_t *)malloc(sizeof(seq_t) * length * 2);
-    if (!dtw) {
-        printf("Error: dtw_distance - Cannot allocate memory (size=%zu)\n", length*2);
-        return 0;
+    idx_t dtw_need = length * 2;
+    seq_t * dtw;
+    int dtw_owned = 0;
+    if (work != NULL) {
+        if (*work == NULL || work_cap == NULL || *work_cap < dtw_need) {
+            seq_t * grown = (seq_t *)realloc(*work, sizeof(seq_t) * (size_t)dtw_need);
+            if (!grown) {
+                printf("Error: dtw_distance - Cannot allocate memory (size=%zu)\n", (size_t)dtw_need);
+                return 0;
+            }
+            *work = grown;
+            if (work_cap != NULL) {
+                *work_cap = dtw_need;
+            }
+        }
+        dtw = *work;
+    } else {
+        dtw = (seq_t *)malloc(sizeof(seq_t) * (size_t)dtw_need);
+        if (!dtw) {
+            printf("Error: dtw_distance - Cannot allocate memory (size=%zu)\n", (size_t)dtw_need);
+            return 0;
+        }
+        dtw_owned = 1;
     }
     idx_t i;
     idx_t j;
@@ -292,7 +318,9 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
         }
         result = psi_shortest;
     }
-    free(dtw);
+    if (dtw_owned) {
+        free(dtw);
+    }
     // signal(SIGINT, SIG_DFL);  // not compatible with OMP
     if (max_dist !=0 && result > max_dist) {
         // DTWPruned keeps the last value larger than max_dist. Correct for this.
@@ -302,6 +330,17 @@ seq_t dtw_distance(seq_t *s1, idx_t l1,
     return result;
 }
 
+
+
+/**
+Compute the DTW between two series (squared Euclidean inner distance).
+Thin wrapper around dtw_distance_work with per-call scratch allocation.
+*/
+seq_t dtw_distance(seq_t *s1, idx_t l1,
+                   seq_t *s2, idx_t l2,
+                   DTWSettings *settings) {
+    return dtw_distance_work(s1, l1, s2, l2, settings, NULL, NULL);
+}
 
 
 /**
@@ -315,9 +354,10 @@ Use the Squared Euclidean inner distance.
 @param ndim Number of dimensions
 @param settings A DTWSettings struct with options for the DTW algorithm.
 */
-seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
+seq_t dtw_distance_ndim_work(seq_t *s1, idx_t l1,
                       seq_t *s2, idx_t l2, int ndim,
-                      DTWSettings *settings) {
+                      DTWSettings *settings,
+                      seq_t **work, idx_t *work_cap) {
     if (settings->inner_dist == 1) {
         return dtw_distance_ndim_euclidean(s1, l1, s2, l2, ndim,  settings);
     }
@@ -372,10 +412,29 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
     // rows is for series 1, columns is for series 2
     idx_t length = MIN(l2+1, ldiff + 2*window + 1);
     assert(length > 0);
-    seq_t * dtw = (seq_t *)malloc(sizeof(seq_t) * length * 2);
-    if (!dtw) {
-        printf("Error: dtw_distance_ndim - Cannot allocate memory (size=%zu)\n", length*2);
-        return 0;
+    idx_t dtw_need = length * 2;
+    seq_t * dtw;
+    int dtw_owned = 0;
+    if (work != NULL) {
+        if (*work == NULL || work_cap == NULL || *work_cap < dtw_need) {
+            seq_t * grown = (seq_t *)realloc(*work, sizeof(seq_t) * (size_t)dtw_need);
+            if (!grown) {
+                printf("Error: dtw_distance_ndim - Cannot allocate memory (size=%zu)\n", (size_t)dtw_need);
+                return 0;
+            }
+            *work = grown;
+            if (work_cap != NULL) {
+                *work_cap = dtw_need;
+            }
+        }
+        dtw = *work;
+    } else {
+        dtw = (seq_t *)malloc(sizeof(seq_t) * (size_t)dtw_need);
+        if (!dtw) {
+            printf("Error: dtw_distance_ndim - Cannot allocate memory (size=%zu)\n", (size_t)dtw_need);
+            return 0;
+        }
+        dtw_owned = 1;
     }
     idx_t i;
     idx_t j;
@@ -535,7 +594,9 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
         }
         result = psi_shortest;
     }
-    free(dtw);
+    if (dtw_owned) {
+        free(dtw);
+    }
     // signal(SIGINT, SIG_DFL);  // not compatible with OMP
     if (max_dist !=0 && result > max_dist) {
         // DTWPruned keeps the last value larger than max_dist. Correct for this.
@@ -545,6 +606,18 @@ seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
     return result;
 }
 
+
+
+/**
+Compute the DTW between two n-dimensional series (squared Euclidean inner
+distance). Thin wrapper around dtw_distance_ndim_work with per-call scratch
+allocation.
+*/
+seq_t dtw_distance_ndim(seq_t *s1, idx_t l1,
+                        seq_t *s2, idx_t l2, int ndim,
+                        DTWSettings *settings) {
+    return dtw_distance_ndim_work(s1, l1, s2, l2, ndim, settings, NULL, NULL);
+}
 
 
 /**

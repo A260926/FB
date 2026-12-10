@@ -434,6 +434,26 @@ else:
     print("WARNING: Cython was not found, preparing a pure Python version.")
     ext_modules = []
 
+# Batch subsequence k-best search binding (hand-written Python C-API module
+# around dd_subseq.c). It does not require Cython or numpy at build time and
+# is used by dtaidistance.subsequence.subsequencesearch when available.
+_extra_include = [str(dtaidistancec_path)]
+ext_modules.append(
+    Extension(
+        "dtaidistance.subseq_batch",
+        ["src/dtaidistance/subseq_batch.c",
+         "src/DTAIDistanceC/DTAIDistanceC/dd_subseq.c",
+         "src/DTAIDistanceC/DTAIDistanceC/dd_dtw.c",
+         "src/DTAIDistanceC/DTAIDistanceC/dd_ed.c",
+         "src/DTAIDistanceC/DTAIDistanceC/dd_globals.c"],
+        depends=["src/DTAIDistanceC/DTAIDistanceC/dd_dtw.h",
+                 "src/DTAIDistanceC/DTAIDistanceC/dd_subseq.h",
+                 "src/DTAIDistanceC/DTAIDistanceC/dd_globals.h",
+                 "src/DTAIDistanceC/DTAIDistanceC/dd_ed.h"],
+        include_dirs=_extra_include,
+        extra_compile_args=[],
+        extra_link_args=[]))
+
 setup_kwargs = {
     "package_dir": {"": "src"},
     "distclass": MyDistribution,

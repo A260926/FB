@@ -47,6 +47,15 @@ try:
 except ImportError:
     dtw_cc = None
 
+# Batch C kernel for the subsequence search loop (one C call over the whole
+# library). This is an internal extension built from subseq_batch.c together
+# with the DTAIDistanceC sources; it is optional and the Python loop below
+# remains as the fallback.
+try:
+    from .. import subseq_batch
+except ImportError:
+    subseq_batch = None
+
 
 def subsequence_search(query, series, dists_options=None, use_lb=True,
                        max_dist=None, max_value=None, use_c=None):
@@ -204,6 +213,95 @@ class SubsequenceSearch:
     def align(self, k=None):
         if k is not None and self.k is not None and k <= self.k and self.kbest_distances is not None:
             return self.kbest_distances[:k]
+        # The batch kernel covers the documented k=None (all distances) and
+        # k >= 1 cases; any other k value keeps the original loop verbatim.
+        batch_supported_k = k is None or k > 0
+        if batch_supported_k and self._batch_search_enabled():
+            try:
+                return self._align_batch(k)
+            except Exception as exc:  # pragma: no cover - defensive fallback
+                # The batch kernel is an optimisation; any unexpected input
+                # type or binding issue must not change the observable result.
+                logger.debug('Batch subsequence search failed, falling back '
+                             'to the per-series implementation: %s', exc,
+                             exc_info=True)
+        return self._align_legacy(k)
+
+    def _batch_search_enabled(self):
+        """Whether the single-call C batch kernel can be used.
+
+        The batch path is only used for the C-enabled search (the same
+        condition under which the legacy loop calls the C distance kernels),
+        with a sized library and numpy available for the all-distances
+        output array. All other cases keep the original Python loop.
+        """
+        if subseq_batch is None or np is None:
+            return False
+        if not self.dists_options.get('use_c', False):
+            return False
+        if not hasattr(self.s, '__len__'):
+            return False
+        if self.use_ndim and not hasattr(self.query, 'shape'):
+            return False
+        return True
+
+    def _align_batch(self, k):
+        """Run the search with the batch C kernel.
+
+        The kernel is an exact port of :meth:`_align_legacy`'s loop, including
+        the lower-bound gate, the evolving ``max_dist`` threshold and the
+        ``(-distance, index)`` heap tie behaviour. The returned pairs are
+        therefore identical (same order and ties) to the legacy path.
+        """
+        if self.use_ndim:
+            if self.use_lb:
+                self.use_lb = False
+                logger.warning('The setting use_lb is ignored for multivariate series.')
+            ndim = int(self.query.shape[1])
+            use_lb_flag = 0
+        else:
+            ndim = 1
+            use_lb_flag = 1 if self.use_lb else 0
+
+        max_dist = self.max_dist
+        self.dists_options['max_dist'] = max_dist
+
+        # Convert the options exactly like the per-pair C path does
+        # (dtw.DTWSettings.c_kwargs), with None/0 defaults handled by the C
+        # kernel. psi is split into the four explicit boundaries.
+        settings = dtw.DTWSettings(**self.dists_options)
+        ckw = settings.c_kwargs()
+        psi_1b, psi_1e, psi_2b, psi_2e = settings.split_psi()
+
+        n = len(self.s)
+        if k is None or self.keep_all_distances:
+            self.distances = np.zeros((n,))
+            dist_out = self.distances
+        else:
+            dist_out = None
+
+        k_arg = 0 if k is None else int(k)
+        pairs = subseq_batch.search(
+            self.query, self.s, k_arg, use_lb_flag, dist_out, ndim,
+            ckw['window'], ckw['max_dist'], ckw['max_step'],
+            ckw['max_length_diff'], ckw['penalty'],
+            psi_1b, psi_1e, psi_2b, psi_2e,
+            ckw['use_pruning'], ckw['inner_dist'])
+
+        if k is None:
+            # Keep the exact numpy argsort ordering for all distances, as in
+            # the legacy implementation.
+            self.kbest_distances = [(self.distances[i], i)
+                                     for i in np.argsort(self.distances)]
+        else:
+            # The C kernel already returns the sorted (distance, index) pairs
+            # with the same tie ordering as sorted(...).
+            self.kbest_distances = pairs
+
+        self.k = k
+        return self.kbest_distances
+
+    def _align_legacy(self, k=None):
         if self.use_ndim:
             distance = dtw_ndim.distance
             lb_keogh = None
