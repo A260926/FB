@@ -4,40 +4,45 @@
 polynomials::polynomials(std::vector<polynomial> input)
 {
     mynumpolys = input.size();
-    
+
+    // Get the dense monomial coefficient cube of every polynomial:
+    std::vector<std::vector<std::vector<std::vector<double>>>> coeffs(mynumpolys);
+    for (int pol = 0; pol < mynumpolys; pol++)
+        coeffs[pol] = input[pol].get();
+
     // Get the ki, eta and phi length of the polynomial encompassing them all:
     for (int pol = 0; pol < mynumpolys; pol++)
     {
-        int curkilen = input[pol].mycoefficients.size();
+        int curkilen = coeffs[pol].size();
         if (mykilen < curkilen)
             mykilen = curkilen;
-        
+
         for (int k = 0; k < curkilen; k++)
         {
-            int curetalen = input[pol].mycoefficients[k].size();
+            int curetalen = coeffs[pol][k].size();
             if (myetalen < curetalen)
                 myetalen = curetalen;
-            
+
             for (int e = 0; e < curetalen; e++)
             {
-                int curphilen = input[pol].mycoefficients[k][e].size();
+                int curphilen = coeffs[pol][k][e].size();
                 if (myphilen < curphilen)
                     myphilen = curphilen;
             }
         }
     }
-    
+
     // Populate the coefficients container:
     mynummonomials = mykilen*myetalen*myphilen;
     mycoeffs = std::vector<double>(mynumpolys * mynummonomials, 0.0);
     for (int pol = 0; pol < mynumpolys; pol++)
     {
-        for (int k = 0; k < input[pol].mycoefficients.size(); k++)
+        for (int k = 0; k < coeffs[pol].size(); k++)
         {
-            for (int e = 0; e < input[pol].mycoefficients[k].size(); e++)
+            for (int e = 0; e < coeffs[pol][k].size(); e++)
             {
-                for (int p = 0; p < input[pol].mycoefficients[k][e].size(); p++)
-                    mycoeffs[pol*mynummonomials+k*myetalen*myphilen+e*myphilen+p] = input[pol].mycoefficients[k][e][p];
+                for (int p = 0; p < coeffs[pol][k][e].size(); p++)
+                    mycoeffs[pol*mynummonomials+k*myetalen*myphilen+e*myphilen+p] = coeffs[pol][k][e][p];
             }
         }
     }

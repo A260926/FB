@@ -12,7 +12,7 @@
 CXX      ?= c++
 BUILD    ?= build
 CXXFLAGS ?= -O2
-CXXFLAGS += -std=c++17 -w
+CXXFLAGS += -std=c++17 -w -MMD -MP
 
 SRCDIRS := src src/gausspoint src/shapefunction src/shapefunction/lagrange \
            src/shapefunction/hierarchical src/shapefunction/hierarchical/h1 \
@@ -34,6 +34,8 @@ $(BUILD)/libsl.a: $(LIBOBJ)
 
 $(BUILD)/hp_probe: demo/hp_probe.cpp $(BUILD)/libsl.a
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< $(BUILD)/libsl.a -o $@
+
+-include $(LIBOBJ:.o=.d)
 
 print-includes:
 	@echo $(INCLUDES)

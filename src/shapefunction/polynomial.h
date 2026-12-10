@@ -11,20 +11,56 @@
 #include <vector>
 #include "polynomials.h"
 
+// Internal representation details of 'polynomial' (not part of its interface):
+namespace polynomialdetail
+{
+    // A linear form c[0] + c[1]*ki + c[2]*eta + c[3]*phi:
+    struct linform
+    {
+        double c[4];
+    };
+    // A univariate polynomial ('coeffs[i]' is the coefficient of x^i)
+    // evaluated at the linear form 'form':
+    struct polyfactor
+    {
+        std::vector<double> coeffs;
+        linform form;
+    };
+    // A term is 'scale' times a product of factors:
+    struct polyterm
+    {
+        double scale;
+        std::vector<polyfactor> factors;
+    };
+}
+
 class polynomial
 {
     friend class polynomials;
-    
+    friend class hierarchicalformfunctioncontainer;
+
     private:
 
-        // 'mycoefficients[i][j][k]' gives the coefficient of the monomial ki^i*eta^j*phi^k
-        std::vector<std::vector<std::vector<double>>> mycoefficients = {};
+        // The polynomial is stored as a sum of terms. This factored
+        // representation keeps high order hierarchical form functions
+        // (products of univariate polynomials of linear forms) cheap to
+        // store and to evaluate. The zero polynomial has no term.
+        std::vector<polynomialdetail::polyterm> myterms = {};
+
+        // Bring a polynomial to a canonical form: sort factors inside each
+        // term, drop zero/one factors, fold exact constants, merge terms
+        // that share the same factors and gather all linear terms into a
+        // single linear-form term.
+        void normalize(void);
+        // Expand to the dense monomial coefficient cube
+        // 'out[i][j][k]' = coefficient of ki^i*eta^j*phi^k:
+        void expand(std::vector<std::vector<std::vector<double>>>& out) const;
 
     public:
 
         void set(const std::vector<std::vector<std::vector<double>>>& coefficients);
 
-        std::vector<std::vector<std::vector<double>>> get(void) { return mycoefficients; };
+        std::vector<std::vector<std::vector<double>>> get(void);
 
         // 'print' prints the polynomial to the console:
         void print(void);
