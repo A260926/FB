@@ -85,11 +85,18 @@ def gen_feature_nodearray(xi, feature_max=None):
         assert(isinstance(feature_max, int))
 
     xi_shift = 0 # ensure correct indices of xi
+    sparse_values = None
     if scipy and isinstance(xi, tuple) and len(xi) == 2\
             and isinstance(xi[0], np.ndarray) and isinstance(xi[1], np.ndarray): # for a sparse vector
         index_range = xi[0] + 1 # index starts from 1
+        sparse_values = xi[1]
         if feature_max:
-            index_range = index_range[np.where(index_range <= feature_max)]
+            # Filter indices and values together: dropping an index from the
+            # index array without dropping the corresponding value would shift
+            # every remaining value onto its neighbour's feature.
+            keep = index_range <= feature_max
+            index_range = index_range[keep]
+            sparse_values = sparse_values[keep]
     elif scipy and isinstance(xi, np.ndarray):
         xi_shift = 1
         index_range = xi.nonzero()[0] + 1 # index starts from 1
@@ -115,9 +122,10 @@ def gen_feature_nodearray(xi, feature_max=None):
     if scipy and isinstance(xi, tuple) and len(xi) == 2\
             and isinstance(xi[0], np.ndarray) and isinstance(xi[1], np.ndarray): # for a sparse vector
         # since xi=(indices, values), we must sort them simultaneously.
-        for idx, arg in enumerate(np.argsort(index_range)):
-            ret[idx].index = index_range[arg]
-            ret[idx].value = (xi[1])[arg]
+        order = np.argsort(index_range, kind='stable')
+        for idx, arg in enumerate(order):
+            ret[idx].index = int(index_range[arg])
+            ret[idx].value = float(sparse_values[arg])
     else:
         for idx, j in enumerate(index_range):
             ret[idx].index = j
