@@ -1,0 +1,11 @@
+<unk>	0
+<s>	0
+</s>	0
+ab	0
+abab	-1
+abababab	-2
+aba	-3
+babab	-4
+babababa	-5
+a	-6
+b	-7
