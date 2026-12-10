@@ -3,6 +3,8 @@
 #include <cfenv>
 #include <limits>
 
+#include "_hmm_kernels.hpp"
+
 namespace py = pybind11;
 using ssize_t = Py_ssize_t;
 
@@ -275,6 +277,100 @@ py::array_t<double> compute_log_xi_sum(
   return log_xi_sum_;
 }
 
+std::tuple<double, py::array_t<double>> robust_forward_scaling(
+  py::array_t<double, py::array::c_style | py::array::forcecast> startprob_,
+  py::array_t<double, py::array::c_style | py::array::forcecast> transmat_,
+  py::array_t<double, py::array::c_style | py::array::forcecast> log_frameprob_)
+{
+  auto startprob = startprob_.unchecked<1>();
+  auto transmat = transmat_.unchecked<2>();
+  auto log_frameprob = log_frameprob_.unchecked<2>();
+  auto ns = log_frameprob.shape(0), nc = log_frameprob.shape(1);
+  if (startprob.shape(0) != nc
+      || transmat.shape(0) != nc || transmat.shape(1) != nc) {
+    throw std::invalid_argument{"shape mismatch"};
+  }
+  auto fwdlattice_ = py::array_t<double>{{ns, nc}};
+  auto fwd = fwdlattice_.mutable_unchecked<2>();
+  double log_prob;
+  {
+    py::gil_scoped_release nogil;
+    log_prob = hmmlearn_kernels::robust_forward(
+      startprob_.data(), transmat_.data(), log_frameprob_.data(),
+      ns, nc, fwd.mutable_data(0, 0), nullptr);
+  }
+  return {log_prob, fwdlattice_};
+}
+
+py::array_t<double> robust_backward_scaling(
+  py::array_t<double, py::array::c_style | py::array::forcecast> transmat_,
+  py::array_t<double, py::array::c_style | py::array::forcecast> log_frameprob_)
+{
+  auto transmat = transmat_.unchecked<2>();
+  auto log_frameprob = log_frameprob_.unchecked<2>();
+  auto ns = log_frameprob.shape(0), nc = log_frameprob.shape(1);
+  if (transmat.shape(0) != nc || transmat.shape(1) != nc) {
+    throw std::invalid_argument{"shape mismatch"};
+  }
+  auto bwdlattice_ = py::array_t<double>{{ns, nc}};
+  auto bwd = bwdlattice_.mutable_unchecked<2>();
+  {
+    py::gil_scoped_release nogil;
+    hmmlearn_kernels::robust_backward(
+      transmat_.data(), log_frameprob_.data(),
+      ns, nc, bwd.mutable_data(0, 0));
+  }
+  return bwdlattice_;
+}
+
+py::array_t<double> robust_posteriors_scaling(
+  py::array_t<double, py::array::c_style | py::array::forcecast> fwdlattice_,
+  py::array_t<double, py::array::c_style | py::array::forcecast> bwdlattice_)
+{
+  auto fwd = fwdlattice_.unchecked<2>();
+  auto bwd = bwdlattice_.unchecked<2>();
+  auto ns = fwd.shape(0), nc = fwd.shape(1);
+  if (bwd.shape(0) != ns || bwd.shape(1) != nc) {
+    throw std::invalid_argument{"shape mismatch"};
+  }
+  auto posteriors_ = py::array_t<double>{{ns, nc}};
+  auto posteriors = posteriors_.mutable_unchecked<2>();
+  {
+    py::gil_scoped_release nogil;
+    hmmlearn_kernels::robust_posteriors(
+      fwdlattice_.data(), bwdlattice_.data(),
+      ns, nc, posteriors.mutable_data(0, 0));
+  }
+  return posteriors_;
+}
+
+py::array_t<double> compute_robust_xi_sum(
+  py::array_t<double, py::array::c_style | py::array::forcecast> fwdlattice_,
+  py::array_t<double, py::array::c_style | py::array::forcecast> transmat_,
+  py::array_t<double, py::array::c_style | py::array::forcecast> bwdlattice_,
+  py::array_t<double, py::array::c_style | py::array::forcecast> log_frameprob_)
+{
+  auto fwd = fwdlattice_.unchecked<2>();
+  auto transmat = transmat_.unchecked<2>();
+  auto bwd = bwdlattice_.unchecked<2>();
+  auto log_frameprob = log_frameprob_.unchecked<2>();
+  auto ns = log_frameprob.shape(0), nc = log_frameprob.shape(1);
+  if (fwd.shape(0) != ns || fwd.shape(1) != nc
+      || transmat.shape(0) != nc || transmat.shape(1) != nc
+      || bwd.shape(0) != ns || bwd.shape(1) != nc) {
+    throw std::invalid_argument{"shape mismatch"};
+  }
+  auto xi_sum_ = py::array_t<double>{{nc, nc}};
+  auto xi_sum = xi_sum_.mutable_unchecked<2>();
+  {
+    py::gil_scoped_release nogil;
+    hmmlearn_kernels::robust_xi_sum(
+      fwdlattice_.data(), transmat_.data(), log_frameprob_.data(),
+      bwdlattice_.data(), ns, nc, xi_sum.mutable_data(0, 0));
+  }
+  return xi_sum_;
+}
+
 std::tuple<double, py::array_t<ssize_t>> viterbi(
   py::array_t<double> startprob_,
   py::array_t<double> transmat_,
@@ -329,6 +425,10 @@ PYBIND11_MODULE(_hmmc, m) {
     .def("backward_log", backward_log)
     .def("compute_scaling_xi_sum", compute_scaling_xi_sum)
     .def("compute_log_xi_sum", compute_log_xi_sum)
+    .def("robust_forward_scaling", robust_forward_scaling)
+    .def("robust_backward_scaling", robust_backward_scaling)
+    .def("robust_posteriors_scaling", robust_posteriors_scaling)
+    .def("compute_robust_xi_sum", compute_robust_xi_sum)
     .def("viterbi", viterbi)
     ;
 }

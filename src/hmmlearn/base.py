@@ -271,19 +271,24 @@ class _AbstractHMM(BaseEstimator):
         return log_prob, np.concatenate(sub_posteriors)
 
     def _score_scaling(self, X, lengths=None, *, compute_posteriors):
+        # The scaling kernels are stabilized in log space at every frame
+        # (see ext/_hmm_kernels.hpp): they consume the same log emission
+        # values as the "log" implementation, so corrupted frames with
+        # astronomically small likelihoods neither raise underflow errors
+        # nor produce NaN posteriors, while keeping the O(T*N^2)
+        # multiply-add structure that makes scaling fast.
         log_prob = 0
         sub_posteriors = [np.empty((0, self.n_components))]
         for sub_X in _utils.split_X_lengths(X, lengths):
-            frameprob = self._compute_likelihood(sub_X)
-            log_probij, fwdlattice, scaling_factors = _hmmc.forward_scaling(
-                self.startprob_, self.transmat_, frameprob)
+            log_frameprob = self._compute_log_likelihood(sub_X)
+            log_probij, fwdlattice = _hmmc.robust_forward_scaling(
+                self.startprob_, self.transmat_, log_frameprob)
             log_prob += log_probij
             if compute_posteriors:
-                bwdlattice = _hmmc.backward_scaling(
-                    self.startprob_, self.transmat_,
-                    frameprob, scaling_factors)
+                bwdlattice = _hmmc.robust_backward_scaling(
+                    self.transmat_, log_frameprob)
                 sub_posteriors.append(
-                    self._compute_posteriors_scaling(fwdlattice, bwdlattice))
+                    _hmmc.robust_posteriors_scaling(fwdlattice, bwdlattice))
 
         return log_prob, np.concatenate(sub_posteriors)
 
@@ -705,8 +710,11 @@ class _AbstractHMM(BaseEstimator):
     def _accumulate_sufficient_statistics_scaling(
             self, stats, X, lattice, posteriors, fwdlattice, bwdlattice):
         """
-        Implementation of `_accumulate_sufficient_statistics`
-        for ``implementation = "log"``.
+        Implementation of `_accumulate_sufficient_statistics` for
+        ``implementation = "scaling"`` using the stabilized kernels.
+
+        ``lattice`` is the per-frame log emission array (as returned by
+        ``_fit_scaling``).
         """
         stats['nobs'] += 1
         if 's' in self.params:
@@ -717,7 +725,7 @@ class _AbstractHMM(BaseEstimator):
             # so there is no reason to update our trans. matrix estimate
             if n_samples <= 1:
                 return
-            xi_sum = _hmmc.compute_scaling_xi_sum(
+            xi_sum = _hmmc.compute_robust_xi_sum(
                 fwdlattice, self.transmat_, bwdlattice, lattice)
             stats['trans'] += xi_sum
 
@@ -871,13 +879,17 @@ class BaseHMM(_AbstractHMM):
         return eigvec / eigvec.sum()
 
     def _fit_scaling(self, X):
-        frameprob = self._compute_likelihood(X)
-        log_prob, fwdlattice, scaling_factors = _hmmc.forward_scaling(
-            self.startprob_, self.transmat_, frameprob)
-        bwdlattice = _hmmc.backward_scaling(
-            self.startprob_, self.transmat_, frameprob, scaling_factors)
-        posteriors = self._compute_posteriors_scaling(fwdlattice, bwdlattice)
-        return frameprob, log_prob, posteriors, fwdlattice, bwdlattice
+        # Use the log emission values with the stabilized scaling kernels;
+        # the returned ``lattice`` is the log-frame-probability array consumed
+        # by ``_accumulate_sufficient_statistics_scaling``.
+        log_frameprob = self._compute_log_likelihood(X)
+        log_prob, fwdlattice = _hmmc.robust_forward_scaling(
+            self.startprob_, self.transmat_, log_frameprob)
+        bwdlattice = _hmmc.robust_backward_scaling(
+            self.transmat_, log_frameprob)
+        posteriors = _hmmc.robust_posteriors_scaling(
+            fwdlattice, bwdlattice)
+        return log_frameprob, log_prob, posteriors, fwdlattice, bwdlattice
 
     def _fit_log(self, X):
         log_frameprob = self._compute_log_likelihood(X)
