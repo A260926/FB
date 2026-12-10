@@ -13,6 +13,7 @@ target_sources(tsl_hat_trie INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include/tsl/a
                                       "${CMAKE_CURRENT_SOURCE_DIR}/include/tsl/array-hash/array_set.h"
                                       "${CMAKE_CURRENT_SOURCE_DIR}/include/tsl/htrie_hash.h"
                                       "${CMAKE_CURRENT_SOURCE_DIR}/include/tsl/htrie_map.h"
+                                      "${CMAKE_CURRENT_SOURCE_DIR}/include/tsl/htrie_prefix_index.h"
                                       "${CMAKE_CURRENT_SOURCE_DIR}/include/tsl/htrie_set.h")
 
 target_compile_features(tsl_hat_trie INTERFACE cxx_std_11)

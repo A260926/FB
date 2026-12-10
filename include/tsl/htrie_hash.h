@@ -41,6 +41,7 @@
 
 #include "array-hash/array_map.h"
 #include "array-hash/array_set.h"
+#include "htrie_prefix_index.h"
 
 /*
  * __has_include is a bit useless
@@ -492,8 +493,23 @@ class htrie_hash {
 
     const array_hash_type& array_hash() const noexcept { return m_array_hash; }
 
+    /**
+     * Auxiliary fingerprint index used to accelerate longest_prefix() and
+     * for_each_prefix_of() on long keys. It is an in-memory cache kept in
+     * sync with m_array_hash by the htrie_hash modification paths; it is not
+     * part of the serialized format.
+     */
+    prefix_fingerprint_index& prefix_index() noexcept {
+      return m_prefix_index;
+    }
+
+    const prefix_fingerprint_index& prefix_index() const noexcept {
+      return m_prefix_index;
+    }
+
    private:
     array_hash_type m_array_hash;
+    prefix_fingerprint_index m_prefix_index;
   };
 
  public:
@@ -1088,13 +1104,14 @@ class htrie_hash {
         return nb_erased;
       }
     } else {
-      const size_type nb_erased =
-          current_node->as_hash_node().array_hash().size();
+      hash_node& hnode = current_node->as_hash_node();
+      const size_type nb_erased = hnode.array_hash().size();
 
-      current_node->as_hash_node().array_hash().clear();
+      hnode.array_hash().clear();
+      hnode.prefix_index().clear();
       m_nb_elements -= nb_erased;
 
-      clear_empty_nodes(current_node->as_hash_node());
+      clear_empty_nodes(hnode);
 
       return nb_erased;
     }
@@ -1373,9 +1390,15 @@ class htrie_hash {
           current_node = tnode.child(key[ikey]).get();
         } else {
           auto hnode = make_unique<hash_node>(m_hash, m_max_load_factor);
+          const CharT* suffix_key = key + ikey + 1;
+          const size_type suffix_size = key_size - ikey - 1;
           auto insert_it = hnode->array_hash().emplace_ks(
-              key + ikey + 1, key_size - ikey - 1,
+              suffix_key, suffix_size,
               std::forward<ValueArgs>(value_args)...);
+
+          if (insert_it.second) {
+            hnode->prefix_index().add_key(suffix_key, suffix_size);
+          }
 
           tnode.set_child(key[ikey], std::move(hnode));
           m_nb_elements++;
@@ -1435,6 +1458,7 @@ class htrie_hash {
           key, key_size, std::forward<ValueArgs>(value_args)...);
       if (it_insert.second) {
         m_nb_elements++;
+        hnode.prefix_index().add_key(key, key_size);
       }
 
       return std::make_pair(iterator(hnode, it_insert.first), it_insert.second);
@@ -1458,17 +1482,29 @@ class htrie_hash {
       return next_pos;
     } else {
       tsl_ht_assert(pos.m_current_hash_node != nullptr);
-      auto next_array_hash_it = pos.m_current_hash_node->array_hash().erase(
+      hash_node& erased_hnode = *pos.m_current_hash_node;
+
+      // Compute the auxiliary fingerprint and key length before
+      // array_hash::erase() may memmove/free the bucket buffer holding the key
+      // bytes.
+      const size_type erased_key_size =
+          pos.m_array_hash_iterator.key_size();
+      const std::uint64_t erased_fp = prefix_index_fingerprint(
+          pos.m_array_hash_iterator.key(), erased_key_size);
+
+      auto next_array_hash_it = erased_hnode.array_hash().erase(
           pos.m_array_hash_iterator);
       m_nb_elements--;
 
-      if (next_array_hash_it != pos.m_current_hash_node->array_hash().end()) {
+      erased_hnode.prefix_index().remove_entry(erased_fp, erased_key_size);
+
+      if (next_array_hash_it != erased_hnode.array_hash().end()) {
         // The erase on array_hash invalidated the next_pos iterator, return the
         // right one.
-        return iterator(*pos.m_current_hash_node, next_array_hash_it);
+        return iterator(erased_hnode, next_array_hash_it);
       } else {
-        if (pos.m_current_hash_node->array_hash().empty()) {
-          clear_empty_nodes(*pos.m_current_hash_node);
+        if (erased_hnode.array_hash().empty()) {
+          clear_empty_nodes(erased_hnode);
         }
 
         return next_pos;
@@ -1567,6 +1603,52 @@ class htrie_hash {
             search_start_node, value, value_size));
   }
 
+  /**
+   * Scan every key of hnode that is a prefix of q[0..qlen), reporting the
+   * matches in increasing key length order through sink(Iterator(hnode, it)).
+   *
+   * The original implementation probed every prefix length with
+   * array_hash::find_ks and re-hashed each prefix from scratch, which is
+   * quadratic in qlen for long URLs. The auxiliary index exposes the sorted
+   * set of key lengths actually present in the hash node: the rolling
+   * fingerprint of the query prefix is advanced incrementally only up to those
+   * candidate lengths (one sequential byte pass, bounded by the longest key
+   * in the node), and the fingerprint set filters the candidates. Every
+   * candidate is still resolved with the canonical array_hash::find_ks
+   * (exact byte comparison), so fingerprint collisions are harmless and the
+   * produced iterators are identical to the ones the original probing
+   * returned.
+   */
+  template <class Iterator, class HashNode, class Sink>
+  void scan_hash_node_prefixes(HashNode& hnode, const CharT* q,
+                               size_type qlen, Sink&& sink) const {
+    const prefix_fingerprint_index& index = hnode.prefix_index();
+    prefix_index_roller roller;
+    size_type fed_length = 0;
+
+    // key_lengths() is sorted ascending; iterate exactly the lengths at which
+    // this hash node stores a key, within the query suffix.
+    for (const prefix_fingerprint_index::length_entry& candidate :
+         index.key_lengths()) {
+      const size_type len = candidate.length;
+      if (len > qlen) {
+        break;
+      }
+
+      while (fed_length < len) {
+        roller.feed(static_cast<unsigned char>(q[fed_length]));
+        fed_length++;
+      }
+
+      if (index.contains(roller.hash())) {
+        auto it = hnode.array_hash().find_ks(q, len);
+        if (it != hnode.array_hash().end()) {
+          sink(Iterator(hnode, it));
+        }
+      }
+    }
+  }
+
   const_iterator longest_prefix_impl(const anode& search_start_node,
                                      const CharT* value,
                                      size_type value_size) const {
@@ -1589,20 +1671,22 @@ class htrie_hash {
       } else {
         const hash_node& hnode = current_node->as_hash_node();
 
-        /**
-         * Test the presence in the hash node of each substring from the
-         * remaining [ivalue, value_size) string starting from the longest.
-         * Also test the empty string.
+        /*
+         * The hash node may contain several keys which are prefixes of the
+         * remaining string. scan_hash_node_prefixes() visits them from the
+         * shortest to the longest; keep the last one, which is the longest
+         * prefix (and is what the original longest-first probe returned).
          */
-        for (std::size_t i = ivalue; i <= value_size; i++) {
-          auto it =
-              hnode.array_hash().find_ks(value + ivalue, (value_size - i));
-          if (it != hnode.array_hash().end()) {
-            return const_iterator(hnode, it);
-          }
-        }
+        bool hash_found = false;
+        const_iterator hash_longest;
+        scan_hash_node_prefixes<const_iterator>(
+            hnode, value + ivalue, value_size - ivalue,
+            [&](const_iterator it) {
+              hash_longest = it;
+              hash_found = true;
+            });
 
-        return longest_found_prefix;
+        return hash_found ? hash_longest : longest_found_prefix;
       }
     }
 
@@ -1612,16 +1696,24 @@ class htrie_hash {
       if (tnode.val_node() != nullptr) {
         longest_found_prefix = const_iterator(tnode);
       }
+
+      return longest_found_prefix;
     } else {
       const hash_node& hnode = current_node->as_hash_node();
 
-      auto it = hnode.array_hash().find_ks("", 0);
-      if (it != hnode.array_hash().end()) {
-        longest_found_prefix = const_iterator(hnode, it);
-      }
-    }
+      // Only the empty suffix can still match here (the query ended exactly
+      // on the edge leading to this hash node).
+      bool hash_found = false;
+      const_iterator hash_longest;
+      scan_hash_node_prefixes<const_iterator>(
+          hnode, value + value_size, 0,
+          [&](const_iterator it) {
+            hash_longest = it;
+            hash_found = true;
+          });
 
-    return longest_found_prefix;
+      return hash_found ? hash_longest : longest_found_prefix;
+    }
   }
 
   template <class Iterator, class N, class F>
@@ -1645,18 +1737,13 @@ class htrie_hash {
       } else {
         auto& hnode = current_node->as_hash_node();
 
-        /**
-         * Test the presence in the hash node of each substring from the
-         * remaining [ivalue, value_size) string starting from the shortest.
-         * Also test the empty string.
+        /*
+         * scan_hash_node_prefixes() reports matching hash keys from the
+         * shortest to the longest, exactly like the original probe loop.
          */
-        for (std::size_t i = value_size + 1; i > ivalue; i--) {
-          auto it =
-              hnode.array_hash().find_ks(value + ivalue, (value_size - i + 1));
-          if (it != hnode.array_hash().end()) {
-            visitor(Iterator(hnode, it));
-          }
-        }
+        scan_hash_node_prefixes<Iterator>(
+            hnode, value + ivalue, value_size - ivalue,
+            [&](Iterator it) { visitor(it); });
 
         return;
       }
@@ -1671,10 +1758,9 @@ class htrie_hash {
     } else {
       auto& hnode = current_node->as_hash_node();
 
-      auto it = hnode.array_hash().find_ks("", 0);
-      if (it != hnode.array_hash().end()) {
-        visitor(Iterator(hnode, it));
-      }
+      scan_hash_node_prefixes<Iterator>(
+          hnode, value + value_size, 0,
+          [&](Iterator it) { visitor(it); });
     }
   }
 
@@ -1736,6 +1822,12 @@ class htrie_hash {
       }
     }
 
+    // Synchronize the auxiliary prefix index with the remaining keys. A
+    // prefix deletion removes a whole batch at once; rebuilding this node's
+    // compact fingerprint set is far cheaper than tracking every removal and
+    // keeps long-URL lookups fast after the batch is taken offline.
+    hnode.prefix_index().rebuild(hnode.array_hash());
+
     if (hnode.array_hash().empty()) {
       clear_empty_nodes(hnode);
     }
@@ -1748,6 +1840,51 @@ class htrie_hash {
    */
   bool need_burst(hash_node& node) const {
     return node.array_hash().size() >= m_burst_threshold;
+  }
+
+  /**
+   * Rebuild the auxiliary prefix indexes of the hash nodes directly attached
+   * to a freshly burst trie node. Burst inserts the old keys straight into the
+   * new array hashes, bypassing the per-insert index hooks.
+   */
+  void rebuild_prefix_indexes(trie_node& tnode) {
+    for (auto& child : tnode) {
+      if (child != nullptr && child->is_hash_node()) {
+        hash_node& hnode = child->as_hash_node();
+        hnode.prefix_index().rebuild(hnode.array_hash());
+      }
+    }
+  }
+
+  /**
+   * Rebuild every auxiliary prefix index of the whole tree. Used after
+   * deserialization, which assembles trie/hash nodes directly instead of going
+   * through insert(). Iterative to stay safe on very deep tries.
+   */
+  void rebuild_all_prefix_indexes() {
+    if (m_root == nullptr) {
+      return;
+    }
+
+    std::vector<anode*> stack;
+    stack.push_back(m_root.get());
+
+    while (!stack.empty()) {
+      anode* current = stack.back();
+      stack.pop_back();
+
+      if (current->is_hash_node()) {
+        hash_node& hnode = current->as_hash_node();
+        hnode.prefix_index().rebuild(hnode.array_hash());
+      } else {
+        trie_node& tnode = current->as_trie_node();
+        for (auto& child : tnode) {
+          if (child != nullptr) {
+            stack.push_back(child.get());
+          }
+        }
+      }
+    }
   }
 
   /**
@@ -1782,6 +1919,7 @@ class htrie_hash {
     }
 
     tsl_ht_assert(!new_node->empty());
+    rebuild_prefix_indexes(*new_node);
     return new_node;
   }
 
@@ -1829,6 +1967,7 @@ class htrie_hash {
       }
 
       tsl_ht_assert(!new_node->empty());
+      rebuild_prefix_indexes(*new_node);
       return new_node;
     } catch (...) {
       // Rollback the values
@@ -1864,6 +2003,7 @@ class htrie_hash {
     }
 
     tsl_ht_assert(!new_node->empty());
+    rebuild_prefix_indexes(*new_node);
     return new_node;
   }
 
@@ -2081,6 +2221,10 @@ class htrie_hash {
     }
 
     tsl_ht_assert(m_nb_elements == nb_elements);
+
+    // The tree was assembled directly from the serialized nodes; build the
+    // in-memory prefix acceleration indexes before the table is published.
+    rebuild_all_prefix_indexes();
   }
 
   trie_node* insert_prefix_trie_nodes(const CharT* prefix,
