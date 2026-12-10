@@ -65,7 +65,8 @@ where
     F: GeoFloat,
     T: Clone + Into<GeometryCow<'a, F>>,
 {
-    let geometry_graph = GeometryGraph::new(0, geometry.clone().into());
+    let mut geometry_graph = GeometryGraph::new(0, geometry.clone().into());
+    geometry_graph.build_point_locator();
     let bounding_rect = geometry_graph.geometry().bounding_rect();
     PreparedGeometry {
         geometry,

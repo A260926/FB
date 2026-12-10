@@ -1,5 +1,4 @@
 use super::{Contains, impl_contains_from_relate, impl_contains_geometry_for};
-use crate::coordinate_position::CoordPos;
 use crate::geometry::*;
 use crate::indexed::IntervalTreeMultiPolygon;
 use crate::{GeoFloat, GeoNum};
@@ -97,14 +96,15 @@ impl<T: GeoNum> Contains<MultiPoint<T>> for MultiPolygon<T> {
 
 impl<T: GeoNum> Contains<Coord<T>> for IntervalTreeMultiPolygon<T> {
     fn contains(&self, rhs: &Coord<T>) -> bool {
-        self.containment(*rhs) == CoordPos::Inside
+        // `MultiPolygon::contains` is "some polygon contains it", which is not the same as the
+        // mod-2 position (`containment`) when polygons overlap or share boundary.
+        self.contains_any_polygon(*rhs)
     }
 }
 
 impl<T: GeoNum> Contains<Point<T>> for IntervalTreeMultiPolygon<T> {
     fn contains(&self, rhs: &Point<T>) -> bool {
-        let c = Coord::from(*rhs);
-        self.containment(c) == CoordPos::Inside
+        self.contains_any_polygon(Coord::from(*rhs))
     }
 }
 

@@ -7,6 +7,8 @@ use super::{
 };
 
 use crate::HasDimensions;
+use crate::coordinate_position::CoordinatePosition;
+use crate::indexed::IntervalTreeMultiPolygon;
 use crate::{Coord, GeoFloat, GeometryCow, Line, LineString, Point, Polygon};
 
 use crate::relate::geomgraph::RobustLineIntersector;
@@ -35,10 +37,16 @@ where
     F: GeoFloat,
 {
     arg_index: usize,
-    parent_geometry: GeometryCow<'a, F>,
+    /// Shared so that cloning a `PreparedGeometry`'s graph for a `relate` call is cheap even when
+    /// the parent geometry is large or owned (e.g. `Geometry<F>` rather than `&Geometry<F>`).
+    parent_geometry: Arc<GeometryCow<'a, F>>,
     tree: Arc<RTree<Segment<F>>>,
     use_boundary_determination_rule: bool,
     planar_graph: PlanarGraph<F>,
+    /// Optional index for point-in-area lookups against the parent geometry. Built once for a
+    /// `PreparedGeometry` so that repeated `relate` calls don't have to rescan every ring when
+    /// labelling isolated nodes and edges.
+    point_locator: Option<Arc<IntervalTreeMultiPolygon<F>>>,
 }
 
 ///  PlanarGraph delegations
@@ -61,11 +69,9 @@ where
             .flat_map(|(edge_idx, edge)| {
                 let edge = RefCell::borrow(edge);
                 let start_of_final_segment: usize = edge.coords().len() - 1;
-                (0..start_of_final_segment).map(move |segment_idx| {
-                    let p1 = edge.coords()[segment_idx];
-                    let p2 = edge.coords()[segment_idx + 1];
-                    Segment::new(edge_idx, segment_idx, p1, p2)
-                })
+                let coords = edge.coords_arc().clone();
+                (0..start_of_final_segment)
+                    .map(move |segment_idx| Segment::new(edge_idx, segment_idx, coords.clone()))
             })
             .collect();
         RTree::bulk_load(segments)
@@ -91,7 +97,36 @@ where
             tree: self.tree.clone(),
             use_boundary_determination_rule: self.use_boundary_determination_rule,
             planar_graph,
+            point_locator: self.point_locator.clone(),
         }
+    }
+
+    /// Position of `coord` relative to this graph's parent geometry.
+    ///
+    /// Uses the prepared point-locator index when one is available; the result is identical to
+    /// `GeometryCow::coordinate_position`.
+    pub(crate) fn coordinate_position(&self, coord: &Coord<F>) -> CoordPos {
+        match &self.point_locator {
+            Some(locator) => locator.containment(*coord),
+            None => self.parent_geometry.coordinate_position(coord),
+        }
+    }
+
+    /// Build and attach the point-locator index. Intended for prepared geometries, where the
+    /// construction cost is amortised over many queries.
+    ///
+    /// Only areal parent geometries get an index; for everything else the general
+    /// `coordinate_position` path is used, which is already cheap.
+    pub(crate) fn build_point_locator(&mut self) {
+        self.point_locator = match self.parent_geometry.as_ref() {
+            GeometryCow::Polygon(polygon) => Some(Arc::new(IntervalTreeMultiPolygon::new(
+                &geo_types::MultiPolygon::new(vec![polygon.as_ref().clone()]),
+            ))),
+            GeometryCow::MultiPolygon(multi_polygon) => Some(Arc::new(
+                IntervalTreeMultiPolygon::new(multi_polygon.as_ref()),
+            )),
+            _ => None,
+        };
     }
 
     pub(crate) fn edges(&self) -> &[RefCell<Edge<F>>] {
@@ -122,10 +157,11 @@ where
     pub(crate) fn new(arg_index: usize, parent_geometry: GeometryCow<'a, F>) -> Self {
         let mut graph = GeometryGraph {
             arg_index,
-            parent_geometry,
+            parent_geometry: Arc::new(parent_geometry),
             use_boundary_determination_rule: true,
             tree: Arc::new(RTree::new()),
             planar_graph: PlanarGraph::new(),
+            point_locator: None,
         };
         graph.add_geometry(&graph.parent_geometry.clone());
         graph.tree = Arc::new(graph.build_tree());
@@ -138,7 +174,6 @@ where
     pub(crate) fn geometry(&self) -> &GeometryCow<'_, F> {
         &self.parent_geometry
     }
-
     /// Determine whether a component (node or edge) that appears multiple times in elements
     /// of a Multi-Geometry is in the boundary or the interior of the Geometry
     pub fn determine_boundary(boundary_count: usize) -> CoordPos {

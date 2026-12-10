@@ -36,13 +36,15 @@ symmetric_intersects_impl!(Polygon<T>, MultiPoint<T>);
 
 impl<T: GeoNum> Intersects<Coord<T>> for IntervalTreeMultiPolygon<T> {
     fn intersects(&self, rhs: &Coord<T>) -> bool {
-        self.containment(*rhs) != CoordPos::Outside
+        // Matches `MultiPolygon::intersects`: true for a point in any member polygon's interior
+        // or on any member polygon's boundary.
+        self.intersects_any_polygon(*rhs)
     }
 }
 
 impl<T: GeoNum> Intersects<Point<T>> for IntervalTreeMultiPolygon<T> {
     fn intersects(&self, rhs: &Point<T>) -> bool {
-        self.containment(rhs.0) != CoordPos::Outside
+        self.intersects_any_polygon(rhs.0)
     }
 }
 

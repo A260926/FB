@@ -3,6 +3,7 @@ use super::{LineIntersection, LineIntersector, RobustLineIntersector};
 use crate::{Coord, GeoFloat, Line};
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// An `Edge` represents a one dimensional line in a geometry.
 ///
@@ -10,7 +11,10 @@ use std::collections::BTreeSet;
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) struct Edge<F: GeoFloat> {
     /// `coordinates` of the line geometry
-    coords: Vec<Coord<F>>,
+    ///
+    /// These never change for the lifetime of an `Edge`, so they are shared rather than
+    /// deep-copied when a `PreparedGeometry`'s graph is cloned for a `relate` call.
+    coords: Arc<[Coord<F>]>,
 
     /// an edge is "isolated" if no other edge touches it
     is_isolated: bool,
@@ -28,10 +32,10 @@ impl<F: GeoFloat> Edge<F> {
     /// - `coords` a *non-empty* Vec of Coords
     /// - `label` an appropriately dimensioned topology label for the Edge. See [`TopologyPosition`]
     ///   for details
-    pub(crate) fn new(mut coords: Vec<Coord<F>>, label: Label) -> Edge<F> {
+    pub(crate) fn new(coords: Vec<Coord<F>>, label: Label) -> Edge<F> {
         assert!(!coords.is_empty(), "Can't add empty edge");
         // Once set, `edge.coords` never changes length.
-        coords.shrink_to_fit();
+        let coords: Arc<[Coord<F>]> = coords.into();
         Edge {
             coords,
             label,
@@ -56,6 +60,10 @@ impl<F: GeoFloat> Edge<F> {
     }
 
     pub fn coords(&self) -> &[Coord<F>] {
+        &self.coords
+    }
+
+    pub fn coords_arc(&self) -> &Arc<[Coord<F>]> {
         &self.coords
     }
 
