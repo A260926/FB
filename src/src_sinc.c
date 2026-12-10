@@ -1059,6 +1059,122 @@ calc_output_multi (SINC_FILTER *filter, increment_t increment, increment_t start
 	return ;
 } /* calc_output_multi */
 
+/*----------------------------------------------------------------------------------------
+** Fixed channel-count kernels for the generic (non 1/2/4/6) dispatch.
+**
+** The generic calc_output_multi() above has a runtime channel count, so the
+** compiler cannot keep the per-channel accumulators in registers across the
+** (long) tap loop and has to spill/reload the left/right accumulator arrays
+** through the SINC_FILTER struct on every tap.  For the channel counts that
+** dominate multi-channel batch workloads we instantiate the exact same
+** computation with a compile-time constant count and private stack arrays,
+** which lets the compiler unroll/vectorize the channel loop and keep the
+** accumulators resident.  The arithmetic, operation order and types are
+** identical to calc_output_multi(), so results are bit-for-bit the same.
+*/
+
+#define DEFINE_CALC_OUTPUT_FIXED(N)													\
+static void																			\
+calc_output_fixed_##N (SINC_FILTER *filter, increment_t increment,					\
+			increment_t start_filter_index, double scale, float * output)			\
+{	double		fraction, icoeff ;														\
+	double		left [N], right [N] ;													\
+	increment_t	filter_index, max_filter_index ;									\
+	int			data_index, coeff_count, indx ;										\
+																					\
+	/* Convert input parameters into fixed point. */								\
+	max_filter_index = int_to_fp (filter->coeff_half_len) ;							\
+																					\
+	/* First apply the left half of the filter. */									\
+	filter_index = start_filter_index ;											\
+	coeff_count = (max_filter_index - filter_index) / increment ;					\
+	filter_index = filter_index + coeff_count * increment ;						\
+	data_index = filter->b_current - N * coeff_count ;								\
+																					\
+	if (data_index < 0) /* Avoid underflow access to filter->buffer. */				\
+	{	int steps = int_div_ceil (-data_index, N) ;								\
+		/* If the assert triggers we would have to take care not to underflow/overflow */ \
+		assert (steps <= int_div_ceil (filter_index, increment)) ;					\
+		filter_index -= increment * steps ;											\
+		data_index += steps * N ;													\
+	}																				\
+																					\
+	memset (left, 0, sizeof (left)) ;												\
+																					\
+	while (filter_index >= MAKE_INCREMENT_T (0))									\
+	{	fraction = fp_to_double (filter_index) ;									\
+		indx = fp_to_int (filter_index) ;											\
+		assert (indx >= 0 && indx + 1 < filter->coeff_half_len + 2) ;				\
+		icoeff = filter->coeffs [indx] + fraction * (filter->coeffs [indx + 1] - filter->coeffs [indx]) ; \
+																					\
+		assert (data_index >= 0 && data_index + N - 1 < filter->b_len) ;			\
+		assert (data_index + N - 1 < filter->b_end) ;								\
+		for (int ch = 0 ; ch < N ; ch++)											\
+			left [ch] += icoeff * filter->buffer [data_index + ch] ;				\
+																					\
+		filter_index -= increment ;													\
+		data_index = data_index + N ;												\
+	} ;																				\
+																					\
+	/* Now apply the right half of the filter. */									\
+	filter_index = increment - start_filter_index ;								\
+	coeff_count = (max_filter_index - filter_index) / increment ;					\
+	filter_index = filter_index + coeff_count * increment ;						\
+	data_index = filter->b_current + N * (1 + coeff_count) ;						\
+																					\
+	memset (right, 0, sizeof (right)) ;												\
+	do																				\
+	{	fraction = fp_to_double (filter_index) ;									\
+		indx = fp_to_int (filter_index) ;											\
+		assert (indx >= 0 && indx + 1 < filter->coeff_half_len + 2) ;				\
+		icoeff = filter->coeffs [indx] + fraction * (filter->coeffs [indx + 1] - filter->coeffs [indx]) ; \
+		assert (data_index >= 0 && data_index + N - 1 < filter->b_len) ;			\
+		assert (data_index + N - 1 < filter->b_end) ;								\
+		for (int ch = 0 ; ch < N ; ch++)											\
+			right [ch] += icoeff * filter->buffer [data_index + ch] ;				\
+																					\
+		filter_index -= increment ;													\
+		data_index = data_index - N ;												\
+	}																				\
+	while (filter_index > MAKE_INCREMENT_T (0)) ;									\
+																					\
+	for (int ch = 0 ; ch < N ; ch++)												\
+		output [ch] = (float) (scale * (left [ch] + right [ch])) ;					\
+} /* calc_output_fixed_##N */
+
+DEFINE_CALC_OUTPUT_FIXED (8)
+DEFINE_CALC_OUTPUT_FIXED (10)
+DEFINE_CALC_OUTPUT_FIXED (12)
+DEFINE_CALC_OUTPUT_FIXED (16)
+DEFINE_CALC_OUTPUT_FIXED (24)
+
+static inline void
+calc_output_for_channels (SINC_FILTER *filter, int channels,
+		increment_t increment, increment_t start_filter_index,
+		double scale, float * output)
+{
+	switch (channels)
+	{	case 8 :
+			calc_output_fixed_8 (filter, increment, start_filter_index, scale, output) ;
+			return ;
+		case 10 :
+			calc_output_fixed_10 (filter, increment, start_filter_index, scale, output) ;
+			return ;
+		case 12 :
+			calc_output_fixed_12 (filter, increment, start_filter_index, scale, output) ;
+			return ;
+		case 16 :
+			calc_output_fixed_16 (filter, increment, start_filter_index, scale, output) ;
+			return ;
+		case 24 :
+			calc_output_fixed_24 (filter, increment, start_filter_index, scale, output) ;
+			return ;
+		default :
+			calc_output_multi (filter, increment, start_filter_index, channels, scale, output) ;
+			return ;
+		} ;
+} /* calc_output_for_channels */
+
 static SRC_ERROR
 sinc_multichan_vari_process (SRC_STATE *state, SRC_DATA *data)
 {	SINC_FILTER *filter ;
@@ -1129,7 +1245,8 @@ sinc_multichan_vari_process (SRC_STATE *state, SRC_DATA *data)
 
 		start_filter_index = double_to_fp (input_index * float_increment) ;
 
-		calc_output_multi (filter, increment, start_filter_index, state->channels, float_increment / filter->index_inc, data->data_out + filter->out_gen) ;
+		calc_output_for_channels (filter, state->channels, increment, start_filter_index,
+						float_increment / filter->index_inc, data->data_out + filter->out_gen) ;
 		filter->out_gen += state->channels ;
 
 		/* Figure out the next index. */
