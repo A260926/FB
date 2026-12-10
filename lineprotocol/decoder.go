@@ -1,7 +1,6 @@
 package lineprotocol
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"time"
@@ -21,6 +20,13 @@ const (
 	// This is a trade-off between copy overhead and the likelihood
 	// that a complete line-protocol entry will fit into this size.
 	maxSlide = 256
+
+	// windowSize is the fixed size of the sliding read window used for
+	// streaming decodes. The window is compacted in place rather than
+	// grown without bound, so the decoder's own memory use stays bounded
+	// no matter how long a comment block, bad line remainder or skipped
+	// field value is.
+	windowSize = minGrow
 )
 
 var (
@@ -57,16 +63,17 @@ type Decoder struct {
 	// complete will be true.
 	rd io.Reader
 
-	// buf holds data that's been read.
+	// buf holds data that's been read. For reader-backed decoders it is
+	// a fixed-size sliding window; for byte-slice decoders it references
+	// the supplied slice directly.
 	buf []byte
 
-	// r0 holds the earliest read position in buf.
-	// Data in buf[0:r0] is considered to be discarded.
+	// r0 holds the earliest read position in buf used as the origin for
+	// the legacy relative offsets returned by the low-level take methods.
 	r0 int
 
-	// r1 holds the read position in buf. Data in buf[r1:] is
-	// next to be read. Data in buf[len(buf):cap(buf)] is
-	// available for reading into.
+	// r1 holds the read position in buf. Data in buf[r1:] is next to be
+	// read. Data in buf[len(buf):cap(buf)] is available for reading into.
 	r1 int
 
 	// complete holds whether the data in buffer
@@ -81,25 +88,61 @@ type Decoder struct {
 	// to return the values that we're decoding.
 	skipping bool
 
-	// escBuf holds a buffer for unescaped characters.
+	// escBuf holds a buffer for unescaped characters (and, for the
+	// non-skipping token scans, the assembled token bytes).
 	escBuf []byte
 
-	// line holds the line number corresponding to the
-	// character at buf[r1].
+	// line holds the line number corresponding to the character at buf[r1].
 	line int64
+
+	// column holds the one-based byte column corresponding to the
+	// character at buf[r1] (or the next column if r1 == len(buf)).
+	column int
+
+	// commentErr holds a syntax error for a malformed comment that was
+	// detected while skipping empty lines. The error is returned by the
+	// next Measurement call, preserving the historical recovery flow.
+	commentErr error
+
+	// timePos holds the position of the timestamp most recently scanned
+	// by TimeBytes, used by Time when re-wrapping a value parse error.
+	timePos srcPos
+
+	// lastValuePos holds the position of the field value most recently
+	// parsed by NextFieldBytes, used by NextField when wrapping a value
+	// parse error.
+	lastValuePos srcPos
+
+	// windowGen is incremented whenever the sliding window is compacted;
+	// scanners use it to tell whether a token crossed a compaction.
+	windowGen int
+
+	// immutable is true for decoders created with NewDecoderWithBytes:
+	// buf references the caller's complete input and is never refilled or
+	// compacted, so token slices can alias it directly and remain stable.
+	immutable bool
 
 	// err holds any non-EOF error that was returned from rd.
 	err error
+}
+
+// srcPos is a byte position in the input stream. Line is one-based and
+// Column is a one-based byte column (UTF-8 continuation bytes count).
+type srcPos struct {
+	line   int64
+	column int
 }
 
 // NewDecoder returns a decoder that splits the line-protocol text
 // inside buf.
 func NewDecoderWithBytes(buf []byte) *Decoder {
 	return &Decoder{
-		buf:      buf,
-		complete: true,
-		section:  endSection,
-		line:     1,
+		buf:       buf,
+		complete:  true,
+		immutable: true,
+		section:   endSection,
+		line:      1,
+		column:    1,
 	}
 }
 
@@ -110,6 +153,7 @@ func NewDecoder(r io.Reader) *Decoder {
 		escBuf:  make([]byte, 0, 512),
 		section: endSection,
 		line:    1,
+		column:  1,
 	}
 }
 
@@ -135,7 +179,6 @@ func NewDecoder(r io.Reader) *Decoder {
 //	for d.Next() {
 //		timestamp, err := d.TimeBytes()
 //	}
-//
 func (d *Decoder) Next() bool {
 	if _, err := d.advanceToSection(endSection); err != nil {
 		// There was a syntax error and the line might not be
@@ -167,23 +210,33 @@ func (d *Decoder) Measurement() ([]byte, error) {
 	} else if !ok {
 		return nil, nil
 	}
-	d.reset()
-	measure, i0, err := d.takeEsc(measurementChars, &measurementEscapes.revTable)
-	if err != nil {
+	if d.commentErr != nil {
+		err := d.commentErr
+		d.commentErr = nil
+		// The error was detected while skipping the comment and the
+		// read point is left at the first invalid character; recover
+		// by consuming the remainder of the line on the next Next.
+		d.section = newlineSection
 		return nil, err
 	}
+	d.reset()
+	res := d.scanToken(measurementChars, &measurementEscapes.revTable, false)
+	if res.err != nil {
+		return nil, res.err
+	}
+	measure := res.data
 	if len(measure) == 0 {
 		if !d.ensure(1) {
-			return nil, d.syntaxErrorf(i0, "no measurement name found")
+			return nil, d.syntaxErrorAt(res.start, "no measurement name found")
 		}
-		return nil, d.syntaxErrorf(i0, "invalid character %q found at start of measurement name", d.at(0))
+		return nil, d.syntaxErrorAt(res.start, "invalid character %q found at start of measurement name", d.at(0))
 	}
 	if measure[0] == '#' {
 		// Comments are usually skipped earlier but if a comment contains invalid white space,
 		// there's no way for the comment-parsing code to return an error, so instead
 		// the read point is set to the start of the comment and we hit this case.
 		// TODO find the actual invalid character to give a more accurate position.
-		return nil, d.syntaxErrorf(i0, "invalid character found in comment line")
+		return nil, d.syntaxErrorAt(res.start, "invalid character found in comment line")
 	}
 	if err := d.advanceTagComma(); err != nil {
 		return nil, err
@@ -207,34 +260,36 @@ func (d *Decoder) NextTag() (key, value []byte, err error) {
 		d.section = fieldSection
 		return nil, nil, nil
 	}
-	tagKey, i0, err := d.takeEsc(tagKeyChars, &tagKeyEscapes.revTable)
-	if err != nil {
-		return nil, nil, err
+	keyRes := d.scanToken(tagKeyChars, &tagKeyEscapes.revTable, d.skipping)
+	if keyRes.err != nil {
+		return nil, nil, keyRes.err
 	}
-	if len(tagKey) == 0 || !d.ensure(1) || d.at(0) != '=' {
-		hasKey := len(tagKey) != 0
+	tagKey := keyRes.data
+	if keyRes.length == 0 || !d.ensure(1) || d.at(0) != '=' {
+		hasKey := keyRes.length != 0
 		eof := !d.ensure(1)
 		hasEquals := !eof && d.at(0) == '='
 		switch {
 		case eof && !hasKey:
-			return nil, nil, d.syntaxErrorf(i0, "expected tag key or field but found end of input instead")
+			return nil, nil, d.syntaxErrorAt(keyRes.start, "expected tag key or field but found end of input instead")
 		case eof:
-			return nil, nil, d.syntaxErrorf(i0, "expected '=' after tag key %q, but got end of input instead", tagKey)
+			return nil, nil, d.syntaxErrorAt(keyRes.start, "expected '=' after tag key %q, but got end of input instead", tagKey)
 		case hasKey:
-			return nil, nil, d.syntaxErrorf(i0, "expected '=' after tag key %q, but got %q instead", tagKey, d.at(0))
+			return nil, nil, d.syntaxErrorAt(keyRes.start, "expected '=' after tag key %q, but got %q instead", tagKey, d.at(0))
 		case hasEquals:
-			return nil, nil, d.syntaxErrorf(i0, "empty tag key")
+			return nil, nil, d.syntaxErrorAt(keyRes.start, "empty tag key")
 		default:
-			return nil, nil, d.syntaxErrorf(i0, "expected tag key or field but found %q instead", d.at(0))
+			return nil, nil, d.syntaxErrorAt(keyRes.start, "expected tag key or field but found %q instead", d.at(0))
 		}
 	}
 	d.advance(1)
-	tagVal, i0, err := d.takeEsc(tagValChars, &tagValEscapes.revTable)
-	if err != nil {
-		return nil, nil, err
+	valRes := d.scanToken(tagValChars, &tagValEscapes.revTable, d.skipping)
+	if valRes.err != nil {
+		return nil, nil, valRes.err
 	}
-	if len(tagVal) == 0 {
-		return nil, nil, d.syntaxErrorf(i0, "expected tag value after tag key %q, but none found", tagKey)
+	tagVal := valRes.data
+	if valRes.length == 0 {
+		return nil, nil, d.syntaxErrorAt(valRes.start, "expected tag value after tag key %q, but none found", tagKey)
 	}
 	if !d.ensure(1) {
 		// There's no more data after the tag value. Instead of returning an error
@@ -264,10 +319,10 @@ func (d *Decoder) advanceTagComma() error {
 	// of a tag name there.
 	d.advance(1)
 	if !d.ensure(1) {
-		return d.syntaxErrorf(d.r1-d.r0, "expected tag key after comma; got end of input")
+		return d.syntaxErrorAt(d.here(), "expected tag key after comma; got end of input")
 	}
 	if whitespace.get(d.at(0)) {
-		return d.syntaxErrorf(d.r1-d.r0, "expected tag key after comma; got white space instead")
+		return d.syntaxErrorAt(d.here(), "expected tag key after comma; got white space instead")
 	}
 	return nil
 }
@@ -285,68 +340,90 @@ func (d *Decoder) NextFieldBytes() (key []byte, kind ValueKind, value []byte, er
 	} else if !ok {
 		return nil, Unknown, nil, nil
 	}
-	fieldKey, i0, err := d.takeEsc(fieldKeyChars, &fieldKeyEscapes.revTable)
-	if err != nil {
-		return nil, Unknown, nil, err
+	keyRes := d.scanToken(fieldKeyChars, &fieldKeyEscapes.revTable, d.skipping)
+	if keyRes.err != nil {
+		return nil, Unknown, nil, keyRes.err
 	}
-	if len(fieldKey) == 0 {
+	fieldKey := keyRes.data
+	if keyRes.length == 0 {
 		if !d.ensure(1) {
-			return nil, Unknown, nil, d.syntaxErrorf(i0, "expected field key but none found")
+			return nil, Unknown, nil, d.syntaxErrorAt(keyRes.start, "expected field key but none found")
 		}
-		return nil, Unknown, nil, d.syntaxErrorf(i0, "invalid character %q found at start of field key", d.at(0))
+		return nil, Unknown, nil, d.syntaxErrorAt(keyRes.start, "invalid character %q found at start of field key", d.at(0))
 	}
 	if !d.ensure(1) {
-		return nil, Unknown, nil, d.syntaxErrorf(d.r1-d.r0, "want '=' after field key %q, found end of input", fieldKey)
+		return nil, Unknown, nil, d.syntaxErrorAt(d.here(), "want '=' after field key %q, found end of input", fieldKey)
 	}
 	if nextc := d.at(0); nextc != '=' {
-		return nil, Unknown, nil, d.syntaxErrorf(d.r1-d.r0, "want '=' after field key %q, found %q", fieldKey, nextc)
+		return nil, Unknown, nil, d.syntaxErrorAt(d.here(), "want '=' after field key %q, found %q", fieldKey, nextc)
 	}
 	d.advance(1)
+	valuePos := d.here()
+	d.lastValuePos = valuePos
 	if !d.ensure(1) {
-		return nil, Unknown, nil, d.syntaxErrorf(d.r1-d.r0, "expected value for field %q, found end of input", fieldKey)
+		return nil, Unknown, nil, d.syntaxErrorAt(valuePos, "expected value for field %q, found end of input", fieldKey)
 	}
 	var fieldVal []byte
 	var fieldKind ValueKind
 	switch d.at(0) {
 	case '"':
+		// Position of the opening quote, used for the missing-closing-quote error.
+		quotePos := d.here()
 		// Skip leading quote.
 		d.advance(1)
-		var err error
-		fieldVal, i0, err = d.takeEsc(fieldStringValChars, &fieldStringValEscapes.revTable)
-		if err != nil {
-			return nil, Unknown, nil, err
+		valRes := d.scanToken(fieldStringValChars, &fieldStringValEscapes.revTable, d.skipping)
+		if valRes.err != nil {
+			return nil, Unknown, nil, valRes.err
 		}
+		fieldVal = valRes.data
 		fieldKind = String
 		if !d.ensure(1) {
-			return nil, Unknown, nil, d.syntaxErrorf(i0-1, "expected closing quote for string field %q, found end of input", fieldKey)
+			return nil, Unknown, nil, d.syntaxErrorAt(quotePos, "expected closing quote for string field %q, found end of input", fieldKey)
 		}
 		if d.at(0) != '"' {
 			// This can't happen, as all characters are allowed in a string.
-			return nil, Unknown, nil, d.syntaxErrorf(i0-1, "unexpected string termination")
+			return nil, Unknown, nil, d.syntaxErrorAt(quotePos, "unexpected string termination")
 		}
 		// Skip trailing quote
 		d.advance(1)
 	case 't', 'T', 'f', 'F':
-		fieldVal = d.take(fieldValChars)
+		res := d.scanToken(fieldValChars, nil, d.skipping)
+		if res.err != nil {
+			return nil, Unknown, nil, res.err
+		}
+		fieldVal = res.data
 		fieldKind = Bool
 	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.':
-		fieldVal = d.take(fieldValChars)
-		switch fieldVal[len(fieldVal)-1] {
+		res := d.scanToken(fieldValChars, nil, d.skipping)
+		if res.err != nil {
+			return nil, Unknown, nil, res.err
+		}
+		fieldVal = res.data
+		// The type suffix is the final consumed byte; tracking it in the
+		// scanner keeps classification correct even for dry scans whose
+		// token crossed a window compaction.
+		switch res.last {
 		case 'i':
-			fieldVal = fieldVal[:len(fieldVal)-1]
 			fieldKind = Int
+			if len(fieldVal) > 0 {
+				fieldVal = fieldVal[:len(fieldVal)-1]
+			}
 		case 'u':
-			fieldVal = fieldVal[:len(fieldVal)-1]
 			fieldKind = Uint
+			if len(fieldVal) > 0 {
+				fieldVal = fieldVal[:len(fieldVal)-1]
+			}
 		default:
 			fieldKind = Float
 		}
 	case ' ', ',':
-		return nil, Unknown, nil, d.syntaxErrorf(d.r1-d.r0, "missing field value for field %q", fieldKey)
+		return nil, Unknown, nil, d.syntaxErrorAt(d.here(), "missing field value for field %q", fieldKey)
 	default:
-		start := d.r1 - d.r0
-		fieldVal := d.take(fieldValChars)
-		return nil, Unknown, nil, d.syntaxErrorf(start, "value for field %q (%q) has unrecognized type", fieldKey, fieldVal)
+		res := d.scanToken(fieldValChars, nil, d.skipping)
+		if res.err != nil {
+			return nil, Unknown, nil, res.err
+		}
+		return nil, Unknown, nil, d.syntaxErrorAt(res.start, "value for field %q (%q) has unrecognized type", fieldKey, res.data)
 	}
 	if !d.ensure(1) {
 		d.section = endSection
@@ -358,7 +435,7 @@ func (d *Decoder) NextFieldBytes() (key []byte, kind ValueKind, value []byte, er
 		return fieldKey, fieldKind, fieldVal, nil
 	}
 	if !whitespace.get(nextc) {
-		return nil, Unknown, nil, d.syntaxErrorf(d.r1-d.r0, "unexpected character %q after field %q", nextc, fieldKey)
+		return nil, Unknown, nil, d.syntaxErrorAt(d.here(), "unexpected character %q after field %q", nextc, fieldKey)
 	}
 	d.discardc(' ')
 	if d.takeEOL() {
@@ -367,34 +444,6 @@ func (d *Decoder) NextFieldBytes() (key []byte, kind ValueKind, value []byte, er
 	}
 	d.section = timeSection
 	return fieldKey, fieldKind, fieldVal, nil
-}
-
-// takeEOL consumes input up until the next end of line.
-func (d *Decoder) takeEOL() bool {
-	if !d.ensure(1) {
-		// End of input.
-		return true
-	}
-	switch d.at(0) {
-	case '\n':
-		// Regular NL.
-		d.advance(1)
-		d.line++
-		return true
-	case '\r':
-		if !d.ensure(2) {
-			// CR at end of input.
-			d.advance(1)
-			return true
-		}
-		if d.at(1) == '\n' {
-			// CR-NL
-			d.advance(2)
-			d.line++
-			return true
-		}
-	}
-	return false
 }
 
 // NextField is a wrapper around NextFieldBytes that parses
@@ -414,7 +463,6 @@ func (d *Decoder) NextField() (key []byte, val Value, err error) {
 	} else if !ok {
 		return nil, Value{}, nil
 	}
-	startIndex := d.r1 - d.r0
 	key, kind, data, err := d.NextFieldBytes()
 	if err != nil || key == nil {
 		return nil, Value{}, err
@@ -423,13 +471,10 @@ func (d *Decoder) NextField() (key []byte, val Value, err error) {
 	v, err := newValueFromBytes(kind, data, false)
 	if err != nil {
 		// We want to produce an error that points to where the field
-		// location, but NextFieldBytes has read past that.
-		// However, we know the key length, and we can work out
-		// the how many characters it took when escaped, so
-		// we can reconstruct the index of the start of the field.
-		escLen, _ := tagKeyEscapes.escapedLen(unsafeBytesToString(key))
-		startIndex += escLen + len("=")
-		return nil, Value{}, d.syntaxErrorf(startIndex, "cannot parse value for field key %q: %w", key, err)
+		// location, but NextFieldBytes has read past that. The position
+		// of the start of the value (after the key and '=') was recorded
+		// by NextFieldBytes.
+		return nil, Value{}, d.syntaxErrorAt(d.lastValuePos, "cannot parse value for field key %q: %w", key, err)
 	}
 	return key, v, nil
 }
@@ -442,8 +487,10 @@ func (d *Decoder) TimeBytes() ([]byte, error) {
 	} else if !ok {
 		return nil, nil
 	}
-	start := d.r1 - d.r0
-	timeBytes := d.take(timeChars)
+	start := d.here()
+	d.timePos = start
+	res := d.scanToken(timeChars, nil, false)
+	timeBytes := res.data
 	if len(timeBytes) == 0 {
 		d.section = endSection
 		timeBytes = nil
@@ -454,8 +501,11 @@ func (d *Decoder) TimeBytes() ([]byte, error) {
 	}
 	if !whitespace.get(d.at(0)) {
 		// Absorb the rest of the line so that we get a better error.
-		d.take(notEOL)
-		return nil, d.syntaxErrorf(start, "invalid timestamp (%q)", d.buf[d.r0+start:d.r1])
+		rest := d.scanToken(notEOL, nil, false)
+		bad := make([]byte, 0, len(timeBytes)+len(rest.data))
+		bad = append(bad, timeBytes...)
+		bad = append(bad, rest.data...)
+		return nil, d.syntaxErrorAt(start, "invalid timestamp (%q)", bad)
 	}
 	d.discardc(' ')
 	if !d.ensure(1) {
@@ -463,9 +513,9 @@ func (d *Decoder) TimeBytes() ([]byte, error) {
 		return timeBytes, nil
 	}
 	if !d.takeEOL() {
-		start := d.r1 - d.r0
-		extra := d.take(notEOL)
-		return nil, d.syntaxErrorf(start, "unexpected text after timestamp (%q)", extra)
+		extraStart := d.here()
+		extra := d.scanToken(notEOL, nil, false)
+		return nil, d.syntaxErrorAt(extraStart, "unexpected text after timestamp (%q)", extra.data)
 	}
 	d.section = endSection
 	return timeBytes, nil
@@ -482,7 +532,6 @@ func (d *Decoder) Time(prec Precision, defaultTime time.Time) (time.Time, error)
 	} else if !ok {
 		return defaultTime.Truncate(prec.Duration()), err
 	}
-	start := d.r1 - d.r0
 	data, err := d.TimeBytes()
 	if err != nil {
 		return time.Time{}, err
@@ -492,22 +541,57 @@ func (d *Decoder) Time(prec Precision, defaultTime time.Time) (time.Time, error)
 	}
 	ts, err := parseIntBytes(data, 10, 64)
 	if err != nil {
-		return time.Time{}, d.syntaxErrorf(start, "invalid timestamp (%q): %w", data, maybeOutOfRange(err, "invalid syntax"))
+		return time.Time{}, d.syntaxErrorAt(d.timePos, "invalid timestamp (%q): %w", data, maybeOutOfRange(err, "invalid syntax"))
 	}
 	ns, ok := prec.asNanoseconds(ts)
 	if !ok {
-		return time.Time{}, d.syntaxErrorf(start, "invalid timestamp (%q): %w", data, ErrValueOutOfRange)
+		return time.Time{}, d.syntaxErrorAt(d.timePos, "invalid timestamp (%q): %w", data, ErrValueOutOfRange)
 	}
 	return time.Unix(0, ns), nil
+}
+
+// takeEOL consumes input up until the next end of line. It reports
+// whether an end-of-line was consumed. A lone carriage return that is
+// not followed by a newline is left in place and reported as not EOL.
+func (d *Decoder) takeEOL() bool {
+	if !d.ensure(1) {
+		// End of input.
+		return true
+	}
+	switch d.at(0) {
+	case '\n':
+		// Regular NL.
+		d.advance(1)
+		return true
+	case '\r':
+		if !d.ensure(2) {
+			// CR at end of input.
+			d.advance(1)
+			return true
+		}
+		if d.at(1) == '\n' {
+			// CR-NL
+			d.advance(2)
+			return true
+		}
+	}
+	return false
 }
 
 // consumeLine is used to recover from errors by reading an entire
 // line even if it contains invalid characters.
 func (d *Decoder) consumeLine() {
-	d.take(notNewline)
-	if d.at(0) == '\n' {
+	// Discard everything up to and including the next newline, using
+	// the bounded window so that an arbitrarily long bad line remainder
+	// does not make the decoder allocate proportional to its length.
+	for d.ensure(1) {
+		if d.at(0) == '\n' {
+			break
+		}
 		d.advance(1)
-		d.line++
+	}
+	if d.ensure(1) && d.at(0) == '\n' {
+		d.advance(1)
 	}
 	d.reset()
 	d.section = endSection
@@ -515,21 +599,39 @@ func (d *Decoder) consumeLine() {
 
 func (d *Decoder) skipEmptyLines() {
 	for {
-		startLine := d.r1
 		d.discardc(' ')
+		if !d.ensure(1) {
+			return
+		}
 		switch d.at(0) {
 		case '#':
-			// Found a comment.
-			d.take(commentChars)
-			if !d.takeEOL() {
-				// Comment has invalid characters.
-				// Rewind input to start of comment so
-				// that next section will return the error.
-				d.r1 = startLine
+			// Found a comment. Scan the comment body without retaining
+			// it; the scanner is bounded and never accumulates.
+			start := d.here()
+			res := d.scanToken(commentChars, nil, true)
+			if res.err != nil {
+				// Should not happen for a plain set scan, but preserve
+				// the error path just in case.
+				d.commentErr = res.err
 				return
 			}
+			if !d.ensure(1) {
+				// Comment runs to end of input without an end of line.
+				return
+			}
+			if c := d.at(0); c == '\n' || c == '\r' {
+				if d.takeEOL() {
+					continue
+				}
+			}
+			// The comment contains a character outside commentChars
+			// (a control character, or a solitary carriage return).
+			// Record the error at the start of the comment and leave the
+			// read point at the invalid character so that error recovery
+			// consumes the remainder of the line.
+			d.commentErr = d.syntaxErrorAt(start, "invalid character found in comment line")
+			return
 		case '\n':
-			d.line++
 			d.advance(1)
 		case '\r':
 			if !d.takeEOL() {
@@ -617,53 +719,55 @@ func (d *Decoder) consumeSection() error {
 	}
 }
 
+// scanResult is the result of a token scan.
+type scanResult struct {
+	// data holds the token bytes to hand to the parser. For a
+	// non-skipping scan it is an assembled slice in d.escBuf; for a dry
+	// (section-skipping) scan it is a contiguous slice into the window
+	// when the token did not cross a compaction, or a best-effort suffix
+	// of the current window otherwise.
+	data []byte
+
+	// start is the position of the first token byte.
+	start srcPos
+
+	// offset is the legacy offset of the token start relative to d.r0,
+	// as returned by the low-level takeEsc method used by the tests.
+	offset int
+
+	// length is the number of raw input bytes consumed by the token.
+	length int
+
+	// last is the last consumed raw byte of the token.
+	last byte
+
+	// err is a syntax error detected while scanning (currently only
+	// invalid UTF-8).
+	err error
+}
+
 // take returns the next slice of bytes that are in the given set
 // reading more data as needed. It updates d.r1.
 //
 // Note: we assume that the set never contains the newline
 // character because newlines can only occur when explicitly
 // allowed (in string field values and at the end of an entry),
-// so we don't need to update d.line.
+// so we don't need to update d.line here.
 func (d *Decoder) take(set *byteSet) []byte {
-	// Note: use a relative index for start because absolute
-	// indexes aren't stable (the contents of the buffer can be
-	// moved when reading more data).
-	start := d.r1 - d.r0
-outer:
-	for {
-		if !d.ensure(1) {
-			break
-		}
-		buf := d.buf[d.r1:]
-		for i, c := range buf {
-			if !set.get(c) {
-				d.r1 += i
-				break outer
-			}
-		}
-		d.r1 += len(buf)
-	}
-	return d.buf[d.r0+start : d.r1]
+	return d.scanToken(set, nil, d.skipping).data
 }
 
 // discardc is similar to take but just discards all the next consecutive
 // occurrences of a single character.
 func (d *Decoder) discardc(dc byte) {
-	// Note: use a relative index for start because absolute
-	// indexes aren't stable (the contents of the buffer can be
-	// moved when reading more data).
 	for {
 		if !d.ensure(1) {
 			break
 		}
-		buf := d.buf[d.r1:]
-		for i, c := range buf {
-			if c != dc {
-				d.r1 += i
-				return
-			}
+		if d.buf[d.r1] != dc {
+			return
 		}
-		d.r1 += len(buf)
+		d.advance(1)
 	}
 }
 
@@ -672,98 +776,137 @@ func (d *Decoder) discardc(dc byte) {
 // can be escaped.
 //
 // It returns the unescaped string (unless d.skipping is true, in which
-// case it doesn't need to go to the trouble of unescaping it), and the
-// index into buf that corresponds to the start of the taken bytes.
-//
-// takeEsc also returns the offset of the start of the taken bytes
-// relative to d.r0.
+// case the raw token is returned), and the offset of the start of the
+// taken bytes relative to d.r0.
 //
 // It returns an error if the returned string contains an
 // invalid UTF-8 sequence. The other return parameters are unaffected by this.
 func (d *Decoder) takeEsc(set *byteSet, escapeTable *[256]byte) ([]byte, int, error) {
-	// start holds the offset from r0 of the start of the taken slice.
-	// Note that we can't use d.r1 directly, because the offsets can change
-	// when the buffer is grown.
-	start := d.r1 - d.r0
-
-	// startUnesc holds the offset from t0 of the start of the most recent
-	// unescaped segment.
-	startUnesc := start
-
-	// startEsc holds the index into r.escBuf of the start of the escape buffer.
-	startEsc := len(d.escBuf)
-	charBits := byte(0)
-outer:
-	for {
-		//if !d.ensure(1) {
-		//	break
-		//}
-		buf := d.buf[d.r1:]
-		if len(buf) < 1 && !d.ensure1(1) {
-			break
-		}
-		for i := 0; i < len(buf); i++ {
-			c := buf[i]
-			if c != '\\' {
-				if !set.get(c) {
-					// We've found the end, so we're done here.
-					d.r1 += i
-					break outer
-				}
-				charBits |= c
-				continue
-			}
-			if i+1 >= len(buf) {
-				// Not enough room in the buffer. Try reading more so that
-				// we can see the next byte (note: ensure(i+2) is asking
-				// for exactly one more character, because we know we already
-				// have i+1 bytes in the buffer).
-				if !d.ensure(i + 2) {
-					// No character to escape, so leave the \ intact.
-					d.r1 = len(d.buf)
-					break outer
-				}
-				// Note that d.ensure can change d.buf, so we need to
-				// update buf to point to the correct buffer.
-				buf = d.buf[d.r1:]
-			}
-			replc := escapeTable[buf[i+1]]
-			if replc == 0 {
-				// The backslash doesn't precede a value escaped
-				// character, so it stays intact.
-				continue
-			}
-			if !d.skipping {
-				d.escBuf = append(d.escBuf, d.buf[d.r0+startUnesc:d.r1+i]...)
-				d.escBuf = append(d.escBuf, replc)
-				startUnesc = d.r1 - d.r0 + i + 2
-			}
-			i++
-		}
-		// We've consumed all the bytes in the buffer. Now continue
-		// the loop, trying to acquire more.
-		d.r1 += len(buf)
-	}
-	taken := d.buf[d.r0+start : d.r1]
-	if set.get('\n') {
-		d.line += int64(bytes.Count(taken, newlineBytes))
-	}
-	if len(d.escBuf) > startEsc {
-		// We've got an unescaped result: append any remaining unescaped bytes
-		// and return the relevant portion of the escape buffer.
-		d.escBuf = append(d.escBuf, d.buf[startUnesc+d.r0:d.r1]...)
-		taken = d.escBuf[startEsc:]
-	}
-	// Fast-path check for valid UTF-8 - if no high bit is set,
-	// then it can't be invalid UTF-8.
-	if (charBits&0x80) != 0 && !utf8.Valid(taken) {
-		// TODO point directly to the offending sequence.
-		return taken, start, d.syntaxErrorf(start, "invalid utf-8 sequence in token %q", taken)
-	}
-	return taken, start, nil
+	res := d.scanToken(set, escapeTable, d.skipping)
+	return res.data, res.offset, res.err
 }
 
-var newlineBytes = []byte{'\n'}
+// scanToken scans a run of bytes accepted by set. When escapeTable is
+// non-nil, backslash escapes are honoured using its reverse table, matching
+// the historical takeEsc behaviour.
+//
+// When assemble is false (a dry scan used while skipping a whole section),
+// token bytes are not accumulated into d.escBuf so that an arbitrarily
+// long skipped value cannot make the decoder allocate in proportion to
+// its length. The scanner still advances the cursor and tracks line and
+// column accurately.
+func (d *Decoder) scanToken(set *byteSet, escapeTable *[256]byte, dry bool) scanResult {
+	start := d.here()
+	offset := d.r1 - d.r0
+	startEsc := len(d.escBuf)
+
+	var res scanResult
+	res.start = start
+	res.offset = offset
+
+	// contiguousStart records the cursor index of the token start in the
+	// current window coordinates; it is only valid until a compaction.
+	contigStart := d.r1
+	gen := d.windowGen
+	highBit := false
+	usedEscape := false
+	var lastC byte
+	tokLen := 0
+
+	finish := func() scanResult {
+		compacted := d.windowGen != gen
+		res.length = tokLen
+		switch {
+		case dry:
+			if !compacted {
+				// Dry scans return the raw token directly from the window.
+				res.data = d.buf[contigStart:d.r1]
+			} else if d.r1 > 0 {
+				// The token crossed a compaction: the parser only needs
+				// structural information while skipping a section, so
+				// return the token suffix still present in the window.
+				res.data = d.buf[:d.r1]
+			}
+		case d.immutable && !usedEscape && !compacted:
+			// Byte-slice decoders own the complete input and never move
+			// it; return the raw token as a stable alias, matching the
+			// historical behaviour and keeping retained slices valid.
+			res.data = d.buf[contigStart:d.r1]
+		default:
+			// Assembled (and unescaped, when escapes were processed)
+			// token in the reusable escape buffer.
+			res.data = d.escBuf[startEsc:]
+		}
+		res.last = lastC
+		if highBit && res.data != nil && !utf8.Valid(res.data) {
+			res.err = d.syntaxErrorAt(start, "invalid utf-8 sequence in token %q", res.data)
+		}
+		return res
+	}
+
+	for {
+		if !d.ensure(1) {
+			// End of input: any bytes already consumed are part of the token.
+			return finish()
+		}
+		c := d.buf[d.r1]
+		if c >= 0x80 {
+			highBit = true
+		}
+		if escapeTable == nil || c != '\\' {
+			if !set.get(c) {
+				// We've found the end, so we're done here without consuming c.
+				return finish()
+			}
+			d.advance(1)
+			tokLen++
+			if !dry {
+				d.escBuf = append(d.escBuf, c)
+			}
+			lastC = c
+			continue
+		}
+		// c is a backslash. We need the following byte to decide whether
+		// it introduces a recognised escape.
+		if !d.ensure(2) {
+			// A trailing backslash with no following byte: leave the
+			// backslash intact as a literal token byte.
+			d.advance(1)
+			tokLen++
+			if !dry {
+				d.escBuf = append(d.escBuf, c)
+			}
+			lastC = c
+			return finish()
+		}
+		next := d.buf[d.r1+1]
+		replc := escapeTable[next]
+		if replc == 0 {
+			// The backslash doesn't precede an escaped character, so it
+			// stays intact and is treated as an ordinary set byte.
+			d.advance(1)
+			tokLen++
+			if !dry {
+				d.escBuf = append(d.escBuf, c)
+			}
+			lastC = c
+			continue
+		}
+		// Recognised escape: consume the backslash and the escaped byte.
+		d.advance(2)
+		tokLen += 2
+		usedEscape = true
+		if !dry {
+			d.escBuf = append(d.escBuf, replc)
+		}
+		lastC = next
+	}
+}
+
+// here returns the position of the byte at the current read point.
+func (d *Decoder) here() srcPos {
+	return srcPos{line: d.line, column: d.column}
+}
 
 // at returns the byte at i bytes after the current read position.
 // It assumes that the index has already been ensured.
@@ -794,10 +937,19 @@ func (d *Decoder) reset() {
 	d.escBuf = d.escBuf[:0]
 }
 
-// advance advances the read point by n.
-// This should only be used when it's known that
-// there are already n bytes available in the buffer.
+// advance advances the read point by n bytes, updating the tracked
+// line and byte column for the consumed bytes.
+// This should only be used when it's known that there
+// are already n bytes available in the buffer.
 func (d *Decoder) advance(n int) {
+	for _, c := range d.buf[d.r1 : d.r1+n] {
+		if c == '\n' {
+			d.line++
+			d.column = 1
+		} else {
+			d.column++
+		}
+	}
 	d.r1 += n
 }
 
@@ -828,27 +980,16 @@ func (d *Decoder) ensure1(n int) bool {
 	}
 }
 
-// readMore reads more data into d.buf.
+// readMore reads more data into d.buf, keeping the buffer within a
+// fixed-size sliding window by compacting consumed bytes in place.
 func (d *Decoder) readMore() {
 	if d.complete {
 		return
 	}
-	n := cap(d.buf) - len(d.buf)
-	if n < minRead {
-		// We need to grow the buffer. Note that we don't have to copy
-		// the unused part of the buffer (d.buf[:d.r0]).
-		// TODO provide a way to limit the maximum size that
-		// the buffer can grow to.
-		used := len(d.buf) - d.r0
-		n1 := cap(d.buf) * 2
-		if n1-used < minGrow {
-			n1 = used + minGrow
-		}
-		buf1 := make([]byte, used, n1)
-		copy(buf1, d.buf[d.r0:])
-		d.buf = buf1
-		d.r1 -= d.r0
-		d.r0 = 0
+	if cap(d.buf) == 0 {
+		d.buf = make([]byte, 0, windowSize)
+	} else if cap(d.buf)-len(d.buf) < minRead {
+		d.compactWindow()
 	}
 	n, err := d.rd.Read(d.buf[len(d.buf):cap(d.buf)])
 	d.buf = d.buf[:len(d.buf)+n]
@@ -861,26 +1002,23 @@ func (d *Decoder) readMore() {
 	}
 }
 
-// syntaxErrorf records a syntax error at the given offset from d.r0
-// and the using the given fmt.Sprintf-formatted message.
-func (d *Decoder) syntaxErrorf(offset int, f string, a ...interface{}) error {
-	// Note: we only ever reset the buffer at the end of an entry,
-	// so we can assume that d.r0 corresponds to column 1.
-	buf := d.buf[d.r0 : d.r0+offset]
-	var columnBytes []byte
-	if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
-		columnBytes = buf[i+1:]
-	} else {
-		columnBytes = buf
+// compactWindow moves the unconsumed suffix d.buf[d.r1:] to the start
+// of the buffer, discarding consumed bytes. It keeps the backing array
+// so that no allocation is required.
+func (d *Decoder) compactWindow() {
+	unread := len(d.buf) - d.r1
+	if unread > 0 {
+		copy(d.buf, d.buf[d.r1:len(d.buf)])
 	}
-	column := len(columnBytes) + 1
+	d.buf = d.buf[:unread]
+	d.r1 = 0
+	d.r0 = 0
+	d.windowGen++
+}
 
-	// Note: line corresponds to the current line at d.r1, so if
-	// there are any newlines after the location of the error, we need to
-	// reduce the line we report accordingly.
-	remain := d.buf[d.r0+offset : d.r1]
-	line := d.line - int64(bytes.Count(remain, newlineBytes))
-
+// syntaxErrorAt records a syntax error at the given source position
+// and using the given fmt.Sprintf-formatted message.
+func (d *Decoder) syntaxErrorAt(p srcPos, f string, a ...interface{}) error {
 	// We'll recover from a syntax error by reading all bytes until
 	// the next newline. We don't want to do that if we've already
 	// just scanned the end of a line.
@@ -888,8 +1026,8 @@ func (d *Decoder) syntaxErrorf(offset int, f string, a ...interface{}) error {
 		d.section = newlineSection
 	}
 	return &DecodeError{
-		Line:   line,
-		Column: column,
+		Line:   p.line,
+		Column: p.column,
 		Err:    fmt.Errorf(f, a...),
 	}
 }
