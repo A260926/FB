@@ -51,11 +51,6 @@ class BuilderBase {
     symmetrize_ = cli_.symmetrize();
     needs_weights_ = !std::is_same<NodeID_, DestID_>::value;
     in_place_ = cli_.in_place();
-    if (in_place_ && needs_weights_) {
-      std::cout << "In-place building (-m) does not support weighted graphs"
-                << std::endl;
-      exit(-30);
-    }
   }
 
   DestID_ GetSource(EdgePair<NodeID_, NodeID_> e) {
@@ -187,107 +182,246 @@ class BuilderBase {
 
   /*
   In-Place Graph Building Steps
-    - sort edges and squish (remove self loops and redundant edges)
-    - overwrite EdgeList's memory with outgoing neighbors
-    - if graph not being symmetrized
-      - finalize structures and make incoming structures if requested
-    - if being symmetrized
-      - search for needed inverses, make room for them, add them in place
+    - Count the outgoing degree of every vertex over the raw edge list and
+      prefix-sum the counts. This is linear work, like MakeCSR; it replaces
+      the old builder's O(E log E) sort of the whole edge list by (source,
+      destination), which dominated the -m build time.
+    - Scatter each edge's destination into its source's bucket. The
+      destinations go to a separate buffer because the edge list is still
+      being read and, for weighted graphs, an edge and a destination differ
+      in size. That buffer is only edge-sized, so it stays small.
+    - Sort each bucket and drop self loops and duplicate destinations.
+      Buckets are sorted by (destination, weight) and deduplicated by
+      destination alone, so for repeated (u,v) pairs the smallest weight
+      survives. This mirrors SquishGraph, which likewise keeps the smallest
+      weight. Then compact the survivors to the front.
+    - Finish the outgoing CSR, reusing the edge list's allocation for the
+      neighbor array when it is large enough (the same trick the original
+      builder used). This is what keeps -m's peak below the default
+      builder, which holds the edge list and a freshly allocated CSR.
+    - If symmetrizing, reserve a reverse of every incoming edge in each
+      bucket, scatter those reverses into the reserved space, and squish
+      again. Seeding both directions with every edge and keeping the
+      minimum weight reproduces non-in-place symmetrization exactly, with
+      linear work rather than a binary search per edge.
   */
+
+  // Removes self loops and duplicate destinations from one sorted bucket,
+  // returning the end of the surviving range. Duplicates are collapsed by
+  // destination; because the bucket is sorted by (destination, weight),
+  // std::unique keeps the smallest weight for each destination.
+  static DestID_* SquishBucket(DestID_ *start, DestID_ *end, NodeID_ n) {
+    std::sort(start, end);
+    DestID_ *new_end = std::unique(start, end);
+    DestID_ *out = start;
+    for (DestID_ *it = start; it < new_end; it++)
+      if (static_cast<NodeID_>(*it) != n)
+        *out++ = *it;
+    return out;
+  }
+
+  // Sorts and squishes every bucket in place, writing each vertex's
+  // surviving out-degree into degrees.
+  void SquishBuckets(DestID_ *neighs, const pvector<SGOffset> &offsets,
+                     NodeID_ num_nodes, pvector<NodeID_> &degrees) {
+    #pragma omp parallel for
+    for (NodeID_ n = 0; n < num_nodes; n++) {
+      DestID_ *start = neighs + offsets[n];
+      DestID_ *end = SquishBucket(start, neighs + offsets[n+1], n);
+      degrees[n] = static_cast<NodeID_>(end - start);
+    }
+  }
+
+  // Slides every bucket down to a compact set of offsets. Starts only move
+  // down and buckets are visited low to high, so a bucket is copied before
+  // a later one can overwrite it.
+  static void CompactBuckets(DestID_ *neighs, pvector<SGOffset> &offsets,
+                             const pvector<NodeID_> &degrees,
+                             NodeID_ num_nodes) {
+    SGOffset tail = 0;
+    for (NodeID_ n = 0; n < num_nodes; n++) {
+      SGOffset start = offsets[n];
+      NodeID_ deg = degrees[n];
+      if (tail != start)
+        std::memmove(neighs + tail, neighs + start, deg * sizeof(DestID_));
+      offsets[n] = tail;
+      tail += deg;
+    }
+    offsets[num_nodes] = tail;
+  }
+
+  // Resizes a malloc-based neighbor array (realloc, never throws).
+  static DestID_* ResizeNeighs(DestID_ *neighs, SGOffset num_elems) {
+    size_t bytes = num_elems * sizeof(DestID_);
+    DestID_ *resized = static_cast<DestID_*>(
+        std::realloc(neighs, bytes != 0 ? bytes : sizeof(DestID_)));
+    if (resized == nullptr) {
+      std::cout << "Call to realloc() failed" << std::endl;
+      exit(-33);
+    }
+    return resized;
+  }
+
+  // Allocates num_elems DestIDs from the heap (never zero-sized, which is
+  // not portable). These grow via realloc in the symmetrize path, matching
+  // the original builder, and are handed to the graph as its neighbor
+  // array.
+  static DestID_* AllocNeighs(SGOffset num_elems) {
+    size_t bytes = num_elems * sizeof(DestID_);
+    DestID_ *neighs = static_cast<DestID_*>(
+        std::malloc(bytes != 0 ? bytes : sizeof(DestID_)));
+    if (neighs == nullptr) {
+      std::cout << "Call to malloc() failed" << std::endl;
+      exit(-33);
+    }
+    return neighs;
+  }
+
+  // Returns the edge list's buffer as a neighbor array of num_elems, if
+  // that buffer is large enough; otherwise releases the edge list first
+  // and allocates a fresh array. Reusing the edge list's allocation avoids
+  // holding an extra edge-sized block alongside the finished graph.
+  static DestID_* TakeNeighborStorage(EdgeList &el, SGOffset num_elems) {
+    size_t bytes = num_elems * sizeof(DestID_);
+    if (bytes <= el.capacity() * sizeof(Edge)) {
+      DestID_ *out = reinterpret_cast<DestID_*>(el.data());
+      el.leak();   // the graph now owns the edge list's storage
+      return out;
+    }
+    el = EdgeList();   // free the edge list before allocating the graph
+    return AllocNeighs(num_elems);
+  }
+
+  // Builds inv_neighs/inv_index (the transpose) from a finished outgoing
+  // CSR graph. Outgoing buckets are sorted and are visited in increasing
+  // source order, so every incoming bucket comes out sorted as well.
+  void BuildInverse(DestID_ *out_neighs, const pvector<SGOffset> &offsets,
+                    NodeID_ num_nodes, DestID_ ***inv_index,
+                    DestID_ **inv_neighs) {
+    pvector<NodeID_> indegrees(num_nodes, 0);
+    for (NodeID_ u = 0; u < num_nodes; u++)
+      for (SGOffset i = offsets[u]; i < offsets[u+1]; i++)
+        indegrees[static_cast<NodeID_>(out_neighs[i])]++;
+    pvector<SGOffset> inoffsets = ParallelPrefixSum(indegrees);
+    *inv_neighs = AllocNeighs(inoffsets[num_nodes]);
+    *inv_index = CSRGraph<NodeID_, DestID_>::GenIndex(inoffsets, *inv_neighs);
+    pvector<SGOffset> cursor(inoffsets.begin(), inoffsets.end() - 1);
+    for (NodeID_ u = 0; u < num_nodes; u++) {
+      for (SGOffset i = offsets[u]; i < offsets[u+1]; i++) {
+        DestID_ d = out_neighs[i];
+        NodeID_ v = static_cast<NodeID_>(d);
+        (*inv_neighs)[cursor[v]++] =
+            GetSource(EdgePair<NodeID_, DestID_>(u, d));
+      }
+    }
+  }
+
   void MakeCSRInPlace(EdgeList &el, DestID_*** index, DestID_** neighs,
                       DestID_*** inv_index, DestID_** inv_neighs) {
-    // preprocess EdgeList - sort & squish in place
-    std::sort(el.begin(), el.end());
-    auto new_end = std::unique(el.begin(), el.end());
-    el.resize(new_end - el.begin());
-    auto self_loop = [](Edge e){ return e.u == e.v; };
-    new_end = std::remove_if(el.begin(), el.end(), self_loop);
-    el.resize(new_end - el.begin());
-    // analyze EdgeList and repurpose it for outgoing edges
-    pvector<NodeID_> degrees = CountDegrees(el, false);
-    pvector<SGOffset> offsets = ParallelPrefixSum(degrees);
-    pvector<NodeID_> indegrees = CountDegrees(el, true);
-    *neighs = reinterpret_cast<DestID_*>(el.data());
-    for (Edge e : el)
-      (*neighs)[offsets[e.u]++] = e.v;
     size_t num_edges = el.size();
-    el.leak();
-    // revert offsets by shifting them down
-    for (NodeID_ n = num_nodes_; n >= 0; n--)
-      offsets[n] = n != 0 ? offsets[n-1] : 0;
-    if (!symmetrize_) {   // not going to symmetrize so no need to add edges
-      size_t new_size = num_edges * sizeof(DestID_);
-      *neighs = static_cast<DestID_*>(std::realloc(*neighs, new_size));
+    pvector<SGOffset> offsets;
+    {  // count outgoing degrees, then free the per-vertex counts
+      pvector<NodeID_> out_counts(num_nodes_, 0);
+      #pragma omp parallel for
+      for (size_t i = 0; i < num_edges; i++)
+        fetch_and_add(out_counts[el[i].u], 1);
+      offsets = ParallelPrefixSum(out_counts);
+    }
+    // Scatter each destination into its source's bucket.
+    DestID_ *dests = AllocNeighs(num_edges);
+    #pragma omp parallel for
+    for (size_t i = 0; i < num_edges; i++) {
+      Edge e = el[i];
+      dests[fetch_and_add(offsets[e.u], 1)] = e.v;
+    }
+    // The scatter advanced offsets to bucket ends; restore bucket starts.
+    for (NodeID_ n = num_nodes_; n > 0; n--)
+      offsets[n] = offsets[n-1];
+    offsets[0] = 0;
+    // Squish the forward edges into dests[0..sum(out_degrees)).
+    pvector<NodeID_> out_degrees(num_nodes_);
+    SquishBuckets(dests, offsets, num_nodes_, out_degrees);
+    CompactBuckets(dests, offsets, out_degrees, num_nodes_);
+    if (!symmetrize_) {
+      // Move the squished edges into the final CSR array.
+      DestID_ *out = TakeNeighborStorage(el, offsets[num_nodes_]);
+      #pragma omp parallel for
+      for (NodeID_ u = 0; u < num_nodes_; u++)
+        std::memcpy(out + offsets[u], dests + offsets[u],
+                    out_degrees[u] * sizeof(DestID_));
+      std::free(dests);
+      *neighs = out;
       *index = CSRGraph<NodeID_, DestID_>::GenIndex(offsets, *neighs);
-      if (invert) {       // create inv_neighs & inv_index for incoming edges
-        pvector<SGOffset> inoffsets = ParallelPrefixSum(indegrees);
-        *inv_neighs = new DestID_[inoffsets[num_nodes_]];
-        *inv_index = CSRGraph<NodeID_, DestID_>::GenIndex(inoffsets,
-                                                          *inv_neighs);
-        for (NodeID_ u = 0; u < num_nodes_; u++) {
-          for (DestID_* it = (*index)[u]; it < (*index)[u+1]; it++) {
-            NodeID_ v = static_cast<NodeID_>(*it);
-            (*inv_neighs)[inoffsets[v]] = u;
-            inoffsets[v]++;
-          }
-        }
-      }
-    } else {              // symmetrize graph by adding missing inverse edges
-      // Step 1 - count number of needed inverses
-      pvector<NodeID_> invs_needed(num_nodes_, 0);
-      for (NodeID_ u = 0; u < num_nodes_; u++) {
-        for (SGOffset i = offsets[u]; i < offsets[u+1]; i++) {
-          DestID_ v = (*neighs)[i];
-          bool inv_found = std::binary_search(*neighs + offsets[v],
-                                              *neighs + offsets[v+1],
-                                              static_cast<DestID_>(u));
-          if (!inv_found)
-            invs_needed[v]++;
-        }
-      }
-      // increase offsets to account for missing inverses, realloc neighs
-      SGOffset total_missing_inv = 0;
-      for (NodeID_ n = 0; n < num_nodes_; n++) {
-        offsets[n] += total_missing_inv;
-        total_missing_inv += invs_needed[n];
-      }
-      offsets[num_nodes_] += total_missing_inv;
-      size_t newsize = (offsets[num_nodes_] * sizeof(DestID_));
-      *neighs = static_cast<DestID_*>(std::realloc(*neighs, newsize));
-      if (*neighs == nullptr) {
+      if (invert)
+        BuildInverse(*neighs, offsets, num_nodes_, inv_index, inv_neighs);
+      return;
+    }
+    // Symmetrize. Reserve a reverse for every incoming edge, so each bucket
+    // grows by its in-degree.
+    pvector<SGOffset> total_offsets;
+    {
+      pvector<NodeID_> in_counts(num_nodes_, 0);
+      for (NodeID_ u = 0; u < num_nodes_; u++)
+        for (SGOffset i = offsets[u]; i < offsets[u+1]; i++)
+          in_counts[static_cast<NodeID_>(dests[i])]++;
+      pvector<NodeID_> total_degrees(num_nodes_);
+      for (NodeID_ n = 0; n < num_nodes_; n++)
+        total_degrees[n] = out_degrees[n] + in_counts[n];
+      total_offsets = ParallelPrefixSum(total_degrees);
+    }
+    SGOffset total_edges = total_offsets[num_nodes_];
+    // If the edge list's buffer can hold the finished graph, build it
+    // there; otherwise grow the destination buffer in place with realloc.
+    // Either way no more than one edge-sized array is live at a time.
+    DestID_ *all;
+    bool reuse_el = total_edges * sizeof(DestID_) <= el.capacity() * sizeof(Edge);
+    if (reuse_el) {
+      // The finished graph fits in the edge list's buffer, so build it
+      // there. The forward edges are copied from the separate destination
+      // buffer, which is freed right after.
+      all = reinterpret_cast<DestID_*>(el.data());
+      el.leak();
+      #pragma omp parallel for
+      for (NodeID_ u = 0; u < num_nodes_; u++)
+        std::memcpy(all + total_offsets[u], dests + offsets[u],
+                    out_degrees[u] * sizeof(DestID_));
+      std::free(dests);
+    } else {
+      // Otherwise grow the destination buffer in place. The forward edges
+      // then live in the same allocation they are moving within, so shift
+      // them right high-to-low to avoid overwriting unread edges.
+      el = EdgeList();
+      all = static_cast<DestID_*>(std::realloc(
+          dests, total_edges * sizeof(DestID_)));
+      if (all == nullptr) {
         std::cout << "Call to realloc() failed" << std::endl;
         exit(-33);
       }
-      // Step 2 - spread out existing neighs to make room for inverses
-      //   copies backwards (overwrites) and inserts free space at starts
-      SGOffset tail_index = offsets[num_nodes_] - 1;
-      for (NodeID_ n = num_nodes_ - 1; n >= 0; n--) {
-        SGOffset new_start = offsets[n] + invs_needed[n];
-        for (SGOffset i = offsets[n+1]-1; i >= new_start; i--) {
-          (*neighs)[tail_index] = (*neighs)[i - total_missing_inv];
-          tail_index--;
-        }
-        total_missing_inv -= invs_needed[n];
-        tail_index -= invs_needed[n];
+      for (NodeID_ n = num_nodes_; n > 0; n--) {
+        NodeID_ u = n - 1;
+        std::memmove(all + total_offsets[u], all + offsets[u],
+                     out_degrees[u] * sizeof(DestID_));
       }
-      // Step 3 - add missing inverse edges into free spaces from Step 2
-      for (NodeID_ u = 0; u < num_nodes_; u++) {
-        for (SGOffset i = offsets[u] + invs_needed[u]; i < offsets[u+1]; i++) {
-          DestID_ v = (*neighs)[i];
-          bool inv_found = std::binary_search(
-                             *neighs + offsets[v] + invs_needed[v],
-                             *neighs + offsets[v+1],
-                             static_cast<DestID_>(u));
-          if (!inv_found) {
-            (*neighs)[offsets[v] + invs_needed[v] -1] = static_cast<DestID_>(u);
-            invs_needed[v]--;
-          }
-        }
-      }
-      for (NodeID_ n = 0; n < num_nodes_; n++)
-        std::sort(*neighs + offsets[n], *neighs + offsets[n+1]);
-      *index = CSRGraph<NodeID_, DestID_>::GenIndex(offsets, *neighs);
     }
+    dests = nullptr;
+    pvector<SGOffset> cursor(num_nodes_);
+    for (NodeID_ n = 0; n < num_nodes_; n++)
+      cursor[n] = total_offsets[n] + out_degrees[n];
+    for (NodeID_ u = 0; u < num_nodes_; u++) {
+      for (SGOffset i = total_offsets[u];
+           i < total_offsets[u] + out_degrees[u]; i++) {
+        DestID_ d = all[i];
+        NodeID_ v = static_cast<NodeID_>(d);
+        all[cursor[v]++] = GetSource(EdgePair<NodeID_, DestID_>(u, d));
+      }
+    }
+    pvector<NodeID_> final_degrees(num_nodes_);
+    SquishBuckets(all, total_offsets, num_nodes_, final_degrees);
+    CompactBuckets(all, total_offsets, final_degrees, num_nodes_);
+    if (!reuse_el && total_offsets[num_nodes_] < total_edges)
+      all = ResizeNeighs(all, total_offsets[num_nodes_]);
+    *neighs = all;
+    *index = CSRGraph<NodeID_, DestID_>::GenIndex(total_offsets, *neighs);
   }
 
   /*
