@@ -44,7 +44,8 @@ Domain::Domain(Int_t numRanks, Index_t colLoc,
    m_nodeElemStart(0),
    m_nodeElemCornerList(0),
    m_regElemSize(0),
-   m_regElemlist(0)
+   m_regElemlist(0),
+   m_vnewcWork(0)
 #if USE_MPI
    , 
    commDataSend(0),
@@ -191,6 +192,11 @@ Domain::Domain(Int_t numRanks, Index_t colLoc,
    //set initial deltatime base on analytic CFL calculation
    deltatime() = (Real_t(.5)*cbrt(volo(0)))/sqrt(Real_t(2.0)*einit);
 
+   // Allocate all per-cycle scratch workspaces once.  The time loop then
+   // performs no heap allocation for gradients, strains, volume clamping
+   // or the region EOS kernels.
+   AllocatePersistentScratch();
+
 } // End constructor
 
 
@@ -205,12 +211,86 @@ Domain::~Domain()
      delete [] m_regElemlist[i];
    }
    delete [] m_regElemlist;
+
+   // Persistent per-cycle scratch workspaces
+   Release(&m_vnewcWork);
+   Release(&m_eos.e_old);
+   Release(&m_eos.delvc);
+   Release(&m_eos.p_old);
+   Release(&m_eos.q_old);
+   Release(&m_eos.compression);
+   Release(&m_eos.compHalfStep);
+   Release(&m_eos.qq_old);
+   Release(&m_eos.ql_old);
+   Release(&m_eos.work);
+   Release(&m_eos.p_new);
+   Release(&m_eos.e_new);
+   Release(&m_eos.q_new);
+   Release(&m_eos.bvc);
+   Release(&m_eos.pbvc);
+   Release(&m_eos.pHalfStep);
+   Release(&m_dxx);
+   Release(&m_dyy);
+   Release(&m_dzz);
+   Release(&m_delx_xi);
+   Release(&m_delx_eta);
+   Release(&m_delx_zeta);
+   Release(&m_delv_xi);
+   Release(&m_delv_eta);
+   Release(&m_delv_zeta);
    
 #if USE_MPI
    delete [] commDataSend;
    delete [] commDataRecv;
 #endif
 } // End destructor
+
+
+////////////////////////////////////////////////////////////////////////////////
+void
+Domain::AllocatePersistentScratch()
+{
+   const Index_t n = numElem() ;
+   const Index_t allElem = n
+      + 2*sizeX()*sizeY()
+      + 2*sizeX()*sizeZ()
+      + 2*sizeY()*sizeZ() ;
+
+   // Strain-rate and position/velocity gradient arrays.  These replace the
+   // per-cycle AllocateStrains/AllocateGradients storage; the inline entry
+   // points in lulesh.h are idempotent and reuse these pointers.
+   m_dxx       = Allocate<Real_t>(n) ;
+   m_dyy       = Allocate<Real_t>(n) ;
+   m_dzz       = Allocate<Real_t>(n) ;
+   m_delx_xi   = Allocate<Real_t>(n) ;
+   m_delx_eta  = Allocate<Real_t>(n) ;
+   m_delx_zeta = Allocate<Real_t>(n) ;
+   m_delv_xi   = Allocate<Real_t>(allElem) ;
+   m_delv_eta  = Allocate<Real_t>(allElem) ;
+   m_delv_zeta = Allocate<Real_t>(allElem) ;
+
+   // Clamped relative-volume copy for ApplyMaterialPropertiesForElems.
+   m_vnewcWork = Allocate<Real_t>(n) ;
+
+   // Region EOS workspace, one full-mesh-sized slice per temporary.  The
+   // half-step pressure buffer used to be malloc/free'd on every cost
+   // repetition inside CalcEnergyForElems; it now lives here.
+   m_eos.e_old        = Allocate<Real_t>(n) ;
+   m_eos.delvc        = Allocate<Real_t>(n) ;
+   m_eos.p_old        = Allocate<Real_t>(n) ;
+   m_eos.q_old        = Allocate<Real_t>(n) ;
+   m_eos.compression   = Allocate<Real_t>(n) ;
+   m_eos.compHalfStep = Allocate<Real_t>(n) ;
+   m_eos.qq_old       = Allocate<Real_t>(n) ;
+   m_eos.ql_old       = Allocate<Real_t>(n) ;
+   m_eos.work         = Allocate<Real_t>(n) ;
+   m_eos.p_new        = Allocate<Real_t>(n) ;
+   m_eos.e_new        = Allocate<Real_t>(n) ;
+   m_eos.q_new        = Allocate<Real_t>(n) ;
+   m_eos.bvc          = Allocate<Real_t>(n) ;
+   m_eos.pbvc         = Allocate<Real_t>(n) ;
+   m_eos.pHalfStep    = Allocate<Real_t>(n) ;
+} // End AllocatePersistentScratch
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -397,6 +477,26 @@ Domain::SetupCommBuffers(Int_t edgeNodes)
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// Weighted region pick used by CreateRegionIndexSets.  Weights are the
+// cumulative bins regBinEnd[0..numReg-1] built from (region+1)^balance;
+// one uniform draw in [0, total) is mapped into the bins.  Keeping the
+// arithmetic in double avoids the old Int_t accumulation overflow
+// (UBSan float-cast-overflow) for large -r / -b combinations.
+static Int_t PickWeightedRegion(const double* regBinEnd, double costDenominator,
+                                Index_t numReg, Int_t myRank)
+{
+   double u = double(rand()) / (double(RAND_MAX) + 1.0) ;
+   double target = u * costDenominator ;
+   Index_t i = 0 ;
+   while ((i + 1 < numReg) && (target >= regBinEnd[i])) {
+      ++i ;
+   }
+   // Rotate the regions based on MPI rank so each domain has a different
+   // most-represented region; in the serial build myRank is 0 (identity).
+   return ((i + myRank) % numReg) + 1 ;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void
 Domain::CreateRegionIndexSets(Int_t nr, Int_t balance)
 {
@@ -425,69 +525,67 @@ Domain::CreateRegionIndexSets(Int_t nr, Int_t balance)
    //If we have more than one region distribute the elements.
    else {
       Int_t regionNum;
-      Int_t regionVar;
       Int_t lastReg = -1;
       Int_t binSize;
       Index_t elements;
       Index_t runto = 0;
-      Int_t costDenominator = 0;
-      Int_t* regBinEnd = new Int_t[numReg()];
-      //Determine the relative weights of all the regions.  This is based off the -b flag.  Balance is the value passed into b.  
+      // Region weights are (region index + 1)^balance (the -b flag).
+      // Cumulative bins are accumulated in double rather than Int_t: with
+      // several hundred regions and balance >= 4 the integer sum far exceeds
+      // INT_MAX, and the old "Int_t += pow(...)" performed an out-of-range
+      // floating-to-integer conversion (UBSan float-cast-overflow).  Double
+      // bins also keep the pick well-defined for extreme balance values.
+      double costDenominator = 0.0;
+      double *regBinEnd = new double[numReg()];
       for (Index_t i=0 ; i<numReg() ; ++i) {
          regElemSize(i) = 0;
-	 costDenominator += pow((i+1), balance);  //Total sum of all regions weights
-	 regBinEnd[i] = costDenominator;  //Chance of hitting a given region is (regBinEnd[i] - regBinEdn[i-1])/costDenominator
+         costDenominator += pow(double(i+1), double(balance));
+         // Chance of hitting region i is
+         // (regBinEnd[i] - regBinEnd[i-1]) / costDenominator.
+         regBinEnd[i] = costDenominator;
       }
       //Until all elements are assigned
       while (nextIndex < numElem()) {
-	 //pick the region
-	 regionVar = rand() % costDenominator;
-	 Index_t i = 0;
-         while(regionVar >= regBinEnd[i])
-	    i++;
-         //rotate the regions based on MPI rank.  Rotation is Rank % NumRegions this makes each domain have a different region with 
-         //the highest representation
-	 regionNum = ((i + myRank) % numReg()) + 1;
-	 // make sure we don't pick the same region twice in a row
+         //pick the region
+         regionNum = PickWeightedRegion(regBinEnd, costDenominator,
+                                         numReg(), myRank);
+         // make sure we don't pick the same region twice in a row
          while(regionNum == lastReg) {
-	    regionVar = rand() % costDenominator;
-	    i = 0;
-            while(regionVar >= regBinEnd[i])
-	       i++;
-	    regionNum = ((i + myRank) % numReg()) + 1;
+            regionNum = PickWeightedRegion(regBinEnd, costDenominator,
+                                           numReg(), myRank);
          }
-	 //Pick the bin size of the region and determine the number of elements.
+         //Pick the bin size of the region and determine the number of elements.
          binSize = rand() % 1000;
-	 if(binSize < 773) {
-	   elements = rand() % 15 + 1;
-	 }
-	 else if(binSize < 937) {
-	   elements = rand() % 16 + 16;
-	 }
-	 else if(binSize < 970) {
-	   elements = rand() % 32 + 32;
-	 }
-	 else if(binSize < 974) {
-	   elements = rand() % 64 + 64;
-	 } 
-	 else if(binSize < 978) {
-	   elements = rand() % 128 + 128;
-	 }
-	 else if(binSize < 981) {
-	   elements = rand() % 256 + 256;
-	 }
-	 else
-	    elements = rand() % 1537 + 512;
-	 runto = elements + nextIndex;
-	 //Store the elements.  If we hit the end before we run out of elements then just stop.
+         if(binSize < 773) {
+            elements = rand() % 15 + 1;
+         }
+         else if(binSize < 937) {
+            elements = rand() % 16 + 16;
+         }
+         else if(binSize < 970) {
+            elements = rand() % 32 + 32;
+         }
+         else if(binSize < 974) {
+            elements = rand() % 64 + 64;
+         }
+         else if(binSize < 978) {
+            elements = rand() % 128 + 128;
+         }
+         else if(binSize < 981) {
+            elements = rand() % 256 + 256;
+         }
+         else
+            elements = rand() % 1537 + 512;
+         runto = elements + nextIndex;
+         //Store the elements.  If we hit the end before we run out of elements then just stop.
          while (nextIndex < runto && nextIndex < numElem()) {
-	    this->regNumList(nextIndex) = regionNum;
-	    nextIndex++;
-	 }
-	 lastReg = regionNum;
+            this->regNumList(nextIndex) = regionNum;
+            nextIndex++;
+         }
+         lastReg = regionNum;
       }
 
-      delete [] regBinEnd; 
+      delete [] regBinEnd;
    }
    // Convert regNumList to region index sets
    // First, count size of each region 

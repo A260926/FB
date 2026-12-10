@@ -26,6 +26,7 @@
 //**************************************************
 
 #define MAX(a, b) ( ((a) > (b)) ? (a) : (b))
+#define MIN(a, b) ( ((a) < (b)) ? (a) : (b))
 
 
 // Precision specification
@@ -218,42 +219,47 @@ class Domain {
       m_vnew.resize(numElem) ;
    }
 
+   // Per-cycle temporary scratch.  These buffers are allocated once with
+   // the Domain (via AllocatePersistentScratch) and reused every timestep;
+   // the Allocate* entry points remain idempotent so the existing call
+   // sites in lulesh.cc work unchanged, while Deallocate* are no-ops.
+   // The storage is released by the destructor.  This keeps the steady
+   // state heap-allocation count independent of cycle count, region count
+   // and the cost repetition factor.
    void AllocateGradients(Int_t numElem, Int_t allElem)
    {
-      // Position gradients
-      m_delx_xi   = Allocate<Real_t>(numElem) ;
-      m_delx_eta  = Allocate<Real_t>(numElem) ;
-      m_delx_zeta = Allocate<Real_t>(numElem) ;
+      // Position gradients (one per local element)
+      if (m_delx_xi == NULL) {
+         m_delx_xi   = Allocate<Real_t>(numElem) ;
+         m_delx_eta  = Allocate<Real_t>(numElem) ;
+         m_delx_zeta = Allocate<Real_t>(numElem) ;
+      }
 
-      // Velocity gradients
-      m_delv_xi   = Allocate<Real_t>(allElem) ;
-      m_delv_eta  = Allocate<Real_t>(allElem);
-      m_delv_zeta = Allocate<Real_t>(allElem) ;
+      // Velocity gradients (include ghost/halo slots for the MPI build)
+      if (m_delv_xi == NULL) {
+         m_delv_xi   = Allocate<Real_t>(allElem) ;
+         m_delv_eta  = Allocate<Real_t>(allElem);
+         m_delv_zeta = Allocate<Real_t>(allElem) ;
+      }
    }
 
    void DeallocateGradients()
    {
-      Release(&m_delx_zeta);
-      Release(&m_delx_eta) ;
-      Release(&m_delx_xi)  ;
-
-      Release(&m_delv_zeta);
-      Release(&m_delv_eta) ;
-      Release(&m_delv_xi)  ;
+      // Persistent scratch: released in ~Domain().
    }
 
    void AllocateStrains(Int_t numElem)
    {
-      m_dxx = Allocate<Real_t>(numElem) ;
-      m_dyy = Allocate<Real_t>(numElem) ;
-      m_dzz = Allocate<Real_t>(numElem) ;
+      if (m_dxx == NULL) {
+         m_dxx = Allocate<Real_t>(numElem) ;
+         m_dyy = Allocate<Real_t>(numElem) ;
+         m_dzz = Allocate<Real_t>(numElem) ;
+      }
    }
 
    void DeallocateStrains()
    {
-      Release(&m_dzz) ;
-      Release(&m_dyy) ;
-      Release(&m_dxx) ;
+      // Persistent scratch: released in ~Domain().
    }
    
    //
@@ -301,6 +307,32 @@ class Domain {
    Index_t*  regNumList()            { return &m_regNumList[0] ; }
    Index_t*  regElemlist(Int_t r)    { return m_regElemlist[r] ; }
    Index_t&  regElemlist(Int_t r, Index_t idx) { return m_regElemlist[r][idx] ; }
+
+   // Persistent workspace for the region EOS kernel (EvalEOSForElems /
+   // CalcEnergyForElems).  All arrays are sized for the whole mesh and are
+   // reused for every region and every cost-driven repetition, so the EOS
+   // path performs no heap allocation during the time loop.
+   struct EosScratch {
+      Real_t *e_old ;
+      Real_t *delvc ;
+      Real_t *p_old ;
+      Real_t *q_old ;
+      Real_t *compression ;
+      Real_t *compHalfStep ;
+      Real_t *qq_old ;
+      Real_t *ql_old ;
+      Real_t *work ;
+      Real_t *p_new ;
+      Real_t *e_new ;
+      Real_t *q_new ;
+      Real_t *bvc ;
+      Real_t *pbvc ;
+      Real_t *pHalfStep ;
+   } ;
+   EosScratch& eosScratch() { return m_eos ; }
+
+   // Persistent clamped relative-volume buffer used by the material setup.
+   Real_t* vnewcWork() { return m_vnewcWork ; }
 
    Index_t*  nodelist(Index_t idx)    { return &m_nodelist[Index_t(8)*idx] ; }
 
@@ -447,6 +479,7 @@ class Domain {
    void BuildMesh(Int_t nx, Int_t edgeNodes, Int_t edgeElems);
    void SetupThreadSupportStructures();
    void CreateRegionIndexSets(Int_t nreg, Int_t balance);
+   void AllocatePersistentScratch();
    void SetupCommBuffers(Int_t edgeNodes);
    void SetupSymmetryPlanes(Int_t edgeNodes);
    void SetupElementConnectivities(Int_t edgeElems);
@@ -510,6 +543,9 @@ class Domain {
    Real_t             *m_delx_xi ;    /* coordinate gradient -- temporary */
    Real_t             *m_delx_eta ;
    Real_t             *m_delx_zeta ;
+
+   Real_t             *m_vnewcWork ;  /* clamped relative-volume copy (persistent) */
+   EosScratch          m_eos ;        /* region EOS temporaries (persistent) */
    
    std::vector<Real_t> m_e ;   /* energy */
 

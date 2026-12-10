@@ -270,6 +270,7 @@ void CollectDomainNodesToElemNodes(Domain &domain,
 
 /******************************************/
 
+#if defined(_OPENMP)
 static inline
 void InitStressTermsForElems(Domain &domain,
                              Real_t *sigxx, Real_t *sigyy, Real_t *sigzz,
@@ -284,6 +285,7 @@ void InitStressTermsForElems(Domain &domain,
       sigxx[i] = sigyy[i] = sigzz[i] =  - domain.p(i) - domain.q(i) ;
    }
 }
+#endif /* defined(_OPENMP) : legacy array-based stress path */
 
 /******************************************/
 
@@ -491,6 +493,7 @@ void SumElemStressesToNodeForces( const Real_t B[][8],
 
 /******************************************/
 
+#if defined(_OPENMP)
 static inline
 void IntegrateStressForElems( Domain &domain,
                               Real_t *sigxx, Real_t *sigyy, Real_t *sigzz,
@@ -585,6 +588,7 @@ void IntegrateStressForElems( Domain &domain,
      Release(&fx_elem) ;
   }
 }
+#endif /* defined(_OPENMP) : legacy array-based stress integration */
 
 /******************************************/
 
@@ -707,6 +711,7 @@ void CalcElemFBHourglassForce(Real_t *xd, Real_t *yd, Real_t *zd,  Real_t hourga
 
 /******************************************/
 
+#if defined(_OPENMP)
 static inline
 void CalcFBHourglassForceForElems( Domain &domain,
                                    Real_t *determ,
@@ -1055,6 +1060,260 @@ void CalcHourglassControlForElems(Domain& domain,
 
    return ;
 }
+#endif /* defined(_OPENMP) : legacy array-based hourglass path */
+
+#if !defined(_OPENMP)
+/*
+ * Serial fused force kernels.  They reproduce the exact per-element work and
+ * the global element traversal/accumulation order of the original
+ * stress-integration and Flanagan-Belytschko hourglass routines, but keep the
+ * per-element geometry/derivative buffers on the stack instead of allocating
+ * (and freeing every cycle) the stress/determinant arrays and the six
+ * 8*numElem hourglass arrays.  The stress phase is still completed for all
+ * elements before the hourglass phase starts, so nodal force summation order
+ * is unchanged.  These are used by the serial (Makefile) build; the OpenMP
+ * build keeps the original array-based, thread-safe path below.
+ */
+static inline
+void CalcStressForcesSerial(Domain& domain)
+{
+   Index_t numElem = domain.numElem() ;
+
+   for (Index_t k=0 ; k<numElem ; ++k )
+   {
+      Real_t B[3][8] ;
+      Real_t x_local[8] ;
+      Real_t y_local[8] ;
+      Real_t z_local[8] ;
+      Real_t fx_local[8] ;
+      Real_t fy_local[8] ;
+      Real_t fz_local[8] ;
+      Real_t detJ = Real_t(0.0) ;
+
+      const Index_t* const elemToNode = domain.nodelist(k);
+
+      CollectDomainNodesToElemNodes(domain, elemToNode, x_local, y_local, z_local);
+
+      CalcElemShapeFunctionDerivatives(x_local, y_local, z_local,
+                                        B, &detJ);
+
+      CalcElemNodeNormals( B[0] , B[1], B[2],
+                           x_local, y_local, z_local );
+
+      Real_t stress = - domain.p(k) - domain.q(k) ;
+      SumElemStressesToNodeForces( B, stress, stress, stress,
+                                   fx_local, fy_local, fz_local ) ;
+
+      for( Index_t lnode=0 ; lnode<8 ; ++lnode ) {
+         Index_t gnode = elemToNode[lnode];
+         domain.fx(gnode) += fx_local[lnode];
+         domain.fy(gnode) += fy_local[lnode];
+         domain.fz(gnode) += fz_local[lnode];
+      }
+
+      if (detJ <= Real_t(0.0)) {
+#if USE_MPI
+         MPI_Abort(MPI_COMM_WORLD, VolumeError) ;
+#else
+         exit(VolumeError);
+#endif
+      }
+   }
+}
+
+static inline
+void CalcHourglassForcesSerial(Domain& domain, Real_t hourg)
+{
+   Index_t numElem = domain.numElem() ;
+   if (hourg <= Real_t(0.0)) {
+      return ;
+   }
+
+   Real_t  gamma[4][8];
+
+   gamma[0][0] = Real_t( 1.);
+   gamma[0][1] = Real_t( 1.);
+   gamma[0][2] = Real_t(-1.);
+   gamma[0][3] = Real_t(-1.);
+   gamma[0][4] = Real_t(-1.);
+   gamma[0][5] = Real_t(-1.);
+   gamma[0][6] = Real_t( 1.);
+   gamma[0][7] = Real_t( 1.);
+   gamma[1][0] = Real_t( 1.);
+   gamma[1][1] = Real_t(-1.);
+   gamma[1][2] = Real_t(-1.);
+   gamma[1][3] = Real_t( 1.);
+   gamma[1][4] = Real_t(-1.);
+   gamma[1][5] = Real_t( 1.);
+   gamma[1][6] = Real_t( 1.);
+   gamma[1][7] = Real_t(-1.);
+   gamma[2][0] = Real_t( 1.);
+   gamma[2][1] = Real_t(-1.);
+   gamma[2][2] = Real_t( 1.);
+   gamma[2][3] = Real_t(-1.);
+   gamma[2][4] = Real_t( 1.);
+   gamma[2][5] = Real_t(-1.);
+   gamma[2][6] = Real_t( 1.);
+   gamma[2][7] = Real_t(-1.);
+   gamma[3][0] = Real_t(-1.);
+   gamma[3][1] = Real_t( 1.);
+   gamma[3][2] = Real_t(-1.);
+   gamma[3][3] = Real_t( 1.);
+   gamma[3][4] = Real_t( 1.);
+   gamma[3][5] = Real_t(-1.);
+   gamma[3][6] = Real_t( 1.);
+   gamma[3][7] = Real_t(-1.);
+
+   for(Index_t i2=0;i2<numElem;++i2){
+      Real_t pfx[8], pfy[8], pfz[8] ;
+      Real_t x1[8],  y1[8],  z1[8] ;
+      Real_t hourgam[8][4];
+      Real_t xd1[8], yd1[8], zd1[8] ;
+      Real_t hgfx[8], hgfy[8], hgfz[8] ;
+      Real_t coefficient;
+
+      const Index_t *elemToNode = domain.nodelist(i2);
+
+      CollectDomainNodesToElemNodes(domain, elemToNode, x1, y1, z1);
+
+      CalcElemVolumeDerivative(pfx, pfy, pfz, x1, y1, z1);
+
+      Real_t determ_i = domain.volo(i2) * domain.v(i2);
+      if ( domain.v(i2) <= Real_t(0.0) ) {
+#if USE_MPI
+         MPI_Abort(MPI_COMM_WORLD, VolumeError) ;
+#else
+         exit(VolumeError);
+#endif
+      }
+      Real_t volinv = Real_t(1.0)/determ_i;
+
+      /* compute the hourglass modes (local node indexing 0..7) */
+      for(Index_t i1=0;i1<4;++i1){
+         Real_t hourmodx =
+            x1[0]*gamma[i1][0] + x1[1]*gamma[i1][1] +
+            x1[2]*gamma[i1][2] + x1[3]*gamma[i1][3] +
+            x1[4]*gamma[i1][4] + x1[5]*gamma[i1][5] +
+            x1[6]*gamma[i1][6] + x1[7]*gamma[i1][7];
+
+         Real_t hourmody =
+            y1[0]*gamma[i1][0] + y1[1]*gamma[i1][1] +
+            y1[2]*gamma[i1][2] + y1[3]*gamma[i1][3] +
+            y1[4]*gamma[i1][4] + y1[5]*gamma[i1][5] +
+            y1[6]*gamma[i1][6] + y1[7]*gamma[i1][7];
+
+         Real_t hourmodz =
+            z1[0]*gamma[i1][0] + z1[1]*gamma[i1][1] +
+            z1[2]*gamma[i1][2] + z1[3]*gamma[i1][3] +
+            z1[4]*gamma[i1][4] + z1[5]*gamma[i1][5] +
+            z1[6]*gamma[i1][6] + z1[7]*gamma[i1][7];
+
+         hourgam[0][i1] = gamma[i1][0] -  volinv*(pfx[0] * hourmodx +
+                                                  pfy[0] * hourmody +
+                                                  pfz[0] * hourmodz );
+         hourgam[1][i1] = gamma[i1][1] -  volinv*(pfx[1] * hourmodx +
+                                                  pfy[1] * hourmody +
+                                                  pfz[1] * hourmodz );
+         hourgam[2][i1] = gamma[i1][2] -  volinv*(pfx[2] * hourmodx +
+                                                  pfy[2] * hourmody +
+                                                  pfz[2] * hourmodz );
+         hourgam[3][i1] = gamma[i1][3] -  volinv*(pfx[3] * hourmodx +
+                                                  pfy[3] * hourmody +
+                                                  pfz[3] * hourmodz );
+         hourgam[4][i1] = gamma[i1][4] -  volinv*(pfx[4] * hourmodx +
+                                                  pfy[4] * hourmody +
+                                                  pfz[4] * hourmodz );
+         hourgam[5][i1] = gamma[i1][5] -  volinv*(pfx[5] * hourmodx +
+                                                  pfy[5] * hourmody +
+                                                  pfz[5] * hourmodz );
+         hourgam[6][i1] = gamma[i1][6] -  volinv*(pfx[6] * hourmodx +
+                                                  pfy[6] * hourmody +
+                                                  pfz[6] * hourmodz );
+         hourgam[7][i1] = gamma[i1][7] -  volinv*(pfx[7] * hourmodx +
+                                                  pfy[7] * hourmody +
+                                                  pfz[7] * hourmodz );
+      }
+
+      Real_t ss1=domain.ss(i2);
+      Real_t mass1=domain.elemMass(i2);
+      Real_t volume13=CBRT(determ_i);
+
+      Index_t n0si2 = elemToNode[0];
+      Index_t n1si2 = elemToNode[1];
+      Index_t n2si2 = elemToNode[2];
+      Index_t n3si2 = elemToNode[3];
+      Index_t n4si2 = elemToNode[4];
+      Index_t n5si2 = elemToNode[5];
+      Index_t n6si2 = elemToNode[6];
+      Index_t n7si2 = elemToNode[7];
+
+      xd1[0] = domain.xd(n0si2);
+      xd1[1] = domain.xd(n1si2);
+      xd1[2] = domain.xd(n2si2);
+      xd1[3] = domain.xd(n3si2);
+      xd1[4] = domain.xd(n4si2);
+      xd1[5] = domain.xd(n5si2);
+      xd1[6] = domain.xd(n6si2);
+      xd1[7] = domain.xd(n7si2);
+
+      yd1[0] = domain.yd(n0si2);
+      yd1[1] = domain.yd(n1si2);
+      yd1[2] = domain.yd(n2si2);
+      yd1[3] = domain.yd(n3si2);
+      yd1[4] = domain.yd(n4si2);
+      yd1[5] = domain.yd(n5si2);
+      yd1[6] = domain.yd(n6si2);
+      yd1[7] = domain.yd(n7si2);
+
+      zd1[0] = domain.zd(n0si2);
+      zd1[1] = domain.zd(n1si2);
+      zd1[2] = domain.zd(n2si2);
+      zd1[3] = domain.zd(n3si2);
+      zd1[4] = domain.zd(n4si2);
+      zd1[5] = domain.zd(n5si2);
+      zd1[6] = domain.zd(n6si2);
+      zd1[7] = domain.zd(n7si2);
+
+      coefficient = - hourg * Real_t(0.01) * ss1 * mass1 / volume13;
+
+      CalcElemFBHourglassForce(xd1,yd1,zd1,
+                      hourgam,
+                      coefficient, hgfx, hgfy, hgfz);
+
+      domain.fx(n0si2) += hgfx[0];
+      domain.fy(n0si2) += hgfy[0];
+      domain.fz(n0si2) += hgfz[0];
+
+      domain.fx(n1si2) += hgfx[1];
+      domain.fy(n1si2) += hgfy[1];
+      domain.fz(n1si2) += hgfz[1];
+
+      domain.fx(n2si2) += hgfx[2];
+      domain.fy(n2si2) += hgfy[2];
+      domain.fz(n2si2) += hgfz[2];
+
+      domain.fx(n3si2) += hgfx[3];
+      domain.fy(n3si2) += hgfy[3];
+      domain.fz(n3si2) += hgfz[3];
+
+      domain.fx(n4si2) += hgfx[4];
+      domain.fy(n4si2) += hgfy[4];
+      domain.fz(n4si2) += hgfz[4];
+
+      domain.fx(n5si2) += hgfx[5];
+      domain.fy(n5si2) += hgfy[5];
+      domain.fz(n5si2) += hgfz[5];
+
+      domain.fx(n6si2) += hgfx[6];
+      domain.fy(n6si2) += hgfy[6];
+      domain.fz(n6si2) += hgfz[6];
+
+      domain.fx(n7si2) += hgfx[7];
+      domain.fy(n7si2) += hgfy[7];
+      domain.fz(n7si2) += hgfz[7];
+   }
+}
+#endif /* !_OPENMP */
 
 /******************************************/
 
@@ -1064,6 +1323,7 @@ void CalcVolumeForceForElems(Domain& domain)
    Index_t numElem = domain.numElem() ;
    if (numElem != 0) {
       Real_t  hgcoef = domain.hgcoef() ;
+#if _OPENMP
       Real_t *sigxx  = Allocate<Real_t>(numElem) ;
       Real_t *sigyy  = Allocate<Real_t>(numElem) ;
       Real_t *sigzz  = Allocate<Real_t>(numElem) ;
@@ -1096,6 +1356,12 @@ void CalcVolumeForceForElems(Domain& domain)
       Release(&sigzz) ;
       Release(&sigyy) ;
       Release(&sigxx) ;
+#else
+      // Serial build: use the stack-only fused kernels (no per-step heap
+      // allocations for stress or hourglass workspace).
+      CalcStressForcesSerial(domain) ;
+      CalcHourglassForcesSerial(domain, hgcoef) ;
+#endif
    }
 }
 
@@ -2055,9 +2321,9 @@ void CalcEnergyForElems(Real_t* p_new, Real_t* e_new, Real_t* q_new,
                         Real_t* qq_old, Real_t* ql_old,
                         Real_t rho0,
                         Real_t eosvmax,
-                        Index_t length, Index_t *regElemList)
+                        Index_t length, Index_t *regElemList,
+                        Real_t* pHalfStep)
 {
-   Real_t *pHalfStep = Allocate<Real_t>(length) ;
 
 #pragma omp parallel for firstprivate(length, emin)
    for (Index_t i = 0 ; i < length ; ++i) {
@@ -2170,8 +2436,6 @@ void CalcEnergyForElems(Real_t* p_new, Real_t* e_new, Real_t* q_new,
       }
    }
 
-   Release(&pHalfStep) ;
-
    return ;
 }
 
@@ -2216,24 +2480,29 @@ void EvalEOSForElems(Domain& domain, Real_t *vnewc,
    Real_t emin    = domain.emin() ;
    Real_t rho0    = domain.refdens() ;
 
-   // These temporaries will be of different size for 
-   // each call (due to different sized region element
-   // lists)
-   Real_t *e_old = Allocate<Real_t>(numElemReg) ;
-   Real_t *delvc = Allocate<Real_t>(numElemReg) ;
-   Real_t *p_old = Allocate<Real_t>(numElemReg) ;
-   Real_t *q_old = Allocate<Real_t>(numElemReg) ;
-   Real_t *compression = Allocate<Real_t>(numElemReg) ;
-   Real_t *compHalfStep = Allocate<Real_t>(numElemReg) ;
-   Real_t *qq_old = Allocate<Real_t>(numElemReg) ;
-   Real_t *ql_old = Allocate<Real_t>(numElemReg) ;
-   Real_t *work = Allocate<Real_t>(numElemReg) ;
-   Real_t *p_new = Allocate<Real_t>(numElemReg) ;
-   Real_t *e_new = Allocate<Real_t>(numElemReg) ;
-   Real_t *q_new = Allocate<Real_t>(numElemReg) ;
-   Real_t *bvc = Allocate<Real_t>(numElemReg) ;
-   Real_t *pbvc = Allocate<Real_t>(numElemReg) ;
- 
+   // Reuse the Domain-owned persistent EOS workspace.  It is sized for the
+   // whole mesh, so each region list (and each cost-driven repetition) uses
+   // its first numElemReg entries.  Every entry consumed here is overwritten
+   // by the compress/EOS loops before it is read, so reuse across regions
+   // and repetitions is safe.  This removes 14 allocations per region plus
+   // one half-step allocation per cost repetition from the timestep path.
+   Domain::EosScratch &ws = domain.eosScratch() ;
+   Real_t *e_old        = ws.e_old ;
+   Real_t *delvc        = ws.delvc ;
+   Real_t *p_old        = ws.p_old ;
+   Real_t *q_old        = ws.q_old ;
+   Real_t *compression   = ws.compression ;
+   Real_t *compHalfStep  = ws.compHalfStep ;
+   Real_t *qq_old        = ws.qq_old ;
+   Real_t *ql_old        = ws.ql_old ;
+   Real_t *work          = ws.work ;
+   Real_t *p_new        = ws.p_new ;
+   Real_t *e_new        = ws.e_new ;
+   Real_t *q_new        = ws.q_new ;
+   Real_t *bvc          = ws.bvc ;
+   Real_t *pbvc         = ws.pbvc ;
+   Real_t *pHalfStep    = ws.pHalfStep ;
+
    //loop to add load imbalance based on region number 
    for(Int_t j = 0; j < rep; j++) {
       /* compress data, minimal set */
@@ -2291,7 +2560,7 @@ void EvalEOSForElems(Domain& domain, Real_t *vnewc,
                          vnewc, work,  delvc, pmin,
                          p_cut, e_cut, q_cut, emin,
                          qq_old, ql_old, rho0, eosvmax,
-                         numElemReg, regElemList);
+                         numElemReg, regElemList, pHalfStep);
    }
 
 #pragma omp parallel for firstprivate(numElemReg)
@@ -2307,20 +2576,8 @@ void EvalEOSForElems(Domain& domain, Real_t *vnewc,
                           pbvc, bvc, ss4o3,
                           numElemReg, regElemList) ;
 
-   Release(&pbvc) ;
-   Release(&bvc) ;
-   Release(&q_new) ;
-   Release(&e_new) ;
-   Release(&p_new) ;
-   Release(&work) ;
-   Release(&ql_old) ;
-   Release(&qq_old) ;
-   Release(&compHalfStep) ;
-   Release(&compression) ;
-   Release(&q_old) ;
-   Release(&p_old) ;
-   Release(&delvc) ;
-   Release(&e_old) ;
+   // All EOS workspace arrays are persistent Domain storage; nothing to
+   // release here.
 }
 
 /******************************************/
@@ -2331,10 +2588,11 @@ void ApplyMaterialPropertiesForElems(Domain& domain)
    Index_t numElem = domain.numElem() ;
 
   if (numElem != 0) {
-    /* Expose all of the variables needed for material evaluation */
+    /* Expose all of the variables needed for material evaluation.
+       vnewc is a Domain-owned persistent scratch buffer reused each cycle. */
     Real_t eosvmin = domain.eosvmin() ;
     Real_t eosvmax = domain.eosvmax() ;
-    Real_t *vnewc = Allocate<Real_t>(numElem) ;
+    Real_t *vnewc = domain.vnewcWork() ;
 
 #pragma omp parallel
     {
@@ -2398,10 +2656,13 @@ void ApplyMaterialPropertiesForElems(Domain& domain)
        //very expensive regions
        else
 	 rep = 10 * (1+ domain.cost());
+       // The rep repetitions are the intentional per-region load
+       // simulation driven by -c; they recompute the EOS on the same
+       // region data and must not be merged or skipped.
        EvalEOSForElems(domain, vnewc, numElemReg, regElemList, rep);
     }
 
-    Release(&vnewc) ;
+    // vnewc is persistent Domain scratch released by the destructor.
   }
 }
 
@@ -2505,7 +2766,10 @@ void CalcCourantConstraintForElems(Domain &domain, Index_t length,
    }
 
    if (courant_elem_per_thread[0] != -1) {
-      dtcourant = dtcourant_per_thread[0] ;
+      // Combine this region's constraint with the running global minimum
+      // across all regions; overwriting would leave the timestep bound
+      // from only the last region in the region loop.
+      dtcourant = MIN(dtcourant, dtcourant_per_thread[0]) ;
    }
 
    return ;
@@ -2565,7 +2829,8 @@ void CalcHydroConstraintForElems(Domain &domain, Index_t length,
    }
 
    if (hydro_elem_per_thread[0] != -1) {
-      dthydro =  dthydro_per_thread[0] ;
+      // Same global-minimum accumulation across regions as for Courant.
+      dthydro = MIN(dthydro, dthydro_per_thread[0]) ;
    }
 
    return ;
