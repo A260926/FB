@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/gob"
 	"math"
+	"math/rand"
 	"strconv"
 	"testing"
 
@@ -109,6 +110,10 @@ func TestTestAndAdd(t *testing.T) {
 // Ensures that StablePoint returns the expected fraction of zeros for large
 // iterations.
 func TestStablePoint(t *testing.T) {
+	// The filter evicts random cells via the global rand source, which is
+	// auto-seeded per process; pin the seed so this statistical test is
+	// deterministic.
+	rand.Seed(1)
 	f := NewStableBloomFilter(1000, 1, 0.1)
 	for i := 0; i < 1000000; i++ {
 		f.Add([]byte(strconv.Itoa(i)))
