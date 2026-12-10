@@ -15,9 +15,19 @@ func (d *ReflectionDecoder) VerifyDataSection(offsets map[uint]bool) error {
 	var offset uint
 	bufferLen := uint(len(d.buffer))
 	for offset < bufferLen {
+		// Each top-level data entry gets its own operation budget so a
+		// hostile record cannot amplify across the whole data section.
+		bounded := d.withBudget()
+		if err := bounded.chargeValues(1); err != nil {
+			return mmdberrors.NewInvalidDatabaseError(
+				"received decoding error (%v) at offset of %v",
+				err,
+				offset,
+			)
+		}
 		var data any
 		rv := reflect.ValueOf(&data)
-		newOffset, err := d.decode(offset, rv, 0)
+		newOffset, err := bounded.decode(offset, rv, 0)
 		if err != nil {
 			return mmdberrors.NewInvalidDatabaseError(
 				"received decoding error (%v) at offset of %v",

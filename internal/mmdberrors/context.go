@@ -93,6 +93,41 @@ func (p *PathBuilder) Build() string {
 	return "/" + strings.Join(p.segments, "/")
 }
 
+// maxPathLength bounds a rendered error path. A corrupt database can nest
+// hundreds of levels; building an ever-growing path on every unwind frame
+// is quadratic in the nesting depth and can itself allocate several MiB.
+// Paths are truncated at this length while retaining the outermost segments,
+// which identify the top-level field the caller requested.
+const maxPathLength = 1024
+
+// FixedPath is an ErrorContextTracker that renders a prebuilt path string.
+type FixedPath string
+
+// BuildPath implements ErrorContextTracker.
+func (p FixedPath) BuildPath() string { return string(p) }
+
+// PrependPath prepends one new outer segment (a raw map key or decimal slice
+// index, without a leading slash) to an existing rendered path that starts
+// with "/". The result is bounded to maxPathLength bytes; when truncated,
+// the leading (outermost) segments are kept and a marker is appended.
+func PrependPath(existing, segment string) string {
+	combined := "/" + segment + existing
+	if len(combined) <= maxPathLength {
+		return combined
+	}
+
+	cut := maxPathLength
+	// Prefer a boundary between segments so the retained prefix ends with a
+	// complete segment.
+	for cut > 1 && combined[cut-1] != '/' {
+		cut--
+	}
+	if cut <= 1 {
+		cut = maxPathLength
+	}
+	return combined[:cut] + "/...(truncated)"
+}
+
 // ParseAndExtend parses an existing path and extends this builder with those segments.
 // This is used for retroactive path building during error unwinding.
 func (p *PathBuilder) ParseAndExtend(path string) {

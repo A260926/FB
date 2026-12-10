@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -35,6 +36,13 @@ var (
 // ReflectionDecoder is a decoder for the MMDB data section.
 type ReflectionDecoder struct {
 	DataDecoder
+
+	// Per-operation resource budget. These are zero/inactive on the decoder
+	// stored on a Reader; Decode/DecodePath/VerifyDataSection arm a private
+	// copy via withBudget so concurrent decodes never share counters.
+	budgetActive  bool
+	budgetValues  uint32
+	budgetPayload uint32
 }
 
 // New creates a [ReflectionDecoder].
@@ -91,6 +99,24 @@ func (d *ReflectionDecoder) Decode(offset uint, v any) error {
 		return errors.New("result param must be a pointer")
 	}
 
+	// Caller-owned unmarshalers drive their own traversal; the library does
+	// not impose an expansion budget inside their callbacks.
+	switch v.(type) {
+	case CursorUnmarshaler, Unmarshaler:
+		return d.decodeCustomUnmarshaler(offset, v)
+	}
+
+	// Every reflection-driven decode runs on a private copy with a fresh
+	// operation budget. The shared receiver (the Reader's decoder) keeps the
+	// budget inactive, so concurrent decodes are isolated.
+	bounded := d.withBudget()
+	if err := bounded.chargeValues(1); err != nil {
+		return mmdberrors.WrapWithContext(err, offset, nil)
+	}
+	return bounded.decodeReflection(offset, v)
+}
+
+func (d *ReflectionDecoder) decodeCustomUnmarshaler(offset uint, v any) error {
 	switch unmarshaler := v.(type) {
 	case CursorUnmarshaler:
 		_, err := (Cursor{
@@ -103,6 +129,16 @@ func (d *ReflectionDecoder) Decode(offset uint, v any) error {
 		err := unmarshaler.UnmarshalMaxMindDB(decoder)
 		releaseDecoder(decoder)
 		return err
+	}
+	return errors.New("result param must implement a decoder interface")
+}
+
+// decodeReflection contains the type-dispatch and reflection decoding for a
+// budgeted per-operation decoder.
+func (d *ReflectionDecoder) decodeReflection(offset uint, v any) error {
+	rv := reflect.ValueOf(v)
+
+	switch v.(type) {
 	case *string, *[]byte, *bool, *int32, *uint, *uint16, *uint32, *uint64,
 		*float32, *float64:
 		result := addressableValue{Value: rv.Elem()}
@@ -134,8 +170,22 @@ func (d *ReflectionDecoder) Decode(offset uint, v any) error {
 }
 
 // DecodePath decodes the data value at offset and stores the value associated
-// with the path in the value pointed at by v.
+// with the path in the value pointed at by v. The whole operation — path
+// navigation and decoding of the selected value — shares one fresh resource
+// budget so cumulative work across hops cannot bypass the limits.
 func (d *ReflectionDecoder) DecodePath(
+	offset uint,
+	path []any,
+	v any,
+) error {
+	bounded := d.withBudget()
+	if err := bounded.chargeValues(1); err != nil {
+		return mmdberrors.WrapWithContext(err, offset, nil)
+	}
+	return bounded.decodePath(offset, path, v)
+}
+
+func (d *ReflectionDecoder) decodePath(
 	offset uint,
 	path []any,
 	v any,
@@ -189,6 +239,12 @@ PATH:
 				if err != nil {
 					return err
 				}
+				// Every inspected key is materialized/compared; charge its
+				// bytes against the shared payload budget so a map of
+				// pointers to one huge key cannot make path scanning cheap.
+				if err := d.chargePayload(uint(len(key))); err != nil {
+					return err
+				}
 				if string(key) == v {
 					continue PATH
 				}
@@ -240,40 +296,38 @@ func (*ReflectionDecoder) wrapError(err error, offset uint) error {
 	return mmdberrors.WrapWithContext(err, offset, nil)
 }
 
-// wrapErrorWithMapKey wraps an error with map key context, building path retroactively.
-// Zero allocation on happy path - only allocates when error != nil.
+// wrapErrorWithMapKey wraps an error with map key context, building path
+// retroactively. Only allocates on the error path.
 func (*ReflectionDecoder) wrapErrorWithMapKey(err error, key string) error {
-	return wrapErrorWithPath(err, func(pathBuilder *mmdberrors.PathBuilder) {
-		pathBuilder.PrependMap(key)
-	})
+	return wrapErrorWithPathSegment(err, key)
 }
 
-// wrapErrorWithSliceIndex wraps an error with slice index context, building path retroactively.
-// Zero allocation on happy path - only allocates when error != nil.
+// wrapErrorWithSliceIndex wraps an error with slice index context, building
+// path retroactively. Only allocates on the error path.
 func (*ReflectionDecoder) wrapErrorWithSliceIndex(err error, index int) error {
-	return wrapErrorWithPath(err, func(pathBuilder *mmdberrors.PathBuilder) {
-		pathBuilder.PrependSlice(index)
-	})
+	return wrapErrorWithPathSegment(err, strconv.Itoa(index))
 }
 
-func wrapErrorWithPath(err error, prepend func(*mmdberrors.PathBuilder)) error {
+// wrapErrorWithPathSegment prepends one path segment to an error's existing
+// context path. Rebuilding a PathBuilder from the full path on every unwind
+// frame was quadratic in the nesting depth; direct prepend is linear in the
+// bounded path length and keeps a hundreds-level corrupt chain cheap.
+func wrapErrorWithPathSegment(err error, segment string) error {
 	if err == nil {
 		return nil
 	}
 
 	var contextErr mmdberrors.ContextualError
-	if errors.As(err, &contextErr) {
-		pathBuilder := mmdberrors.NewPathBuilder()
-		if contextErr.Path != "" && contextErr.Path != "/" {
-			pathBuilder.ParseAndExtend(contextErr.Path)
-		}
-		prepend(pathBuilder)
-		return mmdberrors.WrapWithContext(contextErr.Err, contextErr.Offset, pathBuilder)
+	if errors.As(err, &contextErr) && contextErr.Path != "" && contextErr.Path != "/" {
+		path := mmdberrors.PrependPath(contextErr.Path, segment)
+		return mmdberrors.WrapWithContext(
+			contextErr.Err,
+			contextErr.Offset,
+			mmdberrors.FixedPath(path),
+		)
 	}
 
-	pathBuilder := mmdberrors.NewPathBuilder()
-	prepend(pathBuilder)
-	return mmdberrors.WrapWithContext(err, 0, pathBuilder)
+	return mmdberrors.WrapWithContext(err, 0, mmdberrors.FixedPath("/"+segment))
 }
 
 func (d *ReflectionDecoder) decode(offset uint, result reflect.Value, depth int) (uint, error) {
@@ -503,6 +557,9 @@ func (d *ReflectionDecoder) unmarshalBytes(
 	size, offset uint,
 	result addressableValue,
 ) (uint, error) {
+	if err := d.chargePayload(size); err != nil {
+		return 0, err
+	}
 	value, newOffset, err := d.decodeBytes(size, offset)
 	if err != nil {
 		return 0, err
@@ -623,15 +680,32 @@ func (d *ReflectionDecoder) unmarshalMap(
 ) (uint, error) {
 	switch result.Kind() {
 	case reflect.Struct:
+		// decodeStructWithFields reserves the declared key/value slots.
 		return d.decodeStruct(size, offset, result, depth)
 	case reflect.Map:
-		if err := d.validateContainerSize(KindMap, size, offset, depth); err != nil {
+		// Structural bounds first (preserves the established end-of-database
+		// error for impossible counts), then the operation budget so a count
+		// over the resource limit rejects in O(1) before the large-container
+		// preflight or any allocation.
+		if err := d.checkContainerBounds(KindMap, size, offset); err != nil {
+			return 0, err
+		}
+		if err := d.chargeContainer(KindMap, size); err != nil {
+			return 0, err
+		}
+		if err := d.preflightContainer(KindMap, size, offset, depth); err != nil {
 			return 0, err
 		}
 		return d.decodeMap(size, offset, result, depth)
 	case reflect.Interface:
 		if result.NumMethod() == 0 {
-			if err := d.validateContainerSize(KindMap, size, offset, depth); err != nil {
+			if err := d.checkContainerBounds(KindMap, size, offset); err != nil {
+				return 0, err
+			}
+			if err := d.chargeContainer(KindMap, size); err != nil {
+				return 0, err
+			}
+			if err := d.preflightContainer(KindMap, size, offset, depth); err != nil {
 				return 0, err
 			}
 			// Create map directly without makeAddressable wrapper
@@ -685,15 +759,28 @@ func (d *ReflectionDecoder) unmarshalSlice(
 ) (uint, error) {
 	switch result.Kind() {
 	case reflect.Slice:
-		if (result.IsNil() || result.Cap() < int(size)) && size > 0 {
-			if err := d.validateContainerSize(KindSlice, size, offset, depth); err != nil {
+		grow := size > 0 && (result.IsNil() || result.Cap() < int(size))
+		if grow {
+			if err := d.checkContainerBounds(KindSlice, size, offset); err != nil {
 				return 0, err
 			}
+			if err := d.preflightContainer(KindSlice, size, offset, depth); err != nil {
+				return 0, err
+			}
+		}
+		if err := d.chargeContainer(KindSlice, size); err != nil {
+			return 0, err
 		}
 		return d.decodeSlice(size, offset, result, depth)
 	case reflect.Interface:
 		if result.NumMethod() == 0 {
-			if err := d.validateContainerSize(KindSlice, size, offset, depth); err != nil {
+			if err := d.checkContainerBounds(KindSlice, size, offset); err != nil {
+				return 0, err
+			}
+			if err := d.chargeContainer(KindSlice, size); err != nil {
+				return 0, err
+			}
+			if err := d.preflightContainer(KindSlice, size, offset, depth); err != nil {
 				return 0, err
 			}
 			a := []any{}
@@ -711,27 +798,49 @@ func (d *ReflectionDecoder) unmarshalSlice(
 }
 
 func (d *ReflectionDecoder) validateContainerSize(kind Kind, size, offset uint, depth int) error {
+	if err := d.checkContainerBounds(kind, size, offset); err != nil {
+		return err
+	}
+	return d.preflightContainer(kind, size, offset, depth)
+}
+
+// containerValueCount returns the number of encoded child positions a
+// container declares (map pairs contribute a key and a value).
+func containerValueCount(kind Kind, size uint) (uint, error) {
+	if kind == KindMap {
+		if size > ^uint(0)/2 {
+			return 0, mmdberrors.NewInvalidDatabaseError("container size overflow")
+		}
+		return size * 2, nil
+	}
+	return size, nil
+}
+
+// checkContainerBounds rejects a declared count that cannot fit in the
+// remaining buffer. Every encoded value occupies at least one byte, so this
+// is a strict structural check independent of any resource budget.
+func (d *ReflectionDecoder) checkContainerBounds(kind Kind, size, offset uint) error {
 	bufferLen := uint(len(d.buffer))
 	if offset > bufferLen {
 		return mmdberrors.NewOffsetError()
 	}
-
-	valueCount := size
-	if kind == KindMap {
-		if size > ^uint(0)/2 {
-			return mmdberrors.NewInvalidDatabaseError("container size overflow")
-		}
-		valueCount = size * 2
+	valueCount, err := containerValueCount(kind, size)
+	if err != nil {
+		return err
 	}
-
-	// Every encoded value occupies at least one byte. Reject impossible counts
-	// before using an attacker-controlled size as an allocation hint.
 	if valueCount > bufferLen-offset {
 		return mmdberrors.NewOffsetError()
 	}
+	return nil
+}
 
-	// Large allocations are uncommon in MMDB records. Validate their complete
-	// encoded structure first, while keeping ordinary records single-pass.
+// preflightContainer runs the complete structural walk for large containers,
+// whose declared counts are uncommon in real MMDB records.
+func (d *ReflectionDecoder) preflightContainer(kind Kind, size, offset uint, depth int) error {
+	valueCount, err := containerValueCount(kind, size)
+	if err != nil {
+		return err
+	}
 	if valueCount >= containerPreflightValueCount {
 		_, err := d.validateContainerContents(kind, size, offset, depth)
 		return err
@@ -851,6 +960,13 @@ func (d *ReflectionDecoder) validateValueForAllocation(
 		}
 		return dataOffset, nil
 	case KindMap, KindSlice:
+		// The preflight follows pointers into shared containers, so charge
+		// each container reached here against the operation budget; without
+		// this a pointer fan-out could make the validation walk itself
+		// exponential before allocation.
+		if err := d.chargeContainer(kind, size); err != nil {
+			return 0, err
+		}
 		return d.validateContainerContents(kind, size, dataOffset, depth+1)
 	default:
 		return 0, mmdberrors.NewInvalidDatabaseError("unknown type: %d", kind)
@@ -886,6 +1002,9 @@ func (d *ReflectionDecoder) unmarshalString(
 	size, offset uint,
 	result addressableValue,
 ) (uint, error) {
+	if err := d.chargePayload(size); err != nil {
+		return 0, err
+	}
 	value, newOffset, err := d.decodeString(size, offset)
 	if err != nil {
 		return 0, err
@@ -1066,6 +1185,9 @@ func (d *ReflectionDecoder) decodeMap(
 			if err != nil {
 				return 0, err
 			}
+			if err := d.chargePayload(uint(len(key))); err != nil {
+				return 0, err
+			}
 			keyValue.SetString(key)
 		} else {
 			var key []byte
@@ -1074,6 +1196,11 @@ func (d *ReflectionDecoder) decodeMap(
 				return 0, err
 			}
 			if customKey {
+				// The custom key decoder materializes the key bytes itself;
+				// charge their full encoded size before calling it.
+				if err := d.chargePayload(uint(len(key))); err != nil {
+					return 0, err
+				}
 				err = d.unmarshalValidatedMapKey(keyOffset, keyValue.Addr())
 			} else {
 				// Preserve destination-type errors after decodeKey has validated
@@ -1203,6 +1330,13 @@ func (d *ReflectionDecoder) decodeStructWithFields(
 ) (uint, error) {
 	if fields.validationErr != nil {
 		return 0, fields.validationErr
+	}
+
+	// Reserve the map's key/value occurrences before scanning fields. This
+	// also covers nested structs reached through the precomputed struct
+	// dispatch, which bypass unmarshalMap.
+	if err := d.chargeContainer(KindMap, size); err != nil {
+		return 0, err
 	}
 
 	// Single-phase processing: decode only the dominant fields
