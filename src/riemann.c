@@ -171,6 +171,7 @@ riemann(int narray, const real_t Hsmallr,
 
     // solve the riemann problem on the interfaces of this slice
     for (iter = 0; iter < Hniter_riemann; iter++) {
+      int any_goon = 0;
 #ifdef SIMDNEEDED
 #if __ICC < 1300
 #pragma simd
@@ -197,10 +198,14 @@ riemann(int narray, const real_t Hsmallr,
 	  real_t tmp2 = delp_i / (pst + smallpp);
 	  real_t uo_i = Fabs(tmp2);
 	  goon[i] = uo_i > PRECISION;
+	  if (goon[i]) any_goon = 1;
 	  // FLOPS(29, 10, 2, 0);
 	  pstar[i] = pst;
 	}
       }
+      // All interfaces of this slice have reached the requested tolerance:
+      // further iterations would only revisit already converged states.
+      if (!any_goon) break;
     }                           // iter_riemann
 
 #ifdef SIMDNEEDED

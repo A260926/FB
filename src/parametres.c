@@ -95,7 +95,11 @@ default_values(hydroparam_t * H) {
   H->smallr = 1e-10;
   H->niter_riemann = 10;
   H->iorder = 2;
-  H->slope_type = 1.;
+  // Generalized minmod steepness theta in [1, 2]: 1.0 is the classic
+  // minmod (very dissipative on the smooth vortex ring), 2.0 is the MC
+  // limiter.  1.5 keeps the TVD robustness for shocks while recovering the
+  // expected second-order convergence on smooth advection tests.
+  H->slope_type = 1.5;
 
   // strcpy(H->scheme, "muscl");
   H->scheme = HSCHEME_MUSCL;

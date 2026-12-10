@@ -3,7 +3,7 @@
   (C) Romain Teyssier : CEA/IRFU           -- original F90 code
   (C) Pierre-Francois Lavallee : IDRIS      -- original F90 code
   (C) Guillaume Colin de Verdiere : CEA/DAM -- for the C version
-  (C) Adèle Villiermet : CINES            -- for FTI integration
+  (C) Adï¿½le Villiermet : CINES            -- for FTI integration
 */
 /*
 
@@ -147,8 +147,8 @@ void
 make_boundary(int idim, const hydroparam_t H, hydrovar_t * Hv) {
 
   // - - - - - - - - - - - - - - - - - - -
-  // Cette portion de code est à vérifier
-  // détail. J'ai des doutes sur la conversion
+  // Cette portion de code est ï¿½ vï¿½rifier
+  // dï¿½tail. J'ai des doutes sur la conversion
   // des index depuis fortran.
   // - - - - - - - - - - - - - - - - - - -
   int i, ivar, i0, j, j0, err, size;
@@ -272,7 +272,8 @@ make_boundary(int idim, const hydroparam_t H, hydrovar_t * Hv) {
               sign = -1.0;
             }
           } else if (H.boundary_right == 2) {
-            i0 = H.nx + ExtraLayer;
+            // zero-gradient: both ghost layers copy the last interior cell
+            i0 = H.nx + ExtraLayer - 1;
           } else {
             i0 = i - H.nx;
           }
@@ -390,7 +391,8 @@ make_boundary(int idim, const hydroparam_t H, hydrovar_t * Hv) {
               sign = -1.0;
             }
           } else if (H.boundary_down == 2) {
-            j0 = ExtraLayerTot;
+            // zero-gradient: both ghost layers copy the first interior row
+            j0 = ExtraLayer;
           } else {
             j0 = H.ny + j;
           }

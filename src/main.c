@@ -259,6 +259,11 @@ main(int argc, char **argv) {
         dt = dt / 2.0;
 	if (H.mype == 0) fprintf(stdout, "Hydro computes initial deltat: %le\n", dt);
       }
+      // Do not overshoot the requested final time: the last step is shortened
+      // so the dumped state (and the analytic comparison time) matches tend.
+      if (H.t + dt > H.tend) {
+        dt = H.tend - H.t;
+      }
 #ifdef MPI
       if (H.nproc > 1) {
         real_t dtmin;
@@ -283,7 +288,17 @@ main(int argc, char **argv) {
     }
     // dt = 1.e-3;
     // if (H.mype == 1) fprintf(stdout, "Hydro starts godunov.\n");
-    hydro_godunov(1, dt, H, &Hv, &Hw_godunov, &Hvw_godunov);
+    /*
+     * Symmetric second-order Strang dimension splitting for this macro
+     * step: X(dt/2), Y(dt), X(dt/2).  Each directional call is the same
+     * MUSCL-Hancock Godunov sweep used by the original code; the symmetric
+     * composition removes the first-order splitting error that capped the
+     * smooth-vortex convergence around 1.5.  The CFL dt is unchanged and
+     * courant_factor keeps its usual meaning.
+     */
+    hydro_godunov_dir(1, (real_t) (dt * 0.5), H, &Hv, &Hw_godunov, &Hvw_godunov);
+    hydro_godunov_dir(2, dt, H, &Hv, &Hw_godunov, &Hvw_godunov);
+    hydro_godunov_dir(1, (real_t) (dt * 0.5), H, &Hv, &Hw_godunov, &Hvw_godunov);
     end_iter = dcclock();
     cellPerCycle = (double) (H.globnx * H.globny) / (end_iter - start_iter) / 1000000.0L;
     avgCellPerCycle += cellPerCycle;
