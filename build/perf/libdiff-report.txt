@@ -1,0 +1,4 @@
+830 files x 7 flags = 5810 library comparisons
+progress 2000/5810 failures=0
+progress 4000/5810 failures=0
+library failures: 0

@@ -1,0 +1,10 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/tools/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/tools/cbordump/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/tools/json2cbor/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

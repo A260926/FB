@@ -1,0 +1,4 @@
+build/perf/samples/h-bad-tail-3m.cbor: invalid UTF-8 content in string
+real 0.24
+user 0.00
+sys 0.00

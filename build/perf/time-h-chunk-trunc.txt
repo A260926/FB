@@ -1,0 +1,4 @@
+build/perf/samples/h-chunk-trunc.cbor: unexpected end of data
+real 0.19
+user 0.00
+sys 0.00

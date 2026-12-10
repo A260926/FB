@@ -1,0 +1,3 @@
+6640 pretty-mode paired comparisons
+progress 4000/6640 failures=0
+pretty failures: 0

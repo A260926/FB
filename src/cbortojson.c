@@ -378,32 +378,121 @@ static CborError escape_text_string(char **str, size_t *alloc, size_t *offsetp, 
     return CborNoError;
 }
 
-static CborError text_string_to_escaped(char **str, CborValue *it)
+/* Validate one text chunk using exactly the UTF-8 rules applied by
+ * escape_text_string(). Chunks are checked independently, so a code point
+ * split across CBOR chunks is rejected, as required by RFC 8949. */
+static CborError validate_text_chunk_utf8(const char *input, size_t len)
 {
-    size_t alloc = 0, offset = 0;
-    CborError err;
+    const uint8_t *ptr = (const uint8_t *)input;
+    const uint8_t *end = ptr + len;
 
-    *str = NULL;
-    err = cbor_value_begin_string_iteration(it);
+    while (ptr < end) {
+        unsigned char c = *ptr++;
+        if (c < 0x80)
+            continue;
+
+        /* backtrack to the lead byte, mirroring escape_text_string() */
+        --ptr;
+        if (unlikely(get_utf8(&ptr, end) == ~0U))
+            return CborErrorInvalidUtf8TextString;
+    }
+    return CborNoError;
+}
+
+/* Walk a text string's chunks on a copy of \a it and validate all of them
+ * before any JSON output is produced. This keeps the reported error and
+ * the partial stdout contents identical to the former accumulate-then-print
+ * implementation, while allocating nothing and retaining no copy. The copy
+ * is also finished (see below) so a failure while parsing the following
+ * item is reported before any output for this string is emitted. */
+static CborError validate_text_string(CborValue *it)
+{
+    CborValue cur = *it;
+    CborError err = cbor_value_begin_string_iteration(&cur);
+    while (err == CborNoError) {
+        const char *chunk;
+        size_t len;
+        err = cbor_value_get_text_string_chunk(&cur, &chunk, &len, &cur);
+        if (err == CborNoError)
+            err = validate_text_chunk_utf8(chunk, len);
+    }
+
+    if (err != CborErrorNoMoreStringChunks)
+        return err;
+    /* Replay finish_string_iteration() on the copy: the old buffering path
+     * advanced to the following item while finishing, so a failure to parse
+     * that next header (truncated stream or illegal byte) aborted before the
+     * string's quotes were printed. Doing it here makes the gate report the
+     * same error before the streaming emitter writes anything. */
+    return cbor_value_finish_string_iteration(&cur);
+}
+
+/* Write the JSON-escaped contents of one text chunk to \a out, using the
+ * same escaping rules as escape_text_string(). */
+static CborError write_escaped_text_chunk(FILE *out, const char *input, size_t len)
+{
+    /* JSON requires escaping some characters in strings, so we iterate and
+     * escape as necessary
+     * https://www.rfc-editor.org/rfc/rfc8259#section-7:
+     *  All Unicode characters may be placed within the quotation marks,
+     *  except for the characters that MUST be escaped: quotation mark,
+     *  reverse solidus, and the control characters (U+0000 through
+     *  U+001F). We additionally choose to escape BS, HT, CR, LF and FF.
+     */
+    static const char escapeChars[] = "\b\t\n\r\f\"\\";
+    static const char escapedChars[] = "btnrf\"\\";
+    static const char hexDigits[] = "0123456789abcdef";
+    const uint8_t *ptr = (const uint8_t *)input;
+    const uint8_t *end = ptr + len;
+
+    while (ptr < end) {
+        unsigned char c = *ptr++;
+
+        const char *esc = c > 0 ? strchr(escapeChars, c) : NULL;
+        if (esc) {
+            // use short, escaped form
+            if (fputc('\\', out) == EOF ||
+                    fputc(escapedChars[esc - escapeChars], out) == EOF)
+                return CborErrorIO;
+        } else if (c <= 0x1F) {
+            if (fputs("\\u00", out) == EOF ||
+                    fputc(hexDigits[c >> 4], out) == EOF ||
+                    fputc(hexDigits[c & 0x0F], out) == EOF)
+                return CborErrorIO;
+        } else if (c < 0x80) {
+            // typical case (US-ASCII)
+            if (fputc(c, out) == EOF)
+                return CborErrorIO;
+        } else {
+            // get a single UTF-8 code point
+            const uint8_t *start = --ptr;   // backtrack 'c'
+            if (unlikely(get_utf8(&ptr, end) == ~0U))
+                return CborErrorInvalidUtf8TextString;
+            if (fwrite(start, 1, (size_t)(ptr - start), out) != (size_t)(ptr - start))
+                return CborErrorIO;
+        }
+    }
+    return CborNoError;
+}
+
+/* Stream a text string's escaped contents to \a out one chunk at a time,
+ * without buffering the complete string (or any of its chunks) in a heap
+ * allocation. On success \a it is left positioned at the following item,
+ * exactly as the chunk iteration contract requires. The string must already
+ * have passed validate_text_string(). */
+static CborError write_text_string(FILE *out, CborValue *it)
+{
+    CborError err = cbor_value_begin_string_iteration(it);
     while (err == CborNoError) {
         const char *chunk;
         size_t len;
         err = cbor_value_get_text_string_chunk(it, &chunk, &len, it);
         if (err == CborNoError)
-            err = escape_text_string(str, &alloc, &offset, chunk, len);
+            err = write_escaped_text_chunk(out, chunk, len);
     }
 
-    if (likely(err == CborErrorNoMoreStringChunks)) {
-        /* success */
-        if (!*str)
-            *str = strdup("");  // wasteful, but very atypical
+    if (err == CborErrorNoMoreStringChunks)
         err = cbor_value_finish_string_iteration(it);
-        if (likely(err == CborNoError))
-            return CborNoError;
-    }
-
-    cbor_free(*str);
-    *str = NULL;
     return err;
 }
 
@@ -576,6 +665,10 @@ static CborError map_to_json(FILE *out, CborValue *it, int flags, int nestingLev
     const char *comma = "";
     CborError err;
     while (!cbor_value_at_end(it)) {
+        /* Remember where the key starts: with AddMetadata the escaped key
+         * has to be emitted again as the "$key$cbor" object name, and the
+         * streaming key path keeps no copy of the key in memory. */
+        CborValue keyPosition = *it;
         char *key = NULL;
         if (fprintf(out, "%s", comma) < 0)
             return CborErrorIO;
@@ -583,19 +676,31 @@ static CborError map_to_json(FILE *out, CborValue *it, int flags, int nestingLev
 
         CborType keyType = cbor_value_get_type(it);
         if (likely(keyType == CborTextStringType)) {
-            err = text_string_to_escaped(&key, it);
+            /* Validate the whole key before writing its opening quote, so a
+             * bad key leaves the same partial output as the old buffering
+             * implementation. */
+            err = validate_text_string(it);
+            if (err)
+                return err;
+            if (fputc('"', out) == EOF)
+                return CborErrorIO;
+            err = write_text_string(out, it);
+            if (err)
+                return err;
+            if (fputc('"', out) == EOF || fputc(':', out) == EOF)
+                return CborErrorIO;
         } else if (flags & CborConvertStringifyMapKeys) {
             err = stringify_map_key(&key, it, flags, keyType);
+            if (err)
+                return err;
+
+            /* first, print the key */
+            if (fprintf(out, "\"%s\":", key) < 0) {
+                cbor_free(key);
+                return CborErrorIO;
+            }
         } else {
             return CborErrorJsonObjectKeyNotString;
-        }
-        if (err)
-            return err;
-
-        /* first, print the key */
-        if (fprintf(out, "\"%s\":", key) < 0) {
-            cbor_free(key);
-            return CborErrorIO;
         }
 
         /* then, print the value */
@@ -609,10 +714,26 @@ static CborError map_to_json(FILE *out, CborValue *it, int flags, int nestingLev
                     err = CborErrorIO;
             }
             if (!err && status->flags) {
-                if (fprintf(out, ",\"%s$cbor\":{", key) < 0 ||
+                if (keyType == CborTextStringType) {
+                    /* Re-stream the already validated escaped key from the
+                     * original input buffer to build ",\"<key>$cbor\":{". */
+                    CborValue keyEmitter = keyPosition;
+                    if (fputs(",\"", out) == EOF) {
+                        err = CborErrorIO;
+                    } else {
+                        err = write_text_string(out, &keyEmitter);
+                        if (err == CborNoError && fputs("$cbor\":{", out) == EOF)
+                            err = CborErrorIO;
+                        if (err == CborNoError)
+                            err = add_value_metadata(out, valueType, status);
+                        if (err == CborNoError && fputc('}', out) == EOF)
+                            err = CborErrorIO;
+                    }
+                } else if (fprintf(out, ",\"%s$cbor\":{", key) < 0 ||
                         add_value_metadata(out, valueType, status) != CborNoError ||
-                        fputc('}', out) < 0)
+                        fputc('}', out) < 0) {
                     err = CborErrorIO;
+                }
             }
         }
 
@@ -669,21 +790,33 @@ static CborError value_to_json(FILE *out, CborValue *it, int flags, CborType typ
         /* just use cborpretty.c */
         return cbor_value_to_pretty_advance(out, it);
 
-    case CborByteStringType:
-    case CborTextStringType: {
+    case CborByteStringType: {
         char *str;
-        if (type == CborByteStringType) {
-            err = dump_bytestring_base64url(&str, it);
-            status->flags = TypeWasNotNative;
-        } else {
-            err = text_string_to_escaped(&str, it);
-        }
+        err = dump_bytestring_base64url(&str, it);
+        status->flags = TypeWasNotNative;
         if (err)
             return err;
         err = (fprintf(out, "\"%s\"", str) < 0) ? CborErrorIO : CborNoError;
         cbor_free(str);
         return err;
     }
+
+    case CborTextStringType:
+        /* Validate before emitting the opening quote so a malformed string
+         * produces no partial JSON for this value, matching the old
+         * accumulate-then-print behavior. The escaped content is then
+         * streamed chunk by chunk; no full copy of the string is kept. */
+        err = validate_text_string(it);
+        if (err)
+            return err;
+        if (fputc('"', out) == EOF)
+            return CborErrorIO;
+        err = write_text_string(out, it);
+        if (err)
+            return err;
+        if (fputc('"', out) == EOF)
+            return CborErrorIO;
+        return CborNoError;
 
     case CborTagType:
         return tagged_value_to_json(out, it, flags, nestingLevel - 1, status);

@@ -1,0 +1,2 @@
+corpus: 423 valid, 407 bad
+ran 11620 paired comparisons; failures=0

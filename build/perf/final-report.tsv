@@ -1,0 +1,85 @@
+sample	mode	flags	size	rc	outlen	outsha	calls	peak	abytes	stderr
+h-bad-tail-3m.cbor	file	j	3145733	1	0	e3b0c44298fc1c14	135	3175328	3162748	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	file	jM	3145733	1	0	e3b0c44298fc1c14	135	3175328	3162748	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	file	jS	3145733	1	0	e3b0c44298fc1c14	135	3175328	3162748	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	file	jO	3145733	1	0	e3b0c44298fc1c14	135	3175328	3162748	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	file	jU	3145733	1	0	e3b0c44298fc1c14	135	3175328	3162748	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	file	jMSO	3145733	1	0	e3b0c44298fc1c14	135	3175328	3162748	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	file	jMSOU	3145733	1	0	e3b0c44298fc1c14	135	3175328	3162748	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	pipe	j	3145733	1	0	e3b0c44298fc1c14	153	3679136	17957011	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	pipe	jM	3145733	1	0	e3b0c44298fc1c14	153	3679136	17957011	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	pipe	jS	3145733	1	0	e3b0c44298fc1c14	153	3679136	17957011	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	pipe	jO	3145733	1	0	e3b0c44298fc1c14	153	3679136	17957011	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	pipe	jU	3145733	1	0	e3b0c44298fc1c14	153	3679136	17957011	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	pipe	jMSO	3145733	1	0	e3b0c44298fc1c14	153	3679136	17957011	invalid UTF-8 content in string
+h-bad-tail-3m.cbor	pipe	jMSOU	3145733	1	0	e3b0c44298fc1c14	153	3679136	17957011	invalid UTF-8 content in string
+h-chunk-trunc.cbor	file	j	300002	1	0	e3b0c44298fc1c14	135	324512	317017	unexpected end of data
+h-chunk-trunc.cbor	file	jM	300002	1	0	e3b0c44298fc1c14	135	324512	317017	unexpected end of data
+h-chunk-trunc.cbor	file	jS	300002	1	0	e3b0c44298fc1c14	135	324512	317017	unexpected end of data
+h-chunk-trunc.cbor	file	jO	300002	1	0	e3b0c44298fc1c14	135	324512	317017	unexpected end of data
+h-chunk-trunc.cbor	file	jU	300002	1	0	e3b0c44298fc1c14	135	324512	317017	unexpected end of data
+h-chunk-trunc.cbor	file	jMSO	300002	1	0	e3b0c44298fc1c14	135	324512	317017	unexpected end of data
+h-chunk-trunc.cbor	file	jMSOU	300002	1	0	e3b0c44298fc1c14	135	324512	317017	unexpected end of data
+h-chunk-trunc.cbor	pipe	j	300002	1	0	e3b0c44298fc1c14	142	353184	1329659	unexpected end of data
+h-chunk-trunc.cbor	pipe	jM	300002	1	0	e3b0c44298fc1c14	142	353184	1329659	unexpected end of data
+h-chunk-trunc.cbor	pipe	jS	300002	1	0	e3b0c44298fc1c14	142	353184	1329659	unexpected end of data
+h-chunk-trunc.cbor	pipe	jO	300002	1	0	e3b0c44298fc1c14	142	353184	1329659	unexpected end of data
+h-chunk-trunc.cbor	pipe	jU	300002	1	0	e3b0c44298fc1c14	142	353184	1329659	unexpected end of data
+h-chunk-trunc.cbor	pipe	jMSO	300002	1	0	e3b0c44298fc1c14	142	353184	1329659	unexpected end of data
+h-chunk-trunc.cbor	pipe	jMSOU	300002	1	0	e3b0c44298fc1c14	142	353184	1329659	unexpected end of data
+h-map-key-trunc-value.cbor	file	j	80008	1	40004	5600ddc75eaee920	136	111520	113407	unexpected end of data
+h-map-key-trunc-value.cbor	file	jM	80008	1	40004	5600ddc75eaee920	136	111520	113407	unexpected end of data
+h-map-key-trunc-value.cbor	file	jS	80008	1	40004	5600ddc75eaee920	136	111520	113407	unexpected end of data
+h-map-key-trunc-value.cbor	file	jO	80008	1	40004	5600ddc75eaee920	136	111520	113407	unexpected end of data
+h-map-key-trunc-value.cbor	file	jU	80008	1	40004	5600ddc75eaee920	136	111520	113407	unexpected end of data
+h-map-key-trunc-value.cbor	file	jMSO	80008	1	40004	5600ddc75eaee920	136	111520	113407	unexpected end of data
+h-map-key-trunc-value.cbor	file	jMSOU	80008	1	40004	5600ddc75eaee920	136	111520	113407	unexpected end of data
+h-map-key-trunc-value.cbor	pipe	j	80008	1	40004	5600ddc75eaee920	137	123808	193143	unexpected end of data
+h-map-key-trunc-value.cbor	pipe	jM	80008	1	40004	5600ddc75eaee920	137	123808	193143	unexpected end of data
+h-map-key-trunc-value.cbor	pipe	jS	80008	1	40004	5600ddc75eaee920	137	123808	193143	unexpected end of data
+h-map-key-trunc-value.cbor	pipe	jO	80008	1	40004	5600ddc75eaee920	137	123808	193143	unexpected end of data
+h-map-key-trunc-value.cbor	pipe	jU	80008	1	40004	5600ddc75eaee920	137	123808	193143	unexpected end of data
+h-map-key-trunc-value.cbor	pipe	jMSO	80008	1	40004	5600ddc75eaee920	137	123808	193143	unexpected end of data
+h-map-key-trunc-value.cbor	pipe	jMSOU	80008	1	40004	5600ddc75eaee920	137	123808	193143	unexpected end of data
+h-read-2m.cbor	file	j	2097157	0	2097155	4e4268f9101296e1	136	2143136	2130556	
+h-read-2m.cbor	file	jM	2097157	0	2097155	4e4268f9101296e1	136	2143136	2130556	
+h-read-2m.cbor	file	jS	2097157	0	2097155	4e4268f9101296e1	136	2143136	2130556	
+h-read-2m.cbor	file	jO	2097157	0	2097155	4e4268f9101296e1	136	2143136	2130556	
+h-read-2m.cbor	file	jU	2097157	0	2097155	4e4268f9101296e1	136	2143136	2130556	
+h-read-2m.cbor	file	jMSO	2097157	0	2097155	4e4268f9101296e1	136	2143136	2130556	
+h-read-2m.cbor	file	jMSOU	2097157	0	2097155	4e4268f9101296e1	136	2143136	2130556	
+h-read-2m.cbor	pipe	j	2097157	0	2097155	4e4268f9101296e1	152	2384800	11425052	
+h-read-2m.cbor	pipe	jM	2097157	0	2097155	4e4268f9101296e1	152	2384800	11425052	
+h-read-2m.cbor	pipe	jS	2097157	0	2097155	4e4268f9101296e1	152	2384800	11425052	
+h-read-2m.cbor	pipe	jO	2097157	0	2097155	4e4268f9101296e1	152	2384800	11425052	
+h-read-2m.cbor	pipe	jU	2097157	0	2097155	4e4268f9101296e1	152	2384800	11425052	
+h-read-2m.cbor	pipe	jMSO	2097157	0	2097155	4e4268f9101296e1	152	2384800	11425052	
+h-read-2m.cbor	pipe	jMSOU	2097157	0	2097155	4e4268f9101296e1	152	2384800	11425052	
+tiny.cbor	file	j	2	0	4	79143be1c3988891	136	29616	33401	
+tiny.cbor	file	jM	2	0	4	79143be1c3988891	136	29616	33401	
+tiny.cbor	file	jS	2	0	4	79143be1c3988891	136	29616	33401	
+tiny.cbor	file	jO	2	0	4	79143be1c3988891	136	29616	33401	
+tiny.cbor	file	jU	2	0	4	79143be1c3988891	136	29616	33401	
+tiny.cbor	file	jMSO	2	0	4	79143be1c3988891	136	29616	33401	
+tiny.cbor	file	jMSOU	2	0	4	79143be1c3988891	136	29616	33401	
+tiny.cbor	pipe	j	2	0	4	79143be1c3988891	136	107424	111223	
+tiny.cbor	pipe	jM	2	0	4	79143be1c3988891	136	107424	111223	
+tiny.cbor	pipe	jS	2	0	4	79143be1c3988891	136	107424	111223	
+tiny.cbor	pipe	jO	2	0	4	79143be1c3988891	136	107424	111223	
+tiny.cbor	pipe	jU	2	0	4	79143be1c3988891	136	107424	111223	
+tiny.cbor	pipe	jMSO	2	0	4	79143be1c3988891	136	107424	111223	
+tiny.cbor	pipe	jMSOU	2	0	4	79143be1c3988891	136	107424	111223	
+valid-chunk-150k.cbor	file	j	300002	0	150003	b367bd35cf9a4255	136	340896	333401	
+valid-chunk-150k.cbor	file	jM	300002	0	150003	b367bd35cf9a4255	136	340896	333401	
+valid-chunk-150k.cbor	file	jS	300002	0	150003	b367bd35cf9a4255	136	340896	333401	
+valid-chunk-150k.cbor	file	jO	300002	0	150003	b367bd35cf9a4255	136	340896	333401	
+valid-chunk-150k.cbor	file	jU	300002	0	150003	b367bd35cf9a4255	136	340896	333401	
+valid-chunk-150k.cbor	file	jMSO	300002	0	150003	b367bd35cf9a4255	136	340896	333401	
+valid-chunk-150k.cbor	file	jMSOU	300002	0	150003	b367bd35cf9a4255	136	340896	333401	
+valid-chunk-150k.cbor	pipe	j	300002	0	150003	b367bd35cf9a4255	143	369568	1346043	
+valid-chunk-150k.cbor	pipe	jM	300002	0	150003	b367bd35cf9a4255	143	369568	1346043	
+valid-chunk-150k.cbor	pipe	jS	300002	0	150003	b367bd35cf9a4255	143	369568	1346043	
+valid-chunk-150k.cbor	pipe	jO	300002	0	150003	b367bd35cf9a4255	143	369568	1346043	
+valid-chunk-150k.cbor	pipe	jU	300002	0	150003	b367bd35cf9a4255	143	369568	1346043	
+valid-chunk-150k.cbor	pipe	jMSO	300002	0	150003	b367bd35cf9a4255	143	369568	1346043	
+valid-chunk-150k.cbor	pipe	jMSOU	300002	0	150003	b367bd35cf9a4255	143	369568	1346043	

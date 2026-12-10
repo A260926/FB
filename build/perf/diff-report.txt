@@ -1,0 +1,62 @@
+corpus: 423 valid, 407 bad
+DIFF valid/rand-033 file jS
+  ref rc=1 out=b'{"2":{"h\'d6b54f\'":{},"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1}},"h\'11b59c\'":{"1":{"h\'5834291e6a\'":"nL\\"AO4>ej[Wu","":0},"v' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-033.cbor: illegal byt'
+  new rc=1 out=b'{"2":{"h\'d6b54f\'":{},"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1}},"h\'11b59c\'":{"1":{"h\'5834291e6a\'":"nL\\"AO4>ej[Wu","":0},"v' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-033.cbor: illegal byt'
+DIFF valid/rand-033 file jMSO
+  ref rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-033.cbor: illegal byt'
+  new rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-033.cbor: illegal byt'
+DIFF valid/rand-033 file jMSOU
+  ref rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-033.cbor: illegal byt'
+  new rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-033.cbor: illegal byt'
+DIFF valid/rand-033 pipe jS
+  ref rc=1 out=b'{"2":{"h\'d6b54f\'":{},"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1}},"h\'11b59c\'":{"1":{"h\'5834291e6a\'":"nL\\"AO4>ej[Wu","":0},"v' err=b'-: illegal byte (encodes future extension type)\n'
+  new rc=1 out=b'{"2":{"h\'d6b54f\'":{},"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1}},"h\'11b59c\'":{"1":{"h\'5834291e6a\'":"nL\\"AO4>ej[Wu","":0},"v' err=b'-: illegal byte (encodes future extension type)\n'
+DIFF valid/rand-033 pipe jMSO
+  ref rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'-: illegal byte (encodes future extension type)\n'
+  new rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'-: illegal byte (encodes future extension type)\n'
+DIFF valid/rand-033 pipe jMSOU
+  ref rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'-: illegal byte (encodes future extension type)\n'
+  new rc=1 out=b'{"2":{"h\'d6b54f\'":{},"h\'d6b54f\'$keycbordump":true,"xcw":{"h\'4b\'":{"h\'d194b691\'":{"h\'\'":1,"h\'\'$keycbordump":true,"h\'\'$cbo' err=b'-: illegal byte (encodes future extension type)\n'
+DIFF valid/rand-061 file jS
+  ref rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)"},"juyte":{"eem":"simple(13)","wrpq":{},"15":[[true],["cI4LqvfiKEpTUyCfKeNT3RN3Z2dVL' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-061.cbor: unexpected '
+  new rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)"},"juyte":{"eem":"simple(13)","wrpq":{},"15":[[true],["cI4LqvfiKEpTUyCfKeNT3RN3Z2dVL' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-061.cbor: unexpected '
+DIFF valid/rand-061 file jMSO
+  ref rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-061.cbor: unexpected '
+  new rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-061.cbor: unexpected '
+DIFF valid/rand-061 file jMSOU
+  ref rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-061.cbor: unexpected '
+  new rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-061.cbor: unexpected '
+DIFF valid/rand-061 pipe jS
+  ref rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)"},"juyte":{"eem":"simple(13)","wrpq":{},"15":[[true],["cI4LqvfiKEpTUyCfKeNT3RN3Z2dVL' err=b'-: unexpected end of data\n'
+  new rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)"},"juyte":{"eem":"simple(13)","wrpq":{},"15":[[true],["cI4LqvfiKEpTUyCfKeNT3RN3Z2dVL' err=b'-: unexpected end of data\n'
+DIFF valid/rand-061 pipe jMSO
+  ref rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'-: unexpected end of data\n'
+  new rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'-: unexpected end of data\n'
+DIFF valid/rand-061 pipe jMSOU
+  ref rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'-: unexpected end of data\n'
+  new rc=1 out=b'{"h\'\'":{"irxfo":{"tqqy":"simple(15)","tqqy$cbor":{"t":224,"v":15}},"juyte":{"eem":"simple(13)","eem$cbor":{"t":224,"v":1' err=b'-: unexpected end of data\n'
+DIFF valid/rand-140 file jS
+  ref rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'4c3c3cbd\'":{"fp":")KF+}lw\\"oa:!c93)k' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-140.cbor: illegal byt'
+  new rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'4c3c3cbd\'":{"fp":")KF+}lw\\"oa:!c93)k' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-140.cbor: illegal byt'
+DIFF valid/rand-140 file jMSO
+  ref rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-140.cbor: illegal byt'
+  new rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-140.cbor: illegal byt'
+DIFF valid/rand-140 file jMSOU
+  ref rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-140.cbor: illegal byt'
+  new rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/valid__rand-140.cbor: illegal byt'
+DIFF valid/rand-140 pipe jS
+  ref rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'4c3c3cbd\'":{"fp":")KF+}lw\\"oa:!c93)k' err=b'-: illegal byte (encodes future extension type)\n'
+  new rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'4c3c3cbd\'":{"fp":")KF+}lw\\"oa:!c93)k' err=b'-: illegal byte (encodes future extension type)\n'
+DIFF valid/rand-140 pipe jMSO
+  ref rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'-: illegal byte (encodes future extension type)\n'
+  new rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'-: illegal byte (encodes future extension type)\n'
+DIFF valid/rand-140 pipe jMSOU
+  ref rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'-: illegal byte (encodes future extension type)\n'
+  new rc=1 out=b'[{"n":[{"w":[-238],"xgem":{}}],"h\'e2f69b\'":["k|-xEh",{"dhps":{}},{},{"dqeo":[]}],"h\'e2f69b\'$keycbordump":true,"h\'4c3c3cb' err=b'-: illegal byte (encodes future extension type)\n'
+DIFF bad/trunc-0313 file j
+  ref rc=1 out=b'[1,' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/bad__trunc-0313.cbor: unexpected '
+  new rc=1 out=b'[1,"key' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/bad__trunc-0313.cbor: unexpected '
+DIFF bad/trunc-0313 file jM
+  ref rc=1 out=b'[1,' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/bad__trunc-0313.cbor: unexpected '
+  new rc=1 out=b'[1,"key' err=b'/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build/perf/diffwork/bad__trunc-0313.cbor: unexpected '
+ran 11620 paired comparisons; failures=116

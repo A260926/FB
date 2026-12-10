@@ -1,0 +1,18 @@
+Start testing: Dec 11 03:51 JST
+----------------------------------------------------------
+1/1 Testing: tst_c90
+1/1 Test: tst_c90
+Command: "/Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build-test/tests/c90/tst_c90"
+Directory: /Volumes/UserFBWorkspace/questions/FSF03712F02F63U70596R1211C07DF9880/attempts/20261210T180002347846Z/repo/build-test/tests/c90
+"tst_c90" start time: Dec 11 03:51 JST
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.33 sec
+----------------------------------------------------------
+Test Passed.
+"tst_c90" end time: Dec 11 03:51 JST
+"tst_c90" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 11 03:51 JST

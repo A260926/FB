@@ -1,0 +1,1 @@
+build/perf/shipped-samples/bad-tail-text.cbor: invalid UTF-8 content in string

@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 void *xrealloc(void *old, size_t size, const char *fname)
@@ -47,26 +48,78 @@ void printerror(CborError err, const char *fname)
     exit(EXIT_FAILURE);
 }
 
-void dumpFile(FILE *in, const char *fname, bool printJson, int flags)
+/* Read the whole input into one contiguous buffer (the parser operates on a
+ * linear buffer). For regular files the size is known up front, so the buffer
+ * is allocated exactly once and sized to the input. For pipes and other
+ * non-seekable streams the buffer grows geometrically (1.25x), which keeps the
+ * number of allocator calls logarithmic in the input size and bounds the
+ * capacity overshoot to roughly 1.25x the data read. */
+static uint8_t *read_all_input(FILE *in, const char *fname, size_t *buflen)
 {
-    static const size_t chunklen = 16 * 1024;
-    static size_t bufsize = 0;
-    static uint8_t *buffer = NULL;
-
-    size_t buflen = 0;
-    do {
-        if (bufsize == buflen)
-            buffer = xrealloc(buffer, bufsize += chunklen, fname);
-
-        size_t n = fread(buffer + buflen, 1, bufsize - buflen, in);
-        buflen += n;
-        if (n == 0) {
-            if (!ferror(in))
-                continue;
+    struct stat st;
+    if (fstat(fileno(in), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
+        size_t size = (size_t)st.st_size;
+        uint8_t *buffer = malloc(size);
+        if (buffer == NULL) {
             fprintf(stderr, "%s: %s\n", fname, strerror(errno));
             exit(EXIT_FAILURE);
         }
-    } while (!feof(in));
+
+        size_t len = 0;
+        while (len < size) {
+            size_t n = fread(buffer + len, 1, size - len, in);
+            len += n;
+            if (n == 0) {
+                if (ferror(in)) {
+                    fprintf(stderr, "%s: %s\n", fname, strerror(errno));
+                    exit(EXIT_FAILURE);
+                }
+                break;   /* short read: parse what was received */
+            }
+        }
+        *buflen = len;
+        return buffer;
+    }
+
+    /* Pipes and other non-seekable streams: grow geometrically with a
+     * 1.25x factor. The number of reallocations stays logarithmic (a few
+     * dozen even for tens of megabytes) and the capacity overshoot stays
+     * under 1.25x the data read. */
+    enum { InitialCapacity = 64 * 1024 };
+    size_t cap = 0;
+    size_t len = 0;
+    uint8_t *buffer = NULL;
+
+    for (;;) {
+        if (len == cap) {
+            size_t newcap = cap == 0 ? InitialCapacity : cap + cap / 4;
+            if (newcap < cap) {
+                fprintf(stderr, "%s: input too large\n", fname);
+                exit(EXIT_FAILURE);
+            }
+            buffer = xrealloc(buffer, newcap, fname);
+            cap = newcap;
+        }
+
+        size_t n = fread(buffer + len, 1, cap - len, in);
+        len += n;
+        if (n == 0) {
+            if (ferror(in)) {
+                fprintf(stderr, "%s: %s\n", fname, strerror(errno));
+                exit(EXIT_FAILURE);
+            }
+            break;   /* EOF */
+        }
+    }
+
+    *buflen = len;
+    return buffer;
+}
+
+void dumpFile(FILE *in, const char *fname, bool printJson, int flags)
+{
+    size_t buflen;
+    uint8_t *buffer = read_all_input(in, fname, &buflen);
 
     CborParser parser;
     CborValue value;
@@ -81,6 +134,8 @@ void dumpFile(FILE *in, const char *fname, bool printJson, int flags)
     }
     if (!err && cbor_value_get_next_byte(&value) != buffer + buflen)
         err = CborErrorGarbageAtEnd;
+
+    free(buffer);
     if (err)
         printerror(err, fname);
 }
