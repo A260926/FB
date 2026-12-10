@@ -128,6 +128,14 @@ pub enum DecodeFailed {
     ///
     /// [`MAX_CHUNK_SIZE`]: constant.MAX_CHUNK_SIZE.html
     ChunkTooLong,
+
+    /// A match referred to data that had not been decompressed yet, either because it points
+    /// before the start of the stream or because it reaches further back than the window can
+    /// hold. Decoding it would have silently produced zeroes, so the stream is rejected instead.
+    InvalidMatchOffset,
+
+    /// The chunk decoded to more bytes than its declared uncompressed length.
+    InvalidChunkLength,
 }
 
 impl fmt::Display for DecodeFailed {
@@ -152,6 +160,8 @@ impl fmt::Display for DecodeFailed {
                 "tried reading a chunk longer than {} bytes",
                 MAX_CHUNK_SIZE
             ),
+            InvalidMatchOffset => write!(f, "match offset points before the start of the window"),
+            InvalidChunkLength => write!(f, "chunk decoded past its declared uncompressed length"),
         }
     }
 }
@@ -307,6 +317,11 @@ impl Lzxd {
 
         self.try_read_first_chunk(&mut bitstream)?;
 
+        // A chunk is not allowed to produce more than its declared uncompressed length.
+        if output_len > MAX_CHUNK_SIZE {
+            return Err(DecodeFailed::ChunkTooLong.into());
+        }
+
         let mut decoded_len = 0;
         while decoded_len != output_len {
             if self.current_block.remaining == 0 {
@@ -314,12 +329,11 @@ impl Lzxd {
                 // Related: https://github.com/GNOME/gcab/blob/master/libgcab/decomp.c#L883.
                 // Related: https://github.com/kyz/libmspack/blob/master/libmspack/mspack/lzxd.c#L469
                 if matches!(self.current_block.kind, BlockKind::Uncompressed { .. })
-                    && self.current_block.size % 2 != 0
+                    && !self.current_block.size.is_multiple_of(2)
                 {
                     bitstream.read_byte();
                 }
                 self.current_block = Block::read(&mut bitstream, &mut self.state)?;
-                assert_ne!(self.current_block.remaining, 0);
             }
 
             let decoded = self
@@ -332,19 +346,27 @@ impl Lzxd {
                     1
                 }
                 Decoded::Match { offset, length } => {
-                    self.window.copy_from_self(offset, length);
+                    // `length` only affects the copy: reject a step that would run past the
+                    // end of the chunk before touching the window. The offset itself is
+                    // validated inside `copy_from_self`.
+                    if length == 0 || length > output_len - decoded_len {
+                        return Err(DecodeFailed::InvalidChunkLength.into());
+                    }
+                    self.window.copy_from_self(offset, length)?;
                     length
                 }
                 Decoded::Read(length) => {
-                    // Read up to end of chunk, to allow for larger blocks.
+                    // Read no more than is left in the chunk; a block may span chunks.
                     let length = usize::min(bitstream.remaining_bytes(), length);
+                    if length == 0 || length > output_len - decoded_len {
+                        return Err(DecodeFailed::UnexpectedEof.into());
+                    }
                     // Will re-align if needed, just as decompressed reads mandate.
                     self.window.copy_from_bitstream(&mut bitstream, length)?;
                     length
                 }
             };
 
-            assert_ne!(advance, 0);
             decoded_len += advance;
             if let Some(value) = self.current_block.remaining.checked_sub(advance as u32) {
                 self.current_block.remaining = value;

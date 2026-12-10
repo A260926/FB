@@ -10,139 +10,182 @@
 /// > [i|j|k|l|m|n|o#p|a|b|c|d|e|f|g|h#y|z|A|B|C|D|E|F#q|r|s|t|u|v|w|x]
 use crate::DecodeFailed;
 
+/// The number of bits buffered after a refill. Keeping two words around makes the common
+/// `peek_bits` + `read_bits` pair a couple of shifts instead of a byte-by-byte assembly.
+const REFILL_TARGET: u32 = 32;
+
 pub struct Bitstream<'a> {
-    buffer: &'a [u8],
-    // Next number in the bitstream.
-    n: u16,
-    // How many bits left in the current `n`.
-    remaining: u8,
+    /// The whole chunk.
+    data: &'a [u8],
+    /// Index into `data` of the next byte to load. Bytes before it are either consumed or
+    /// held in `bits`.
+    pos: usize,
+    /// Unconsumed bits, MSB-first in the top `nbits` bits of the word.
+    bits: u64,
+    /// Number of valid bits in `bits`. Always below `REFILL_TARGET + 16`.
+    nbits: u32,
 }
 
 impl<'a> Bitstream<'a> {
-    pub fn new(buffer: &'a [u8]) -> Self {
+    pub fn new(data: &'a [u8]) -> Self {
         Self {
-            buffer,
-            n: 0,
-            remaining: 0,
+            data,
+            pos: 0,
+            bits: 0,
+            nbits: 0,
         }
     }
 
-    // Advance the buffer to the next 16-bit integer.
-    fn advance_buffer(&mut self) -> Result<(), DecodeFailed> {
-        if self.buffer.is_empty() {
-            return Err(DecodeFailed::UnexpectedEof);
+    /// Load whole little-endian 16-bit words until at least `want` bits are buffered.
+    ///
+    /// `want` is at most [`REFILL_TARGET`] (32), so at most 47 bits are ever buffered and the
+    /// shift below stays in range. The debug assertion documents that invariant.
+    #[inline]
+    fn refill(&mut self, want: u32) -> bool {
+        debug_assert!(want <= REFILL_TARGET);
+        while self.nbits < want {
+            // A word is made up of two bytes; a stray trailing byte is not enough.
+            if self.pos + 2 > self.data.len() {
+                return false;
+            }
+            debug_assert!(self.nbits <= 48);
+            let word = u16::from_le_bytes([self.data[self.pos], self.data[self.pos + 1]]) as u64;
+            self.pos += 2;
+            self.bits |= word << (64 - self.nbits - 16);
+            self.nbits += 16;
         }
+        true
+    }
 
-        self.remaining = 16;
-        self.n = u16::from_le_bytes([self.buffer[0], self.buffer[1]]);
-        self.buffer = &self.buffer[2..];
-        Ok(())
+    #[inline]
+    fn mask(bits: u32) -> u64 {
+        // `bits` is at most 32 here; `1 << 64` is never formed.
+        if bits == 0 {
+            0
+        } else {
+            (1u64 << bits) - 1
+        }
+    }
+
+    #[inline]
+    fn take_bits(&mut self, bits: u32) -> u64 {
+        debug_assert!(bits <= 32);
+        debug_assert!(self.nbits >= bits);
+        if bits == 0 {
+            return 0;
+        }
+        let value = (self.bits >> (64 - bits)) & Self::mask(bits);
+        self.bits <<= bits;
+        self.nbits -= bits;
+        value
     }
 
     pub fn read_bit(&mut self) -> Result<u16, DecodeFailed> {
-        if self.remaining == 0 {
-            self.advance_buffer()?;
-        }
-
-        self.remaining -= 1;
-        self.n = self.n.rotate_left(1);
-        Ok(self.n & 1)
+        self.read_bits(1).map(|b| b as u16)
     }
 
     pub fn read_byte(&mut self) -> Option<u8> {
-        if self.buffer.is_empty() {
+        // Called between blocks, when the bit cursor is word-aligned and no partial word can
+        // be outstanding.
+        debug_assert_eq!(self.nbits % 16, 0);
+        let start = self.pos - (self.nbits / 8) as usize;
+        if start >= self.data.len() {
             return None;
         }
-        let byte = self.buffer[0];
-        self.buffer = &self.buffer[1..];
+        let byte = self.data[start];
+        self.bits = 0;
+        self.nbits = 0;
+        self.pos = start + 1;
         Some(byte)
     }
 
-    /// Read from the bistream, no more than 16 bits (one word).
-    fn read_bits_oneword(&mut self, bits: u8) -> Result<u16, DecodeFailed> {
-        assert!(bits <= 16);
-        debug_assert!(self.remaining <= 16);
-
-        Ok(if bits <= self.remaining {
-            self.remaining -= bits;
-            self.n = self.n.rotate_left(bits as u32);
-            self.n & ((1 << bits) - 1)
-        } else {
-            // No need to store `rol` result in `n` as we're about to overwrite it.
-            let hi = self.n.rotate_left(self.remaining as u32) & ((1 << self.remaining) - 1);
-            let bits = bits - self.remaining;
-            self.advance_buffer()?;
-
-            self.remaining -= bits;
-            self.n = self.n.rotate_left(bits as u32);
-            // `bits` may be 16 which would overflow the left shift, operate on `u32` and trunc.
-            let lo = self.n & ((1u32 << bits) as u16).wrapping_sub(1);
-
-            ((hi as u32) << bits) as u16 | lo
-        })
-    }
-
     pub fn read_bits(&mut self, bits: u8) -> Result<u32, DecodeFailed> {
-        if bits <= 16 {
-            self.read_bits_oneword(bits).map(|w| w as u32)
-        } else {
-            assert!(bits <= 32);
-
-            // Read the two words.
-            let w0 = self.read_bits_oneword(16)? as u32;
-            let w1 = self.read_bits_oneword(bits - 16)? as u32;
-
-            Ok((w0 << (bits - 16)) | w1)
+        assert!(bits <= 32);
+        let want = bits as u32;
+        // Reading zero bits is valid (several coded fields are zero-width) and must succeed
+        // even at the very end of the chunk.
+        if want == 0 {
+            return Ok(0);
         }
+
+        // Refill eagerly up to a full word and a half so subsequent peeks are cheap, but
+        // fall back to satisfying just this read when near the end of the chunk.
+        if !self.refill(want.max(REFILL_TARGET)) && !self.refill(want) {
+            return Err(DecodeFailed::UnexpectedEof);
+        }
+
+        Ok(self.take_bits(want) as u32)
     }
 
-    /// Peek from the bitstream, no more than 16 bits (one word).
-    fn peek_bits_oneword(&self, bits: u8) -> u16 {
-        // Copy paste of `read_bits`, but without advancing the buffer.
-        assert!(bits <= 16);
-
-        if bits <= self.remaining {
-            self.n.rotate_left(bits as u32) & ((1 << bits) - 1)
-        } else {
-            let hi = self.n.rotate_left(self.remaining as u32) & ((1 << self.remaining) - 1);
-            let bits = bits - self.remaining;
-
-            // We may peek more than we need (i.e. at the end of a chunk), due to the way
-            // our decoder is implemented. This is a bit ugly but luckily we can pretend
-            // there are just zeros after.
-            let n = if self.buffer.is_empty() {
-                0
-            } else {
-                u16::from_le_bytes([self.buffer[0], self.buffer[1]])
-            };
-            let lo = n.rotate_left(bits as u32) & ((1u32 << bits) as u16).wrapping_sub(1);
-
-            ((hi as u32) << bits) as u16 | lo
+    /// Consume `bits` already covered by a preceding [`Self::peek_bits`] of at least that
+    /// many bits. This is the hot path for Huffman decoding: the code width is known only
+    /// after the peek, so the caller cannot use [`Self::read_bits`] without a second refill
+    /// attempt.
+    #[inline]
+    pub fn skip_bits(&mut self, bits: u8) -> Result<(), DecodeFailed> {
+        assert!(bits <= 32);
+        let want = bits as u32;
+        if want == 0 {
+            return Ok(());
         }
+        if self.nbits < want {
+            // The peek ran past the end of the chunk and invented zeroes; consuming real
+            // bits for it is still required to make progress, but there are none.
+            if !self.refill(want) {
+                return Err(DecodeFailed::UnexpectedEof);
+            }
+        }
+        self.take_bits(want);
+        // Keep at least a word buffered so the next peek (the usual next operation) hits the
+        // fast path without re-entering the refill loop.
+        let _ = self.refill(16);
+        Ok(())
     }
 
+    /// Peek at the next `bits` bits without consuming them.
+    ///
+    /// Unlike [`Self::read_bits`], peeking is allowed to run past the end of the chunk, in
+    /// which case the missing bits are treated as zeroes. The decoder peeks a whole tree
+    /// width even when the final symbol is shorter.
+    #[inline]
     pub fn peek_bits(&self, bits: u8) -> u32 {
-        if bits <= 16 {
-            self.peek_bits_oneword(bits) as u32
-        } else {
-            assert!(bits <= 32);
-
-            // Read the two words.
-            let mut advanced_stream = Self {
-                buffer: self.buffer,
-                n: self.n,
-                remaining: self.remaining,
-            };
-            let w0 = advanced_stream.read_bits_oneword(16).unwrap() as u32;
-            let w1 = advanced_stream.peek_bits_oneword(bits - 16) as u32;
-
-            (w0 << (bits - 16)) | w1
+        assert!(bits <= 32);
+        let want = bits as u32;
+        if want == 0 {
+            return 0;
         }
+
+        if self.nbits >= want {
+            return ((self.bits >> (64 - want)) & Self::mask(want)) as u32;
+        }
+
+        // Assemble the buffered bits followed by look-ahead words, without mutating the
+        // stream. Missing bytes read as zero.
+        let mut value = if self.nbits > 0 {
+            (self.bits >> (64 - self.nbits)) & Self::mask(self.nbits)
+        } else {
+            0
+        };
+        let mut have = self.nbits;
+        let mut pos = self.pos;
+        while have < want {
+            let word = if pos + 2 <= self.data.len() {
+                u16::from_le_bytes([self.data[pos], self.data[pos + 1]]) as u64
+            } else {
+                0
+            };
+            pos += 2;
+
+            let take = (want - have).min(16);
+            value = (value << take) | ((word >> (16 - take)) & Self::mask(take));
+            have += take;
+        }
+        value as u32
     }
 
     pub fn read_u32_le(&mut self) -> Result<u32, DecodeFailed> {
-        let lo = self.read_bits_oneword(16)?.to_le_bytes();
-        let hi = self.read_bits_oneword(16)?.to_le_bytes();
+        let lo = self.read_bits(16)?.to_le_bytes();
+        let hi = self.read_bits(16)?.to_le_bytes();
         Ok(u32::from_le_bytes([lo[0], lo[1], hi[0], hi[1]]))
     }
 
@@ -153,30 +196,42 @@ impl<'a> Bitstream<'a> {
     }
 
     pub fn align(&mut self) -> Result<(), DecodeFailed> {
-        if self.remaining == 0 {
-            self.read_bits(16)?;
-        } else {
-            self.remaining = 0;
+        // Skip to the next input word boundary. Being exactly on a boundary skips a whole
+        // word, matching the historical word-at-a-time behaviour.
+        let remainder = self.nbits % 16;
+        let discard = if remainder == 0 { 16 } else { remainder };
+        if !self.refill(discard) {
+            return Err(DecodeFailed::UnexpectedEof);
         }
+        self.take_bits(discard);
         Ok(())
     }
 
-    /// Copies from the current buffer to the destination output ignoring the representation.
+    /// Copies from the current (word-aligned) raw position to the destination output,
+    /// ignoring the bit representation.
     pub fn read_raw(&mut self, output: &mut [u8]) -> Result<(), DecodeFailed> {
-        if self.buffer.len() < output.len() {
+        debug_assert_eq!(self.nbits % 8, 0);
+        let start = self.pos - (self.nbits / 8) as usize;
+        if self.data.len() - start < output.len() {
             return Err(DecodeFailed::UnexpectedEof);
         }
-        output.copy_from_slice(&self.buffer[..output.len()]);
-        self.buffer = &self.buffer[output.len()..];
+        output.copy_from_slice(&self.data[start..start + output.len()]);
+
+        // Drop whatever was buffered; the raw read supersedes it.
+        self.bits = 0;
+        self.nbits = 0;
+        self.pos = start + output.len();
         Ok(())
     }
 
     pub fn remaining_bytes(&self) -> usize {
-        self.buffer.len()
+        debug_assert_eq!(self.nbits % 8, 0);
+        self.data.len() - (self.pos - (self.nbits / 8) as usize)
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unusual_byte_groupings)] // bit patterns are grouped to mirror the spec
 mod tests {
     use super::*;
 
@@ -237,13 +292,13 @@ mod tests {
         let mut bitstream = Bitstream::new(&bytes);
 
         bitstream.read_bits(3).unwrap();
-        assert_ne!(bitstream.remaining, 0);
+        assert_ne!(bitstream.nbits % 16, 0);
 
         bitstream.align().unwrap();
-        assert_eq!(bitstream.remaining, 0);
+        assert_eq!(bitstream.nbits % 16, 0);
 
         bitstream.read_bits(16).unwrap();
-        assert_eq!(bitstream.remaining, 0);
+        assert_eq!(bitstream.nbits % 16, 0);
     }
 
     #[test]
@@ -264,43 +319,12 @@ mod tests {
     fn read_bit_positions_match_description() {
         // bits _abcdefgh_ijklmnop_qrstuvwx_yzABCDEF become:
         let bit_indices: [u32; 32] = [
-            8,  // i
-            9,  // j
-            10, // k
-            11, // l
-            12, // m
-            13, // n
-            14, // o
-            15, // p
-            0,  // a
-            1,  // b
-            2,  // c
-            3,  // d
-            4,  // e
-            5,  // f
-            6,  // g
-            7,  // h
-            24, // y
-            25, // z
-            26, // A
-            27, // B
-            28, // C
-            29, // D
-            30, // E
-            31, // F
-            16, // q
-            17, // r
-            18, // s
-            19, // t
-            20, // u
-            21, // v
-            22, // w
-            23, // x
+            8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 24, 25, 26, 27, 28, 29, 30, 31,
+            16, 17, 18, 19, 20, 21, 22, 23,
         ];
         for (index, bit_index) in bit_indices.iter().copied().enumerate() {
             let n = 1u32.rotate_right(1).rotate_right(bit_index);
             let bytes = n.to_be_bytes();
-            eprintln!("index={index}, bit_index={bit_index}, bytes={n:032b}");
 
             let mut bitstream = Bitstream::new(&bytes);
 
@@ -337,5 +361,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn peek_past_end_is_zero() {
+        let bytes = [0xFF, 0xFF];
+        let mut bitstream = Bitstream::new(&bytes);
+        bitstream.read_bits(16).unwrap();
+        assert_eq!(bitstream.peek_bits(16), 0);
+        assert_eq!(bitstream.peek_bits(32), 0);
+    }
+
+    #[test]
+    fn read_past_end_errors() {
+        let bytes = [0xFF, 0xFF];
+        let mut bitstream = Bitstream::new(&bytes);
+        bitstream.read_bits(16).unwrap();
+        assert_eq!(bitstream.read_bits(1), Err(DecodeFailed::UnexpectedEof));
+    }
+
+    #[test]
+    fn odd_trailing_byte_is_eof() {
+        let bytes = [0x12];
+        let mut bitstream = Bitstream::new(&bytes);
+        assert_eq!(bitstream.read_bits(8), Err(DecodeFailed::UnexpectedEof));
     }
 }

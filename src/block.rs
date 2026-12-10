@@ -1,26 +1,27 @@
 use crate::{Bitstream, DecodeFailed, DecoderState, Tree};
 
-// if position_slot < 4 {
-//     0
-// } else if position_slot >= 36 {
-//     17
-// } else {
-//     (position_slot - 2) / 2
-// }
-const FOOTER_BITS: [u8; 289] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
-    13, 14, 14, 15, 15, 16, 16, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-];
+/// Number of extra (footer) bits appended to a position slot's base offset.
+///
+/// ```text
+/// if position_slot < 4 { 0 }
+/// else if position_slot >= 36 { 17 }
+/// else { (position_slot - 2) / 2 }
+/// ```
+const FOOTER_BITS: [u8; 290] = {
+    let mut table = [0u8; 290];
+    let mut slot = 0;
+    while slot < table.len() {
+        table[slot] = if slot < 4 {
+            0
+        } else if slot >= 36 {
+            17
+        } else {
+            ((slot - 2) / 2) as u8
+        };
+        slot += 1;
+    }
+    table
+};
 
 // if position_slot == 0 {
 //     0
@@ -131,6 +132,7 @@ fn read_main_and_length_trees(
     Ok(())
 }
 
+#[inline]
 fn decode_element(
     bitstream: &mut Bitstream,
     r: &mut [u32; 3],
@@ -162,7 +164,6 @@ fn decode_element(
             length_header + 2 // no length footer
                               // Decoding a match length (if a match length < 257).
         };
-        assert_ne!(match_length, 0);
 
         let position_slot = (main_element - 256) >> 3;
 
@@ -181,18 +182,17 @@ fn decode_element(
             let offset_bits = FOOTER_BITS[position_slot as usize];
 
             let formatted_offset = if let Some(aligned_offset_tree) = aligned_offset_tree.as_ref() {
-                let verbatim_bits;
-                let aligned_bits;
-
-                // This means there are some aligned bits.
-                if offset_bits >= 3 {
-                    verbatim_bits = bitstream.read_bits(offset_bits - 3)? << 3;
-                    aligned_bits = aligned_offset_tree.decode_element(bitstream)?;
+                // A match offset with three or more footer bits splits them into verbatim
+                // high bits and an aligned low part; otherwise all bits are verbatim.
+                let (verbatim_bits, aligned_bits) = if offset_bits >= 3 {
+                    (
+                        bitstream.read_bits(offset_bits - 3)? << 3,
+                        aligned_offset_tree.decode_element(bitstream)?,
+                    )
                 } else {
                     // 0, 1, or 2 verbatim bits
-                    verbatim_bits = bitstream.read_bits(offset_bits)?;
-                    aligned_bits = 0;
-                }
+                    (bitstream.read_bits(offset_bits)?, 0)
+                };
 
                 BASE_POSITION[position_slot as usize] + verbatim_bits + aligned_bits as u32
             } else {
@@ -322,6 +322,7 @@ impl Block {
         })
     }
 
+    #[inline]
     pub(crate) fn decode_element(
         &self,
         bitstream: &mut Bitstream,
@@ -357,6 +358,63 @@ impl Block {
                 r.copy_from_slice(new_r);
                 Ok(Decoded::Read(self.remaining as usize))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::WindowSize;
+
+    #[test]
+    fn footer_bits_and_base_positions_cover_every_slot() {
+        // Every window size uses position slots up to its `position_slots() - 1`, and the
+        // offset decoding indexes both tables with that slot. A short table would be an
+        // out-of-bounds read (the 32 MiB window used to index slot 289 in a 289-entry table).
+        for ws in [
+            WindowSize::KB32,
+            WindowSize::KB64,
+            WindowSize::KB128,
+            WindowSize::KB256,
+            WindowSize::KB512,
+            WindowSize::MB1,
+            WindowSize::MB2,
+            WindowSize::MB4,
+            WindowSize::MB8,
+            WindowSize::MB16,
+            WindowSize::MB32,
+        ] {
+            let slots = ws.position_slots();
+            assert!(slots <= FOOTER_BITS.len(), "{ws:?}");
+            assert!(slots <= BASE_POSITION.len(), "{ws:?}");
+        }
+    }
+
+    #[test]
+    fn footer_bits_match_the_spec_formula() {
+        for (slot, &actual) in FOOTER_BITS.iter().enumerate() {
+            let expected = if slot < 4 {
+                0
+            } else if slot >= 36 {
+                17
+            } else {
+                ((slot - 2) / 2) as u8
+            };
+            assert_eq!(actual, expected, "slot {slot}");
+        }
+    }
+
+    #[test]
+    fn base_positions_are_contiguous() {
+        // base[n] == base[n-1] + (1 << footer[n-1]), i.e. each slot begins right after the
+        // previous slot's range. A mismatch would make offsets decode to the wrong values.
+        for slot in 1..BASE_POSITION.len() {
+            assert_eq!(
+                BASE_POSITION[slot],
+                BASE_POSITION[slot - 1] + (1 << FOOTER_BITS[slot - 1]),
+                "slot {slot}"
+            );
         }
     }
 }
