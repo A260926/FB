@@ -114,14 +114,19 @@ class AnomalyDetector(object):
         if max_anom_score:
             threshold = self.threshold or max_anom_score * self.score_percent_threshold
             # Find all the anomaly intervals.
+            # Timestamps are arbitrary epoch-like numbers and a re-based
+            # post-mortem timeline can start at 0, so the active interval
+            # state must be tracked with ``is None``.  Truthiness checks would
+            # treat a start timestamp of 0 as "no interval" and drop or merge
+            # the window sitting at the timeline origin.
             intervals = []
             start, end = None, None
             for timestamp, value in anom_scores.iteritems():
                 if value > threshold:
-                    end = timestamp
-                    if not start:
+                    if start is None:
                         start = timestamp
-                elif start and end is not None:
+                    end = timestamp
+                elif start is not None:
                     intervals.append([start, end])
                     start = None
                     end = None

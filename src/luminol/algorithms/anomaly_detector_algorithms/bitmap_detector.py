@@ -33,6 +33,17 @@ class BitmapDetector(AnomalyDetectorAlgorithm):
     The ideas are from this paper:
     Assumption-Free Anomaly Detection in Time Series(http://alumni.cs.ucr.edu/~ratana/SSDBM05.pdf).
     """
+
+    # Relative slack used when deciding whether a value sits on a SAX section
+    # boundary.  Unit conversions are affine maps (ms->s, bytes->MB,
+    # tenths-of-degree->C/K, percent->ratio, reference-baseline subtraction),
+    # and the section grid is rebuilt from the transformed min/max.  A sample
+    # that lies exactly on a boundary in the original units can therefore land
+    # an ULP or two on either side of the recomputed bound after the transform.
+    # The slack absorbs only that rounding noise (a few machine epsilons); the
+    # gap between distinct metric samples is orders of magnitude larger.
+    SAX_BOUNDARY_REL_TOL = 1e-12
+
     def __init__(self, time_series, baseline_time_series=None, precision=None,
                  lag_window_size=None, future_window_size=None, chunk_size=None):
         """
@@ -72,6 +83,16 @@ class BitmapDetector(AnomalyDetectorAlgorithm):
         if self.future_window_size > DEFAULT_BITMAP_MAXIMAL_POINTS_IN_WINDOWS:
             self.future_window_size = DEFAULT_BITMAP_MAXIMAL_POINTS_IN_WINDOWS
 
+    def _reaches_section_boundary(self, value, section_lower_bound):
+        """
+        Return whether ``value`` belongs to the section whose lower bound is
+        ``section_lower_bound``.  The comparison is tolerant of floating-point
+        rounding so that an affine unit conversion (scale and/or offset) keeps
+        a boundary sample in the same SAX section.
+        """
+        slack = self.SAX_BOUNDARY_REL_TOL * max(1.0, abs(value), abs(section_lower_bound))
+        return value + slack >= section_lower_bound
+
     def _generate_SAX_single(self, sections, value):
         """
         Generate SAX representation(Symbolic Aggregate approXimation) for a single data point.
@@ -83,7 +104,7 @@ class BitmapDetector(AnomalyDetectorAlgorithm):
         sax = 0
         for section_number in sections.keys():
             section_lower_bound = sections[section_number]
-            if value >= section_lower_bound:
+            if self._reaches_section_boundary(value, section_lower_bound):
                 sax = section_number
             else:
                 break
@@ -180,8 +201,14 @@ class BitmapDetector(AnomalyDetectorAlgorithm):
         :param int i: index of the data point between two windows.
         :return float: the anomaly score.
         """
-        lag_window_chunk_dict = self.lag_dicts[i]
-        future_window_chunk_dict = self.fut_dicts[i]
+        return self._score_between_window_dicts(self.lag_dicts[i], self.fut_dicts[i])
+
+    @staticmethod
+    def _score_between_window_dicts(lag_window_chunk_dict, future_window_chunk_dict):
+        """
+        Compute the squared frequency distance between a lagging-window chunk
+        dictionary and a future-window chunk dictionary.
+        """
         score = 0
         for chunk in lag_window_chunk_dict:
             if chunk in future_window_chunk_dict:
@@ -193,20 +220,56 @@ class BitmapDetector(AnomalyDetectorAlgorithm):
                 score += math.pow(future_window_chunk_dict[chunk], 2)
         return score
 
+    @staticmethod
+    def _slide_chunk_dict(chunk_dict, leave_chunk, enter_chunk):
+        """
+        Slide a chunk-frequency dictionary one sample forward: decrement the
+        chunk leaving the window and increment the chunk entering it.  Keys
+        whose count reaches zero are retained, so the key set and the score
+        stay identical to the per-index dictionary snapshots.
+        """
+        chunk_dict[leave_chunk] = chunk_dict.get(leave_chunk, 0) - 1
+        chunk_dict[enter_chunk] = chunk_dict.get(enter_chunk, 0) + 1
+
     def _set_scores(self):
         """
         Compute anomaly scores for the time series by sliding both lagging window and future window.
+        The two chunk-frequency dictionaries are maintained in place while the
+        boundary advances; only the current pair is retained instead of a
+        dictionary per index, which keeps peak heap usage flat-ish on long
+        series.
         """
         anom_scores = {}
         self._generate_SAX()
-        self._construct_all_SAX_chunk_dict()
         length = self.time_series_length
         lws = self.lag_window_size
         fws = self.future_window_size
+        chunk_size = self.chunk_size
+
+        # First index with both a full lagging and a full future window is
+        # i == lws: the lagging window is sax[0:lws] and the future window is
+        # sax[lws:lws+fws].
+        lag_chunk_dict = self._construct_SAX_chunk_dict(self.sax[0:lws])
+        future_chunk_dict = self._construct_SAX_chunk_dict(self.sax[lws:lws + fws])
 
         for i, timestamp in enumerate(self.time_series.timestamps):
             if i < lws or i > length - fws:
                 anom_scores[timestamp] = 0
-            else:
-                anom_scores[timestamp] = self._compute_anom_score_between_two_windows(i)
+                continue
+
+            anom_scores[timestamp] = self._score_between_window_dicts(
+                lag_chunk_dict, future_chunk_dict)
+
+            if i < length - fws:
+                # Advance the lagging window sax[i-lws:i] to sax[i-lws+1:i+1].
+                self._slide_chunk_dict(
+                    lag_chunk_dict,
+                    self.sax[i - lws: i - lws + chunk_size],
+                    self.sax[i - chunk_size + 1: i + 1])
+                # Advance the future window sax[i:i+fws] to sax[i+1:i+1+fws].
+                self._slide_chunk_dict(
+                    future_chunk_dict,
+                    self.sax[i: i + chunk_size],
+                    self.sax[i + fws + 1 - chunk_size: i + fws + 1])
+
         self.anom_scores = TimeSeries(self._denoise_scores(anom_scores))

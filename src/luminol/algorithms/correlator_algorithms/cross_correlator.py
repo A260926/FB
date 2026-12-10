@@ -43,8 +43,15 @@ class CrossCorrelator(CorrelatorAlgorithm):
         """
         correlations = []
         shifted_correlations = []
-        self.time_series_a.normalize()
-        self.time_series_b.normalize()
+        # NOTE: the series must not be pre-normalized with TimeSeries.normalize()
+        # (which divides by the maximum value).  That operation is only a
+        # positive rescaling for strictly positive series, but for a series that
+        # has been shifted by a reference baseline (e.g. headroom = usage -
+        # capacity, entirely negative) the maximum is negative and the
+        # "normalization" becomes a sign-flipping, level-dependent distortion.
+        # The Pearson-style computation below already centers each series and
+        # normalizes by its standard deviation, so it is invariant to affine
+        # unit conversions (positive scale and any translation).
         a, b = self.time_series_a.align(self.time_series_b)
         a_values, b_values = a.values, b.values
         a_avg, b_avg = a.average(), b.average()
