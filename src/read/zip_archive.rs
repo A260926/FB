@@ -247,6 +247,11 @@ impl<R: Read + Seek> ZipArchive<R> {
         let mut eocd_finder = MagicFinder::new(&EOCD_SIG_BYTES, min_eocd_position, file_len);
         let mut cdfh_cache = MagicPositionCache::new(CDFH_SIG_BYTES);
         let mut eocd64_cache = MagicPositionCache::new(EOCD64_SIG_BYTES);
+        // Reused across EOCD fallback candidates: a comment full of stray signatures can produce
+        // many candidates, so growing fresh maps and vectors per candidate would make cumulative
+        // allocation scale with their count. Clearing keeps the largest capacity reached instead.
+        let mut files: FilesByNameMap = IndexMap::new();
+        let mut chain: Vec<u64> = Vec::new();
         loop {
             // Find the EOCD and possibly EOCD64 entries and determine the archive offset.
             let cde = match find_central_directory_end(
@@ -285,16 +290,38 @@ impl<R: Read + Seek> ZipArchive<R> {
                 ));
             }
 
-            match Self::read_central_header(&info, config, reader, &mut cd_chains) {
-                Ok(shared) => {
+            match Self::read_central_header(
+                &info,
+                reader,
+                &mut cd_chains,
+                &mut files,
+                &mut chain,
+            ) {
+                Ok(()) => {
                     let zip64_extensible_data_sector = if let Some(eocd64) = cde.eocd64 {
                         eocd64.data.zip64_extensible_data_sector
                     } else {
                         None
                     };
+                    // Read the archive comment exactly once, now that the record and its central
+                    // directory are fully validated. Discovery never touched the comment, so no
+                    // rejected candidate paid for a comment read or allocation.
+                    let comment = Zip32CentralDirectoryEnd::read_comment_at(
+                        reader,
+                        cde.eocd.position,
+                        cde.comment_len,
+                    )?;
+                    // Move the populated map out; the empty replacement allocates nothing.
+                    let files = std::mem::take(&mut files);
                     return Ok(ArchiveMetadataBuilder {
-                        shared,
-                        comment: cde.eocd.data.zip_file_comment,
+                        shared: SharedBuilder {
+                            files,
+                            raw_file_count: chain.len(),
+                            offset: info.archive_offset,
+                            dir_start: info.directory_start,
+                            config,
+                        },
+                        comment,
                         zip64_extensible_data_sector,
                     });
                 }
@@ -314,9 +341,14 @@ impl<R: Read + Seek> ZipArchive<R> {
 
     /// Decodes the header at `central_header_start`, where `reader` must be positioned. The
     /// returned entry's local header offset isn't shifted by the archive offset yet.
+    ///
+    /// `physical_end` is the start of the end-of-central-directory record. A header whose fixed
+    /// length fields would run past it is rejected before any variable-length field is read, so a
+    /// malformed header never reads or allocates beyond the on-disk central directory.
     fn read_one_central_header(
         reader: &mut R,
         central_header_start: u64,
+        physical_end: u64,
     ) -> ZipResult<(Box<[u8]>, ZipFileData, u64)> {
         let block = ZipCentralEntryBlock::parse(reader)?;
         let next = central_header_start
@@ -324,6 +356,9 @@ impl<R: Read + Seek> ZipArchive<R> {
             + u64::from(block.file_name_length)
             + u64::from(block.extra_field_length)
             + u64::from(block.file_comment_length);
+        if next > physical_end {
+            return Err(invalid!("Central directory extends past its end record"));
+        }
         let (file, file_name_raw) =
             central_header_to_zip_file_inner(reader, 0, central_header_start, block)?;
         // Check against this header's position so the result is the same for every candidate.
@@ -339,14 +374,33 @@ impl<R: Read + Seek> ZipArchive<R> {
 
     fn read_central_header(
         dir_info: &CentralDirectoryInfo,
-        config: Config,
         reader: &mut R,
         cd_chains: &mut CentralDirectoryChains,
-    ) -> Result<SharedBuilder, ZipError> {
+        files: &mut FilesByNameMap,
+        chain: &mut Vec<u64>,
+    ) -> Result<(), ZipError> {
+        const CDFH_FIXED_SIZE: u64 =
+            (mem::size_of::<Magic>() + mem::size_of::<ZipCentralEntryBlock>()) as u64;
+
+        // Reuse the allocations of any earlier fallback candidate instead of growing fresh ones.
+        files.clear();
+        chain.clear();
+
+        // Physical bytes available for the central directory: it must end where the footer begins,
+        // regardless of what the declared directory size claims. A truncated directory simply
+        // occupies fewer bytes than its declared size.
+        let physical_cd_bytes = dir_info
+            .physical_end
+            .saturating_sub(dir_info.directory_start);
+
         // If the parsed number of files is greater than the offset then
         // something fishy is going on and we shouldn't trust number_of_files.
-        // Furthermore, each CDFH requires at least 46 bytes (4 bytes magic + 42 bytes ZipCentralEntryBlock).
-        let max_files = usize::try_from(dir_info.directory_size / 46).unwrap_or(usize::MAX);
+        // Furthermore, each CDFH requires at least 46 bytes (4 bytes magic + 42 bytes
+        // ZipCentralEntryBlock), so both the declared directory size and the physical region
+        // bound the capacity: an inflated entry count or directory size can't drive allocation.
+        let max_files =
+            usize::try_from(dir_info.directory_size.min(physical_cd_bytes) / CDFH_FIXED_SIZE)
+                .unwrap_or(usize::MAX);
         let dir_start_bound = usize::try_from(dir_info.directory_start).unwrap_or(usize::MAX);
         let file_capacity = if dir_info.number_of_files > dir_start_bound {
             0
@@ -358,9 +412,11 @@ impl<R: Read + Seek> ZipArchive<R> {
             return Err(ZipError::UnsupportedArchive("Oversized central directory"));
         }
 
-        // Decode independently of the candidate so later candidates can reuse `cd_chains`.
-        let mut files = IndexMap::with_capacity(file_capacity);
-        let mut chain = Vec::with_capacity(file_capacity);
+        // Grow only up to the target capacity; a buffer an earlier candidate already grew keeps
+        // its larger capacity because `reserve` never shrinks.
+        files.reserve(file_capacity);
+        chain.reserve(file_capacity);
+
         let mut central_header_start = dir_info.directory_start;
         reader.seek(SeekFrom::Start(central_header_start))?;
         while chain.len() < dir_info.number_of_files {
@@ -369,9 +425,13 @@ impl<R: Read + Seek> ZipArchive<R> {
                 && chain.len() + run.valid < dir_info.number_of_files
             {
                 let run = run.clone();
-                return Err(cd_chains.fail(&chain, run));
+                return Err(cd_chains.fail(chain, run));
             }
-            match Self::read_one_central_header(reader, central_header_start) {
+            match Self::read_one_central_header(
+                reader,
+                central_header_start,
+                dir_info.physical_end,
+            ) {
                 Ok((file_name_raw, file, next)) => {
                     chain.push(central_header_start);
                     files.insert(file_name_raw, file);
@@ -382,7 +442,7 @@ impl<R: Read + Seek> ZipArchive<R> {
                     cd_chains
                         .runs
                         .insert(central_header_start, failed_here.clone());
-                    return Err(cd_chains.fail(&chain, failed_here));
+                    return Err(cd_chains.fail(chain, failed_here));
                 }
             }
         }
@@ -394,13 +454,7 @@ impl<R: Read + Seek> ZipArchive<R> {
                 .ok_or_else(|| invalid!("Archive header is too large"))?;
         }
 
-        Ok(SharedBuilder {
-            files,
-            raw_file_count: chain.len(),
-            offset: dir_info.archive_offset,
-            dir_start: dir_info.directory_start,
-            config,
-        })
+        Ok(())
     }
 
     /// Returns the verification value and salt for the AES encryption of the file

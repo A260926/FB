@@ -1,8 +1,9 @@
 //! Find central directory function
 
 use crate::format::blocks::{
-    CentralDirectoryEndInfo, DataAndPosition, Zip32CentralDirectoryEnd, Zip64CDELocatorBlock,
-    Zip64CentralDirectoryEnd, Zip64CentralDirectoryEndLocator, ZipCentralEntryBlock,
+    CentralDirectoryEndInfo, DataAndPosition, Zip32CDEBlock, Zip32CentralDirectoryEnd,
+    Zip64CDELocatorBlock, Zip64CentralDirectoryEnd, Zip64CentralDirectoryEndLocator,
+    ZipCentralEntryBlock,
 };
 use crate::format::magic::Magic;
 use crate::read::ArchiveOffset;
@@ -235,17 +236,25 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
     cdfh_cache: &mut MagicPositionCache,
     eocd64_cache: &mut MagicPositionCache,
 ) -> ZipResult<CentralDirectoryEndInfo> {
-    const EOCD_FIXED_SIZE: u64 = 22;
     const CDFH_SIG_BYTES: [u8; mem::size_of::<Magic>()] =
         Magic::CENTRAL_DIRECTORY_HEADER_SIGNATURE.to_le_bytes();
 
     // Keep the last errors for cases of improper EOCD instances.
     let mut parsing_error = None;
 
+    // Mirrors `Zip32CentralDirectoryEnd::may_be_zip64` for a not-yet-materialized block.
+    fn may_be_zip64(block: &Zip32CDEBlock) -> bool {
+        block.number_of_files == u16::MAX
+            || block.central_directory_size == u32::MAX
+            || block.central_directory_offset == u32::MAX
+    }
+
     while let Some(eocd_offset) = eocd_finder.next(reader)? {
-        // Attempt to parse the EOCD block
-        let eocd = match Zip32CentralDirectoryEnd::parse(reader) {
-            Ok(eocd) => eocd,
+        // Parse only the fixed 22-byte record first. The comment is read lazily, and only for a
+        // record that survives every consistency check, so a rejected candidate costs neither a
+        // comment-sized read nor an allocation even when its comment length is inflated.
+        let eocd_block = match Zip32CDEBlock::parse(reader) {
+            Ok(block) => block,
             Err(e) => {
                 if parsing_error.is_none() {
                     parsing_error = Some(e);
@@ -254,14 +263,15 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
             }
         };
 
-        // ! Relaxed (inequality) due to garbage-after-comment Python files
-        // Consistency check: the EOCD comment must terminate before the end of file
-        if eocd.zip_file_comment.len() as u64 + eocd_offset + EOCD_FIXED_SIZE > file_len {
-            parsing_error = Some(invalid!("Invalid EOCD comment length"));
-            continue;
-        }
+        // The comment is not read here; only its clamped on-disk length is remembered so the
+        // accepted record's comment can be fetched once, later, without re-deriving the bounds.
+        let comment_len = Zip32CentralDirectoryEnd::clamped_comment_len(
+            file_len,
+            eocd_offset,
+            eocd_block.zip_file_comment_length,
+        );
 
-        let zip64_metadata = if eocd.may_be_zip64() {
+        let zip64_metadata = if may_be_zip64(&eocd_block) {
             fn try_read_eocd64_locator(
                 reader: &mut (impl Read + Seek + ?Sized),
                 eocd_offset: u64,
@@ -286,20 +296,37 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
         };
 
         let Some((locator64_offset, locator64)) = zip64_metadata else {
-            // Consistency check: multi-disk archives are not supported
-            if eocd.disk_number != 0
-                || eocd.disk_with_central_directory != 0
-                || eocd.number_of_files_on_this_disk != eocd.number_of_files
+            // Consistency check: multi-disk archives are not supported. This runs before the
+            // entry-count bound so a multi-disk record reports the multi-disk error.
+            if eocd_block.disk_number != 0
+                || eocd_block.disk_with_central_directory != 0
+                || eocd_block.number_of_files_on_this_disk != eocd_block.number_of_files
             {
                 parsing_error = Some(invalid!("Multi-disk ZIP files are not supported"));
                 continue;
             }
 
+            // A zip32 central directory with entries needs at least 46 bytes per entry between the
+            // record it points at and this EOCD. Reject an inflated entry count before any scan or
+            // allocation; `read_central_header` still re-validates the count while decoding.
+            if eocd_block.number_of_files != 0 {
+                let min_cd_bytes = u64::from(eocd_block.number_of_files)
+                    .saturating_mul(
+                        (mem::size_of::<Magic>() + mem::size_of::<ZipCentralEntryBlock>()) as u64,
+                    );
+                let available_cd_bytes =
+                    eocd_offset.saturating_sub(u64::from(eocd_block.central_directory_offset));
+                if min_cd_bytes > available_cd_bytes {
+                    parsing_error = Some(invalid!("Invalid EOCD entry count"));
+                    continue;
+                }
+            }
+
             // Branch out for zip32
-            let cd_offset_from_eocd = u64::from(eocd.central_directory_offset);
+            let cd_offset_from_eocd = u64::from(eocd_block.central_directory_offset);
 
             // If the archive is empty, there is nothing more to be checked, the archive is correct.
-            if eocd.number_of_files == 0 {
+            if eocd_block.number_of_files == 0 {
                 // Consistency check: an empty CD ends where the EOCD starts, so its offset cannot
                 // be past the EOCD. Otherwise `ZipWriter::new_append` writes the next entry at
                 // that offset, growing the output to the declared size.
@@ -307,10 +334,12 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
                     parsing_error = Some(invalid!("Invalid CDFH offset in EOCD"));
                     continue;
                 }
+                let eocd = Zip32CentralDirectoryEnd::from_block_without_comment(eocd_block);
                 return Ok(CentralDirectoryEndInfo {
                     eocd: (eocd, eocd_offset).into(),
                     eocd64: None,
                     archive_offset: eocd_offset.saturating_sub(cd_offset_from_eocd),
+                    comment_len,
                 });
             }
 
@@ -340,13 +369,15 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
                 _ => {
                     // Prefer the CD start implied by the CD size, as other readers do.
                     let abutting = eocd_offset
-                        .checked_sub(u64::from(eocd.central_directory_size))
+                        .checked_sub(u64::from(eocd_block.central_directory_size))
                         .filter(|&start| start >= cd_offset_from_eocd);
                     match abutting {
                         Some(start) if cdfh_cache.contains(reader, start, eocd_offset)? => {
                             Some(start)
                         }
-                        // Otherwise use cache to find first CDFH in [cd_offset_from_eocd, eocd_offset)
+                        // Otherwise use cache to find first CDFH in [cd_offset_from_eocd, eocd_offset).
+                        // Scanned ranges are cached, so even with many candidates each file region
+                        // is scanned at most once, keeping storage traffic linear in file size.
                         _ => cdfh_cache.first_in_range(reader, cd_offset_from_eocd, eocd_offset)?,
                     }
                 }
@@ -354,13 +385,15 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
 
             // Consistency check: find the first CDFH
             if let Some(cd_offset) = cd_result {
-                // The first CDFH will define the archive offset
+                // The first CDFH will define the archive offset. The comment is not read here;
+                // it is fetched once, after the central directory itself validates.
                 let archive_offset = cd_offset - cd_offset_from_eocd;
-
+                let eocd = Zip32CentralDirectoryEnd::from_block_without_comment(eocd_block);
                 return Ok(CentralDirectoryEndInfo {
                     eocd: (eocd, eocd_offset).into(),
                     eocd64: None,
                     archive_offset,
+                    comment_len,
                 });
             }
 
@@ -474,10 +507,12 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
                 locator64_offset,
             ) {
                 Ok(Some((eocd64, archive_offset))) => {
+                    let eocd = Zip32CentralDirectoryEnd::from_block_without_comment(eocd_block);
                     return Ok(CentralDirectoryEndInfo {
                         eocd: (eocd, eocd_offset).into(),
                         eocd64: Some(eocd64),
                         archive_offset,
+                        comment_len,
                     });
                 }
                 Ok(None) => {}
@@ -515,10 +550,12 @@ pub(crate) fn find_central_directory_end<R: Read + Seek + ?Sized>(
                     locator64_offset,
                 ) {
                     Ok(Some((eocd64, archive_offset))) => {
+                        let eocd = Zip32CentralDirectoryEnd::from_block_without_comment(eocd_block);
                         return Ok(CentralDirectoryEndInfo {
                             eocd: (eocd, eocd_offset).into(),
                             eocd64: Some(eocd64),
                             archive_offset,
+                            comment_len,
                         });
                     }
                     Ok(None) => {

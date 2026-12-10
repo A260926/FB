@@ -50,6 +50,11 @@ pub(crate) struct CentralDirectoryInfo {
     pub(crate) number_of_files: usize,
     pub(crate) disk_number: u32,
     pub(crate) disk_with_central_directory: u32,
+    /// Position just past the last central-directory byte: the start of the ZIP64 EOCD record
+    /// when one exists, otherwise the start of the zip32 EOCD. Every central-directory header must
+    /// end at or before this position, so it bounds both parsing work and allocations regardless
+    /// of what the footer's declared sizes claim.
+    pub(crate) physical_end: u64,
 }
 
 impl<'a> TryFrom<&'a CentralDirectoryEndInfo> for CentralDirectoryInfo {
@@ -86,6 +91,11 @@ impl<'a> TryFrom<&'a CentralDirectoryEndInfo> for CentralDirectoryInfo {
             ),
         };
 
+        let physical_end = match &value.eocd64 {
+            Some(DataAndPosition { position, .. }) => *position,
+            None => value.eocd.position,
+        };
+
         let directory_start = relative_cd_offset
             .checked_add(value.archive_offset)
             .ok_or(invalid!("Invalid central directory size or offset"))?;
@@ -97,6 +107,7 @@ impl<'a> TryFrom<&'a CentralDirectoryEndInfo> for CentralDirectoryInfo {
             number_of_files,
             disk_number,
             disk_with_central_directory,
+            physical_end,
         })
     }
 }

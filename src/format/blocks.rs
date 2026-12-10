@@ -6,7 +6,7 @@ use crate::result::{ZipError, ZipResult, invalid};
 use core::any::type_name;
 use core::mem;
 use core::slice;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 
 /// # Safety
 ///
@@ -385,6 +385,68 @@ impl Zip32CentralDirectoryEnd {
         })
     }
 
+    /// The number of comment bytes that physically follow a fixed record at `eocd_offset` in an
+    /// archive of length `file_len`, clamped to the declared length. When the declared length runs
+    /// past EOF, the on-disk remainder is used as the comment, which is how Info-ZIP, Python
+    /// `zipfile` and bsdtar treat such records. The result never exceeds the 64 KiB comment limit.
+    pub(crate) fn clamped_comment_len(
+        file_len: u64,
+        eocd_offset: u64,
+        declared_len: u16,
+    ) -> usize {
+        let fixed_len = (mem::size_of::<Magic>() + mem::size_of::<Zip32CDEBlock>()) as u64;
+        let comment_start = eocd_offset.saturating_add(fixed_len);
+        let available_comment = file_len.saturating_sub(comment_start);
+        usize::try_from(u64::from(declared_len).min(available_comment)).unwrap_or(usize::MAX)
+    }
+
+    /// Build the record from its fixed `block` without touching the comment bytes. The returned
+    /// record carries an empty comment; the caller reads the clamped comment separately (see
+    /// [`Self::read_comment_at`]) and only after the record is fully accepted, so rejected EOCD
+    /// candidates never perform a comment-sized read or allocation.
+    pub(crate) fn from_block_without_comment(block: Zip32CDEBlock) -> Zip32CentralDirectoryEnd {
+        let Zip32CDEBlock {
+            disk_number,
+            disk_with_central_directory,
+            number_of_files_on_this_disk,
+            number_of_files,
+            central_directory_size,
+            central_directory_offset,
+            ..
+        } = block;
+
+        Zip32CentralDirectoryEnd {
+            disk_number,
+            disk_with_central_directory,
+            number_of_files_on_this_disk,
+            number_of_files,
+            central_directory_size,
+            central_directory_offset,
+            zip_file_comment: Vec::new().into_boxed_slice(),
+        }
+    }
+
+    /// Read exactly `comment_len` EOCD comment bytes beginning after the fixed record at
+    /// `eocd_offset`. Invoked once, for the record that survives every consistency check.
+    pub(crate) fn read_comment_at<R: Read + Seek + ?Sized>(
+        reader: &mut R,
+        eocd_offset: u64,
+        comment_len: usize,
+    ) -> ZipResult<Box<[u8]>> {
+        let fixed_len = (mem::size_of::<Magic>() + mem::size_of::<Zip32CDEBlock>()) as u64;
+        let comment_start = eocd_offset.saturating_add(fixed_len);
+        reader.seek(io::SeekFrom::Start(comment_start))?;
+        let mut zip_file_comment = vec![0u8; comment_len].into_boxed_slice();
+        if let Err(e) = reader.read_exact(&mut zip_file_comment) {
+            if e.kind() == io::ErrorKind::UnexpectedEof {
+                return Err(invalid!("EOCD comment exceeds file boundary"));
+            }
+
+            return Err(e.into());
+        }
+        Ok(zip_file_comment)
+    }
+
     /// Write the block
     pub fn write<T: Write>(self, writer: &mut T) -> ZipResult<()> {
         let (block, comment) = self.into_block_and_comment();
@@ -657,6 +719,11 @@ pub(crate) struct CentralDirectoryEndInfo {
     pub eocd64: Option<DataAndPosition<Zip64CentralDirectoryEnd>>,
 
     pub archive_offset: u64,
+
+    /// Clamped number of archive-comment bytes physically present after the zip32 EOCD. The
+    /// comment itself is read separately, once, only after the record is fully accepted, so EOCD
+    /// discovery never allocates or reads a comment-sized buffer for a rejected candidate.
+    pub comment_len: usize,
 }
 
 impl CentralDirectoryEndInfo {

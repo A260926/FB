@@ -268,6 +268,12 @@ impl<R: Read + Seek> ZipIterableFiles<R> {
             .and_then(|next| next.checked_add(u64::from(block.extra_field_length)))
             .and_then(|next| next.checked_add(u64::from(block.file_comment_length)))
             .ok_or_else(|| invalid!("Central directory entry offset overflows u64"))?;
+        // The header, including its variable-length fields, must end at or before the footer.
+        // Check before reading those fields, mirroring `ZipArchive`, so a malformed header can't
+        // read or allocate past the on-disk directory.
+        if next > self.central_directory.physical_end {
+            return Err(invalid!("Central directory extends past its end record"));
+        }
 
         let (data, file_name) = central_header_to_zip_file_inner(
             &mut self.metadata_reader,
