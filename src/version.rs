@@ -88,13 +88,16 @@ impl Version {
                     // We don't need to check the sequence number; get() will not return an entry
                     // with a higher sequence number than the one in the supplied key.
                     let (typ, _, foundkey) = parse_internal_key(&k);
-                    if typ == ValueType::TypeValue
-                        && self.user_cmp.cmp(foundkey, ukey) == Ordering::Equal
-                    {
-                        return Ok(Some((v, stats)));
-                    } else if typ == ValueType::TypeDeletion {
-                        // Skip looking once we have found a deletion.
-                        return Ok(None);
+                    // Table::get() may return the next-bigger key if the exact key isn't present
+                    // in this table. Only an entry for the same user key is relevant here;
+                    // otherwise we have to continue searching the remaining files/levels.
+                    if self.user_cmp.cmp(foundkey, ukey) == Ordering::Equal {
+                        if typ == ValueType::TypeValue {
+                            return Ok(Some((v, stats)));
+                        } else if typ == ValueType::TypeDeletion {
+                            // The newest visible entry for this user key is a deletion.
+                            return Ok(None);
+                        }
                     }
                 }
             }

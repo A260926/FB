@@ -79,15 +79,14 @@ impl SnapshotList {
     /// oldest returns the lowest sequence number of all snapshots. It returns 0 if no snapshots
     /// are present.
     pub fn oldest(&self) -> SequenceNumber {
+        // The map is keyed by snapshot handle and maps to the snapshot's sequence number. Fold
+        // over the sequence numbers (the values) -- not the handles.
         let oldest = self
             .inner
             .borrow()
             .map
-            .iter()
-            .fold(
-                MAX_SEQUENCE_NUMBER,
-                |s, (seq, _)| if *seq < s { *seq } else { s },
-            );
+            .values()
+            .fold(MAX_SEQUENCE_NUMBER, |s, seq| if *seq < s { *seq } else { s });
         if oldest == MAX_SEQUENCE_NUMBER {
             0
         } else {
@@ -101,12 +100,16 @@ impl SnapshotList {
         self.inner
             .borrow()
             .map
-            .iter()
-            .fold(0, |s, (seq, _)| if *seq > s { *seq } else { s })
+            .values()
+            .fold(0, |s, seq| if *seq > s { *seq } else { s })
     }
 
     pub fn empty(&self) -> bool {
-        self.inner.borrow().oldest == 0
+        // NOTE: `oldest` is only a cached creation-order handle and is never reset when
+        // snapshots are released. Deriving emptiness from it would permanently report "not
+        // empty" after the first snapshot is ever taken, causing compactions to keep the oldest
+        // (now vanished) sequence number and retain all versions forever. Ask the map instead.
+        self.inner.borrow().map.is_empty()
     }
 }
 

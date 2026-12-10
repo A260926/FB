@@ -81,8 +81,21 @@ impl MergingIter {
                                 if self.iters[i].valid() {
                                     self.iters[i].prev();
                                 } else {
-                                    // seek to last.
-                                    while self.iters[i].advance() {}
+                                    // `seek(key)` went past the end of this iterator. Position it
+                                    // at its *last* entry. Merely calling advance() until it
+                                    // returns false leaves the iterator reset/invalid, which would
+                                    // silently drop every remaining key when scanning backwards.
+                                    self.iters[i].reset();
+                                    let mut last: Option<(Bytes, Bytes)> = None;
+                                    while self.iters[i].advance() {
+                                        last = self.iters[i].current();
+                                    }
+                                    if last.is_some() {
+                                        // The last entry obtained above is the one we want; we
+                                        // have to seek to it, because advance() reset the iterator
+                                        // on exhaustion.
+                                        self.iters[i].seek(last.as_ref().unwrap().0.as_ref());
+                                    }
                                 }
                             }
                         }

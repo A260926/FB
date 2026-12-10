@@ -198,7 +198,12 @@ impl Table {
 
         let handle;
         if let Some((last_in_block, h)) = current_key_val(&index_iter) {
-            if self.opt.cmp.cmp(key, &last_in_block) == Ordering::Less {
+            // `index_iter.seek(key)` returns the first index entry >= key. If the entry is
+            // strictly greater than `key`, `key` may still belong to an earlier block only when
+            // it is exactly a separator that is also the last key of its block; in that case the
+            // separator equals `key` (Equal). Only a strictly greater separator means the value
+            // could live in this block, so accept Less *and* Equal here.
+            if self.opt.cmp.cmp(key, &last_in_block) != Ordering::Greater {
                 handle = BlockHandle::decode(&h).unwrap().0;
             } else {
                 return Ok(None);

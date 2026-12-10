@@ -95,23 +95,11 @@ impl LdbIterator for MemtableIterator {
         self.skipmapiter.reset();
     }
     fn prev(&mut self) -> bool {
-        // Make sure this is actually needed (skipping deleted values?).
-        loop {
-            if !self.skipmapiter.prev() {
-                return false;
-            }
-            if let Some((key, _val)) = self.skipmapiter.current() {
-                let (_, _, tag, _, _) = parse_memtable_key(&key);
-
-                if tag & 0xff == ValueType::TypeValue as u64 {
-                    return true;
-                } else {
-                    continue;
-                }
-            } else {
-                return false;
-            }
-        }
+        // NOTE: This must not skip deletion entries. The memtable iterator yields entries of all
+        // value types in both directions; callers such as DBIterator rely on seeing tombstones to
+        // decide whether a key is deleted. Skipping them here (while advance() returns them)
+        // makes reverse iteration resurrect deleted keys.
+        self.skipmapiter.prev()
     }
     fn valid(&self) -> bool {
         self.skipmapiter.valid()
