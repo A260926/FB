@@ -63,6 +63,26 @@ cdef extern from "ncls/src/fintervaldb.h":
                        int nbuf,
                        int *p_nreturn,
                        IntervalIterator **it_return)
+    int64_t scan_query_overlaps(IntervalMap im[], int n,
+                                SublistHeader subheader[], int nlists,
+                                double start, double end,
+                                int64_t target_id,
+                                int64_t out_ids[], int64_t out_other[],
+                                int64_t pos,
+                                int **stack_i, int **stack_n,
+                                int *stack_capacity)
+    int64_t count_overlaps_sorted(const double starts[], const double ends[], int n,
+                                  const double points[], int npoints,
+                                  double qs, double qe)
+    int64_t scan_overlaps_ordered(IntervalMap im[], int n,
+                                  SublistHeader subheader[], int nlists,
+                                  const double starts[], const double ends[],
+                                  const int64_t target_ids[],
+                                  const int64_t begin_at[],
+                                  const int64_t order[], int64_t nqueries,
+                                  int64_t out_ids[], int64_t out_other[],
+                                  int **stack_i, int **stack_n,
+                                  int *stack_capacity)
     void find_k_next(int start, int end,
                     IntervalMap im[], int n,
                     SublistHeader subheader[], int nlists,

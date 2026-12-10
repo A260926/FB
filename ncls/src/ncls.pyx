@@ -3,7 +3,7 @@ import sys
 
 cimport cython
 from libc.stdint cimport int64_t
-from libc.stdlib cimport malloc
+from libc.stdlib cimport malloc, free
 
 cimport ncls.src.cncls as cn
 
@@ -25,6 +25,15 @@ cdef class NCLS64:
     cdef cn.IntervalMap *im
     cdef int n, ntop
     cdef int nlists
+    # Sorted copies of the stored endpoints, split into non-degenerate
+    # intervals (start < end) and zero-length points, after
+    # build_nested_list's reorientation.  Used for O(log n) exact overlap
+    # counting; invalidated if the index contains an inverted interval, in
+    # which case counting falls back to a list walk.
+    cdef int64_t[::1] sorted_starts
+    cdef int64_t[::1] sorted_ends
+    cdef int64_t[::1] sorted_points
+    cdef bint sorted_valid
 
     # build NCLS from array of starts, ends, values
     @cython.boundscheck(False)
@@ -54,6 +63,33 @@ cdef class NCLS64:
 
         self.subheader = cn.build_nested_list(self.im, self.n, &(self.ntop), &(self.nlists))
 
+        # Snapshot the stored endpoints for the batch-count fast path, split
+        # into non-degenerate intervals and zero-length points.  The formula
+        # behind it is exact as long as every stored interval is well formed
+        # (start <= end); if any is inverted the sorted arrays are left empty
+        # and counting falls back to walking the list.
+        cdef int m = 0
+        cdef int npoints = 0
+        cdef int64_t [::1] st = np.empty(self.n, dtype=np.int64)
+        cdef int64_t [::1] en = np.empty(self.n, dtype=np.int64)
+        cdef int64_t [::1] pts = np.empty(self.n, dtype=np.int64)
+        for i in range(self.n):
+            if self.im[i].start > self.im[i].end:
+                return
+            if self.im[i].start < self.im[i].end:
+                st[m] = self.im[i].start
+                en[m] = self.im[i].end
+                m += 1
+            else:
+                pts[npoints] = self.im[i].start
+                npoints += 1
+        # Allocate at least one element so the C helpers can always take a
+        # valid base pointer; their length argument decides how much is read.
+        self.sorted_starts = np.sort(st[:m])
+        self.sorted_ends = np.sort(en[:m])
+        self.sorted_points = np.sort(pts[:npoints])
+        self.sorted_valid = True
+
     def intervals(self, take=None):
         intervals = []
 
@@ -71,47 +107,53 @@ cdef class NCLS64:
     @cython.boundscheck(False)
     @cython.wraparound(False)
     @cython.initializedcheck(False)
-    cdef _collect_overlaps(self,
-                           const int64_t [:] starts,
-                           const int64_t [:] ends,
-                           const int64_t [:] positions,
-                           list hit_positions,
-                           list hit_ids):
+    cdef _count_overlaps(self, const int64_t [:] starts, const int64_t [:] ends,
+                         int64_t [:] counts):
 
-        cdef int i = 0
-        cdef int nhit = 0
-        cdef int loop_counter = 0
-        cdef int spent = 0
-        cdef int length = len(starts)
+        cdef Py_ssize_t q = 0
+        cdef Py_ssize_t length = len(starts)
+        cdef int64_t qs, qe, nfound
+        cdef int *stack_i = NULL
+        cdef int *stack_n = NULL
+        cdef int stack_capacity = 0
+        cdef bint have_sorted = self.sorted_valid
+        cdef int sorted_n = self.sorted_starts.shape[0]
+        cdef int npoints = self.sorted_points.shape[0]
+        cdef const int64_t[::1] sorted_starts = self.sorted_starts
+        cdef const int64_t[::1] sorted_ends = self.sorted_ends
+        cdef const int64_t[::1] sorted_points = self.sorted_points
 
-        cdef cn.IntervalIterator *it
-        cdef cn.IntervalIterator *it_alloc
-
-        cdef cn.IntervalMap im_buf[1024]
-
-        it_alloc = cn.interval_iterator_alloc()
-        it = it_alloc
-        for loop_counter in range(length):
-
-            spent = 0
-            while not spent:
-                i = 0
-                cn.find_intervals(it, starts[loop_counter], ends[loop_counter], self.im, self.ntop,
-                                self.subheader, self.nlists, im_buf, 1024,
-                                &(nhit), &(it)) # GET NEXT BUFFER CHUNK
-
-                while i < nhit:
-                    hit_positions.append(positions[loop_counter])
-                    hit_ids.append(im_buf[i].target_id)
-                    i += 1
-
-                if nhit < 1024:
-                    spent = 1
-
-            cn.reset_interval_iterator(it_alloc)
-            it = it_alloc
-
-        cn.free_interval_iterator(it_alloc)
+        try:
+            for q in range(length):
+                qs = starts[q]
+                qe = ends[q]
+                # Mirror the orientation flip find_intervals() applies.
+                if qs < 0:
+                    qs, qe = -qe, -qs
+                if have_sorted and qs <= qe:
+                    counts[q] = cn.count_overlaps_sorted(&sorted_starts[0],
+                                                         &sorted_ends[0],
+                                                         sorted_n,
+                                                         &sorted_points[0],
+                                                         npoints, qs, qe)
+                else:
+                    # Inverted or oddly oriented query: walk the list, which
+                    # reproduces find_intervals()'s predicate exactly.
+                    nfound = cn.scan_query_overlaps(self.im, self.ntop, self.subheader,
+                                                    self.nlists, starts[q], ends[q], 0,
+                                                    NULL, NULL, 0,
+                                                    &stack_i, &stack_n, &stack_capacity)
+                    if nfound < 0:
+                        raise MemoryError('unable to allocate interval stack')
+                    counts[q] = nfound
+        finally:
+            if stack_i != NULL:
+                free(stack_i)
+                stack_i = NULL
+            if stack_n != NULL:
+                free(stack_n)
+                stack_n = NULL
+            stack_capacity = 0
 
 
     cpdef all_overlaps_both(self, starts, ends, indexes):
@@ -119,29 +161,79 @@ cdef class NCLS64:
         if not self.im: # if empty
             return [], []
 
-        starts = np.asarray(starts, dtype=np.int64)
-        ends = np.asarray(ends, dtype=np.int64)
-        indexes = np.asarray(indexes, dtype=np.int64)
+        starts = np.ascontiguousarray(starts, dtype=np.int64)
+        ends = np.ascontiguousarray(ends, dtype=np.int64)
+        indexes = np.ascontiguousarray(indexes, dtype=np.int64)
 
-        # empty queries cannot overlap anything; visit the rest in start
-        # order so that consecutive lookups touch neighbouring sublists
-        candidates = np.flatnonzero(ends > starts)
-        order = candidates[np.argsort(starts[candidates], kind="stable")]
+        cdef Py_ssize_t length = len(starts)
+        cdef Py_ssize_t q = 0
+        cdef Py_ssize_t k = 0
+        cdef int64_t total = 0
+        cdef int64_t running = 0
+        cdef int64_t written = 0
+        cdef int64_t [:] counts
+        cdef int64_t [:] starts_off
+        cdef int64_t [:] order
+        cdef int64_t [:] mv_starts = starts
+        cdef int64_t [:] mv_ends = ends
+        cdef int64_t [:] mv_indexes = indexes
+        cdef int64_t [:] out_other
+        cdef int64_t *other_ptr = NULL
+        cdef int *stack_i = NULL
+        cdef int *stack_n = NULL
+        cdef int stack_capacity = 0
 
-        hit_positions = []
-        hit_ids = []
-        self._collect_overlaps(np.ascontiguousarray(starts[order]),
-                               np.ascontiguousarray(ends[order]),
-                               order.astype(np.int64),
-                               hit_positions, hit_ids)
+        # Pass 1: exact hit count per query.  This mirrors the predicate of
+        # find_overlap() so the batch result has the same pairs, in the same
+        # per-query order.
+        counts_arr = np.empty(length, dtype=np.int64)
+        counts = counts_arr
+        self._count_overlaps(starts, ends, counts)
+        for q in range(length):
+            total += counts[q]
 
-        positions_arr = np.array(hit_positions, dtype=np.int64)
-        ids_arr = np.array(hit_ids, dtype=np.int64)
+        # The query-id column is each query's id repeated by its hit count.
+        out_ids_arr = np.repeat(indexes, counts_arr)
+        out_other_arr = np.empty(total, dtype=np.int64)
 
-        # report hits grouped by query, in the caller's query order
-        restore = np.argsort(positions_arr, kind="stable")
+        if length > 0 and total > 0:
+            out_other = out_other_arr
+            other_ptr = &out_other[0]
 
-        return indexes[positions_arr[restore]], ids_arr[restore]
+            # Prefix sums give every query its slice of the output.
+            starts_off_arr = np.empty(length, dtype=np.int64)
+            starts_off = starts_off_arr
+            running = 0
+            for q in range(length):
+                starts_off[q] = running
+                running += counts[q]
+
+            # Visit queries in reflected-start order: negative-start queries
+            # are reflected by find_intervals(), so sort on that orientation.
+            reflected = np.where(np.asarray(starts) < 0, -np.asarray(ends),
+                                 np.asarray(starts))
+            order_arr = np.argsort(reflected, kind="stable").astype(np.int64)
+            order = order_arr
+
+            # Pass 2: fill the subject-id column, streaming through the
+            # nested list in start order.
+            try:
+                written = cn.scan_overlaps_ordered(
+                    self.im, self.ntop, self.subheader, self.nlists,
+                    &mv_starts[0], &mv_ends[0], &mv_indexes[0],
+                    &starts_off[0], &order[0], length,
+                    NULL, other_ptr, &stack_i, &stack_n, &stack_capacity)
+                if written < 0:
+                    raise MemoryError('unable to allocate interval stack')
+                if written != total:
+                    raise RuntimeError('overlap count and fill disagreed')
+            finally:
+                if stack_i != NULL:
+                    free(stack_i)
+                if stack_n != NULL:
+                    free(stack_n)
+
+        return out_ids_arr, out_other_arr
 
 
     @cython.boundscheck(False)

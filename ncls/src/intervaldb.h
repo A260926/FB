@@ -92,6 +92,26 @@ extern IntervalIterator *interval_iterator_alloc(void);
 extern int free_interval_iterator(IntervalIterator *it);
 extern IntervalIterator *reset_interval_iterator(IntervalIterator *it);
 extern int64_t find_intervals(IntervalIterator *it0,int64_t start,int64_t end,IntervalMap im[],int n,SublistHeader subheader[],int nlists,IntervalMap buf[],int nbuf,int *p_nreturn,IntervalIterator **it_return);
+extern int64_t scan_query_overlaps(IntervalMap im[], int n,
+                                   SublistHeader subheader[], int nlists,
+                                   int64_t start, int64_t end,
+                                   int64_t target_id,
+                                   int64_t out_ids[], int64_t out_other[],
+                                   int64_t pos,
+                                   int **stack_i, int **stack_n,
+                                   int *stack_capacity);
+extern int64_t count_overlaps_sorted(const int64_t starts[], const int64_t ends[], int n,
+                                     const int64_t points[], int npoints,
+                                     int64_t qs, int64_t qe);
+extern int64_t scan_overlaps_ordered(IntervalMap im[], int n,
+                                     SublistHeader subheader[], int nlists,
+                                     const int64_t starts[], const int64_t ends[],
+                                     const int64_t target_ids[],
+                                     const int64_t begin_at[],
+                                     const int64_t order[], int64_t nqueries,
+                                     int64_t out_ids[], int64_t out_other[],
+                                     int **stack_i, int **stack_n,
+                                     int *stack_capacity);
 extern int read_imdiv(FILE *ifile,IntervalMap imdiv[],int div,int i_div,int ntop);
 extern IntervalMap *read_sublist(FILE *ifile,SublistHeader *subheader,IntervalMap *im);
 extern int find_file_intervals(IntervalIterator *it0,int start,int end,

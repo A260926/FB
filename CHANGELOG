@@ -1,3 +1,14 @@
+# Unreleased
+- all_overlaps_both (NCLS32/NCLS64/FNCLS) now returns exactly the pairs that
+  find_overlap reports, query by query, in the caller's query order.
+  Zero-length queries were previously dropped from batch results.
+- all_overlaps_both no longer builds Python lists of every hit, nor a
+  positions array to re-sort hits back into query order: it counts hits per
+  query with two binary searches over sorted endpoints, allocates the two
+  output arrays once, and streams the nested list in start order to fill them.
+  Large batches are several times faster with a peak-memory increase close to
+  the size of the returned arrays.
+
 # 0.0.71 (25.10.26)
 - reuse correctly typed constructor inputs instead of making redundant array copies
 - accept non-contiguous (strided) arrays, as pandas >= 3.1 can return from Series.values

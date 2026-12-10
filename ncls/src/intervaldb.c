@@ -488,6 +488,249 @@ int64_t find_intervals(IntervalIterator *it0, int64_t start, int64_t end,
 }
 
 
+/* BATCH SCAN HELPERS
+ *
+ * These walk the nested list with exactly the same traversal rules as
+ * find_intervals(), but avoid copying every hit into a fixed-size buffer and
+ * avoid allocating/resetting an IntervalIterator for every query.  The
+ * explicit int stack is grown on demand and reused across all queries of a
+ * batch by the caller.  out_ids/out_other may be NULL to only count hits.
+ */
+
+static int scan_stack_reserve(int **stack_i, int **stack_n, int *capacity, int need)
+{
+  int new_capacity;
+  int *tmp;
+  if (need <= *capacity)
+    return 0;
+  new_capacity = (*capacity > 0) ? *capacity : 64;
+  while (new_capacity < need)
+    new_capacity *= 2;
+  tmp = (int *)realloc(*stack_i, new_capacity * sizeof(int));
+  if (!tmp)
+    return -1;
+  *stack_i = tmp;
+  tmp = (int *)realloc(*stack_n, new_capacity * sizeof(int));
+  if (!tmp)
+    return -1;
+  *stack_n = tmp;
+  *capacity = new_capacity;
+  return 0;
+}
+
+
+/* EXACT OVERLAP COUNT VIA SORTED ENDPOINTS
+ *
+ * The overlap predicate used by find_intervals() is strict on both sides:
+ *
+ *     start < qe  &&  qs < end
+ *
+ * For well-formed intervals (start <= end) and a query whose reflected start
+ * is <= its reflected end, the two ways a predicate can fail are mutually
+ * exclusive: end <= qs implies start < qe, and start >= qe implies end > qs.
+ * Counting the surviving intervals therefore reduces to
+ *
+ *     #{ start < qe } - #{ end <= qs }
+ *
+ * i.e. two binary searches over the sorted endpoint arrays.  The argument
+ * breaks for zero-length intervals, which have start == end and satisfy the
+ * predicate whenever qs < start < qe regardless of the formula above, so
+ * they are kept in a separate sorted array (points) and counted directly.
+ *
+ * The caller guarantees every stored interval is well formed; if not, this
+ * batched count is not used.  Returns -1 for an inverted query, which the
+ * caller handles by traversal.
+ */
+
+static int64_t sorted_lower_bound(const int64_t values[], int n, int64_t v)
+{
+  int64_t l=0, mid, r=n-1;
+  if (n <= 0)
+    return 0;
+  while (l<r) {
+    mid=(l+r)/2;
+    if (values[mid] < v)
+      l=mid+1;
+    else
+      r=mid;
+  }
+  if (l<n && values[l] < v)
+    return n;
+  return l;
+}
+
+static int64_t sorted_upper_bound(const int64_t values[], int n, int64_t v)
+{
+  int64_t l=0, mid, r=n-1;
+  if (n <= 0)
+    return 0;
+  while (l<r) {
+    mid=(l+r)/2;
+    if (values[mid] <= v)
+      l=mid+1;
+    else
+      r=mid;
+  }
+  if (l<n && values[l] <= v)
+    return n;
+  return l;
+}
+
+int64_t count_overlaps_sorted(const int64_t starts[], const int64_t ends[], int n,
+                              const int64_t points[], int npoints,
+                              int64_t qs, int64_t qe)
+{
+  int64_t n_start_before_end, n_end_at_or_before_start, n_points_inside;
+  if (qs > qe)
+    return -1;
+  n_start_before_end = sorted_lower_bound(starts,n,qe);
+  n_end_at_or_before_start = sorted_upper_bound(ends,n,qs);
+  /* Zero-length intervals satisfy start==end, which breaks the disjointness
+     argument above; they overlap exactly when qs < p < qe. */
+  n_points_inside = (qs < qe) ?
+                    sorted_lower_bound(points,npoints,qe) -
+                    sorted_upper_bound(points,npoints,qs) : 0;
+  return n_start_before_end - n_end_at_or_before_start + n_points_inside;
+}
+
+
+int64_t scan_query_overlaps(IntervalMap im[], int n,
+                            SublistHeader subheader[], int nlists,
+                            int64_t start, int64_t end,
+                            int64_t target_id,
+                            int64_t out_ids[], int64_t out_other[],
+                            int64_t pos,
+                            int **stack_i, int **stack_n, int *stack_capacity)
+{
+  int64_t j;
+  int top_i, i, k, sub_i, sp=0;
+
+  (void)nlists;
+
+  /* find_intervals() reflects queries with a negative start into the
+     positive orientation the index was built in; mirror that here. */
+  if (start<0) {
+    j=start;
+    start= -end;
+    end= -j;
+  }
+
+  top_i = (int)find_overlap_start(start,end,im,n);
+  if (top_i < 0)
+    return pos;
+
+  if (scan_stack_reserve(stack_i, stack_n, stack_capacity, 1) < 0)
+    return -1;
+  (*stack_i)[0] = top_i;
+  (*stack_n)[0] = n;
+  sp = 1;
+
+  while (sp > 0) {
+    i = (*stack_i)[sp-1];
+    if (i < (*stack_n)[sp-1] && HAS_OVERLAP_POSITIVE(im[i],start,end)) {
+      (*stack_i)[sp-1] = i+1; /* advance the enclosing list first */
+      if (out_ids != NULL) {
+        out_ids[pos] = target_id;
+        out_other[pos] = im[i].target_id;
+      }
+      pos++;
+      k = (int)im[i].sublist;
+      if (k >= 0) {
+        sub_i = (int)find_suboverlap_start(start,end,k,im,subheader);
+        if (sub_i >= 0) {
+          if (scan_stack_reserve(stack_i, stack_n, stack_capacity, sp+1) < 0)
+            return -1;
+          (*stack_i)[sp] = sub_i;
+          (*stack_n)[sp] = subheader[k].start + subheader[k].len;
+          sp++;
+        }
+      }
+    }
+    else {
+      sp--;
+    }
+  }
+  return pos;
+}
+
+
+int64_t scan_overlaps_ordered(IntervalMap im[], int n,
+                              SublistHeader subheader[], int nlists,
+                              const int64_t starts[], const int64_t ends[],
+                              const int64_t target_ids[],
+                              const int64_t begin_at[], const int64_t order[],
+                              int64_t nqueries,
+                              int64_t out_ids[], int64_t out_other[],
+                              int **stack_i, int **stack_n, int *stack_capacity)
+{
+  int64_t k, q, qs, qe, j, out_pos, written = 0;
+  int top_i, i, sub_i, sp;
+  int cursor = 0;
+
+  (void)nlists;
+
+  for (k=0; k<nqueries; k++) {
+    q = order[k];
+    qs = starts[q];
+    qe = ends[q];
+    if (qs<0) {
+      j=qs;
+      qs= -qe;
+      qe= -j;
+    }
+
+    /* Queries are visited in nondecreasing reflected-start order, so the
+       first top-level entry whose end exceeds qs can only move forward.
+       Top-level ends are nondecreasing, so this sweep is equivalent to
+       find_overlap_start()'s binary search. */
+    while (cursor < n && im[cursor].end <= qs)
+      cursor++;
+    if (cursor >= n ||
+        !(im[cursor].start < qe && qs < im[cursor].end))
+      continue;
+
+    out_pos = begin_at[q];
+    top_i = cursor;
+
+    if (scan_stack_reserve(stack_i, stack_n, stack_capacity, 1) < 0)
+      return -1;
+    (*stack_i)[0] = top_i;
+    (*stack_n)[0] = n;
+    sp = 1;
+
+    while (sp > 0) {
+      i = (*stack_i)[sp-1];
+      if (i < (*stack_n)[sp-1] && HAS_OVERLAP_POSITIVE(im[i],qs,qe)) {
+        (*stack_i)[sp-1] = i+1; /* advance the enclosing list first */
+        if (out_other != NULL) {
+          out_other[out_pos] = im[i].target_id;
+        }
+        if (out_ids != NULL) {
+          out_ids[out_pos] = target_ids[q];
+        }
+        out_pos++;
+        written++;
+        j = im[i].sublist;
+        if (j >= 0) {
+          sub_i = (int)find_suboverlap_start(qs,qe,(int)j,im,subheader);
+          if (sub_i >= 0) {
+            if (scan_stack_reserve(stack_i, stack_n, stack_capacity, sp+1) < 0)
+              return -1;
+            (*stack_i)[sp] = sub_i;
+            (*stack_n)[sp] = subheader[j].start + subheader[j].len;
+            sp++;
+          }
+        }
+      }
+      else {
+        sp--;
+      }
+    }
+  }
+  return written;
+}
+
+
 
 
 
