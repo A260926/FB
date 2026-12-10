@@ -87,6 +87,17 @@ namespace {
 // The amount of slop bytes writers are using for unconditional copies.
 constexpr int kSlopBytes = 64;
 
+// Maximum declared uncompressed length for which Uncompress(Source*, Sink*)
+// decodes directly into a private contiguous buffer and hands the result to
+// the Sink in one Append.  This gives the streaming interface the same
+// branchless flat-buffer fast path as the string API even when the Sink does
+// not provide a flat append buffer (the default Sink::GetAppendBufferVariable
+// only returns a one-byte scratch).  Larger blocks keep the bounded-block
+// SnappyScatteredWriter path, so a corrupted header cannot force an
+// oversized allocation.  The value stays under the 4 MiB worst-case heap
+// budget expected while rejecting a bad block.
+constexpr size_t kSinkFlatBufferLimit = 3u * 1024 * 1024;
+
 using internal::char_table;
 using internal::COPY_1_BYTE_OFFSET;
 using internal::COPY_2_BYTE_OFFSET;
@@ -1553,6 +1564,46 @@ std::pair<const uint8_t*, ptrdiff_t> DecompressBranchless(
   return {ip, op};
 }
 
+// A Source that materializes the complete remaining input into one contiguous
+// buffer.  Network-style Sources frequently hand out tiny fragments (a few
+// bytes each).  Decoding directly from such a Source forces
+// SnappyDecompressor to stitch tag metadata through RefillTag() on almost
+// every tag and keeps the wide branchless batch engine inactive (it requires
+// well over a hundred contiguous input bytes), which made fragmented
+// streaming decompression several times slower than decoding the same block
+// from one flat buffer.  Coalescing the block once makes every Source-based
+// entry point run the exact same flat-input code path as the string API,
+// while the public Source/Sink signatures and return conventions are
+// unchanged.  The coalesced copy is bounded by the compressed input the
+// caller already supplied to the Source.
+class CoalescingSource : public Source {
+ public:
+  explicit CoalescingSource(Source* inner) : pos_(0) {
+    const size_t total = inner->Available();
+    buffer_.reserve(total);
+    for (;;) {
+      size_t n = 0;
+      const char* p = inner->Peek(&n);
+      if (n == 0) break;
+      buffer_.append(p, n);
+      inner->Skip(n);
+    }
+  }
+
+  size_t Available() const override { return buffer_.size() - pos_; }
+
+  const char* Peek(size_t* len) override {
+    *len = buffer_.size() - pos_;
+    return buffer_.data() + pos_;
+  }
+
+  void Skip(size_t n) override { pos_ += n; }
+
+ private:
+  std::string buffer_;
+  size_t pos_;
+};
+
 // Helper class for decompression
 class SnappyDecompressor {
  private:
@@ -1564,6 +1615,13 @@ class SnappyDecompressor {
   const char* ip_limit_min_maxtaglen_;
   uint64_t peeked_;                  // Bytes peeked from reader (need to skip)
   bool eof_;                         // Hit end of input without an error?
+  // Set as soon as the tag stream violates the Snappy format (an impossible
+  // length/offset, a truncated tag or literal, ...).  All entry points share
+  // this flag so that validation and decompression always agree on a block.
+  bool parse_error_;
+  // Uncompressed length declared by the block header; used for cheap, strict
+  // rejects of encodings that cannot possibly fit the declared output.
+  uint32_t expected_length_;
   char scratch_[kMaximumTagLength];  // See RefillTag().
 
   // Ensure that all of the tag metadata for the next tag is available
@@ -1580,7 +1638,13 @@ class SnappyDecompressor {
 
  public:
   explicit SnappyDecompressor(Source* reader)
-      : reader_(reader), ip_(NULL), ip_limit_(NULL), peeked_(0), eof_(false) {}
+      : reader_(reader),
+        ip_(NULL),
+        ip_limit_(NULL),
+        peeked_(0),
+        eof_(false),
+        parse_error_(false),
+        expected_length_(0) {}
 
   ~SnappyDecompressor() {
     // Advance past any bytes we peeked at from the reader
@@ -1589,6 +1653,12 @@ class SnappyDecompressor {
 
   // Returns true iff we have hit the end of the input without an error.
   bool eof() const { return eof_; }
+
+  // Returns true iff a format-level error was encountered while decoding.
+  bool parse_error() const { return parse_error_; }
+
+  // Records the uncompressed length declared in the block header.
+  void SetExpectedLength(uint32_t length) { expected_length_ = length; }
 
   // Read the uncompressed length stored at the start of the compressed data.
   // On success, stores the length in *result and returns true.
@@ -1685,28 +1755,50 @@ class SnappyDecompressor {
           continue;
         }
         if (SNAPPY_PREDICT_FALSE(literal_length >= 61)) {
-          // Long literal.
+          // Long literal.  The length field occupies 1..4 little-endian
+          // bytes and the real length is the decoded value plus one.  Do the
+          // addition in 64 bits: with four 0xFF bytes the uint32 expression
+          // wraps to 0, which used to make the parser skip the "literal" and
+          // resynchronize on attacker-chosen bytes (accepting blocks that
+          // stricter decoders such as Go's snappy reject).
           const size_t literal_length_length = literal_length - 60;
-          literal_length =
-              ExtractLowBytes(LittleEndian::Load32(ip), literal_length_length) +
-              1;
+          const uint32_t encoded_length =
+              ExtractLowBytes(LittleEndian::Load32(ip),
+                              static_cast<int>(literal_length_length));
+          const uint64_t decoded_length = uint64_t{encoded_length} + 1;
           ip += literal_length_length;
+          // A single literal cannot be larger than the whole declared block.
+          if (SNAPPY_PREDICT_FALSE(decoded_length > expected_length_)) {
+            parse_error_ = true;
+            goto exit;
+          }
+          literal_length = static_cast<size_t>(decoded_length);
         }
 
         size_t avail = ip_limit_ - ip;
         while (avail < literal_length) {
-          if (!writer->Append(ip, avail, &op)) goto exit;
+          if (!writer->Append(ip, avail, &op)) {
+            parse_error_ = true;
+            goto exit;
+          }
           literal_length -= avail;
           reader_->Skip(peeked_);
           size_t n;
           ip = reader_->Peek(&n);
           avail = n;
           peeked_ = avail;
-          if (avail == 0) goto exit;
+          if (avail == 0) {
+            // Literal data runs past the end of the compressed input.
+            parse_error_ = true;
+            goto exit;
+          }
           ip_limit_ = ip + avail;
           ResetLimit(ip);
         }
-        if (!writer->Append(ip, literal_length, &op)) goto exit;
+        if (!writer->Append(ip, literal_length, &op)) {
+          parse_error_ = true;
+          goto exit;
+        }
         ip += literal_length;
         MAYBE_REFILL();
       } else {
@@ -1715,7 +1807,10 @@ class SnappyDecompressor {
           const size_t length = (c >> 2) + 1;
           ip += 4;
 
-          if (!writer->AppendFromSelf(copy_offset, length, &op)) goto exit;
+          if (!writer->AppendFromSelf(copy_offset, length, &op)) {
+            parse_error_ = true;
+            goto exit;
+          }
         } else {
           const ptrdiff_t entry = kLengthMinusOffset[c];
           preload = LittleEndian::Load32(ip);
@@ -1727,7 +1822,10 @@ class SnappyDecompressor {
           // those bits, we get copy_offset (since the bit-field starts at
           // bit 8).
           const uint32_t copy_offset = trailer - entry + length;
-          if (!writer->AppendFromSelf(copy_offset, length, &op)) goto exit;
+          if (!writer->AppendFromSelf(copy_offset, length, &op)) {
+            parse_error_ = true;
+            goto exit;
+          }
 
           ip += (c & 3);
           // By using the result of the previous load we reduce the critical
@@ -1796,19 +1894,29 @@ bool SnappyDecompressor::RefillTag() {
     // contents.  We store the needed bytes in "scratch_".  They
     // will be consumed immediately by the caller since we do not
     // read more than we need.
-    std::memmove(scratch_, ip, nbuf);
+    std::memmove(scratch_, ip, static_cast<size_t>(nbuf));
     reader_->Skip(peeked_);  // All peeked bytes are used up
     peeked_ = 0;
-    while (nbuf < needed) {
-      size_t length;
+    size_t have = static_cast<size_t>(nbuf);
+    while (have < needed) {
+      size_t length = 0;
       const char* src = reader_->Peek(&length);
-      if (length == 0) return false;
-      uint64_t to_add = needed - nbuf;
-      std::memcpy(scratch_ + nbuf, src, to_add);
-      nbuf += to_add;
-      reader_->Skip(to_add);
+      if (length == 0) {
+        // The input ended in the middle of a tag's fixed trailer.
+        eof_ = true;
+        parse_error_ = true;
+        return false;
+      }
+      // A Peek() region may be shorter than the number of bytes we still
+      // need (e.g. a network Source handing out a few bytes per fragment).
+      // Copy only what this fragment provides and loop for the rest; copying
+      // `needed - have` blindly would read past the fragment allocation.
+      const size_t take = std::min<size_t>(needed - have, length);
+      std::memcpy(scratch_ + have, src, take);
+      have += take;
+      reader_->Skip(take);
     }
-    assert(nbuf == needed);
+    assert(have == needed);
     ip_ = scratch_;
     ip_limit_ = scratch_ + needed;
   } else if (nbuf < kMaximumTagLength) {
@@ -1828,12 +1936,15 @@ bool SnappyDecompressor::RefillTag() {
 
 template <typename Writer>
 static bool InternalUncompress(Source* r, Writer* writer) {
-  // Read the uncompressed length from the front of the compressed input
-  SnappyDecompressor decompressor(r);
+  // Read the uncompressed length from the front of the compressed input.
+  // Coalesce fragmented Sources first so the shared decoder sees one flat
+  // input region (see CoalescingSource).
+  CoalescingSource coalesced(r);
+  SnappyDecompressor decompressor(&coalesced);
   uint32_t uncompressed_len = 0;
   if (!decompressor.ReadUncompressedLength(&uncompressed_len)) return false;
 
-  return InternalUncompressAllTags(&decompressor, writer, r->Available(),
+  return InternalUncompressAllTags(&decompressor, writer, coalesced.Available(),
                                    uncompressed_len);
 }
 
@@ -1844,12 +1955,17 @@ static bool InternalUncompressAllTags(SnappyDecompressor* decompressor,
     int token = 0;
 
   writer->SetExpectedLength(uncompressed_len);
+  decompressor->SetExpectedLength(uncompressed_len);
 
   // Process the entire input
   decompressor->DecompressAllTags(writer);
   writer->Flush();
   Report(token, "snappy_uncompress", compressed_len, uncompressed_len);
-  return (decompressor->eof() && writer->CheckLength());
+  // The parse-error flag makes the verdict independent of exactly where the
+  // loop happened to bail out; eof() + CheckLength() cover clean consumption
+  // of the input and the declared output length.
+  return (!decompressor->parse_error() && decompressor->eof() &&
+          writer->CheckLength());
 }
 
 bool GetUncompressedLength(Source* source, uint32_t* result) {
@@ -2204,6 +2320,11 @@ bool RawUncompressToIOVec(Source* compressed, const struct iovec* iov,
 // Writer template argument to SnappyDecompressor::DecompressAllTags().
 class SnappyArrayWriter {
  private:
+  // Well-defined address base for a null destination (happens for a
+  // zero-length output string whose data() is null).  No byte is ever
+  // written through it: SetExpectedLength(0) makes op_limit_ equal to
+  // base_, so every append/copy is rejected by the bounds checks first.
+  char null_scratch_[kSlopBytes];
   char* base_;
   char* op_;
   char* op_limit_;
@@ -2213,10 +2334,11 @@ class SnappyArrayWriter {
 
  public:
   inline explicit SnappyArrayWriter(char* dst)
-      : base_(dst),
-        op_(dst),
-        op_limit_(dst),
-        op_limit_min_slop_(dst) {}  // Safe default see invariant.
+      : null_scratch_{},
+        base_(dst != nullptr ? dst : null_scratch_),
+        op_(base_),
+        op_limit_(base_),
+        op_limit_min_slop_(base_) {}  // Safe default see invariant.
 
   inline void SetExpectedLength(size_t len) {
     op_limit_ = op_ + len;
@@ -2321,9 +2443,13 @@ class SnappyDecompressionValidator {
   inline SnappyDecompressionValidator() : expected_(0), produced_(0) {}
   inline void SetExpectedLength(size_t len) { expected_ = len; }
   size_t GetOutputPtr() { return produced_; }
+  // Return a null base so DecompressAllTags() skips the branchless batch
+  // engine and drives the same scalar tag loop (with the checks below) that
+  // the real writers use for exceptional tags.  This keeps validation and
+  // decompression verdicts identical for every input and fragmentation.
   size_t GetBase(ptrdiff_t* op_limit_min_slop) {
-    *op_limit_min_slop = std::numeric_limits<ptrdiff_t>::max() - kSlopBytes + 1;
-    return 1;
+    *op_limit_min_slop = 0;
+    return 0;
   }
   void SetOutputPtr(size_t op) { produced_ = op; }
   inline bool CheckLength() const { return expected_ == produced_; }
@@ -2599,8 +2725,65 @@ bool SnappyScatteredWriter<Allocator>::SlowAppendFromSelf(size_t offset,
   if (offset - 1u >= cur) return false;
   if (expected_ - cur < len) return false;
 
-  size_t src = cur - offset;
   char* op = op_ptr_;
+
+  // Every Snappy copy tag encodes at most 64 bytes (copy-1: 4..11,
+  // copy-2/copy-4: 1..64).  The byte-at-a-time grid walk below was the
+  // bottleneck for blocks whose back-references reach into earlier 64 KiB
+  // blocks (copy-4 heavy streams with a long window): millions of single
+  // byte loads/stores and Append() calls.  Copy the source in contiguous
+  // block runs instead, preserving the forward/overlapping copy semantics.
+  if (len <= 64) {
+    if (offset >= len) {
+      // Non-overlapping: the whole source range ends at or before the current
+      // write position, so every source byte is finalized output.  Split at
+      // source block boundaries (at most one split for len <= 64) and hand
+      // each run to Append(), which memcpys and handles destination block
+      // boundaries.
+      size_t src_global = cur - offset;
+      size_t remaining = len;
+      while (remaining > 0) {
+        const size_t block_idx = src_global >> kBlockLog;
+        const size_t block_off = src_global & (kBlockSize - 1);
+        const size_t run = std::min(remaining, kBlockSize - block_off);
+        const char* src = blocks_[block_idx] + block_off;
+        if (!Append(src, run, &op)) {
+          op_ptr_ = op;
+          return false;
+        }
+        src_global += run;
+        remaining -= run;
+      }
+      op_ptr_ = op;
+      return true;
+    }
+
+    // Overlapping copy (offset < len): Snappy's copy is defined as a
+    // forward byte-wise replication of the first `offset` bytes.  Materialize
+    // that pattern from the block grid (all pattern bytes are already
+    // finalized) and expand it into a small stack buffer, then append the
+    // whole copy in one bulk call.
+    char pattern[64];
+    size_t src_global = cur - offset;
+    for (size_t i = 0; i < offset; ++i) {
+      pattern[i] =
+          blocks_[src_global >> kBlockLog][src_global & (kBlockSize - 1)];
+      ++src_global;
+    }
+    char expanded[64];
+    for (size_t i = 0; i < len; ++i) {
+      expanded[i] = pattern[i % offset];
+    }
+    if (!Append(expanded, len, &op)) {
+      op_ptr_ = op;
+      return false;
+    }
+    op_ptr_ = op;
+    return true;
+  }
+
+  // Defensive fallback for lengths outside the encoded tag range.
+  size_t src = cur - offset;
   while (len-- > 0) {
     char c = blocks_[src >> kBlockLog][src & (kBlockSize - 1)];
     if (!Append(&c, 1, &op)) {
@@ -2668,8 +2851,13 @@ size_t UncompressAsMuchAsPossible(Source* compressed, Sink* uncompressed) {
 }
 
 bool Uncompress(Source* compressed, Sink* uncompressed) {
+  // Coalesce fragmented input into one contiguous region so the decoder
+  // uses its flat fast path regardless of how the network sliced the block.
+  CoalescingSource coalesced(compressed);
+  Source* source = &coalesced;
+
   // Read the uncompressed length from the front of the compressed input
-  SnappyDecompressor decompressor(compressed);
+  SnappyDecompressor decompressor(source);
   uint32_t uncompressed_len = 0;
   if (!decompressor.ReadUncompressedLength(&uncompressed_len)) {
     return false;
@@ -2680,16 +2868,47 @@ bool Uncompress(Source* compressed, Sink* uncompressed) {
   char* buf = uncompressed->GetAppendBufferVariable(1, uncompressed_len, &c, 1,
                                                     &allocated_size);
 
-  const size_t compressed_len = compressed->Available();
-  // If we can get a flat buffer, then use it, otherwise do block by block
-  // uncompression
+  const size_t compressed_len = source->Available();
+  // If the sink can provide a flat buffer big enough for the whole block,
+  // decode straight into it.
   if (allocated_size >= uncompressed_len) {
     SnappyArrayWriter writer(buf);
     bool result = InternalUncompressAllTags(&decompressor, &writer,
                                             compressed_len, uncompressed_len);
     uncompressed->Append(buf, writer.Produced());
     return result;
-  } else {
+  }
+
+  // The sink only offered the one-byte scratch (the default Sink
+  // implementation).  For blocks whose declared output is within the flat
+  // budget and is plausible for the amount of compressed input available
+  // (any valid Snappy tag stream expands at most ~22x: copy-2 tags emit up
+  // to 64 bytes per 3 input bytes), decode into a private contiguous buffer
+  // with the same fast array writer used by the string API and then hand the
+  // produced bytes to the sink in one Append.  This avoids the per-64-KiB-
+  // block random-access writer (and its historical byte-wise cross-block
+  // copy) on fragmented, long-window inputs.  A corrupted header claiming an
+  // implausibly large output keeps the incremental block writer, whose
+  // allocations grow with the bytes actually produced instead of the header.
+  const uint64_t max_plausible_output =
+      uint64_t{compressed_len} * 32 + 64;
+  const bool flat_plausible =
+      uint64_t{uncompressed_len} <= kSinkFlatBufferLimit &&
+      uint64_t{uncompressed_len} <= max_plausible_output;
+  if (flat_plausible) {
+    std::string flat_output;
+    STLStringResizeUninitialized(&flat_output, uncompressed_len);
+    SnappyArrayWriter writer(string_as_array(&flat_output));
+    bool result = InternalUncompressAllTags(&decompressor, &writer,
+                                            compressed_len, uncompressed_len);
+    uncompressed->Append(flat_output.data(), writer.Produced());
+    return result;
+  }
+
+  // Very large or implausibly declared output: keep the incremental block
+  // writer so that memory grows with the data actually produced rather than
+  // with the (possibly corrupted) header.
+  {
     SnappySinkAllocator allocator(uncompressed);
     SnappyScatteredWriter<SnappySinkAllocator> writer(allocator);
     return InternalUncompressAllTags(&decompressor, &writer, compressed_len,
