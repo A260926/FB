@@ -87,8 +87,8 @@ static int validate_checksums(zckCtx *zck, zck_log_type bad_checksums) {
             size_t rsize = BUF_SIZE;
             if(BUF_SIZE > idx->comp_length - rlen)
                 rsize = idx->comp_length - rlen;
-            if(read_data(zck, buf, rsize) != rsize)
-                zck_log(ZCK_LOG_DEBUG, "No more data");
+            if(!read_data_full(zck, buf, rsize, "chunk checksum data"))
+                return 0;
             if(!hash_update(zck, &(zck->check_chunk_hash), buf, rsize))
                 return 0;
             if(!zck->has_uncompressed_source) {
@@ -311,6 +311,7 @@ int validate_chunk(zckChunk *idx, zck_log_type bad_checksum) {
         else
             zck_log(bad_checksum, "Chunk %i's checksum: FAILED",
                     idx->number);
+        set_error(zck, "Chunk %zu checksum mismatch", idx->number);
         idx->valid = -1;
         return -1;
     }
@@ -354,6 +355,7 @@ int validate_file(zckCtx *zck, zck_log_type bad_checksums) {
     if(memcmp(digest, zck->full_hash_digest, zck->hash_type.digest_size) != 0) {
         free(digest);
         zck_log(bad_checksums, "Data checksum failed!");
+        set_error(zck, "Data checksum failed verification");
         return -1;
     }
     zck_log(ZCK_LOG_DEBUG, "Data checksum valid");
@@ -415,7 +417,7 @@ int ZCK_PUBLIC_API zck_validate_data_checksum(zckCtx *zck) {
             size_t rb = BUF_SIZE;
             if(rb > to_read)
                 rb = to_read;
-            if(!read_data(zck, buf, rb))
+            if(!read_data_full(zck, buf, rb, "data checksum"))
                 return 0;
             if(!hash_update(zck, &(zck->check_full_hash), buf, rb))
                 return 0;

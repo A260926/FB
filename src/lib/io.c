@@ -51,6 +51,34 @@ ssize_t read_data(zckCtx *zck, char *data, size_t length) {
     return read_bytes;
 }
 
+bool read_data_full(zckCtx *zck, char *data, size_t length, const char *what) {
+    VALIDATE_READ_BOOL(zck);
+
+    if(length == 0)
+        return true;
+    if(data == NULL) {
+        set_error(zck, "Unable to read %s into NULL data pointer", what);
+        return false;
+    }
+
+    size_t done = 0;
+    while(done < length) {
+        ssize_t read_bytes = read(zck->fd, data + done, length - done);
+        if(read_bytes < 0) {
+            set_error(zck, "Error reading %s: %s", what, strerror(errno));
+            return false;
+        }
+        if(read_bytes == 0) {
+            set_error(zck, "Unexpected end of file while reading %s: "
+                      "needed %llu more bytes",
+                      what, (long long unsigned)(length - done));
+            return false;
+        }
+        done += (size_t)read_bytes;
+    }
+    return true;
+}
+
 int write_data(zckCtx *zck, int fd, const char *data, size_t length) {
     VALIDATE_INT(zck);
 

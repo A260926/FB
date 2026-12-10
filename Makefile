@@ -27,7 +27,7 @@ $(BUILD)/include/zck.h: include/zck.h.in
 	@mkdir -p $(dir $@)
 	sed 's/@version@/$(VERSION)/' $< > $@
 
-$(BUILD)/obj/%.o: %.c $(BUILD)/include/zck.h
+$(BUILD)/obj/%.o: %.c $(BUILD)/include/zck.h src/lib/zck_private.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -w -c $< -o $@
 

@@ -105,6 +105,28 @@ typedef bool (*fdcompend)(zckCtx *zck, zckComp *comp, const bool use_dict,
                           const size_t fd_size);
 typedef bool (*fcclose)(zckCtx *zck, zckComp *comp);
 
+/* Streaming decompression pump: one bounded codec step.  The read engine keeps
+ * all buffers fixed-size and never allocates an output buffer sized by the
+ * (attacker-controlled) uncompressed chunk length. */
+typedef struct zckCodecPump {
+    const char *in;
+    size_t in_size;
+    char *out;
+    size_t out_size;
+} zckCodecPump;
+
+typedef struct zckCodecResult {
+    size_t in_used;
+    size_t out_used;
+    int frame_done;
+} zckCodecResult;
+
+typedef bool (*fstream_init)(zckCtx *zck, zckComp *comp, zckChunk *chunk,
+                             bool use_dict, const char *first_in,
+                             size_t first_in_len);
+typedef bool (*fstream_pump)(zckCtx *zck, zckComp *comp,
+                             const zckCodecPump *pump, zckCodecResult *res);
+
 typedef struct zckHashType {
     int type;
     int digest_size;
@@ -222,6 +244,18 @@ struct zckComp {
     size_t dc_data_size;
     size_t dc_data_loc;
 
+    /* Streaming read engine state.  All buffers here are bounded by
+     * ZCK_READ_BUF_SIZE; no per-chunk output buffer is ever allocated. */
+    zckChunk *rd_chunk;
+    size_t rd_comp_left;
+    size_t rd_out_total;
+    char *rd_inbuf;
+    size_t rd_in_len;
+    size_t rd_in_off;
+    int rd_phase;          /* 0 = verify/start chunk, 1 = decoding */
+    int rd_started;
+    int rd_dict_loaded;
+
     finit init;
     fparam set_parameter;
     fcomp compress;
@@ -229,7 +263,15 @@ struct zckComp {
     fdecomp decompress;
     fdcompend end_dchunk;
     fcclose close;
+    fstream_init stream_init;
+    fstream_pump stream_pump;
 };
+
+#define ZCK_READ_BUF_SIZE 32768
+/* Maximum retained decompressed dictionary.  Real zchunk dictionaries are
+ * far smaller; this only keeps a malformed/oversized dictionary from driving
+ * the heap past the bounded-read budget. */
+#define ZCK_MAX_DICT_SIZE (1u << 20)
 
 typedef struct zckSig {
     zckHashType hash_type;
@@ -376,6 +418,8 @@ ssize_t tell_data(zckCtx *zck)
     ZCK_WARN_UNUSED;
 ssize_t read_data(zckCtx *zck, char *data, size_t length)
     ZCK_WARN_UNUSED;
+bool read_data_full(zckCtx *zck, char *data, size_t length, const char *what)
+    ZCK_WARN_UNUSED;
 int write_data(zckCtx *zck, int fd, const char *data, size_t length)
     ZCK_WARN_UNUSED;
 int chunks_from_temp(zckCtx *zck)
@@ -385,6 +429,8 @@ int chunks_from_temp(zckCtx *zck)
 bool header_create(zckCtx *zck)
     ZCK_WARN_UNUSED;
 bool write_header(zckCtx *zck)
+    ZCK_WARN_UNUSED;
+bool validate_read_layout(zckCtx *zck)
     ZCK_WARN_UNUSED;
 
 /* comp/comp.c */
@@ -398,6 +444,15 @@ bool comp_add_to_dc(zckCtx *zck, zckComp *comp, const char *src, size_t src_size
     ZCK_WARN_UNUSED;
 ssize_t comp_read(zckCtx *zck, char *dst, size_t dst_size, bool use_dict)
     ZCK_WARN_UNUSED;
+/* Decode and install the dictionary carried by the first index entry */
+bool comp_load_dictionary(zckCtx *zck)
+    ZCK_WARN_UNUSED;
+/* Decode a single named chunk into dst (at most dst_size bytes) */
+ssize_t comp_read_chunk(zckCtx *zck, zckChunk *chunk, char *dst, size_t dst_size,
+                        bool use_dict)
+    ZCK_WARN_UNUSED;
+/* Reset the streaming read cursor (keeps the fixed input buffer) */
+void comp_read_reset(zckCtx *zck);
 bool comp_ioption(zckCtx *zck, zck_ioption option, ssize_t value)
     ZCK_WARN_UNUSED;
 bool comp_soption(zckCtx *zck, zck_soption option, const void *value,

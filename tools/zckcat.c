@@ -18,19 +18,30 @@ int main(int argc, char **argv) {
     int fd = open(argv[1], O_RDONLY);
     if(fd < 0) { perror(argv[1]); return 2; }
     int status = 1;
+    int diagnostic_printed = 0;
     char *buf = NULL;
     zckCtx *zck = zck_create();
     if(!zck) return 2;
     if(!zck_init_read(zck, fd))
         goto out;
-    int ret = zck_validate_data_checksum(zck);
-    if(ret < 1) {
-        if(ret == -1)
-            fprintf(stderr, "zckcat: data checksum failed verification\n");
+    /* A detached header (\0ZHR1) carries no full body; zckcat restores a full
+     * archive, so treat it as a file-level error rather than decoding whatever
+     * body bytes happen to follow the header. */
+    if(zck_is_detached_header(zck)) {
+        fprintf(stderr, "zckcat: %s is a detached zchunk header, not a full "
+                        "zchunk file\n", argv[1]);
+        diagnostic_printed = 1;
         goto out;
     }
+    int ret = zck_validate_data_checksum(zck);
+    if(ret < 1)
+        goto out;
     buf = malloc(BUF_SIZE);
-    if(!buf) { status = 2; goto out; }
+    if(!buf) {
+        fprintf(stderr, "zckcat: out of memory\n");
+        status = 2;
+        goto out;
+    }
     while(1) {
         ssize_t n = zck_read(zck, buf, BUF_SIZE);
         if(n < 0)
@@ -47,8 +58,13 @@ int main(int argc, char **argv) {
         goto out;
     status = 0;
 out:
-    if(status == 1 && zck_is_error(zck))
-        fprintf(stderr, "zckcat: %s\n", zck_get_error(zck));
+    if(status == 1 && !diagnostic_printed) {
+        const char *err = zck_get_error(zck);
+        if(err && *err)
+            fprintf(stderr, "zckcat: %s", err);
+        else
+            fprintf(stderr, "zckcat: invalid or inconsistent zchunk archive\n");
+    }
     free(buf);
     zck_free(&zck);
     close(fd);

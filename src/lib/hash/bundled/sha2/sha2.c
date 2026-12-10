@@ -223,7 +223,7 @@ void sha256_transf(sha256_ctx *ctx, const unsigned char *message,
 #endif
 
     for (i = 0; i < (int) block_nb; i++) {
-        sub_block = message + (i << 6);
+        sub_block = message + ((size_t)i << 6);
 
 #ifndef UNROLL_LOOPS
         for (j = 0; j < 16; j++) {
@@ -435,7 +435,7 @@ void sha512_transf(sha512_ctx *ctx, const unsigned char *message,
     int i, j;
 
     for (i = 0; i < (int) block_nb; i++) {
-        sub_block = message + (i << 7);
+        sub_block = message + ((size_t)i << 7);
 
 #ifndef UNROLL_LOOPS
         for (j = 0; j < 16; j++) {

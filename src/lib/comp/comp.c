@@ -93,67 +93,6 @@ static bool set_comp_type(zckCtx *zck, ssize_t type) {
     return true;
 }
 
-static size_t comp_read_from_dc(zckCtx *zck, zckComp *comp, char *dst,
-                                size_t dst_size) {
-    VALIDATE_INT(zck);
-    ALLOCD_INT(zck, comp);
-    ALLOCD_INT(zck, dst);
-
-    size_t dl_size = dst_size;
-    if(dl_size > comp->dc_data_size - comp->dc_data_loc)
-        dl_size = comp->dc_data_size - comp->dc_data_loc;
-    if(dl_size > 0)
-        memcpy(dst, comp->dc_data+comp->dc_data_loc, dl_size);
-    comp->dc_data_loc += dl_size;
-    if(dl_size > 0)
-        zck_log(ZCK_LOG_DEBUG, "Reading %llu bytes from decompressed buffer",
-                (long long unsigned) dl_size);
-    return dl_size;
-}
-
-static bool comp_add_to_data(zckCtx *zck, zckComp *comp, const char *src,
-                             size_t src_size) {
-    VALIDATE_BOOL(zck);
-    ALLOCD_BOOL(zck, comp);
-    ALLOCD_BOOL(zck, src);
-
-    if((comp->data_size > comp->data_size + src_size) ||
-       (src_size > comp->data_size + src_size)) {
-        zck_log(ZCK_LOG_ERROR, "Integer overflow when reading data");
-        return false;
-    }
-
-    comp->data = zrealloc(comp->data, comp->data_size + src_size);
-    if (!comp->data) {
-        zck_log(ZCK_LOG_ERROR, "OOM in %s", __func__);
-        return false;
-    }
-    zck_log(ZCK_LOG_DEBUG, "Adding %llu bytes to compressed buffer",
-        (long long unsigned) src_size);
-    memcpy(comp->data + comp->data_size, src, src_size);
-    comp->data_size += src_size;
-    comp->data_loc += src_size;
-    return true;
-}
-
-static ssize_t comp_end_dchunk(zckCtx *zck, bool use_dict, size_t fd_size) {
-    VALIDATE_READ_INT(zck);
-
-    /* The checksum covers the compressed data, so check it before spending
-     * time and memory decompressing */
-    if(validate_current_chunk(zck) < 1) {
-        set_error(zck, "Chunk %i failed checksum validation",
-                  zck->comp.data_idx->number);
-        return -1;
-    }
-    ssize_t rb = zck->comp.end_dchunk(zck, &(zck->comp), use_dict, fd_size);
-    zck->comp.data_loc = 0;
-    zck->comp.data_idx = zck->comp.data_idx->next;
-    if(!hash_init(zck, &(zck->check_chunk_hash), &(zck->chunk_hash_type)))
-        return -1;
-    return rb;
-}
-
 static ssize_t comp_write(zckCtx *zck, const char *src, const size_t src_size) {
     VALIDATE_WRITE_INT(zck);
 
@@ -278,6 +217,7 @@ bool comp_reset(zckCtx *zck) {
     ALLOCD_BOOL(zck, zck);
 
     zck->comp.started = 0;
+    comp_read_reset(zck);
     if(zck->comp.dc_data) {
         free(zck->comp.dc_data);
         zck->comp.dc_data = NULL;
@@ -307,6 +247,10 @@ bool comp_close(zckCtx *zck) {
 
     zck_log(ZCK_LOG_DEBUG, "Closing compression");
     comp_reset_comp_data(zck);
+    if(zck->comp.rd_inbuf) {
+        free(zck->comp.rd_inbuf);
+        zck->comp.rd_inbuf = NULL;
+    }
     if(zck->comp.dict)
         free(zck->comp.dict);
     zck->comp.dict = NULL;
@@ -437,131 +381,503 @@ bool comp_add_to_dc(zckCtx *zck, zckComp *comp, const char *src,
     return true;
 }
 
+/* =======================================================================
+ * Bounded streaming read engine
+ *
+ * The old read path buffered an entire compressed chunk and then allocated
+ * an output buffer sized by the index's attacker-controlled uncompressed
+ * length before decompressing, which allowed gigabyte-scale allocations,
+ * multi-second CPU spins and out-of-bounds access on malformed files.
+ *
+ * The engine below uses fixed-size I/O blocks, verifies each chunk's
+ * compressed checksum before (and while) decoding it, streams decompressed
+ * bytes straight into the caller's buffer, and accounts every produced byte
+ * against the index's declared chunk length.  No allocation ever scales with
+ * a length field from the file.
+ * ======================================================================= */
+
+typedef struct rd_sink {
+    char *buf;
+    size_t cap;
+    size_t len;
+} rd_sink;
+
+void comp_read_reset(zckCtx *zck) {
+    if(zck == NULL)
+        return;
+    zckComp *comp = &(zck->comp);
+    comp->rd_chunk = NULL;
+    comp->rd_comp_left = 0;
+    comp->rd_out_total = 0;
+    comp->rd_in_len = 0;
+    comp->rd_in_off = 0;
+    comp->rd_phase = 0;
+    comp->rd_started = 0;
+}
+
+static bool rd_ensure_buf(zckCtx *zck) {
+    zckComp *comp = &(zck->comp);
+    if(comp->rd_inbuf == NULL) {
+        comp->rd_inbuf = zmalloc(ZCK_READ_BUF_SIZE);
+        if(comp->rd_inbuf == NULL) {
+            set_error(zck, "Out of memory allocating read buffer");
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Stream one chunk's compressed bytes through a fixed buffer and verify the
+ * embedded chunk checksum.  When update_full_hash is set, the bytes are also
+ * fed to the whole-file data hash used by zck_close(). */
+static bool rd_verify_chunk(zckCtx *zck, zckChunk *c, bool update_full_hash) {
+    zckComp *comp = &(zck->comp);
+
+    if(!hash_init(zck, &(zck->check_chunk_hash), &(zck->chunk_hash_type)))
+        return false;
+
+    off_t start = zck_get_chunk_start(c);
+    if(start < 0 || !seek_data(zck, start, SEEK_SET))
+        return false;
+
+    size_t left = c->comp_length;
+    while(left > 0) {
+        size_t want = left < ZCK_READ_BUF_SIZE ? left : ZCK_READ_BUF_SIZE;
+        ssize_t r = read_data(zck, comp->rd_inbuf, want);
+        if(r < 0)
+            return false;
+        if(r == 0) {
+            set_error(zck,
+                      "Chunk %zu is truncated: expected %zu compressed bytes",
+                      c->number, c->comp_length);
+            return false;
+        }
+        if(!hash_update(zck, &(zck->check_chunk_hash),
+                        comp->rd_inbuf, (size_t)r))
+            return false;
+        if(update_full_hash && !zck->has_uncompressed_source) {
+            if(!hash_update(zck, &(zck->check_full_hash),
+                            comp->rd_inbuf, (size_t)r))
+                return false;
+        }
+        left -= (size_t)r;
+    }
+
+    int valid = validate_chunk(c, ZCK_LOG_ERROR);
+    if(valid != 1) {
+        if(valid == -1)
+            set_error(zck, "Chunk %zu checksum verification failed",
+                      c->number);
+        return false;
+    }
+    return true;
+}
+
+/* Seek to a chunk and initialize the codec's per-chunk stream state.  The
+ * first fixed-size input block is read immediately so backends can inspect the
+ * frame header (e.g. its declared content size) before allocating decoder
+ * windows proportional to a corrupt length. */
+static bool rd_start_chunk(zckCtx *zck, zckChunk *c, bool use_dict) {
+    zckComp *comp = &(zck->comp);
+    off_t start = zck_get_chunk_start(c);
+    if(start < 0 || !seek_data(zck, start, SEEK_SET))
+        return false;
+
+    comp->rd_chunk = c;
+    comp->rd_comp_left = c->comp_length;
+    comp->rd_out_total = 0;
+    comp->rd_in_len = 0;
+    comp->rd_in_off = 0;
+    comp->rd_phase = 1;
+
+    size_t first_want = comp->rd_comp_left < ZCK_READ_BUF_SIZE ?
+                       comp->rd_comp_left : ZCK_READ_BUF_SIZE;
+    if(first_want > 0) {
+        ssize_t r = read_data(zck, comp->rd_inbuf, first_want);
+        if(r < 0)
+            return false;
+        if(r == 0) {
+            set_error(zck, "Chunk %zu is truncated (no compressed data)",
+                      c->number);
+            return false;
+        }
+        comp->rd_comp_left -= (size_t)r;
+        comp->rd_in_len = (size_t)r;
+        comp->rd_in_off = 0;
+    }
+
+    if(comp->stream_init != NULL &&
+       !comp->stream_init(zck, comp, c,
+                           use_dict && comp->dict != NULL &&
+                           comp->dict_size > 0,
+                           comp->rd_inbuf, comp->rd_in_len))
+        return false;
+    return true;
+}
+
+/* Refill the fixed codec input block from the chunk's remaining bytes. */
+static bool rd_refill(zckCtx *zck) {
+    zckComp *comp = &(zck->comp);
+    if(comp->rd_comp_left == 0)
+        return true;
+
+    size_t want = comp->rd_comp_left < ZCK_READ_BUF_SIZE ?
+                  comp->rd_comp_left : ZCK_READ_BUF_SIZE;
+    ssize_t r = read_data(zck, comp->rd_inbuf, want);
+    if(r < 0)
+        return false;
+    if(r == 0) {
+        set_error(zck, "Chunk %zu is truncated while decompressing",
+                  comp->rd_chunk ? comp->rd_chunk->number : (size_t)-1);
+        return false;
+    }
+    comp->rd_comp_left -= (size_t)r;
+    comp->rd_in_len = (size_t)r;
+    comp->rd_in_off = 0;
+    return true;
+}
+
+/* Run bounded codec steps until the sink is full or the chunk frame ends.
+ * On success *done is 1 when the chunk is fully decoded and all length
+ * accounting matches the index. */
+static bool rd_pump(zckCtx *zck, zckChunk *c, rd_sink *sink, int *done) {
+    zckComp *comp = &(zck->comp);
+    *done = 0;
+
+    for(;;) {
+        if(comp->rd_in_off == comp->rd_in_len && !rd_refill(zck))
+            return false;
+
+        if(comp->type == ZCK_COMP_NONE) {
+            /* Uncompressed storage: decompression is a plain bounded copy. */
+            while(sink->len < sink->cap &&
+                  comp->rd_in_off < comp->rd_in_len) {
+                size_t n = comp->rd_in_len - comp->rd_in_off;
+                size_t space = sink->cap - sink->len;
+                if(n > space)
+                    n = space;
+                memcpy(sink->buf + sink->len,
+                       comp->rd_inbuf + comp->rd_in_off, n);
+                comp->rd_in_off += n;
+                sink->len += n;
+                comp->rd_out_total += n;
+                if(comp->rd_out_total > c->length) {
+                    set_error(zck,
+                              "Chunk %zu produced %llu bytes but index "
+                              "declares %llu uncompressed bytes",
+                              c->number,
+                              (long long unsigned) comp->rd_out_total,
+                              (long long unsigned) c->length);
+                    return false;
+                }
+            }
+            if(comp->rd_comp_left == 0 &&
+               comp->rd_in_off == comp->rd_in_len) {
+                if(comp->rd_out_total != c->length) {
+                    set_error(zck,
+                              "Chunk %zu uncompressed length mismatch: got "
+                              "%llu bytes, expected %llu",
+                              c->number,
+                              (long long unsigned) comp->rd_out_total,
+                              (long long unsigned) c->length);
+                    return false;
+                }
+                *done = 1;
+                return true;
+            }
+            if(sink->len == sink->cap)
+                return true;
+            continue;
+        }
+
+        if(comp->stream_pump == NULL) {
+            set_error(zck,
+                      "No streaming decompressor for compression type %u",
+                      (unsigned) comp->type);
+            return false;
+        }
+
+        zckCodecPump pump = {
+            comp->rd_inbuf + comp->rd_in_off,
+            comp->rd_in_len - comp->rd_in_off,
+            sink->buf + sink->len,
+            sink->cap - sink->len
+        };
+        zckCodecResult res;
+        memset(&res, 0, sizeof(res));
+        if(!comp->stream_pump(zck, comp, &pump, &res))
+            return false;
+
+        comp->rd_in_off += res.in_used;
+        sink->len += res.out_used;
+        comp->rd_out_total += res.out_used;
+
+        if(comp->rd_out_total > c->length) {
+            set_error(zck,
+                      "Chunk %zu decompressed to more than the declared "
+                      "%llu bytes",
+                      c->number, (long long unsigned) c->length);
+            return false;
+        }
+
+        if(res.frame_done) {
+            if(comp->rd_comp_left != 0 ||
+               comp->rd_in_off != comp->rd_in_len) {
+                set_error(zck,
+                          "Chunk %zu has unexpected trailing compressed data",
+                          c->number);
+                return false;
+            }
+            if(comp->rd_out_total != c->length) {
+                set_error(zck,
+                          "Chunk %zu decompressed length mismatch: got %llu "
+                          "bytes, expected %llu",
+                          c->number,
+                          (long long unsigned) comp->rd_out_total,
+                          (long long unsigned) c->length);
+                return false;
+            }
+            *done = 1;
+            return true;
+        }
+
+        if(sink->len == sink->cap)
+            return true;
+
+        /* A healthy codec always consumes input or produces output.  Fail
+         * rather than spinning forever on a malformed stream. */
+        if(res.in_used == 0 && res.out_used == 0) {
+            set_error(zck, "Decompressor made no progress on chunk %zu",
+                      c->number);
+            return false;
+        }
+    }
+}
+
+/* Decode the dictionary entry (index.first) into a bounded growing buffer.
+ * The dictionary chunk is compressed without a dictionary, so use_dict is
+ * false here. */
+static bool rd_decode_dictionary(zckCtx *zck, zckChunk *d,
+                                 char **out, size_t *out_len) {
+    zckComp *comp = &(zck->comp);
+    char block[ZCK_READ_BUF_SIZE];
+    char *dict = NULL;
+    size_t len = 0;
+    size_t cap = 0;
+
+    if(!rd_ensure_buf(zck))
+        return false;
+    if(!rd_verify_chunk(zck, d, true))
+        return false;
+    if(!rd_start_chunk(zck, d, false))
+        return false;
+
+    for(;;) {
+        rd_sink sink = { block, sizeof(block), 0 };
+        int done = 0;
+        if(!rd_pump(zck, d, &sink, &done))
+            goto error;
+
+        if(sink.len > 0) {
+            if(len > ZCK_MAX_DICT_SIZE - sink.len) {
+                set_error(zck,
+                          "Dictionary exceeds the %u-byte safety limit",
+                          ZCK_MAX_DICT_SIZE);
+                goto error;
+            }
+            if(len + sink.len > cap) {
+                size_t new_cap = cap ? cap : 4096;
+                while(new_cap < len + sink.len)
+                    new_cap *= 2;
+                char *nb = zrealloc(dict, new_cap);
+                if(nb == NULL) {
+                    set_error(zck, "Out of memory allocating dictionary");
+                    goto error;
+                }
+                dict = nb;
+                cap = new_cap;
+            }
+            memcpy(dict + len, block, sink.len);
+            len += sink.len;
+        }
+
+        if(done)
+            break;
+        if(sink.len == 0) {
+            set_error(zck, "Dictionary decompression made no progress");
+            goto error;
+        }
+    }
+
+    if(len != d->length) {
+        set_error(zck,
+                  "Dictionary length mismatch: decompressed %llu bytes, "
+                  "index declares %llu",
+                  (long long unsigned) len,
+                  (long long unsigned) d->length);
+        goto error;
+    }
+
+    *out = dict;
+    *out_len = len;
+    return true;
+
+error:
+    free(dict);
+    return false;
+}
+
+bool comp_load_dictionary(zckCtx *zck) {
+    VALIDATE_READ_BOOL(zck);
+    zckComp *comp = &(zck->comp);
+    zckChunk *d = zck->index.first;
+
+    if(d == NULL || d->comp_length == 0) {
+        comp->rd_dict_loaded = 1;
+        return true;
+    }
+    if(comp->dict != NULL && comp->dict_size > 0) {
+        comp->rd_dict_loaded = 1;
+        return true;
+    }
+
+    char *dict = NULL;
+    size_t dict_len = 0;
+    if(!rd_decode_dictionary(zck, d, &dict, &dict_len))
+        return false;
+
+    comp->dict = dict;
+    comp->dict_size = dict_len;
+    comp->rd_dict_loaded = 1;
+    zck_log(ZCK_LOG_DEBUG, "Loaded dictionary of %llu bytes",
+            (long long unsigned) dict_len);
+    return true;
+}
+
+ssize_t comp_read_chunk(zckCtx *zck, zckChunk *c, char *dst, size_t dst_size,
+                        bool use_dict) {
+    VALIDATE_READ_INT(zck);
+    ALLOCD_INT(zck, c);
+    ALLOCD_INT(zck, dst);
+
+    if(dst_size == 0)
+        return 0;
+    if(!zck->comp.started) {
+        set_error(zck, "Compression hasn't been initialized yet");
+        return -1;
+    }
+    if(!rd_ensure_buf(zck))
+        return -1;
+
+    comp_read_reset(zck);
+    zck->comp.rd_started = 1;
+
+    if(!rd_verify_chunk(zck, c, false))
+        return -1;
+    if(!rd_start_chunk(zck, c, use_dict))
+        return -1;
+
+    rd_sink sink = { dst, dst_size, 0 };
+    int done = 0;
+    while(sink.len < dst_size && !done) {
+        if(!rd_pump(zck, c, &sink, &done))
+            return -1;
+    }
+    if(!done) {
+        set_error(zck, "Output buffer too small for chunk %zu (%llu bytes)",
+                  c->number, (long long unsigned) c->length);
+        return -1;
+    }
+    return (ssize_t)sink.len;
+}
+
 ssize_t comp_read(zckCtx *zck, char *dst, size_t dst_size, bool use_dict) {
     VALIDATE_READ_INT(zck);
+    ALLOCD_INT(zck, dst);
 
     if(!zck->comp.started) {
         set_error(zck, "Compression hasn't been initialized yet");
         return -1;
     }
-
     if(dst_size == 0)
         return 0;
-
-    /* Read dictionary if it exists and hasn't been read yet */
-    if(use_dict && zck->index.first->length > 0 && zck->comp.dict == NULL &&
-       !import_dict(zck))
+    if(!rd_ensure_buf(zck))
         return -1;
 
-    size_t dc = 0;
-    char *src = zmalloc(dst_size - dc);
-    if (!src) {
-        zck_log(ZCK_LOG_ERROR, "OOM in %s", __func__);
-        return false;
+    zckComp *comp = &(zck->comp);
+    zckChunk *first = zck->index.first;
+    bool has_dict = (first != NULL && first->comp_length > 0);
+    bool first_call = !comp->rd_started;
+
+    if(first_call) {
+        /* Fresh whole-data hash so zck_close()'s final verification covers the
+         * exact bytes streamed by this read pass.  Initialized once; zck_read
+         * is called repeatedly with small buffers and must not reset it. */
+        if(!hash_init(zck, &(zck->check_full_hash), &(zck->hash_type)))
+            return -1;
     }
-    bool finished_rd = false;
-    bool finished_dc = false;
-    zck_log(ZCK_LOG_DEBUG, "Trying to read %llu bytes", (long long unsigned) dst_size);
-    while(dc < dst_size) {
-        /* Get bytes from decompressed buffer */
-        ssize_t rb = comp_read_from_dc(zck, &(zck->comp), dst+dc, dst_size-dc);
-        if(rb < 0)
-            goto read_error;
-        dc += rb;
-        if(dc == dst_size)
-            break;
-        if(rb > 0)
-            continue;
-        if(finished_dc || zck->comp.data_eof)
-            break;
 
-        /* Decompress compressed buffer into decompressed buffer */
-        size_t dc_data_size = zck->comp.dc_data_size;
-        size_t dc_data_loc = zck->comp.dc_data_loc;
-        if(zck->comp.data_size > 0 &&
-           !zck->comp.decompress(zck, &(zck->comp), use_dict))
-            goto read_error;
+    /* The first index entry carries the dictionary when it has body bytes;
+     * decode and retain it before streaming the data chunks.  The dictionary
+     * decoder temporarily uses the per-chunk read state, so the main cursor
+     * is (re)initialized afterwards. */
+    if(use_dict && has_dict && comp->dict == NULL &&
+       !comp_load_dictionary(zck))
+        return -1;
 
-        /* Check whether we decompressed more data */
-        if(zck->comp.dc_data_size != dc_data_size ||
-           zck->comp.dc_data_loc != dc_data_loc)
-            continue;
-
-        /* End decompression chunk if we're on a chunk boundary */
-        if(zck->comp.data_idx == NULL) {
-            zck->comp.data_idx = zck->index.first;
-            /* Skip first chunk if it's an empty dict */
-            if(zck->comp.data_idx->comp_length == 0)
-                zck->comp.data_idx = zck->comp.data_idx->next;
-            if(!hash_init(zck, &(zck->check_chunk_hash),
-                          &(zck->chunk_hash_type)))
-                goto hash_error;
-            if(zck->comp.data_loc > 0) {
-                if(!zck->has_uncompressed_source) {
-                    if(!hash_update(zck, &(zck->check_full_hash), zck->comp.data,
-                                    zck->comp.data_loc))
-                        goto hash_error;
-                }
-                if(!hash_update(zck, &(zck->check_chunk_hash), zck->comp.data,
-                                zck->comp.data_loc))
-                    goto hash_error;
-            }
-            if(zck->comp.data_idx == NULL) {
-                free(src);
-                return 0;
-            }
+    if(first_call) {
+        comp->rd_started = 1;
+        if(comp->data_idx != NULL) {
+            /* A caller (zck_get_chunk_data) preset the chunk to read. */
+            comp->rd_chunk = comp->data_idx;
+        } else if(has_dict) {
+            comp->rd_chunk = first->next;
+        } else {
+            comp->rd_chunk = first;
+            /* Skip the mandatory empty dictionary slot. */
+            if(comp->rd_chunk != NULL && comp->rd_chunk->comp_length == 0)
+                comp->rd_chunk = comp->rd_chunk->next;
         }
-        if(zck->comp.data_loc == zck->comp.data_idx->comp_length) {
-            if(comp_end_dchunk(zck, use_dict, zck->comp.data_idx->length) < 1) {
-                free(src);
+        comp->rd_comp_left = 0;
+        comp->rd_out_total = 0;
+        comp->rd_in_len = 0;
+        comp->rd_in_off = 0;
+        comp->rd_phase = 0;
+    }
+
+    rd_sink sink = { dst, dst_size, 0 };
+    while(sink.len < dst_size) {
+        zckChunk *c = comp->rd_chunk;
+        if(c == NULL)
+            break;
+
+        if(comp->rd_phase == 0) {
+            if(!rd_verify_chunk(zck, c, true))
                 return -1;
+            if(!rd_start_chunk(zck, c, use_dict))
+                return -1;
+            comp->rd_phase = 1;
+        }
+
+        int done = 0;
+        if(!rd_pump(zck, c, &sink, &done))
+            return -1;
+
+        if(done) {
+            comp->rd_chunk = c->next;
+            comp->data_idx = comp->rd_chunk;
+            comp->rd_phase = 0;
+            if(comp->rd_chunk == NULL) {
+                comp->data_eof = 1;
+                break;
             }
-            if(zck->comp.data_idx == NULL)
-                zck->comp.data_eof = true;
-            continue;
+        } else {
+            /* Caller buffer filled; resume the same chunk next call. */
+            break;
         }
-
-        /* If we finished reading and we've reached here, we're done
-         * decompressing */
-        if(finished_rd) {
-            finished_dc = true;
-            continue;
-        }
-
-        /* Make sure we don't read beyond current chunk length */
-        size_t rs = dst_size;
-        if(zck->comp.data_loc + rs > zck->comp.data_idx->comp_length)
-            rs = zck->comp.data_idx->comp_length - zck->comp.data_loc;
-
-        /* Decompressed buffer is empty, so read data from file and fill
-         * compressed buffer */
-        rb = read_data(zck, src, rs);
-        if(rb < 0)
-            goto read_error;
-        if(rb < rs) {
-            zck_log(ZCK_LOG_DDEBUG, "EOF");
-            finished_rd = true;
-        }
-        if(zck->check_chunk_hash.ctx == NULL)
-            if(!hash_init(zck, &(zck->check_chunk_hash),
-                          &(zck->chunk_hash_type)))
-                goto hash_error;
-        if(!zck->has_uncompressed_source) {
-            if(!hash_update(zck, &(zck->check_full_hash), src, rb))
-                goto read_error;
-        }
-        if(!hash_update(zck, &(zck->check_chunk_hash), src, rb) ||
-           !comp_add_to_data(zck, &(zck->comp), src, rb))
-            goto read_error;
     }
-    free(src);
-    return dc;
-read_error:
-    free(src);
-    return -1;
-hash_error:
-    free(src);
-    return -2;
+
+    return (ssize_t)sink.len;
 }
 
 const char ZCK_PUBLIC_API *zck_comp_name_from_type(int comp_type) {
@@ -735,32 +1051,18 @@ ssize_t ZCK_PUBLIC_API zck_get_chunk_data(zckChunk *idx, char *dst,
     if(zck_get_chunk_start(idx) < 0)
         return -1;
 
-    /* Read dictionary if needed */
-    zckChunk *dict = zck_get_first_chunk(zck);
-    if(dict == NULL)
+    zckChunk *first = zck_get_first_chunk(zck);
+    if(first == NULL)
         return -1;
-    if(zck_get_chunk_size(dict) > 0 && zck->comp.dict == NULL) {
-        if(zck_get_chunk_start(dict) < 0)
-            return -1;
-        if(!seek_data(zck, zck_get_chunk_start(dict), SEEK_SET))
-            return -1;
-        if(!comp_reset(zck))
-            return -1;
-        if(!comp_init(zck))
-            return -1;
-        if(!import_dict(zck))
+
+    /* The first index entry carries the dictionary when it has compressed
+     * bytes; the dictionary chunk itself is compressed without a dictionary.
+     * All later chunks are decoded using the loaded dictionary. */
+    bool is_dict_chunk = (idx == first && first->comp_length > 0);
+    if(!is_dict_chunk && first->comp_length > 0 && zck->comp.dict == NULL) {
+        if(!comp_load_dictionary(zck))
             return -1;
     }
 
-    /* Seek to beginning of requested chunk */
-    if(!comp_reset_comp_data(zck))
-        return -1;
-    if(!comp_reset(zck))
-        return -1;
-    if(!comp_init(zck))
-        return -1;
-    if(!seek_data(zck, zck_get_chunk_start(idx), SEEK_SET))
-        return -1;
-    zck->comp.data_idx = idx;
-    return comp_read(zck, dst, dst_size, 1);
+    return comp_read_chunk(zck, idx, dst, dst_size, !is_dict_chunk);
 }

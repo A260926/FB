@@ -225,33 +225,9 @@ int get_tmp_fd(zckCtx *zck) {
 bool import_dict(zckCtx *zck) {
     VALIDATE_BOOL(zck);
 
-    size_t size = zck->index.first->length;
-
-    /* No dict */
-    if(size == 0)
-        return true;
-
-    zck_log(ZCK_LOG_DEBUG, "Reading compression dict");
-    char *data = zmalloc(size);
-    if (!data) {
-       zck_log(ZCK_LOG_ERROR, "OOM in %s", __func__);
-       return false;
-    }
-    if(comp_read(zck, data, size, 0) != (ssize_t)size) {
-        free(data);
-        set_error(zck, "Error reading compressed dict");
-        return false;
-    }
-    zck_log(ZCK_LOG_DEBUG, "Resetting compression");
-    if(!comp_reset(zck))
-        return false;
-    zck_log(ZCK_LOG_DEBUG, "Setting dict");
-    if(!comp_soption(zck, ZCK_COMP_DICT, data, size))
-        return false;
-    if(!comp_init(zck))
-        return false;
-
-    return true;
+    /* The streaming read engine loads and verifies the dictionary with bounded
+     * buffers and installs it in zck->comp.dict. */
+    return comp_load_dictionary(zck);
 }
 
 bool ZCK_PUBLIC_API zck_set_soption(zckCtx *zck, zck_soption option, const char *value,

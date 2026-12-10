@@ -29,9 +29,29 @@
 #include <stdbool.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <zck.h>
 
 #include "zck_private.h"
+
+/* For a regular file, reject any declared header/layout length that runs past
+ * the end of the file before we allocate or hash anything proportional to it.
+ * Non-seekable/non-regular fds (pipes, sockets) skip this check; the read
+ * engine still fails cleanly on short reads. */
+static bool file_size_allows(zckCtx *zck, uint64_t needed) {
+    struct stat st;
+    if(fstat(zck->fd, &st) != 0 || !S_ISREG(st.st_mode))
+        return true;
+    if((uint64_t)st.st_size < needed) {
+        set_fatal_error(zck,
+                        "Invalid zchunk structure: declared layout needs "
+                        "%llu bytes but file is only %lld bytes",
+                        (long long unsigned) needed,
+                        (long long) st.st_size);
+        return false;
+    }
+    return true;
+}
 
 static bool check_flags(zckCtx *zck, size_t flags) {
     zck->has_streams = flags & 1;
@@ -106,8 +126,10 @@ static bool read_header_from_file(zckCtx *zck) {
     zck_log(ZCK_LOG_DEBUG, "Reading the rest of the header: %llu bytes",
             (long long unsigned) zck->header_length);
     if(loaded < zck->header_length) {
-        if(read_data(zck, header + loaded, zck->header_length - loaded) < zck->header_length - loaded) {
-            set_fatal_error(zck, "Unable to read %llu bytes from the file", zck->header_length - loaded);
+        if(!read_data_full(zck, header + loaded,
+                           zck->header_length - loaded, "header")) {
+            set_fatal_error(zck, "Unable to read %llu bytes of header",
+                            (long long unsigned)(zck->header_length - loaded));
             return false;
         }
         zck->header_size = zck->lead_size + zck->header_length;
@@ -538,6 +560,25 @@ static bool read_lead(zckCtx *zck) {
     }
     zck->header_length = header_length;
 
+    /* The lead still has to carry the header digest (hash_type.digest_size
+     * bytes starting at `length`).  Reject an impossible declared header
+     * before allocating or reading the (potentially gigabytes-large) rest. */
+    size_t lead_total = length + zck->hash_type.digest_size;
+    if(zck->hash_type.digest_size > SIZE_MAX - length ||
+       header_length > SIZE_MAX - lead_total) {
+        free(header);
+        hash_reset(&(zck->hash_type));
+        set_fatal_error(zck, "Header size integer overflows");
+        return false;
+    }
+    if(!file_size_allows(zck, lead_total + header_length)) {
+        free(header);
+        zck->header_length = 0;
+        zck->hdr_digest_loc = 0;
+        hash_reset(&(zck->hash_type));
+        return false;
+    }
+
     /* Set header digest location */
     zck->hdr_digest_loc = length;
 
@@ -659,6 +700,72 @@ bool ZCK_PUBLIC_API zck_read_header(zckCtx *zck) {
         return false;
     if(!read_sig(zck))
         return false;
+    if(!validate_read_layout(zck))
+        return false;
+    return true;
+}
+
+/* Cross-check the parsed index against the actual file layout: the body is the
+ * concatenation of every index entry's compressed bytes (the first entry being
+ * the optional dictionary / empty dict slot), so its declared end must match
+ * the file size for a regular full zchunk file.  This catches truncation,
+ * appended garbage and length-field inconsistencies before any decompression
+ * work or proportional allocation. */
+bool validate_read_layout(zckCtx *zck) {
+    VALIDATE_READ_BOOL(zck);
+
+    if(zck->index.first == NULL) {
+        set_fatal_error(zck, "Index contains no chunks");
+        return false;
+    }
+
+    size_t body_length = 0;
+    size_t expected_start = 0;
+    for(zckChunk *c = zck->index.first; c != NULL; c = c->next) {
+        if(c->start != expected_start) {
+            set_fatal_error(zck,
+                            "Chunk %zu has inconsistent offset %zu (expected %zu)",
+                            c->number, c->start, expected_start);
+            return false;
+        }
+        if(c->comp_length > SIZE_MAX - body_length) {
+            set_fatal_error(zck, "Chunk compressed lengths overflow");
+            return false;
+        }
+        body_length += c->comp_length;
+        expected_start = c->start + c->comp_length;
+    }
+    zck->index.length = body_length;
+
+    if(zck->data_offset > SIZE_MAX - body_length) {
+        set_fatal_error(zck, "Header and body sizes overflow");
+        return false;
+    }
+    uint64_t declared_end = (uint64_t) zck->data_offset + (uint64_t) body_length;
+
+    struct stat st;
+    if(fstat(zck->fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        uint64_t file_size = (uint64_t) st.st_size;
+        if(declared_end > file_size) {
+            set_fatal_error(zck,
+                            "Truncated or inconsistent zchunk file: index "
+                            "declares %llu body bytes ending at offset %llu, "
+                            "but file size is %llu",
+                            (long long unsigned) body_length,
+                            (long long unsigned) declared_end,
+                            (long long unsigned) file_size);
+            return false;
+        }
+        if(declared_end < file_size) {
+            set_fatal_error(zck,
+                            "Unexpected %llu trailing byte(s) after zchunk "
+                            "body (declared end %llu, file size %llu)",
+                            (long long unsigned)(file_size - declared_end),
+                            (long long unsigned) declared_end,
+                            (long long unsigned) file_size);
+            return false;
+        }
+    }
     return true;
 }
 

@@ -259,6 +259,100 @@ decomp_error_2:
     return false;
 }
 
+/* Initialize the streaming decoder for one chunk.  The DCtx is reused across
+ * chunks and reset per chunk; the dictionary (if any) is attached by reference
+ * through a DDict owned by zckComp.  The first input block is inspected for the
+ * zstd frame's declared content size so an index length that contradicts the
+ * frame is rejected before the decoder allocates a large history window. */
+static bool stream_init(zckCtx *zck, zckComp *comp, zckChunk *chunk,
+                        bool use_dict, const char *first_in,
+                        size_t first_in_len) {
+    VALIDATE_BOOL(zck);
+    ALLOCD_BOOL(zck, comp);
+    ALLOCD_BOOL(zck, chunk);
+
+    if(comp->dctx == NULL) {
+        comp->dctx = ZSTD_createDCtx();
+        if(comp->dctx == NULL) {
+            set_fatal_error(zck, "Unable to create zstd decompression context");
+            return false;
+        }
+    }
+
+    size_t retval = ZSTD_DCtx_reset(comp->dctx, ZSTD_reset_session_only);
+    if(ZSTD_isError(retval)) {
+        set_fatal_error(zck, "zstd decoder reset error: %s",
+                        ZSTD_getErrorName(retval));
+        return false;
+    }
+
+    if(use_dict && comp->dict != NULL && comp->dict_size > 0) {
+        if(comp->ddict_ctx == NULL) {
+            comp->ddict_ctx = ZSTD_createDDict(comp->dict, comp->dict_size);
+            if(comp->ddict_ctx == NULL) {
+                set_fatal_error(zck,
+                                "Unable to create zstd decompression dict context");
+                return false;
+            }
+        }
+        retval = ZSTD_DCtx_refDDict(comp->dctx, comp->ddict_ctx);
+        if(ZSTD_isError(retval)) {
+            set_fatal_error(zck, "zstd dictionary error: %s",
+                            ZSTD_getErrorName(retval));
+            return false;
+        }
+    }
+
+    /* Cheap frame-header consistency check.  Frames written by libzck carry
+     * the uncompressed content size; if it disagrees with the index's
+     * uncompressed length the archive is inconsistent and we must fail without
+     * decompressing (and without allocating the frame's window).  Frames
+     * without an embedded size are left to the streaming byte accounting. */
+    if(first_in != NULL && first_in_len > 0) {
+        unsigned long long frame_size =
+            ZSTD_getFrameContentSize(first_in, first_in_len);
+        if(frame_size != ZSTD_CONTENTSIZE_UNKNOWN &&
+           frame_size != ZSTD_CONTENTSIZE_ERROR &&
+           (unsigned long long)chunk->length != frame_size) {
+            set_error(zck,
+                      "Chunk %zu uncompressed length mismatch: index says "
+                      "%llu but zstd frame header says %llu",
+                      chunk->number,
+                      (long long unsigned) chunk->length,
+                      (long long unsigned) frame_size);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* One bounded streaming decompression step.  All buffers are provided by the
+ * read engine and are fixed-size, so a corrupt length field can never trigger
+ * a large allocation here. */
+static bool stream_pump(zckCtx *zck, zckComp *comp,
+                        const zckCodecPump *pump, zckCodecResult *res) {
+    VALIDATE_BOOL(zck);
+    ALLOCD_BOOL(zck, comp);
+    ALLOCD_BOOL(zck, pump);
+    ALLOCD_BOOL(zck, res);
+
+    ZSTD_inBuffer in = { pump->in, pump->in_size, 0 };
+    ZSTD_outBuffer out = { pump->out, pump->out_size, 0 };
+
+    size_t retval = ZSTD_decompressStream(comp->dctx, &out, &in);
+    if(ZSTD_isError(retval)) {
+        set_error(zck, "zstd decompression error: %s",
+                  ZSTD_getErrorName(retval));
+        return false;
+    }
+
+    res->in_used = in.pos;
+    res->out_used = out.pos;
+    /* ZSTD_decompressStream returns 0 once the frame is fully decoded. */
+    res->frame_done = (retval == 0);
+    return true;
+}
+
 static bool set_parameter(zckCtx *zck, zckComp *comp, int option,
                           const void *value) {
     VALIDATE_BOOL(zck);
@@ -291,6 +385,8 @@ bool zstd_setup(zckCtx *zck, zckComp *comp) {
     comp->decompress = decompress;
     comp->end_dchunk = end_dchunk;
     comp->close = close_zck_component;
+    comp->stream_init = stream_init;
+    comp->stream_pump = stream_pump;
     comp->type = ZCK_COMP_ZSTD;
     return set_default_parameters(zck, comp);
 }
