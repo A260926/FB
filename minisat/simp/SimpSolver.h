@@ -150,6 +150,30 @@ class SimpSolver : public Solver {
     // Temporaries:
     //
     CRef                bwdsub_tmpunit;
+    vec<int>            subsume_stamp;      // Scratch marks for linear-time subsumption checks.
+    int                 subsume_epoch;
+    vec<uint32_t>       cand_stamp;         // Per-clause stamps for candidate filtering.
+    vec<uint8_t>        cand_count;         // Per-clause match counts, parallel to 'cand_stamp'.
+    uint32_t            cand_epoch;
+    vec<CRef>           cand_buf;           // Filtered candidate list for the current clause.
+
+    // Per-clause literal bitsets, used to answer "is literal p in clause d?" in O(1). The bitset
+    // of a clause is built once and reused while the clause is unchanged; entries for clauses
+    // that have been removed or garbage collected are dropped.
+    struct LitSet {
+        vec<uint32_t> words;
+        int           all_idx;              // Position in 'litset_all'.
+        LitSet() : all_idx(-1) {}
+    };
+    CMap<LitSet*>       litset_map;         // CRef -> bitset.
+    vec<LitSet*>        litset_all;         // All live bitsets (for cleanup).
+    int                 litset_words;       // Number of 32-bit words needed per bitset.
+    uint64_t            litset_bytes;       // Total heap used by cached bitsets.
+
+    void          litsetClear            ();
+    void          litsetRemove           (CRef cr);
+    const vec<uint32_t>* litsetGet       (CRef cr, const Clause& c);
+    Lit           subsumesBitset         (const Clause& c, const vec<uint32_t>& words);
 
     // Main internal methods:
     //
@@ -160,6 +184,8 @@ class SimpSolver : public Solver {
     void          gatherTouchedClauses     ();
     bool          merge                    (const Clause& _ps, const Clause& _qs, Var v, vec<Lit>& out_clause);
     bool          merge                    (const Clause& _ps, const Clause& _qs, Var v, int& size);
+    Lit           subsumes                 (const Clause& c, const Clause& other);
+    void          filterCandidates         (const Clause& c, Var best, vec<CRef>& cs, vec<CRef>& out);
     bool          backwardSubsumptionCheck (bool verbose = false);
     bool          eliminateVar             (Var v);
     void          extendModel              ();

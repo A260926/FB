@@ -61,6 +61,10 @@ SimpSolver::SimpSolver() :
   , elim_heap          (ElimLt(n_occ))
   , bwdsub_assigns     (0)
   , n_touched          (0)
+  , subsume_epoch      (0)
+  , cand_epoch         (0)
+  , litset_words       (0)
+  , litset_bytes       (0)
 {
     vec<Lit> dummy(1,lit_Undef);
     ca.extra_clause_field = true; // NOTE: must happen before allocating the dummy clause below.
@@ -197,6 +201,7 @@ void SimpSolver::removeClause(CRef cr)
         }
 
     Solver::removeClause(cr);
+    litsetRemove(cr);
 }
 
 
@@ -205,6 +210,9 @@ bool SimpSolver::strengthenClause(CRef cr, Lit l)
     Clause& c = ca[cr];
     assert(decisionLevel() == 0);
     assert(use_simplification);
+
+    // The clause content changes, so any cached literal bitset for it must be discarded.
+    litsetRemove(cr);
 
     // FIX: this is too inefficient but would be nice to have (properly implemented)
     // if (!find(subsumption_queue, &c))
@@ -337,6 +345,240 @@ bool SimpSolver::implied(const vec<Lit>& c)
 }
 
 
+//=================================================================================================
+// Per-clause literal bitsets.
+
+// A bitset has one bit per literal (2 bits per variable), so membership of a literal in a clause
+// is a single shift and mask. Building one costs O(|clause|), but the result is reused for every
+// subsumption check against that clause, which pays off when long clauses are compared with many
+// short ones.
+
+void SimpSolver::litsetClear()
+{
+    for (int i = 0; i < litset_all.size(); i++)
+        delete litset_all[i];
+    litset_all.clear();
+    litset_map.clear();
+    litset_bytes = 0;
+}
+
+// Returns a literal bitset for 'c', building it on first use. To keep memory bounded on large
+// instances, returns NULL when the cache would grow past a modest budget; callers then fall back
+// to the direct subsumption check.
+const vec<uint32_t>* SimpSolver::litsetGet(CRef cr, const Clause& c)
+{
+    // Rebuild the whole cache if the number of variables changed (the bit width of the bitset
+    // depends on it).
+    int words = (2 * nVars() + 31) / 32;
+    if (words != litset_words){
+        litsetClear();
+        litset_words = words;
+    }
+
+    LitSet* e;
+    if (litset_map.has(cr, e)){
+        // Already built (entries are removed whenever the clause changes or goes away).
+        return &e->words;
+    }
+
+    // Bound the total cache to about 64 MB.
+    uint64_t bytes = (uint64_t)litset_words * sizeof(uint32_t);
+    if (litset_bytes + bytes > (uint64_t)64 << 20)
+        return NULL;
+
+    e = new LitSet();
+    e->words.growTo(litset_words, 0);
+    for (int k = 0; k < c.size(); k++){
+        unsigned x = (unsigned)c[k].x;
+        e->words[x >> 5] |= 1u << (x & 31);
+    }
+    litset_map.insert(cr, e);
+    e->all_idx = litset_all.size();
+    litset_all.push(e);
+    litset_bytes += bytes;
+    return &e->words;
+}
+
+void SimpSolver::litsetRemove(CRef cr)
+{
+    LitSet* e;
+    if (litset_map.has(cr, e)){
+        litset_map.remove(cr);
+        // O(1) removal from 'litset_all' (order does not matter).
+        int idx = e->all_idx;
+        LitSet* moved = litset_all.last();
+        litset_all[idx] = moved;
+        moved->all_idx = idx;
+        litset_all.pop();
+        litset_bytes -= (uint64_t)litset_words * sizeof(uint32_t);
+        delete e;
+    }
+}
+
+
+// Same as 'subsumes', but consults a precomputed literal bitset for 'other' instead of marking
+// its literals. This makes the check O(|c|) regardless of the size of 'other'.
+Lit SimpSolver::subsumesBitset(const Clause& c, const vec<uint32_t>& words)
+{
+    Lit ret = lit_Undef;
+    for (int i = 0; i < c.size(); i++){
+        unsigned x = (unsigned)c[i].x;
+        int s = (words[x >> 5] >> (x & 31)) & 1u;       // is c[i] present in 'other'?
+        if (s)
+            continue;
+        unsigned y = x ^ 1u;                             // the complementary literal
+        if (!((words[y >> 5] >> (y & 31)) & 1u))
+            return lit_Error;                            // variable not present at all
+        if (ret != lit_Undef)
+            return lit_Error;                            // more than one literal would be removed
+        ret = c[i];
+    }
+    return ret;
+}
+
+
+// Subsumption check used by the backward subsumption pass. It has the same semantics as
+// 'Clause::subsumes', but runs in time linear in the combined clause size (the original scans
+// 'other' once per literal of 'c', which is quadratic and dominates simplification time on
+// instances containing long clauses).
+Lit SimpSolver::subsumes(const Clause& c, const Clause& other)
+{
+    if (other.size() < c.size())
+        return lit_Error;
+
+    if (c.has_extra() && other.has_extra() && (c.abstraction() & ~other.abstraction()) != 0)
+        return lit_Error;
+
+    if (subsume_stamp.size() < nVars())
+        subsume_stamp.growTo(nVars(), 0);
+
+    if (subsume_epoch == INT32_MAX){
+        // Avoid overflow: reset all stamps.
+        for (int i = 0; i < subsume_stamp.size(); i++)
+            subsume_stamp[i] = 0;
+        subsume_epoch = 0;
+    }
+
+    // For short clauses a direct search in 'other' examines fewer literals than marking all of
+    // 'other' first, so use the cheaper of the two strategies.
+    if ((uint64_t)c.size() * other.size() <= (uint64_t)other.size() + c.size() * 4){
+        Lit ret = lit_Undef;
+        for (int i = 0; i < c.size(); i++){
+            Lit p = c[i];
+            bool same = false, opp = false;
+            for (int j = 0; j < other.size(); j++)
+                if (var(other[j]) == var(p)){
+                    if (other[j] == p) same = true; else opp = true;
+                    break;
+                }
+            if (same) continue;
+            if (!opp || ret != lit_Undef) return lit_Error;
+            ret = p;
+        }
+        return ret;
+    }
+
+    // Mark the variables of 'other', recording the polarity of each literal. A clause never
+    // contains both polarities of a variable, so a single mark per variable is enough.
+    subsume_epoch++;
+    for (int i = 0; i < other.size(); i++)
+        subsume_stamp[var(other[i])] = sign(other[i]) ? -subsume_epoch : subsume_epoch;
+
+    Lit ret = lit_Undef;
+    for (int i = 0; i < c.size(); i++){
+        int s = subsume_stamp[var(c[i])];
+        if (s != subsume_epoch && s != -subsume_epoch)
+            return lit_Error;               // variable not present in 'other'
+        if ((s < 0) == sign(c[i]))
+            continue;                       // the exact same literal is present
+        if (ret != lit_Undef)
+            return lit_Error;               // at most one literal may be resolved away
+        ret = c[i];                         // opposite polarity: removable by resolution
+    }
+    return ret;
+}
+
+
+// Builds the list of clauses that could possibly subsume (or resolve against) 'c', in the same
+// order as the occurrence list of 'best' (the variable whose occurrence list is scanned). A
+// clause 'd' can only subsume 'c' if it contains every variable of 'c' (with at most one of them
+// in the opposite polarity). 'd' must therefore occur in the occurrence list of every variable of
+// 'c'. Intersecting the occurrence lists of a few rarely occurring variables of 'c' rejects the
+// vast majority of candidates without changing which pairs are actually checked, and hence
+// without changing the result of simplification.
+void SimpSolver::filterCandidates(const Clause& c, Var best, vec<CRef>& cs, vec<CRef>& out)
+{
+    out.clear();
+
+    // Pick a few variables of 'c' (other than 'best') that occur least often. Clauses are
+    // normalised, so 'c' contains no duplicate variables.
+    enum { KRARE = 5 };
+    Var rare[KRARE];
+    int nrare = 0;
+    for (int i = 0; i < c.size(); i++){
+        Var v = var(c[i]);
+        if (v == best) continue;
+        if (nrare < KRARE) rare[nrare++] = v;
+        else{
+            int worst = 0;
+            for (int k = 1; k < KRARE; k++)
+                if (occurs[rare[k]].size() > occurs[rare[worst]].size())
+                    worst = k;
+            if (occurs[v].size() < occurs[rare[worst]].size())
+                rare[worst] = v;
+        }
+    }
+
+    if (nrare == 0){
+        cs.copyTo(out);
+        return;
+    }
+
+    for (int i = 0; i < nrare; i++)
+        if (occurs[rare[i]].size() == 0){
+            // An empty list means no clause can contain this variable; be conservative and do
+            // not filter at all (this cannot happen for well-formed inputs).
+            cs.copyTo(out);
+            return;
+        }
+
+    if (cand_stamp.size() < (int)ca.size()){
+        int old = cand_stamp.size();
+        cand_stamp.growTo(ca.size(), 0);
+        cand_count.growTo(ca.size(), 0);
+        for (int i = old; i < cand_stamp.size(); i++)
+            cand_count[i] = 0;
+    }
+    if (cand_epoch == UINT32_MAX){
+        for (int i = 0; i < cand_stamp.size(); i++)
+            cand_stamp[i] = 0;
+        cand_epoch = 0;
+    }
+
+    // Count, for every clause, in how many of the rare-variable lists it occurs. Learned clauses
+    // and the temporary unit are never stored in 'occurs', and deleted clauses may linger in the
+    // lists (they are cleaned lazily); the latter can only make the filter more permissive.
+    cand_epoch++;
+    for (int i = 0; i < nrare; i++){
+        const vec<CRef>& list = occurs[rare[i]];
+        for (int j = 0; j < list.size(); j++){
+            CRef cr = list[j];
+            if (cand_stamp[cr] != cand_epoch){
+                cand_stamp[cr] = cand_epoch;
+                cand_count[cr] = 1;
+            }else
+                cand_count[cr]++;
+        }
+    }
+
+    for (int j = 0; j < cs.size(); j++){
+        CRef cr = cs[j];
+        if (cand_stamp[cr] == cand_epoch && cand_count[cr] == nrare)
+            out.push(cr);
+    }
+}
+
+
 // Backward subsumption + backward subsumption resolution
 bool SimpSolver::backwardSubsumptionCheck(bool verbose)
 {
@@ -376,27 +618,37 @@ bool SimpSolver::backwardSubsumptionCheck(bool verbose)
             if (occurs[var(c[i])].size() < occurs[best].size())
                 best = var(c[i]);
 
-        // Search all candidates:
+        // Search all candidates. The candidate list is filtered first: only clauses containing
+        // all variables of 'c' can possibly subsume or resolve against it. This is a pure
+        // necessary condition, so the set of pairs that actually get checked is unchanged.
+        // The filtered list is a snapshot, so deleting/strengthening candidates does not move
+        // the remaining entries (unlike the occurrence list, which the original code had to
+        // compensate for by re-examining the current index).
         vec<CRef>& _cs = occurs.lookup(best);
-        CRef*       cs = (CRef*)_cs;
+        filterCandidates(c, best, _cs, cand_buf);
 
-        for (int j = 0; j < _cs.size(); j++)
+        for (int j = 0; j < cand_buf.size(); j++)
             if (c.mark())
                 break;
-            else if (!ca[cs[j]].mark() &&  cs[j] != cr && (subsumption_lim == -1 || ca[cs[j]].size() < subsumption_lim)){
-                Lit l = c.subsumes(ca[cs[j]]);
+            else if (!ca[cand_buf[j]].mark() &&  cand_buf[j] != cr && (subsumption_lim == -1 || ca[cand_buf[j]].size() < subsumption_lim)){
+                Clause& d = ca[cand_buf[j]];
+                Lit l;
+                const vec<uint32_t>* bits = (d.size() >= 8) ? litsetGet(cand_buf[j], d) : NULL;
+                if (bits != NULL)
+                    // For long candidates use the cached literal bitset: the check becomes
+                    // O(|c|) instead of O(|d|), and the bitset is reused for every clause that
+                    // is compared against 'd'.
+                    l = subsumesBitset(c, *bits);
+                else
+                    l = subsumes(c, d);
 
                 if (l == lit_Undef)
-                    subsumed++, removeClause(cs[j]);
+                    subsumed++, removeClause(cand_buf[j]);
                 else if (l != lit_Error){
                     deleted_literals++;
 
-                    if (!strengthenClause(cs[j], ~l))
+                    if (!strengthenClause(cand_buf[j], ~l))
                         return false;
-
-                    // Did current candidate get deleted from cs? Then check candidate at index j again:
-                    if (var(l) == best)
-                        j--;
                 }
             }
     }
@@ -711,9 +963,12 @@ void SimpSolver::relocAll(ClauseAllocator& to)
 
 void SimpSolver::garbageCollect()
 {
+    // All clause references change, so drop the literal-bitset cache.
+    litsetClear();
+
     // Initialize the next region to a size corresponding to the estimated utilization degree. This
     // is not precise but should avoid some unnecessary reallocations for the new region:
-    ClauseAllocator to(ca.size() - ca.wasted()); 
+    ClauseAllocator to(ca.size() - ca.wasted());
 
     to.extra_clause_field = ca.extra_clause_field; // NOTE: this is important to keep (or lose) the extra fields.
     relocAll(to);
