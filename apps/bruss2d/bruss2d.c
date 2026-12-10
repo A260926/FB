@@ -39,15 +39,34 @@ typedef struct
 
 static void setup_layout(UserData* ud)
 {
-  /* natural ordering: x runs fastest, species interleaved */
-  ud->sx = NV;
-  ud->sy = NV * ud->nx;
+  /* Species stay interleaved at every grid point.  Choose which spatial
+     axis runs fastest in memory so that the shorter grid line is the
+     fast axis: the band half-width is governed by the stride to a
+     neighbouring line along the slow axis (see band_halfwidth), so this
+     keeps the Jacobian bandwidth (and the banded LU storage) minimal for
+     rectangular grids of either orientation. */
+  if (ud->nx <= ud->ny)
+  {
+    /* x runs fastest, species interleaved */
+    ud->sx = NV;
+    ud->sy = NV * ud->nx;
+  }
+  else
+  {
+    /* y runs fastest, species interleaved */
+    ud->sx = NV * ud->ny;
+    ud->sy = NV;
+  }
 }
 
 static sunindextype band_halfwidth(const UserData* ud)
 {
-  /* coupling to the neighbouring grid line in y */
-  return ud->sy;
+  /* Largest index distance to a coupled unknown.  The interleaved species
+     couple at distance 1 and fast-axis neighbours at distance NV; the
+     furthest entries are the slow-axis grid-line neighbours, one fast-axis
+     line length (NV points per point) away. */
+  sunindextype nfast = (ud->nx <= ud->ny) ? ud->nx : ud->ny;
+  return NV * nfast;
 }
 
 /* reflect an out-of-range neighbour index for zero-flux boundaries */
@@ -107,7 +126,7 @@ static int jac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix J,
   SUNMatZero(J);
   for (j = 0; j < ny; j++)
   {
-    sunindextype jm = refl(j - 1, ny), jp = refl(j + 1, nx);
+    sunindextype jm = refl(j - 1, ny), jp = refl(j + 1, ny);
     for (i = 0; i < nx; i++)
     {
       sunindextype im = refl(i - 1, nx), ip = refl(i + 1, nx);
