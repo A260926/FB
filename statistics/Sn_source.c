@@ -1,18 +1,18 @@
 /* statistics/Sn_source.c
- * 
+ *
  * Copyright (C) 2018 Patrick Alken
  * Copyright (C) 2005, 2006, 2007 Martin Maechler, ETH Zurich
- * 
+ *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 3 of the License, or (at
  * your option) any later version.
- * 
+ *
  * This program is distributed in the hope that it will be useful, but
  * WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
  * General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
@@ -38,7 +38,7 @@
    O(n logn) time) and needs little storage space.
 
 	Rousseeuw, P.J. and Croux, C. (1993)
-	Alternatives to the Median Absolute Deviation",
+	"Alternatives to the Median Absolute Deviation",
 	Journal of the American Statistical Association, Vol. 88, 1273-1283.
 
    For both estimators, implementations in the pascal language can be
@@ -52,30 +52,36 @@ Note by MM: We have explicit permission from P.Rousseeuw to
 licence it under the GNU Public Licence.
 */
 
+#include <math.h>
+
 /*
-gsl_stats_Sn0_from_sorted_data()
-  Efficient algorithm for the scale estimator:
+ * The original heapsort-based implementation is retained verbatim below
+ * as the floating point fallback: the quickselect engine in
+ * robust_scale_source.c does not implement the NaN partitioning
+ * convention of the legacy sort, so floating point data containing NaN
+ * keep taking the legacy code path (and hence the legacy result).
+ */
+#if defined(FP)
 
-    S_n0 = LOMED_{i} HIMED_{i} |x_i - x_j|
+static int
+FUNCTION(rsi,has_nan) (const BASE data[], const size_t stride, const size_t n)
+{
+  size_t i;
 
-which can equivalently be written as
+  for (i = 0; i < n; ++i)
+    {
+      if (isnan ((double) data[i * stride]))
+        return 1;
+    }
 
-    S_n0 = LOMED_{i} LOMED_{j != i} |x_i - x_j|
+  return 0;
+}
 
-Inputs: sorted_data - sorted array containing the observations
-        stride      - stride
-        n           - length of 'sorted_data'
-        work        - workspace of length n
-                      work[i] := LOMED_{j != i} | x_i - x_j |
-
-Return: S_n statistic (without scale/correction factor)
-*/
-
-BASE
-FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
-                                          const size_t stride,
-                                          const size_t n,
-                                          BASE work[])
+static BASE
+FUNCTION(gsl_stats,Sn0_legacy) (const BASE sorted_data[],
+                                const size_t stride,
+                                const size_t n,
+                                BASE work[])
 {
   /* Local variables */
   double medA, medB;
@@ -212,6 +218,52 @@ FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
   TYPE (gsl_sort) (work, 1, n);
 
   return work[np1_2 - 1];
+}
+
+#endif /* FP */
+
+/*
+ * Shared quickselect engine.  For floating point BASEs it mirrors the
+ * legacy arithmetic exactly but replaces the final full sort by an
+ * order statistic selection.  For integer BASEs it widens every
+ * difference to the unsigned same-width type, eliminating the integer
+ * overflow that corrupted the original template implementation.
+ */
+#define RSI_BUILD_SN
+#include "robust_scale_source.c"
+#undef RSI_BUILD_SN
+
+/*
+gsl_stats_Sn0_from_sorted_data()
+  Efficient algorithm for the scale estimator:
+
+    S_n0 = LOMED_{i} HIMED_{i} |x_i - x_j|
+
+which can equivalently be written as
+
+    S_n0 = LOMED_{i} LOMED_{j != i} |x_i - x_j|
+
+Inputs: sorted_data - sorted array containing the observations
+        stride      - stride
+        n           - length of 'sorted_data'
+        work        - workspace of length n
+                      work[i] := LOMED_{j != i} | x_i - x_j |
+
+Return: S_n statistic (without scale/correction factor)
+*/
+
+BASE
+FUNCTION(gsl_stats,Sn0_from_sorted_data) (const BASE sorted_data[],
+                                          const size_t stride,
+                                          const size_t n,
+                                          BASE work[])
+{
+#if defined(FP)
+  if (FUNCTION(rsi,has_nan) (sorted_data, stride, n))
+    return FUNCTION(gsl_stats,Sn0_legacy) (sorted_data, stride, n, work);
+#endif
+
+  return (BASE) FUNCTION(rsi,Sn0) (sorted_data, stride, n, work);
 }
 
 /*

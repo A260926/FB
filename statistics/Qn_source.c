@@ -1,18 +1,18 @@
 /* statistics/Qn_source.c
- * 
+ *
  * Copyright (C) 2018 Patrick Alken
  * Copyright (C) 2005, 2006, 2007 Martin Maechler, ETH Zurich
- * 
+ *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 3 of the License, or (at
  * your option) any later version.
- * 
+ *
  * This program is distributed in the hope that it will be useful, but
  * WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
  * General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
@@ -38,7 +38,7 @@
    O(n logn) time) and needs little storage space.
 
 	Rousseeuw, P.J. and Croux, C. (1993)
-	Alternatives to the Median Absolute Deviation",
+	"Alternatives to the Median Absolute Deviation",
 	Journal of the American Statistical Association, Vol. 88, 1273-1283.
 
    For both estimators, implementations in the pascal language can be
@@ -56,33 +56,39 @@ licence it under the GNU Public Licence.
 #define int64_t long int
 #endif
 
-static BASE FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int * w_cand);
+#include <math.h>
 
 /*
-gsl_stats_Qn0_from_sorted_data()
-  Efficient algorithm for the scale estimator:
+ * The original heapsort-based implementation is retained verbatim below
+ * as the floating point fallback: the quickselect engine in
+ * robust_scale_source.c does not implement the NaN partitioning
+ * convention of the legacy sort, so floating point data containing NaN
+ * keep taking the legacy code path (and hence the legacy result).
+ */
+#if defined(FP)
 
-    Q_n0 = { |x_i - x_j|; i<j }_(k) [ = Qn without scaling ]
+static BASE FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int * w_cand);
 
-i.e. the k-th order statistic of the |x_i - x_j|, where:
+static int
+FUNCTION(rsi,has_nan) (const BASE data[], const size_t stride, const size_t n)
+{
+  size_t i;
 
-k = (floor(n/2) + 1 choose 2)
+  for (i = 0; i < n; ++i)
+    {
+      if (isnan ((double) data[i * stride]))
+        return 1;
+    }
 
-Inputs: sorted_data - sorted array containing the observations
-        stride      - stride
-        n           - length of 'sorted_data'
-        work        - workspace of length 3n of type BASE
-        work_int    - workspace of length 5n of type int
+  return 0;
+}
 
-Return: Q_n statistic (without scale/correction factor); same type as input data
-*/
-
-BASE
-FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
-                                          const size_t stride,
-                                          const size_t n,
-                                          BASE work[],
-                                          int work_int[])
+static BASE
+FUNCTION(gsl_stats,Qn0_legacy) (const BASE sorted_data[],
+                                const size_t stride,
+                                const size_t n,
+                                BASE work[],
+                                int work_int[])
 {
   const int ni = (int) n;
   BASE * a_srt = &work[n];
@@ -214,6 +220,53 @@ FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
     }
 }
 
+#endif /* FP */
+
+/*
+ * Shared quickselect engine.  For floating point BASEs it mirrors the
+ * legacy arithmetic exactly but replaces every full sort by an order
+ * statistic selection.  For integer BASEs it widens every difference to
+ * the unsigned same-width type, eliminating the integer overflow that
+ * corrupted the original template implementation.
+ */
+#define RSI_BUILD_QN
+#include "robust_scale_source.c"
+#undef RSI_BUILD_QN
+
+/*
+gsl_stats_Qn0_from_sorted_data()
+  Efficient algorithm for the scale estimator:
+
+    Q_n0 = { |x_i - x_j|; i<j }_(k) [ = Qn without scaling ]
+
+i.e. the k-th order statistic of the |x_i - x_j|, where:
+
+k = (floor(n/2) + 1 choose 2)
+
+Inputs: sorted_data - sorted array containing the observations
+        stride      - stride
+        n           - length of 'sorted_data'
+        work        - workspace of length 3n of type BASE
+        work_int    - workspace of length 5n of type int
+
+Return: Q_n statistic (without scale/correction factor); same type as input data
+*/
+
+BASE
+FUNCTION(gsl_stats,Qn0_from_sorted_data) (const BASE sorted_data[],
+                                          const size_t stride,
+                                          const size_t n,
+                                          BASE work[],
+                                          int work_int[])
+{
+#if defined(FP)
+  if (FUNCTION(rsi,has_nan) (sorted_data, stride, n))
+    return FUNCTION(gsl_stats,Qn0_legacy) (sorted_data, stride, n, work, work_int);
+#endif
+
+  return (BASE) FUNCTION(rsi,Qn0) (sorted_data, stride, n, work, work_int);
+}
+
 /*
 gsl_stats_Qn_from_sorted_data()
   Efficient algorithm for the scale estimator:
@@ -278,6 +331,7 @@ FUNCTION(gsl_stats,Qn_from_sorted_data) (const BASE sorted_data[],
   return Qn;
 }
 
+#if defined(FP)
 /*
   Algorithm to compute the weighted high median in O(n) time.
 
@@ -375,3 +429,4 @@ FUNCTION(Qn,whimed)(BASE * a, int * w, int n, BASE * a_cand, BASE * a_srt, int *
         }
     } while(1);
 }
+#endif /* FP */
