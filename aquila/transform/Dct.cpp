@@ -9,10 +9,9 @@
  *
  * @package Aquila
  * @version 3.0.0-dev
- * @author Zbigniew Siciarz
  * @date 2007-2014
  * @license http://www.opensource.org/licenses/mit-license.php MIT
- * @since 3.0.0
+ * @since 2.0.0
  */
 
 #include "Dct.h"
@@ -38,8 +37,23 @@ namespace Aquila
     {
         // zero-initialize output vector
         std::vector<double> output(outputLength, 0.0);
-        std::size_t inputLength = data.size();
+        dct(data.empty() ? nullptr : &data[0], data.size(),
+            output.empty() ? nullptr : &output[0], outputLength);
+        return output;
+    }
 
+    /**
+     * Calculates the Discrete Cosine Transform, type II into an existing
+     * output array.
+     *
+     * @param data input data array
+     * @param inputLength length of the input array
+     * @param output output array, filled with outputLength coefficients
+     * @param outputLength how many coefficients to calculate
+     */
+    void Dct::dct(const double data[], std::size_t inputLength,
+                  double output[], std::size_t outputLength)
+    {
         // DCT scaling factor
         double c0 = std::sqrt(1.0 / inputLength);
         double cn = std::sqrt(2.0 / inputLength);
@@ -48,14 +62,13 @@ namespace Aquila
 
         for (std::size_t n = 0; n < outputLength; ++n)
         {
+            double value = 0.0;
             for (std::size_t k = 0; k < inputLength; ++k)
             {
-                output[n] += data[k] * cosines[n][k];
+                value += data[k] * cosines[n][k];
             }
-            output[n] *= (0 == n) ? c0 : cn;
+            output[n] = value * ((0 == n) ? c0 : cn);
         }
-
-        return output;
     }
 
     /**

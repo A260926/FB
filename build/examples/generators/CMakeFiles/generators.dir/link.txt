@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/generators.dir/generators.cpp.o -o generators  ../../libAquila.a ../../lib/libOoura_fft.a

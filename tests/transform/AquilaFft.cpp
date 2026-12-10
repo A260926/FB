@@ -29,4 +29,11 @@ SUITE(AquilaFft)
         identityTest<Aquila::AquilaFft, 128>();
         identityTest<Aquila::AquilaFft, 1024>();
     }
+
+    TEST(ArrayOverload)
+    {
+        arrayOverloadTest<Aquila::AquilaFft, 8>();
+        arrayOverloadTest<Aquila::AquilaFft, 128>();
+        arrayOverloadTest<Aquila::AquilaFft, 1024>();
+    }
 }

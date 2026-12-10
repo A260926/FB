@@ -27,7 +27,8 @@ namespace Aquila
      * @param sampleFrequency sample frequency in Hz
      */
     MelFilter::MelFilter(FrequencyType sampleFrequency):
-        m_sampleFrequency(sampleFrequency), m_spectrum()
+        m_sampleFrequency(sampleFrequency), m_spectrum(),
+        m_filterBegin(0), m_filterEnd(0)
     {
     }
 
@@ -88,9 +89,21 @@ namespace Aquila
      */
     double MelFilter::apply(const SpectrumType& dataSpectrum) const
     {
+        return apply(dataSpectrum.empty() ? nullptr : &dataSpectrum[0]);
+    }
+
+    /**
+     * Array overload of apply(), reusing the filter's own spectrum length.
+     *
+     * @param dataSpectrum complex signal spectrum, at least N samples
+     * @return dot product of the spectra
+     */
+    double MelFilter::apply(const ComplexType dataSpectrum[]) const
+    {
         double value = 0.0;
-        const std::size_t N = dataSpectrum.size();
-        for (std::size_t i = 0; i < N; ++i)
+        // only bins within the triangle's support can contribute, and
+        // all remaining coefficients are guaranteed to be zero
+        for (std::size_t i = m_filterBegin; i < m_filterEnd; ++i)
         {
             value += std::abs(dataSpectrum[i]) * m_spectrum[i];
         }
@@ -125,8 +138,12 @@ namespace Aquila
         // limit maxPos not to write out of bounds of vector storage
         maxPos = std::min(maxPos, N - 1);
         if (maxPos <= minPos) {
+            // an all-zero filter has an empty support
+            m_filterBegin = m_filterEnd = 0;
             return;
         }
+        m_filterBegin = minPos;
+        m_filterEnd = maxPos + 1;
 
         const double max = 1.0;
 

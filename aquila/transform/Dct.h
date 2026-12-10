@@ -9,10 +9,9 @@
  *
  * @package Aquila
  * @version 3.0.0-dev
- * @author Zbigniew Siciarz
  * @date 2007-2014
  * @license http://www.opensource.org/licenses/mit-license.php MIT
- * @since 3.0.0
+ * @since 2.0.0
  */
 
 #ifndef DCT_H
@@ -49,6 +48,22 @@ namespace Aquila
         }
 
         std::vector<double> dct(const std::vector<double>& data, std::size_t outputLength);
+
+        /**
+         * Calculates the DCT-II into a caller-provided array.
+         *
+         * Behaves identically to the vector-returning dct(), but writes the
+         * coefficients into an existing array and performs no heap
+         * allocation when the cosine table for the given sizes is already
+         * cached.
+         *
+         * @param data input data array
+         * @param inputLength length of the input array
+         * @param output output array of at least outputLength elements
+         * @param outputLength how many coefficients to calculate
+         */
+        void dct(const double data[], std::size_t inputLength,
+                 double output[], std::size_t outputLength);
 
     private:
         /**

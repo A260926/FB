@@ -12,7 +12,7 @@
  * @author Zbigniew Siciarz
  * @date 2007-2014
  * @license http://www.opensource.org/licenses/mit-license.php MIT
- * @since 3.0.0
+ * @since 0.0.15
  */
 
 #ifndef WAVEFILEHANDLER_H
@@ -23,6 +23,7 @@
 #include "WaveFile.h"
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace Aquila
 {
@@ -53,6 +54,26 @@ namespace Aquila
             short* data, std::size_t channelSize);
         static void decode8bitStereo(WaveFile::ChannelType& leftChannel,
             WaveFile::ChannelType& rightChannel, short* data, std::size_t channelSize);
+
+        /**
+         * Byte-oriented decoding variants.
+         *
+         * The raw PCM bytes are interpreted directly, as laid out in the
+         * WAVE file: 8-bit samples are unsigned values offset by 128,
+         * 16-bit samples are little-endian signed values and stereo frames
+         * store the left channel sample immediately before the right one.
+         */
+        static void decode16bit(WaveFile::ChannelType& channel,
+            const unsigned char* raw, std::size_t channelSize);
+        static void decode16bitStereo(WaveFile::ChannelType& leftChannel,
+            WaveFile::ChannelType& rightChannel, const unsigned char* raw,
+            std::size_t channelSize);
+
+        static void decode8bit(WaveFile::ChannelType& channel,
+            const unsigned char* raw, std::size_t channelSize);
+        static void decode8bitStereo(WaveFile::ChannelType& leftChannel,
+            WaveFile::ChannelType& rightChannel, const unsigned char* raw,
+            std::size_t channelSize);
 
         static void encode16bit(const SignalSource& source, short* data, std::size_t dataSize);
         static void encode8bit(const SignalSource& source, short* data, std::size_t dataSize);

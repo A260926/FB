@@ -41,6 +41,27 @@ namespace Aquila
         double apply(const SpectrumType& dataSpectrum) const;
 
         /**
+         * Returns a single value computed by multiplying signal spectrum
+         * with the Mel filter spectrum and summing all the products.
+         *
+         * Array overload of the vector version - performs no allocation.
+         *
+         * @param dataSpectrum complex signal spectrum, at least N samples
+         * @return dot product of the spectra
+         */
+        double apply(const ComplexType dataSpectrum[]) const;
+
+        /**
+         * Returns the raw triangular filter spectrum.
+         *
+         * @return C-style array of N filter coefficients
+         */
+        const double* filterSpectrum() const
+        {
+            return m_spectrum.data();
+        }
+
+        /**
          * Converts frequency from linear to Mel scale.
          *
          * @param linearFrequency frequency in linear scale
@@ -79,6 +100,13 @@ namespace Aquila
          * Filter spectrum (real-valued).
          */
         std::vector<double> m_spectrum;
+
+        /**
+         * Half-open range of bins which may hold a nonzero coefficient.
+         * The apply() loops restrict themselves to this support.
+         */
+        std::size_t m_filterBegin;
+        std::size_t m_filterEnd;
 
         void generateFilterSpectrum(FrequencyType minFreq,
                                     FrequencyType centerFreq,

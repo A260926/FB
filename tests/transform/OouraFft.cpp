@@ -45,4 +45,11 @@ SUITE(OouraFft)
         identityTest<Aquila::OouraFft, 128>();
         identityTest<Aquila::OouraFft, 1024>();
     }
+
+    TEST(ArrayOverload)
+    {
+        arrayOverloadTest<Aquila::OouraFft, 8>();
+        arrayOverloadTest<Aquila::OouraFft, 128>();
+        arrayOverloadTest<Aquila::OouraFft, 1024>();
+    }
 }

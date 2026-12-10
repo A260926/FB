@@ -12,13 +12,14 @@
  * @author Zbigniew Siciarz
  * @date 2007-2014
  * @license http://www.opensource.org/licenses/mit-license.php MIT
- * @since 3.0.0
+ * @since 2.0.0
  */
 
 #ifndef FFT_H
 #define FFT_H
 
 #include "../global.h"
+#include <algorithm>
 #include <cstddef>
 
 namespace Aquila
@@ -68,6 +69,25 @@ namespace Aquila
          * @return calculated spectrum
          */
         virtual SpectrumType fft(const SampleType x[]) = 0;
+
+        /**
+         * Applies the forward FFT transform to a caller-provided array.
+         *
+         * Unlike the vector-returning overload, this variant writes the
+         * spectrum into an existing array of at least N complex samples,
+         * allowing the caller to reuse the storage across many frames and
+         * avoid heap allocations in the hot loop. The default
+         * implementation delegates to the vector overload, concrete
+         * transforms are encouraged to reuse their internal work areas.
+         *
+         * @param x input signal
+         * @param spectrum output array of at least N complex samples
+         */
+        virtual void fft(const SampleType x[], ComplexType spectrum[])
+        {
+            SpectrumType result = fft(x);
+            std::copy(result.begin(), result.end(), spectrum);
+        }
 
         /**
          * Applies the inverse FFT transform to the spectrum.

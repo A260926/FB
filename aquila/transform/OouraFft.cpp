@@ -12,7 +12,7 @@
  * @author Zbigniew Siciarz
  * @date 2007-2014
  * @license http://www.opensource.org/licenses/mit-license.php MIT
- * @since 3.0.0
+ * @since 2.0.0
  */
 
 #include "OouraFft.h"
@@ -33,7 +33,8 @@ namespace Aquila
         Fft(length),
         // according to the description: "length of ip >= 2+sqrt(n)"
         ip(new int[static_cast<std::size_t>(2 + std::sqrt(static_cast<double>(N)))]),
-        w(new double[N / 2])
+        w(new double[N / 2]),
+        m_work(2 * N, 0.0)
     {
         ip[0] = 0;
     }
@@ -55,28 +56,42 @@ namespace Aquila
      */
     SpectrumType OouraFft::fft(const SampleType x[])
     {
+        SpectrumType spectrum(N);
+        fft(x, &spectrum[0]);
+        return spectrum;
+    }
+
+    /**
+     * Applies the transformation to the signal, writing into an existing
+     * spectrum array.
+     *
+     * The interleaved re/im array required by cdft() is a member work area,
+     * so repeated calls on equal-length signals perform no heap allocation.
+     *
+     * @param x input signal
+     * @param spectrum output array of at least N complex samples
+     */
+    void OouraFft::fft(const SampleType x[], ComplexType spectrum[])
+    {
         static_assert(
             sizeof(ComplexType[2]) == sizeof(double[4]),
             "complex<double> has the same memory layout as two consecutive doubles"
         );
-        // create a temporary storage array and copy input to even elements
-        // of the array (real values), leaving imaginary components at 0
-        double* a = new double[2 * N];
+        // copy input to even elements of the work array (real values),
+        // leaving imaginary components at 0
         for (std::size_t i = 0; i < N; ++i)
         {
-            a[2 * i] = x[i];
-            a[2 * i + 1] = 0.0;
+            m_work[2 * i] = x[i];
+            m_work[2 * i + 1] = 0.0;
         }
 
         // let's call the C function from Ooura's package
-        cdft(2*N, -1, a, ip, w);
+        cdft(2*N, -1, m_work.data(), ip, w);
 
-        // convert the array back to complex values and return as vector
-        ComplexType* tmpPtr = reinterpret_cast<ComplexType*>(a);
-        SpectrumType spectrum(tmpPtr, tmpPtr + N);
-        delete [] a;
-
-        return spectrum;
+        // the work array now holds N consecutive (re, im) pairs, which
+        // have the same memory layout as complex<double>
+        std::copy(m_work.begin(), m_work.end(),
+                  reinterpret_cast<double*>(spectrum));
     }
 
     /**
@@ -92,19 +107,17 @@ namespace Aquila
                 "complex<double> has the same memory layout as two consecutive doubles"
         );
         // interpret the vector as consecutive pairs of doubles (re,im)
-        // and copy to input/output array
+        // and copy to the reusable work array
         double* tmpPtr = reinterpret_cast<double*>(&spectrum[0]);
-        double* a = new double[2 * N];
-        std::copy(tmpPtr, tmpPtr + 2 * N, a);
+        std::copy(tmpPtr, tmpPtr + 2 * N, m_work.begin());
 
         // Ooura's function
-        cdft(2*N, 1, a, ip, w);
+        cdft(2*N, 1, m_work.data(), ip, w);
 
         // copy the data to the double array and scale it
         for (std::size_t i = 0; i < N; ++i)
         {
-            x[i] = a[2 * i] / static_cast<double>(N);
+            x[i] = m_work[2 * i] / static_cast<double>(N);
         }
-        delete [] a;
     }
 }

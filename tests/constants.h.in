@@ -13,5 +13,7 @@
 #define Aquila_TEST_TXTFILE_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test_output.txt"
 #define Aquila_TEST_PCMFILE_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test_output.dat"
 #define Aquila_TEST_WAVEFILE_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test_output.wav"
+#define Aquila_TEST_WAVEFILE_OUTPUT_8BIT_MONO "${CMAKE_CURRENT_BINARY_DIR}/test_output_8bit_mono.wav"
+#define Aquila_TEST_WAVEFILE_OUTPUT_8BIT_STEREO "${CMAKE_CURRENT_BINARY_DIR}/test_output_8bit_stereo.wav"
 
 #endif // CONSTANTS_H

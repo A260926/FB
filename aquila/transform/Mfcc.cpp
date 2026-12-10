@@ -32,12 +32,50 @@ namespace Aquila
     std::vector<double> Mfcc::calculate(const SignalSource &source,
                                         std::size_t numFeatures)
     {
-        auto spectrum = m_fft->fft(source.toArray());
+        std::vector<double> output(numFeatures);
+        calculate(source, output.empty() ? nullptr : &output[0], numFeatures);
+        return output;
+    }
 
-        Aquila::MelFilterBank bank(source.getSampleFrequency(), m_inputSize);
-        auto filterOutput = bank.applyAll(spectrum);
+    /**
+     * Calculates MFCC features into an existing output array.
+     *
+     * The spectrum, Mel filter bank, filter output and DCT cosine tables
+     * are all reused between calls, so processing consecutive frames does
+     * not allocate any heap memory.
+     *
+     * @param source input signal
+     * @param output array receiving the numFeatures MFCC values
+     * @param numFeatures how many features to calculate
+     */
+    void Mfcc::calculate(const SignalSource& source, double output[],
+                         std::size_t numFeatures)
+    {
+        m_fft->fft(source.toArray(), m_spectrum.empty() ? nullptr : &m_spectrum[0]);
 
-        Aquila::Dct dct;
-        return dct.dct(filterOutput, numFeatures);
+        ensureFilterBank(source.getSampleFrequency());
+        if (m_filterOutput.size() != m_bank->size())
+        {
+            m_filterOutput.resize(m_bank->size());
+        }
+        m_bank->applyAll(m_spectrum.empty() ? nullptr : &m_spectrum[0],
+                         m_filterOutput.empty() ? nullptr : &m_filterOutput[0]);
+
+        m_dct.dct(m_filterOutput.empty() ? nullptr : &m_filterOutput[0],
+                  m_filterOutput.size(), output, numFeatures);
+    }
+
+    /**
+     * Rebuilds the Mel filter bank when the sample frequency changes.
+     *
+     * @param sampleFrequency sample frequency of the incoming signal
+     */
+    void Mfcc::ensureFilterBank(FrequencyType sampleFrequency)
+    {
+        if (!m_bank || sampleFrequency != m_sampleFrequency)
+        {
+            m_bank.reset(new MelFilterBank(sampleFrequency, m_inputSize));
+            m_sampleFrequency = sampleFrequency;
+        }
     }
 }

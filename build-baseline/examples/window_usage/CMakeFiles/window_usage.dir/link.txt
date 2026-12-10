@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/window_usage.dir/window_usage.cpp.o -o window_usage  ../../libAquila.a ../../lib/libOoura_fft.a

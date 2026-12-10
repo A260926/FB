@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/fft_comparison.dir/fft_comparison.cpp.o -o fft_comparison  ../../libAquila.a ../../lib/libOoura_fft.a

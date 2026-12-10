@@ -12,13 +12,14 @@
  * @author Zbigniew Siciarz
  * @date 2007-2014
  * @license http://www.opensource.org/licenses/mit-license.php MIT
- * @since 3.0.0
+ * @since 2.0.0
  */
 
 #ifndef OOURAFFT_H
 #define OOURAFFT_H
 
 #include "Fft.h"
+#include <vector>
 
 extern "C" {
     void cdft(int, int, double *, int *, double *);
@@ -37,6 +38,7 @@ namespace Aquila
         ~OouraFft();
 
         virtual SpectrumType fft(const SampleType x[]);
+        virtual void fft(const SampleType x[], ComplexType spectrum[]);
         virtual void ifft(SpectrumType spectrum, double x[]);
 
     private:
@@ -49,6 +51,12 @@ namespace Aquila
          * Cos/sin table.
          */
         double* w;
+
+        /**
+         * Reusable work area for the interleaved re/im input of cdft().
+         * Allocated once per transform size, reused on every fft() call.
+         */
+        std::vector<double> m_work;
     };
 }
 

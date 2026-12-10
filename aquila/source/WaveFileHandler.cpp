@@ -12,7 +12,7 @@
  * @author Zbigniew Siciarz
  * @date 2007-2014
  * @license http://www.opensource.org/licenses/mit-license.php MIT
- * @since 3.0.0
+ * @since 0.0.15
  */
 
 #include "WaveFileHandler.h"
@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <vector>
 
 namespace Aquila
 {
@@ -43,23 +44,27 @@ namespace Aquila
     void WaveFileHandler::readHeaderAndChannels(WaveHeader &header,
         WaveFile::ChannelType& leftChannel, WaveFile::ChannelType& rightChannel)
     {
-        // first we read header from the stream
-        // then as we know now the data size, we create a temporary
-        // buffer and read raw data into that buffer
+        // first we read header from the stream, then the raw PCM bytes
         std::fstream fs;
         fs.open(m_filename.c_str(), std::ios::in | std::ios::binary);
-        fs.read((char*)(&header), sizeof(WaveHeader));
-        short* data = new short[header.WaveSize/2];
-        fs.read((char*)data, header.WaveSize);
+        fs.read(reinterpret_cast<char*>(&header), sizeof(WaveHeader));
+
+        std::vector<unsigned char> raw(header.WaveSize);
+        fs.read(reinterpret_cast<char*>(raw.empty() ? nullptr : &raw[0]),
+                header.WaveSize);
         fs.close();
 
-        // initialize data channels (using right channel only in stereo mode)
-        unsigned int channelSize = header.WaveSize/header.BytesPerSamp;
+        // initialize data channels (right channel used only in stereo mode)
+        unsigned int channelSize = header.WaveSize / header.BytesPerSamp;
         leftChannel.resize(channelSize);
         if (2 == header.Channels)
             rightChannel.resize(channelSize);
 
-        // most important conversion happens right here
+        const unsigned char* data = raw.empty() ? nullptr : &raw[0];
+
+        // PCM conversion follows the WAVE standard: 8-bit samples are
+        // unsigned with a 128 offset, 16-bit samples are signed little
+        // endian, stereo samples are stored as interleaved L/R frames.
         if (16 == header.BitsPerSamp)
         {
             if (2 == header.Channels)
@@ -74,9 +79,6 @@ namespace Aquila
             else
                 decode8bit(leftChannel, data, channelSize);
         }
-
-        // clear the buffer
-        delete [] data;
     }
 
     /**
@@ -90,21 +92,30 @@ namespace Aquila
         createHeader(source, header);
         std::ofstream fs;
         fs.open(m_filename.c_str(), std::ios::out | std::ios::binary);
-        fs.write((const char*)(&header), sizeof(WaveHeader));
+        fs.write(reinterpret_cast<const char*>(&header), sizeof(WaveHeader));
 
-        std::size_t waveSize = header.WaveSize;
-        short* data = new short[waveSize/2];
+        const std::size_t sampleCount = source.getSamplesCount();
+        std::vector<unsigned char> raw(header.WaveSize);
         if (16 == header.BitsPerSamp)
         {
-            encode16bit(source, data, waveSize/2);
+            for (std::size_t i = 0; i < sampleCount; ++i)
+            {
+                std::int16_t sample = static_cast<std::int16_t>(source.sample(i));
+                auto value = static_cast<std::uint16_t>(sample);
+                raw[2 * i]     = static_cast<unsigned char>(value & 0x00FF);
+                raw[2 * i + 1] = static_cast<unsigned char>((value >> 8) & 0x00FF);
+            }
         }
         else
         {
-            encode8bit(source, data, waveSize/2);
+            for (std::size_t i = 0; i < sampleCount; ++i)
+            {
+                // 8-bit PCM is unsigned, centered at 128
+                raw[i] = static_cast<unsigned char>(source.sample(i) + 128);
+            }
         }
-        fs.write((const char*)data, waveSize);
-
-        delete [] data;
+        fs.write(reinterpret_cast<const char*>(raw.empty() ? nullptr : &raw[0]),
+                 header.WaveSize);
         fs.close();
     }
 
@@ -180,6 +191,9 @@ namespace Aquila
     /**
      * Decodes 8 bit mono data into a suitable audio channel format.
      *
+     * This legacy overload expects the raw bytes repacked into 16-bit words,
+     * two bytes per word. New code should use the byte-oriented overload.
+     *
      * @param channel a reference to audio channel
      * @param data raw data buffer
      * @param channelSize expected number of samples in channel
@@ -199,6 +213,11 @@ namespace Aquila
     /**
      * Decodes 8 bit stereo data into two audio channels.
      *
+     * This legacy overload expects the raw bytes repacked into 16-bit words.
+     * New code should use the byte-oriented overload, which interprets the
+     * samples as interleaved left/right frames, as defined by the WAVE
+     * standard.
+     *
      * @param leftChannel a reference to left audio channel
      * @param rightChannel a reference to right audio channel
      * @param data raw data buffer
@@ -217,6 +236,93 @@ namespace Aquila
             // of the dynamic range
             leftChannel[i] = lb - 128;
             rightChannel[i] = hb - 128;
+        }
+    }
+
+    /**
+     * Decodes 16 bit mono PCM bytes into a sample channel.
+     *
+     * Samples are signed values stored as little-endian byte pairs.
+     *
+     * @param channel a reference to audio channel
+     * @param raw raw PCM bytes
+     * @param channelSize expected number of samples in channel
+     */
+    void WaveFileHandler::decode16bit(WaveFile::ChannelType& channel,
+                                      const unsigned char* raw,
+                                      std::size_t channelSize)
+    {
+        for (std::size_t i = 0; i < channelSize; ++i)
+        {
+            std::uint16_t value = static_cast<std::uint16_t>(raw[2 * i]) |
+                                  (static_cast<std::uint16_t>(raw[2 * i + 1]) << 8);
+            channel[i] = static_cast<short>(value);
+        }
+    }
+
+    /**
+     * Decodes interleaved 16 bit stereo PCM bytes into two channels.
+     *
+     * @param leftChannel a reference to left audio channel
+     * @param rightChannel a reference to right audio channel
+     * @param raw raw PCM bytes
+     * @param channelSize expected number of samples (same for both channels)
+     */
+    void WaveFileHandler::decode16bitStereo(WaveFile::ChannelType& leftChannel,
+                                            WaveFile::ChannelType& rightChannel,
+                                            const unsigned char* raw,
+                                            std::size_t channelSize)
+    {
+        for (std::size_t i = 0; i < channelSize; ++i)
+        {
+            std::uint16_t left = static_cast<std::uint16_t>(raw[4 * i]) |
+                                 (static_cast<std::uint16_t>(raw[4 * i + 1]) << 8);
+            std::uint16_t right = static_cast<std::uint16_t>(raw[4 * i + 2]) |
+                                  (static_cast<std::uint16_t>(raw[4 * i + 3]) << 8);
+            leftChannel[i] = static_cast<short>(left);
+            rightChannel[i] = static_cast<short>(right);
+        }
+    }
+
+    /**
+     * Decodes 8 bit mono PCM bytes into a sample channel.
+     *
+     * 8-bit WAVE samples are unsigned values centered at 128.
+     *
+     * @param channel a reference to audio channel
+     * @param raw raw PCM bytes
+     * @param channelSize expected number of samples in channel
+     */
+    void WaveFileHandler::decode8bit(WaveFile::ChannelType& channel,
+                                     const unsigned char* raw,
+                                     std::size_t channelSize)
+    {
+        for (std::size_t i = 0; i < channelSize; ++i)
+        {
+            channel[i] = static_cast<short>(raw[i]) - 128;
+        }
+    }
+
+    /**
+     * Decodes interleaved 8 bit stereo PCM bytes into two channels.
+     *
+     * Each stereo frame holds the left sample first, followed by the right
+     * sample; both are unsigned values centered at 128.
+     *
+     * @param leftChannel a reference to left audio channel
+     * @param rightChannel a reference to right audio channel
+     * @param raw raw PCM bytes
+     * @param channelSize expected number of samples (same for both channels)
+     */
+    void WaveFileHandler::decode8bitStereo(WaveFile::ChannelType& leftChannel,
+                                           WaveFile::ChannelType& rightChannel,
+                                           const unsigned char* raw,
+                                           std::size_t channelSize)
+    {
+        for (std::size_t i = 0; i < channelSize; ++i)
+        {
+            leftChannel[i] = static_cast<short>(raw[2 * i]) - 128;
+            rightChannel[i] = static_cast<short>(raw[2 * i + 1]) - 128;
         }
     }
 

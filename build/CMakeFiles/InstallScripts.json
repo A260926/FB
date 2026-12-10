@@ -1,0 +1,30 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/lib/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/lib/unittestpp/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/utility_functions/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/frame_iteration/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/wave_info/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/wave_iteration/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/window_plot/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/window_usage/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/text_plot/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/sine_generator/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/square_generator/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/triangle_generator/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/generators/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/am_modulation/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/fft_comparison/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/fft_simple_spectrum/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/fft_filter/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/spectrogram/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/mfcc_calculation/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/mfcc_file/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/examples/dtw_path_recovery/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build/tests/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

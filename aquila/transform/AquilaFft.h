@@ -56,6 +56,7 @@ namespace Aquila
         }
 
         virtual SpectrumType fft(const SampleType x[]);
+        using Fft::fft;
         virtual void ifft(SpectrumType spectrum, double x[]);
 
     private:

@@ -9,6 +9,7 @@
 #include "aquila/transform/AquilaFft.h"
 #include "UnitTest++/UnitTest++.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 /**
@@ -106,6 +107,30 @@ void identityTest()
     fft.ifft(spectrum, output);
 
     CHECK_ARRAY_CLOSE(testArray, output, SIZE, 0.0001);
+}
+
+/**
+ * Test that the array-returning and array-output fft() overloads agree.
+ */
+template <typename FftType, std::size_t SIZE>
+void arrayOverloadTest()
+{
+    Aquila::SampleType testArray[SIZE];
+    for (std::size_t i = 0; i < SIZE; ++i)
+    {
+        testArray[i] = std::sin(2.0 * M_PI * i / SIZE);
+    }
+
+    FftType fft(SIZE);
+    Aquila::SpectrumType vectorSpectrum = fft.fft(testArray);
+    Aquila::ComplexType arraySpectrum[SIZE];
+    fft.fft(testArray, arraySpectrum);
+
+    for (std::size_t i = 0; i < SIZE; ++i)
+    {
+        CHECK_CLOSE(vectorSpectrum[i].real(), arraySpectrum[i].real(), 1e-12);
+        CHECK_CLOSE(vectorSpectrum[i].imag(), arraySpectrum[i].imag(), 1e-12);
+    }
 }
 
 #endif // AQUILA_TEST_FFT_H

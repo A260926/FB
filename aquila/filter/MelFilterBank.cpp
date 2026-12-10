@@ -50,10 +50,8 @@ namespace Aquila
     std::vector<double> MelFilterBank::applyAll(const SpectrumType& frameSpectrum) const
     {
         std::vector<double> output(size(), 0.0);
-        for (std::size_t i = 0; i < size(); ++i)
-        {
-            output[i] = m_filters[i].apply(frameSpectrum);
-        }
+        applyAll(frameSpectrum.empty() ? nullptr : &frameSpectrum[0],
+                 output.empty() ? nullptr : &output[0]);
         return output;
     }
 }

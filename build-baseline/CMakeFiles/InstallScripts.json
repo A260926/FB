@@ -1,0 +1,30 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/lib/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/lib/unittestpp/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/utility_functions/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/frame_iteration/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/wave_info/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/wave_iteration/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/window_plot/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/window_usage/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/text_plot/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/sine_generator/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/square_generator/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/triangle_generator/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/generators/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/am_modulation/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/fft_comparison/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/fft_simple_spectrum/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/fft_filter/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/spectrogram/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/mfcc_calculation/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/mfcc_file/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/examples/dtw_path_recovery/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS59DE9A883EA3U70536R1211BB5B42520/attempts/20261210T162912341059Z/repo/build-baseline/tests/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

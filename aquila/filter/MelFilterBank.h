@@ -38,6 +38,25 @@ namespace Aquila
         std::vector<double> applyAll(const SpectrumType &frameSpectrum) const;
 
         /**
+         * Processes a frame spectrum through all filters into an existing
+         * array.
+         *
+         * Array overload of the vector version - it performs no heap
+         * allocation and is meant to be reused for every frame of a
+         * stream.
+         *
+         * @param frameSpectrum complex spectrum, at least N samples
+         * @param output array of at least size() elements
+         */
+        void applyAll(const ComplexType frameSpectrum[], double output[]) const
+        {
+            for (std::size_t i = 0; i < size(); ++i)
+            {
+                output[i] = m_filters[i].apply(frameSpectrum);
+            }
+        }
+
+        /**
          * Returns sample frequency of all filters.
          *
          * @return sample frequency in Hz
