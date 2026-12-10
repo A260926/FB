@@ -44,6 +44,10 @@ impl<R: BufRead> ReadDecoder<R> {
         self.decoder.limits.reserve_bytes(bytes)
     }
 
+    pub fn release_bytes(&mut self, bytes: usize) {
+        self.decoder.limits.release_bytes(bytes)
+    }
+
     pub fn set_ignore_text_chunk(&mut self, ignore_text_chunk: bool) {
         self.decoder.set_ignore_text_chunk(ignore_text_chunk);
     }

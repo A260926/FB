@@ -76,6 +76,12 @@ impl Limits {
             Err(DecodingError::LimitsExceeded)
         }
     }
+
+    /// Returns `bytes` to the budget, e.g. when a temporary buffer accounted for by
+    /// [`Limits::reserve_bytes`] is no longer alive.
+    pub(crate) fn release_bytes(&mut self, bytes: usize) {
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
 }
 
 impl Default for Limits {
@@ -198,6 +204,8 @@ impl<R: BufRead> Decoder<R> {
             bpp: BytesPerPixel::One,
             subframe: SubframeInfo::not_yet_init(),
             remaining_frames: 0, // Temporary value - fixed below after reading `acTL` and `fcTL`.
+            // No output line buffer has been accounted for yet.
+            reserved_output_line_size: 0,
             unfiltering_buffer,
             transform: self.transform,
             transform_fn: None,
@@ -297,6 +305,13 @@ pub struct Reader<R: BufRead> {
     subframe: SubframeInfo,
     /// How many frames remain to be decoded.  Decremented after each `IDAT` or `fdAT` sequence.
     remaining_frames: u32,
+    /// Number of bytes currently reserved from the decoder's limits for the output line buffer.
+    ///
+    /// The output line buffer only needs to live for the duration of a single frame, so the
+    /// reservation is returned to the budget when the frame is finished (and before the next
+    /// frame's line buffer is accounted for).  Otherwise a long APNG would exhaust the limits
+    /// after a few thousand frames even though only one line buffer is alive at a time.
+    reserved_output_line_size: usize,
     /// Buffer with not-yet-`unfilter`-ed image rows
     unfiltering_buffer: UnfilteringBuffer,
     /// Output transformations
@@ -386,9 +401,20 @@ impl<R: BufRead> Reader<R> {
         };
         self.unfiltering_buffer.start_frame(frame_bytes);
 
-        // Allocate output buffer.
+        // Account for the output line buffer of this frame.  The buffer lives only for the
+        // duration of one frame, so the previous frame's reservation is released first (see
+        // `finish_decoding`).  This keeps the peak footprint at `base + one_line_buffer`
+        // regardless of how many frames the animation contains.
         let buflen = self.unguarded_output_line_size(self.subframe.width);
-        self.decoder.reserve_bytes(buflen)?;
+        let already_reserved = std::mem::take(&mut self.reserved_output_line_size);
+        if buflen > already_reserved {
+            self.decoder.reserve_bytes(buflen - already_reserved)?;
+            self.reserved_output_line_size = buflen;
+        } else {
+            // Shrink the reservation to this frame's (smaller) line size.
+            self.decoder.release_bytes(already_reserved - buflen);
+            self.reserved_output_line_size = buflen;
+        }
 
         Ok(())
     }
@@ -500,6 +526,14 @@ impl<R: BufRead> Reader<R> {
         // Double-check that all rows of this frame have been decoded (i.e. that the potential
         // `finish_decoding` call below won't be discarding any data).
         assert!(self.subframe.current_interlace_info.is_none());
+
+        // The output line buffer is only needed while decoding a frame, so return its
+        // reservation to the limits budget.  Without this, a long animation would exhaust the
+        // budget after a few thousand frames even though only one line buffer is alive.
+        if !self.subframe.consumed_and_flushed {
+            let reserved = std::mem::take(&mut self.reserved_output_line_size);
+            self.decoder.release_bytes(reserved);
+        }
 
         // Discard the remaining data in the current sequence of `IDAT` or `fdAT` chunks.
         if !self.subframe.consumed_and_flushed {
