@@ -12,6 +12,13 @@ from .cydist.hausdorff import c_e_hausdorff, c_g_hausdorff
 from .cydist.discret_frechet import c_discret_frechet
 from .cydist.frechet import c_frechet
 from .cydist.sowd import c_sowd_grid
+from .cydist._fast_euclidean import (e_sspd as c_e_sspd_fast,
+                                     e_hausdorff as c_e_hausdorff_fast,
+                                     e_discret_frechet as c_discret_frechet_fast,
+                                     cdist_fast, pdist_fast,
+                                     SSPD as _CODE_SSPD,
+                                     HAUSDORFF as _CODE_HAUSDORFF,
+                                     DISCRET_FRECHET as _CODE_DISCRET_FRECHET)
 
 import numpy as np
 
@@ -19,6 +26,27 @@ import warnings
 
 __all__ = ["pdist", "cdist", "sspd", "sowd_grid", "frechet", "discret_frechet", "hausdorff", "dtw", "lcss", "edr",
            "erp"]
+
+# Euclidean metrics with a dtype-generic, memory-bounded fast implementation.
+# They accept float64, float32, int64 and int32 coordinates directly and use
+# batched entry points in pdist/cdist.
+_FAST_EUCLIDEAN_METRICS = frozenset(["sspd", "hausdorff", "discret_frechet"])
+_FAST_METRIC_CODE = {"sspd": _CODE_SSPD,
+                     "hausdorff": _CODE_HAUSDORFF,
+                     "discret_frechet": _CODE_DISCRET_FRECHET}
+
+# Coordinate dtypes accepted directly by the fast Euclidean kernels.
+_SUPPORTED_COORD_DTYPES = (np.float64, np.float32, np.int64, np.int32)
+
+
+def _as_coord_array(traj):
+    """Return a C-contiguous n x 2 array, validating the coordinate dtype."""
+    arr = np.ascontiguousarray(traj)
+    if arr.dtype not in _SUPPORTED_COORD_DTYPES:
+        raise ValueError(
+            "trajectory coordinates must be one of float64, float32, int64 or int32; "
+            "got dtype %s" % arr.dtype)
+    return arr
 
 METRIC_DIC = {"spherical": {"sspd": c_g_sspd,
                             "dtw": c_g_dtw,
@@ -72,6 +100,8 @@ def sspd(traj_1, traj_2, type_d="euclidean"):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
+    if type_d == "euclidean":
+        return c_e_sspd_fast(_as_coord_array(traj_1), _as_coord_array(traj_2))
     dist_func = METRIC_DIC[type_d]["sspd"]
     dist = dist_func(traj_1, traj_2)
     return dist
@@ -205,9 +235,7 @@ def discret_frechet(traj_1, traj_2, type_d="euclidean"):
     if type_d != "euclidean":
         raise ValueError("The type_d argument should be 'euclidean'\ntype_d given is : " + type_d)
 
-    dist_func = METRIC_DIC[type_d]["discret_frechet"]
-    dist = dist_func(traj_1, traj_2)
-    return dist
+    return c_discret_frechet_fast(_as_coord_array(traj_1), _as_coord_array(traj_2))
 
 
 def hausdorff(traj_1, traj_2, type_d="euclidean"):
@@ -247,6 +275,8 @@ def hausdorff(traj_1, traj_2, type_d="euclidean"):
     if not (type_d in ["spherical", "euclidean"]):
         raise ValueError("The type_d argument should be 'euclidean' or 'spherical'\ntype_d given is : " + type_d)
 
+    if type_d == "euclidean":
+        return c_e_hausdorff_fast(_as_coord_array(traj_1), _as_coord_array(traj_2))
     dist_func = METRIC_DIC[type_d]["hausdorff"]
     dist = dist_func(traj_1, traj_2)
     return dist
@@ -576,6 +606,8 @@ def pdist(traj_list, metric="sspd", type_d="euclidean", converted=None, precisio
                 traj_list_j = traj_list[j]
                 M[im] = dist(traj_list_i, traj_list_j, eps)
                 im += 1
+    elif type_d == "euclidean" and metric in _FAST_EUCLIDEAN_METRICS:
+        pdist_fast(traj_list, _FAST_METRIC_CODE[metric], M)
     else:
         im = 0
         for i in range(nb_traj):
@@ -736,6 +768,8 @@ def cdist(traj_list_1, traj_list_2, metric="sspd", type_d="euclidean", converted
             for j in range(nb_traj_2):
                 traj_list_2_j = traj_list_2[j]
                 M[i, j] = dist(traj_list_1_i, traj_list_2_j, eps)
+    elif type_d == "euclidean" and metric in _FAST_EUCLIDEAN_METRICS:
+        cdist_fast(traj_list_1, traj_list_2, _FAST_METRIC_CODE[metric], M)
     else:
         for i in range(nb_traj_1):
             traj_list_1_i = traj_list_1[i]
