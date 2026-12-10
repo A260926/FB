@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <ctype.h>
+#include <math.h>
 
 #include "define.h"
 
@@ -124,6 +125,52 @@ int read_graphics(	const char* filename,
 
 }
 
+int read_graphics_u8(const char* filename,
+                     unsigned char* input,
+                     int data_rows,
+                     int data_cols){
+
+	FILE* fid;
+	int i, j;
+	int temp;
+	int magic, rows, cols, maxval;
+
+	fid = open_and_parse(filename, &magic, &rows, &cols, &maxval);
+	if(fid == NULL){
+		return -1;
+	}
+	if(rows != data_rows || cols != data_cols){
+		printf( "Image size mismatch\n" );
+		fclose(fid);
+		return -1;
+	}
+
+	// raw sample order (row major), one byte per pixel: used by the resize
+	// path so the source frame does not need a full fp-sized buffer
+	for(i=0; i<data_rows; i++){
+		for(j=0; j<data_cols; j++){
+			if(magic == 2){
+				if(fscanf(fid, "%d", &temp) != 1){
+					fclose(fid);
+					return -1;
+				}
+			}
+			else{
+				temp = fgetc(fid);
+				if(temp == EOF){
+					fclose(fid);
+					return -1;
+				}
+			}
+			input[i*data_cols+j] = (unsigned char)temp;
+		}
+	}
+
+	fclose(fid);
+	return 0;
+
+}
+
 int write_graphics(	const char* filename,
 					fp* input,
 					int data_rows,
@@ -147,7 +194,7 @@ int write_graphics(	const char* filename,
 	if(major==0){
 		for(i=0; i<data_rows; i++){
 			for(j=0; j<data_cols; j++){
-				fprintf(fid, "%d ", (int)input[i*data_cols+j]);
+				fprintf(fid, "%d ", (int)lround((double)input[i*data_cols+j]));
 			}
 			fprintf(fid, "\n");
 		}
@@ -155,7 +202,7 @@ int write_graphics(	const char* filename,
 	else{
 		for(i=0; i<data_rows; i++){
 			for(j=0; j<data_cols; j++){
-				fprintf(fid, "%d ", (int)input[j*data_rows+i]);
+				fprintf(fid, "%d ", (int)lround((double)input[j*data_rows+i]));
 			}
 			fprintf(fid, "\n");
 		}

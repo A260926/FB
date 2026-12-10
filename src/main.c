@@ -20,18 +20,15 @@ int main(int argc, char *argv []){
 
 	long long time0, time1, time2, time3, time4, time5;
 
-	fp* image_ori;															// original input image
-	int image_ori_rows;
-	int image_ori_cols;
-	long image_ori_elem;
-
-	fp* image;																// input image
+	fp* image;																// image being processed
 	long Nr,Nc;																// IMAGE nbr of rows/cols
 	long Ne;																// IMAGE nbr of elements
 	int niter;																// nbr of iterations
 	fp lambda;																// update step size
 	int r1,r2,c1,c2;														// row/col coordinates of uniform ROI
 	int threads;															// nbr of threads
+	int image_ori_rows;
+	int image_ori_cols;
 
 	time0 = get_time();
 
@@ -64,22 +61,45 @@ int main(int argc, char *argv []){
 	if(read_graphics_header(argv[6], &image_ori_rows, &image_ori_cols)){
 		return 1;
 	}
-	image_ori_elem = (long)image_ori_rows * image_ori_cols;
-	image_ori = (fp*)malloc(sizeof(fp) * image_ori_elem);
-	if(read_graphics(argv[6], image_ori, image_ori_rows, image_ori_cols, 1)){
-		printf("ERROR: could not read %s\n", argv[6]);
-		return 1;
-	}
-
-	time1 = get_time();
 
 	//================================================================================80
-	// 	RESIZE IMAGE (ASSUMING COLUMN MAJOR STORAGE OF image_orig)
+	//	RESIZE IMAGE
+	//
+	//	When the requested size matches the file, the input is read directly
+	//	into the single working buffer. When a resize is required the source is
+	//	kept as one byte per pixel and released as soon as the working buffer
+	//	has been built, so peak memory stays at one full-frame fp buffer.
 	//================================================================================80
 
 	Ne = Nr*Nc;
 	image = (fp*)malloc(sizeof(fp) * Ne);
-	resize(image_ori, image_ori_rows, image_ori_cols, image, Nr, Nc, 1);
+	if(image == NULL){
+		printf("ERROR: out of memory\n");
+		return 1;
+	}
+
+	if(image_ori_rows == Nr && image_ori_cols == Nc){
+		if(read_graphics(argv[6], image, Nr, Nc, 1)){
+			printf("ERROR: could not read %s\n", argv[6]);
+			return 1;
+		}
+	}
+	else{
+		long image_ori_elem = (long)image_ori_rows * image_ori_cols;
+		unsigned char* image_u8 = (unsigned char*)malloc(image_ori_elem);	// one byte per source pixel
+		if(image_u8 == NULL){
+			printf("ERROR: out of memory\n");
+			return 1;
+		}
+		if(read_graphics_u8(argv[6], image_u8, image_ori_rows, image_ori_cols)){
+			printf("ERROR: could not read %s\n", argv[6]);
+			return 1;
+		}
+		resize_u8(image_u8, image_ori_rows, image_ori_cols, image, Nr, Nc);
+		free(image_u8);													// source no longer needed
+	}
+
+	time1 = get_time();
 
 	// ROI is the entire image
 	r1 = 0;
@@ -89,15 +109,25 @@ int main(int argc, char *argv []){
 
 	//================================================================================80
 	// 	EXTRACT, COMPUTE, COMPRESS
+	//
+	//	With zero iterations the output must be the input pixel for pixel, so
+	//	the exponential/logarithmic transform is bypassed entirely: the image
+	//	keeps its exact integer values and no floating-point round trip occurs.
 	//================================================================================80
 
-	srad_extract(image, Ne);
-	time2 = get_time();
+	if(niter > 0){
+		srad_extract(image, Ne);
+		time2 = get_time();
 
-	srad_iterate(image, Nr, Nc, niter, lambda, r1, r2, c1, c2);
-	time3 = get_time();
+		srad_iterate(image, Nr, Nc, niter, lambda, r1, r2, c1, c2);
+		time3 = get_time();
 
-	srad_compress(image, Ne);
+		srad_compress(image, Ne);
+	}
+	else{
+		time2 = get_time();
+		time3 = time2;
+	}
 	time4 = get_time();
 
 	//================================================================================80
@@ -108,7 +138,6 @@ int main(int argc, char *argv []){
 		return 1;
 	}
 
-	free(image_ori);
 	free(image);
 
 	time5 = get_time();
