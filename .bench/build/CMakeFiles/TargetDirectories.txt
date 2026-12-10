@@ -1,0 +1,10 @@
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/ta-lib.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/ta-lib-static.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/package.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/package_source.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS4B56B1F2B6A3U70544R1211644898080/attempts/20261210T162332276182Z/repo/.bench/build/CMakeFiles/install/strip.dir

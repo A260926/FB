@@ -58,6 +58,222 @@
  *  050703 MF   Fix algorithm base on Adrian Michel bug report #748163
  */
 
+/* Each side of the window extremum is tracked independently, two ways.
+ *
+ * The cached scalar tracker is the cheap one: while the cached extremum stays
+ * in the window, one bar costs one comparison, and a bar at or beyond it
+ * takes over (>= / <=, so the NEWEST bar keeps a tie). It only costs when the
+ * extremum leaves the window, and then it rescans the window.
+ *
+ * A tape that trends makes the extremum of the LOSING side the oldest in-window
+ * bar on every bar, so that side rescans every bar: O(period) per bar. So each
+ * side keeps a leaky count of rescans (a rescan adds one, a rescan-free bar
+ * takes one away). Crossing the threshold switches THAT side to a monotonic
+ * deque: (bar, value) in increasing bar order with strictly increasing values,
+ * and pushing pops the older of two equal values, so the front is again the
+ * NEWEST bar attaining the extremum. Every bar is pushed once and popped at
+ * most once, so that side is amortized constant whatever the tape, and the tie
+ * rule matches the scalar tracker exactly. The other side is untouched.
+ *
+ * The deque hands the side back once its extremum has stayed put long enough
+ * that the scalar tracker would not be rescanning. Both directions preserve
+ * the tie rule, so the path a side is on never changes its output.
+ *
+ * The tie rule is load-bearing: breaking ties toward the older bar on one side
+ * only makes the two outputs non-mirror-symmetric, which shows up as a drift
+ * on a price grid.
+ *
+ * Deque ring capacity is a power of two at least period+2 wide, addressed by
+ * an absolute head counter, so a wrap is a mask. period+2 because the window
+ * holds period+1 bars and one expired bar may still sit at the front before
+ * the expiry that precedes each push.
+ *
+ * Every path - batch, single-precision batch, Open's fill, and Update - drives
+ * the same tracker step, so their state machines cannot drift apart.
+ */
+struct TA_AROON_Tracker {
+   int isDq;
+   int idx;
+   double val;
+   int streak;
+   int head;
+   int count;
+   int *slots;
+   double *vals;
+};
+
+#define TA_AROON_SWITCH_IN  8
+#define TA_AROON_SWITCH_OUT 16
+
+static TA_OPEN_INLINE void TA_AROON_SlideMax( int mask, int *head, int *count, int *idx, double *val, int limit, int bar, double v )
+{
+   while( *count > 0 && idx[*head & mask] < limit )
+   {
+      *head += 1;
+      *count -= 1;
+   }
+   while( *count > 0 && val[(*head + *count - 1) & mask] <= v )
+      *count -= 1;
+   idx[(*head + *count) & mask] = bar;
+   val[(*head + *count) & mask] = v;
+   *count += 1;
+}
+
+static TA_OPEN_INLINE void TA_AROON_SlideMin( int mask, int *head, int *count, int *idx, double *val, int limit, int bar, double v )
+{
+   while( *count > 0 && idx[*head & mask] < limit )
+   {
+      *head += 1;
+      *count -= 1;
+   }
+   while( *count > 0 && val[(*head + *count - 1) & mask] >= v )
+      *count -= 1;
+   idx[(*head + *count) & mask] = bar;
+   val[(*head + *count) & mask] = v;
+   *count += 1;
+}
+
+/* Newest-extremum scan: walking newest to oldest and replacing only on a strict
+ * improvement leaves the newest bar that attains the extremum.
+ */
+static TA_OPEN_INLINE int TA_AROON_ScanMax( const double *x, int to, int from )
+{
+   int i;
+   int k = to;
+
+   for( i = to - 1; i >= from; i-- )
+      if( x[i] > x[k] ) k = i;
+   return k;
+}
+
+static TA_OPEN_INLINE int TA_AROON_ScanMin( const double *x, int to, int from )
+{
+   int i;
+   int k = to;
+
+   for( i = to - 1; i >= from; i-- )
+      if( x[i] < x[k] ) k = i;
+   return k;
+}
+
+static TA_OPEN_INLINE void TA_AROON_TrackSeedMax( struct TA_AROON_Tracker *t, const double *x, int from, int to )
+{
+   int i;
+
+   t->idx = to;
+   t->val = x[to];
+   for( i = to - 1; i >= from; i-- )
+      if( x[i] > t->val ) { t->val = x[i]; t->idx = i; }
+   t->isDq = 0;
+   t->streak = 0;
+   t->head = 0;
+   t->count = 0;
+}
+
+static TA_OPEN_INLINE void TA_AROON_TrackSeedMin( struct TA_AROON_Tracker *t, const double *x, int from, int to )
+{
+   int i;
+
+   t->idx = to;
+   t->val = x[to];
+   for( i = to - 1; i >= from; i-- )
+      if( x[i] < t->val ) { t->val = x[i]; t->idx = i; }
+   t->isDq = 0;
+   t->streak = 0;
+   t->head = 0;
+   t->count = 0;
+}
+
+static TA_OPEN_INLINE void TA_AROON_TrackStepMax( struct TA_AROON_Tracker *t, const double *x, int mask, int trailingIdx, int today )
+{
+   int i;
+
+   if( !t->isDq )
+   {
+      if( t->idx < trailingIdx )
+      {
+         t->idx = today;
+         t->val = x[today];
+         for( i = today - 1; i >= trailingIdx; i-- )
+            if( x[i] > t->val ) { t->val = x[i]; t->idx = i; }
+         if( t->streak < TA_AROON_SWITCH_IN ) t->streak += 1;
+      }
+      else
+      {
+         if( x[today] >= t->val ) { t->val = x[today]; t->idx = today; }
+         if( t->streak > 0 ) t->streak -= 1;
+      }
+      if( t->streak >= TA_AROON_SWITCH_IN )
+      {
+         t->head = 0;
+         t->count = 0;
+         for( i = trailingIdx; i <= today; i++ )
+            TA_AROON_SlideMax( mask, &t->head, &t->count, t->slots, t->vals, trailingIdx, i, x[i] );
+         t->isDq = 1;
+         t->streak = 0;
+         t->idx = t->slots[t->head & mask];
+      }
+   }
+   else
+   {
+      if( t->slots[t->head & mask] < trailingIdx ) t->streak = 0;
+      else if( t->streak < TA_AROON_SWITCH_OUT ) t->streak += 1;
+      TA_AROON_SlideMax( mask, &t->head, &t->count, t->slots, t->vals, trailingIdx, today, x[today] );
+      t->idx = t->slots[t->head & mask];
+      if( t->streak >= TA_AROON_SWITCH_OUT )
+      {
+         t->isDq = 0;
+         t->streak = 0;
+         t->val = x[t->idx];
+      }
+   }
+}
+
+static TA_OPEN_INLINE void TA_AROON_TrackStepMin( struct TA_AROON_Tracker *t, const double *x, int mask, int trailingIdx, int today )
+{
+   int i;
+
+   if( !t->isDq )
+   {
+      if( t->idx < trailingIdx )
+      {
+         t->idx = today;
+         t->val = x[today];
+         for( i = today - 1; i >= trailingIdx; i-- )
+            if( x[i] < t->val ) { t->val = x[i]; t->idx = i; }
+         if( t->streak < TA_AROON_SWITCH_IN ) t->streak += 1;
+      }
+      else
+      {
+         if( x[today] <= t->val ) { t->val = x[today]; t->idx = today; }
+         if( t->streak > 0 ) t->streak -= 1;
+      }
+      if( t->streak >= TA_AROON_SWITCH_IN )
+      {
+         t->head = 0;
+         t->count = 0;
+         for( i = trailingIdx; i <= today; i++ )
+            TA_AROON_SlideMin( mask, &t->head, &t->count, t->slots, t->vals, trailingIdx, i, x[i] );
+         t->isDq = 1;
+         t->streak = 0;
+         t->idx = t->slots[t->head & mask];
+      }
+   }
+   else
+   {
+      if( t->slots[t->head & mask] < trailingIdx ) t->streak = 0;
+      else if( t->streak < TA_AROON_SWITCH_OUT ) t->streak += 1;
+      TA_AROON_SlideMin( mask, &t->head, &t->count, t->slots, t->vals, trailingIdx, today, x[today] );
+      t->idx = t->slots[t->head & mask];
+      if( t->streak >= TA_AROON_SWITCH_OUT )
+      {
+         t->isDq = 0;
+         t->streak = 0;
+         t->val = x[t->idx];
+      }
+   }
+}
+
 TA_LIB_API int TA_AROON_Lookback( int optInTimePeriod )
 {
    if( (int)optInTimePeriod == TA_INTEGER_DEFAULT )
@@ -86,16 +302,15 @@ TA_LIB_API TA_RetCode TA_AROON( int    startIdx,
                                 double        outAroonDown[],
                                 double        outAroonUp[] )
 {
-   double lowest;
-   double highest;
-   double tmp;
    double factor;
    int outIdx;
    int trailingIdx;
-   int lowestIdx;
-   int highestIdx;
    int today;
-   int i;
+   int mask;
+   struct TA_AROON_Tracker hi;
+   struct TA_AROON_Tracker lo;
+   int *slotBuf;
+   double *valBuf;
 
    if( (startIdx < 0) || (startIdx > TA_INDEX_MAX) )
       return TA_OUT_OF_RANGE_START_INDEX;
@@ -119,12 +334,6 @@ TA_LIB_API TA_RetCode TA_AROON( int    startIdx,
    if( outAroonDown == outAroonUp )
       return TA_BAD_PARAM;
 
-   /* This function is using a speed optimized algorithm
-    * for the min/max logic.
-    *
-    * You might want to first look at how TA_MIN/TA_MAX works
-    * and this function will become easier to understand.
-    */
    /* Move up the start index if there is not
     * enough initial data.
     */
@@ -139,73 +348,46 @@ TA_LIB_API TA_RetCode TA_AROON( int    startIdx,
       *outNBElement= 0;
       return TA_SUCCESS;
    }
+
+   mask = 2;
+   while( mask < optInTimePeriod + 2 ) mask <<= 1;
+   mask -= 1;
+   slotBuf = (int *)TA_Malloc( sizeof(int) * 2 * (size_t)(mask + 1) );
+   valBuf = (double *)TA_Malloc( sizeof(double) * 2 * (size_t)(mask + 1) );
+   if( !slotBuf || !valBuf )
+   {
+      if( slotBuf ) TA_Free( slotBuf );
+      if( valBuf ) TA_Free( valBuf );
+      return TA_ALLOC_ERR;
+   }
+   hi.slots = slotBuf;
+   hi.vals = valBuf;
+   lo.slots = slotBuf + (mask + 1);
+   lo.vals = valBuf + (mask + 1);
+   TA_AROON_TrackSeedMax( &hi, inHigh, startIdx - optInTimePeriod, startIdx - 1 );
+   TA_AROON_TrackSeedMin( &lo, inLow, startIdx - optInTimePeriod, startIdx - 1 );
+
    /* Proceed with the calculation for the requested range.
     * Note that this algorithm allows the input and
-    * output to be the same buffer.
+    * output to be the same buffer: the output is written last, at an index
+    * no older than the window's left edge, which is never read again.
     */
+   factor = (double)100.0 / (double)optInTimePeriod;
    outIdx = 0;
    today = startIdx;
    trailingIdx = startIdx - optInTimePeriod;
-   lowestIdx = -1;
-   highestIdx = -1;
-   lowest = 0.0;
-   highest = 0.0;
-   factor = (double)100.0 / (double)optInTimePeriod;
    while( today <= endIdx )
    {
-      /* Keep track of the lowestIdx */
-      tmp = inLow[today];
-      if( lowestIdx < trailingIdx )
-      {
-         lowestIdx = today;
-         lowest = inLow[lowestIdx];
-         i = lowestIdx;
-         TA_UNROLL(4)
-         while( --i >= trailingIdx )
-         {
-            tmp = inLow[i];
-            if( tmp <= lowest )
-            {
-               lowestIdx = i;
-               lowest = tmp;
-            }
-         }
-      } else if( tmp <= lowest )
-      {
-         lowestIdx = today;
-         lowest = tmp;
-      }
-      /* Keep track of the highestIdx */
-      tmp = inHigh[today];
-      if( highestIdx < trailingIdx )
-      {
-         highestIdx = trailingIdx;
-         highest = inHigh[highestIdx];
-         i = highestIdx;
-         TA_UNROLL(4)
-         while( ++i <= today )
-         {
-            tmp = inHigh[i];
-            if( tmp >= highest )
-            {
-               highestIdx = i;
-               highest = tmp;
-            }
-         }
-      } else if( tmp >= highest )
-      {
-         highestIdx = today;
-         highest = tmp;
-      }
-      /* Note: Do not forget that input and output buffer can be the same,
-       *       so writing to the output is the last thing being done here.
-       */
-      outAroonUp[outIdx] = factor * (optInTimePeriod - (today - highestIdx));
-      outAroonDown[outIdx] = factor * (optInTimePeriod - (today - lowestIdx));
+      TA_AROON_TrackStepMax( &hi, inHigh, mask, trailingIdx, today );
+      TA_AROON_TrackStepMin( &lo, inLow, mask, trailingIdx, today );
+      outAroonUp[outIdx] = factor * (optInTimePeriod - (today - hi.idx));
+      outAroonDown[outIdx] = factor * (optInTimePeriod - (today - lo.idx));
       outIdx += 1;
       trailingIdx += 1;
       today += 1;
    }
+   TA_Free( slotBuf );
+   TA_Free( valBuf );
    /* Keep the outBegIdx relative to the
     * caller input before returning.
     */
@@ -224,16 +406,18 @@ TA_RetCode TA_S_AROON( int    startIdx,
                        double        outAroonDown[],
                        double        outAroonUp[] )
 {
-   double lowest;
-   double highest;
-   double tmp;
    double factor;
    int outIdx;
    int trailingIdx;
-   int lowestIdx;
-   int highestIdx;
    int today;
+   int mask;
    int i;
+   struct TA_AROON_Tracker hi;
+   struct TA_AROON_Tracker lo;
+   int *slotBuf;
+   double *valBuf;
+   double *hiBuf;
+   double *loBuf;
 
    if( (startIdx < 0) || (startIdx > TA_INDEX_MAX) )
       return TA_OUT_OF_RANGE_START_INDEX;
@@ -267,64 +451,60 @@ TA_RetCode TA_S_AROON( int    startIdx,
       *outNBElement= 0;
       return TA_SUCCESS;
    }
+
+   /* The tracker reads doubles; copy the input window in float order so the
+    * values the comparisons see are the rounded ones.
+    */
+   hiBuf = (double *)TA_Malloc( sizeof(double) * (size_t)(endIdx + 1) );
+   loBuf = (double *)TA_Malloc( sizeof(double) * (size_t)(endIdx + 1) );
+   if( !hiBuf || !loBuf )
+   {
+      if( hiBuf ) TA_Free( hiBuf );
+      if( loBuf ) TA_Free( loBuf );
+      return TA_ALLOC_ERR;
+   }
+   for( i = 0; i < endIdx; i++ )
+   {
+      hiBuf[i] = (double)inHigh[i];
+      loBuf[i] = (double)inLow[i];
+   }
+   mask = 2;
+   while( mask < optInTimePeriod + 2 ) mask <<= 1;
+   mask -= 1;
+   slotBuf = (int *)TA_Malloc( sizeof(int) * 2 * (size_t)(mask + 1) );
+   valBuf = (double *)TA_Malloc( sizeof(double) * 2 * (size_t)(mask + 1) );
+   if( !slotBuf || !valBuf )
+   {
+      if( slotBuf ) TA_Free( slotBuf );
+      if( valBuf ) TA_Free( valBuf );
+      TA_Free( hiBuf );
+      TA_Free( loBuf );
+      return TA_ALLOC_ERR;
+   }
+   hi.slots = slotBuf;
+   hi.vals = valBuf;
+   lo.slots = slotBuf + (mask + 1);
+   lo.vals = valBuf + (mask + 1);
+   TA_AROON_TrackSeedMax( &hi, hiBuf, startIdx - optInTimePeriod, startIdx - 1 );
+   TA_AROON_TrackSeedMin( &lo, loBuf, startIdx - optInTimePeriod, startIdx - 1 );
+   factor = (double)100.0 / (double)optInTimePeriod;
    outIdx = 0;
    today = startIdx;
    trailingIdx = startIdx - optInTimePeriod;
-   lowestIdx = -1;
-   highestIdx = -1;
-   lowest = 0.0;
-   highest = 0.0;
-   factor = (double)100.0 / (double)optInTimePeriod;
    while( today <= endIdx )
    {
-      tmp = (double)inLow[today];
-      if( lowestIdx < trailingIdx )
-      {
-         lowestIdx = today;
-         lowest = (double)inLow[lowestIdx];
-         i = lowestIdx;
-         TA_UNROLL(4)
-         while( --i >= trailingIdx )
-         {
-            tmp = (double)inLow[i];
-            if( tmp <= lowest )
-            {
-               lowestIdx = i;
-               lowest = tmp;
-            }
-         }
-      } else if( tmp <= lowest )
-      {
-         lowestIdx = today;
-         lowest = tmp;
-      }
-      tmp = (double)inHigh[today];
-      if( highestIdx < trailingIdx )
-      {
-         highestIdx = trailingIdx;
-         highest = (double)inHigh[highestIdx];
-         i = highestIdx;
-         TA_UNROLL(4)
-         while( ++i <= today )
-         {
-            tmp = (double)inHigh[i];
-            if( tmp >= highest )
-            {
-               highestIdx = i;
-               highest = tmp;
-            }
-         }
-      } else if( tmp >= highest )
-      {
-         highestIdx = today;
-         highest = tmp;
-      }
-      outAroonUp[outIdx] = factor * (optInTimePeriod - (today - highestIdx));
-      outAroonDown[outIdx] = factor * (optInTimePeriod - (today - lowestIdx));
+      TA_AROON_TrackStepMax( &hi, hiBuf, mask, trailingIdx, today );
+      TA_AROON_TrackStepMin( &lo, loBuf, mask, trailingIdx, today );
+      outAroonUp[outIdx] = factor * (optInTimePeriod - (today - hi.idx));
+      outAroonDown[outIdx] = factor * (optInTimePeriod - (today - lo.idx));
       outIdx += 1;
       trailingIdx += 1;
       today += 1;
    }
+   TA_Free( slotBuf );
+   TA_Free( valBuf );
+   TA_Free( hiBuf );
+   TA_Free( loBuf );
    *outBegIdx= startIdx;
    *outNBElement= outIdx;
    return TA_SUCCESS;
@@ -333,269 +513,70 @@ TA_RetCode TA_S_AROON( int    startIdx,
 /**** Streaming API *****/
 
 struct TA_AROON_Stream {
-   /* The bars this handle has an output for (see TA_AROON_OutRange). */
    int outRangeBegIdx;
    int outRangeCount;
-   /* The value(s) at the last bar the stream counted (see TA_AROON_Value). */
    double cur_outAroonDown;
    double cur_outAroonUp;
    int optInTimePeriod;
-   double lowest;
-   double highest;
-   double pad_0;
    double factor;
+   /* Left edge of the window the next Update will cover. */
    int trailingIdx;
-   int lowestIdx;
-   int highestIdx;
-   int i;
+   /* Bar index the next Update will accept. */
    int today;
-   int xCap;
-   int xPhys;
-   int xMask;
-   double *x_inHigh;
-   double *x_inLow;
+   int mask;
+   struct TA_AROON_Tracker hi;
+   struct TA_AROON_Tracker lo;
+   int *slotBuf;
+   double *valBuf;
+   /* Window values: the scalar rescan reads them, and a deque seed walks them. */
+   double *ringHigh;
+   double *ringLow;
 };
 
 /* Private function, not in public API. */
 static void TA_AROON_ReleaseImpl( struct TA_AROON_Stream *sp )
 {
    if( !sp ) return;
-   if( sp->x_inHigh ) TA_Free( sp->x_inHigh );
-   if( sp->x_inLow ) TA_Free( sp->x_inLow );
+   if( sp->slotBuf ) TA_Free( sp->slotBuf );
+   if( sp->valBuf ) TA_Free( sp->valBuf );
+   if( sp->ringHigh ) TA_Free( sp->ringHigh );
+   if( sp->ringLow ) TA_Free( sp->ringLow );
    TA_Free( sp );
 }
 
 /* Private function, not in public API. */
-static void TA_AROON_StepImpl( struct TA_AROON_Stream *sp, double inHigh, double inLow, double *outAroonDown, double *outAroonUp )
+static TA_OPEN_INLINE void TA_AROON_StepImpl( struct TA_AROON_Stream *sp, double inHigh, double inLow, double *outAroonDown, double *outAroonUp )
 {
-   double tmp;
-
-   sp->x_inHigh[sp->today & sp->xMask] = inHigh;
-   sp->x_inLow[sp->today & sp->xMask] = inLow;
-   /* Keep track of the lowestIdx */
-   tmp = sp->x_inLow[sp->today & sp->xMask];
-   if( sp->lowestIdx < sp->trailingIdx )
-   {
-      sp->lowestIdx = sp->today;
-      sp->lowest = sp->x_inLow[sp->lowestIdx & sp->xMask];
-      sp->i = sp->lowestIdx;
-      TA_UNROLL(4)
-      while( --sp->i >= sp->trailingIdx )
-      {
-         tmp = sp->x_inLow[sp->i & sp->xMask];
-         if( tmp <= sp->lowest )
-         {
-            sp->lowestIdx = sp->i;
-            sp->lowest = tmp;
-         }
-      }
-   } else if( tmp <= sp->lowest )
-   {
-      sp->lowestIdx = sp->today;
-      sp->lowest = tmp;
-   }
-   /* Keep track of the highestIdx */
-   tmp = sp->x_inHigh[sp->today & sp->xMask];
-   if( sp->highestIdx < sp->trailingIdx )
-   {
-      sp->highestIdx = sp->trailingIdx;
-      sp->highest = sp->x_inHigh[sp->highestIdx & sp->xMask];
-      sp->i = sp->highestIdx;
-      TA_UNROLL(4)
-      while( ++sp->i <= sp->today )
-      {
-         tmp = sp->x_inHigh[sp->i & sp->xMask];
-         if( tmp >= sp->highest )
-         {
-            sp->highestIdx = sp->i;
-            sp->highest = tmp;
-         }
-      }
-   } else if( tmp >= sp->highest )
-   {
-      sp->highestIdx = sp->today;
-      sp->highest = tmp;
-   }
+   sp->ringHigh[sp->today & sp->mask] = inHigh;
+   sp->ringLow[sp->today & sp->mask] = inLow;
+   TA_AROON_TrackStepMax( &sp->hi, sp->ringHigh, sp->mask, sp->trailingIdx, sp->today );
+   TA_AROON_TrackStepMin( &sp->lo, sp->ringLow, sp->mask, sp->trailingIdx, sp->today );
    /* Note: Do not forget that input and output buffer can be the same,
     *       so writing to the output is the last thing being done here.
     */
-   *outAroonUp= sp->factor * (sp->optInTimePeriod - (sp->today - sp->highestIdx));
-   *outAroonDown= sp->factor * (sp->optInTimePeriod - (sp->today - sp->lowestIdx));
+   *outAroonUp= sp->factor * (sp->optInTimePeriod - (sp->today - sp->hi.idx));
+   *outAroonDown= sp->factor * (sp->optInTimePeriod - (sp->today - sp->lo.idx));
    sp->trailingIdx += 1;
    sp->today += 1;
    sp->cur_outAroonDown = *outAroonDown;
    sp->cur_outAroonUp = *outAroonUp;
 }
 
-static TA_OPEN_INLINE TA_RetCode TA_AROON_OpenBody( struct TA_AROON_Stream **stream, const double inHigh[], const double inLow[], int startIdx, int historyLen, int optInTimePeriod, int *outBegIdx, int *outNBElement, double outAroonDown[], double outAroonUp[], int outStride )
+/* Private function, not in public API. */
+static TA_RetCode TA_AROON_OpenImpl( struct TA_AROON_Stream **stream, const double inHigh[], const double inLow[], int startIdx, int historyLen, int optInTimePeriod, int *outBegIdx, int *outNBElement, double outAroonDown[], double outAroonUp[], int outStride )
 {
    struct TA_AROON_Stream *sp;
    int endIdx;
+   int adjStart;
+   int outIdx;
+   int today;
+   int trailingIdx;
+   int i;
+   int hiBar;
+   int loBar;
+   double aroonDown;
+   double aroonUp;
 
-   endIdx = historyLen - 1;
-
-   {
-      double lowest = 0.0;
-      double highest = 0.0;
-      double tmp;
-      double factor = 0.0;
-      int outIdx;
-      int trailingIdx = 0;
-      int lowestIdx = 0;
-      int highestIdx = 0;
-      int today = 0;
-      int i = 0;
-      /* This function is using a speed optimized algorithm
-       * for the min/max logic.
-       *
-       * You might want to first look at how TA_MIN/TA_MAX works
-       * and this function will become easier to understand.
-       */
-      /* Move up the start index if there is not
-       * enough initial data.
-       */
-      if( startIdx < optInTimePeriod )
-      {
-         startIdx = optInTimePeriod;
-      }
-      /* Make sure there is still something to evaluate. */
-      if( startIdx > endIdx )
-      {
-         *outBegIdx= 0;
-         *outNBElement= 0;
-         return TA_INSUFFICIENT_HISTORY;
-      }
-      /* Proceed with the calculation for the requested range.
-       * Note that this algorithm allows the input and
-       * output to be the same buffer.
-       */
-      outIdx = 0;
-      today = startIdx;
-      trailingIdx = startIdx - optInTimePeriod;
-      lowestIdx = -1;
-      highestIdx = -1;
-      lowest = 0.0;
-      highest = 0.0;
-      factor = (double)100.0 / (double)optInTimePeriod;
-      while( today <= endIdx )
-      {
-         /* Keep track of the lowestIdx */
-         tmp = inLow[today];
-         if( lowestIdx < trailingIdx )
-         {
-            lowestIdx = today;
-            lowest = inLow[lowestIdx];
-            i = lowestIdx;
-            TA_UNROLL(4)
-            while( --i >= trailingIdx )
-            {
-               tmp = inLow[i];
-               if( tmp <= lowest )
-               {
-                  lowestIdx = i;
-                  lowest = tmp;
-               }
-            }
-         } else if( tmp <= lowest )
-         {
-            lowestIdx = today;
-            lowest = tmp;
-         }
-         /* Keep track of the highestIdx */
-         tmp = inHigh[today];
-         if( highestIdx < trailingIdx )
-         {
-            highestIdx = trailingIdx;
-            highest = inHigh[highestIdx];
-            i = highestIdx;
-            TA_UNROLL(4)
-            while( ++i <= today )
-            {
-               tmp = inHigh[i];
-               if( tmp >= highest )
-               {
-                  highestIdx = i;
-                  highest = tmp;
-               }
-            }
-         } else if( tmp >= highest )
-         {
-            highestIdx = today;
-            highest = tmp;
-         }
-         /* Note: Do not forget that input and output buffer can be the same,
-          *       so writing to the output is the last thing being done here.
-          */
-         outAroonUp[outIdx * outStride] = factor * (optInTimePeriod - (today - highestIdx));
-         outAroonDown[outIdx * outStride] = factor * (optInTimePeriod - (today - lowestIdx));
-         outIdx += 1;
-         trailingIdx += 1;
-         today += 1;
-      }
-      /* Keep the outBegIdx relative to the
-       * caller input before returning.
-       */
-      *outBegIdx= startIdx;
-      *outNBElement= outIdx;
-
-      /* Capture the live batch state into the handle. */
-      sp = (struct TA_AROON_Stream *)TA_Malloc( sizeof(*sp) );
-      if( !sp ) { return TA_ALLOC_ERR; }
-      memset( sp, 0, sizeof(*sp) );
-      sp->optInTimePeriod = optInTimePeriod;
-      sp->lowest = lowest;
-      sp->highest = highest;
-      sp->factor = factor;
-      sp->trailingIdx = trailingIdx;
-      sp->lowestIdx = lowestIdx;
-      sp->highestIdx = highestIdx;
-      sp->i = i;
-      sp->today = today;
-      sp->xCap = (int)(today - trailingIdx) + 1;
-      if( sp->xCap < 1 || sp->xCap > historyLen ) { TA_AROON_ReleaseImpl( sp ); return TA_INTERNAL_ERROR(188); }
-      sp->xPhys = 1;
-      while( sp->xPhys < sp->xCap ) sp->xPhys <<= 1;
-      sp->xMask = sp->xPhys - 1;
-      sp->x_inHigh = (double *)TA_Malloc( sizeof(double) * (size_t)sp->xPhys );
-      if( !sp->x_inHigh ) { TA_AROON_ReleaseImpl( sp ); return TA_ALLOC_ERR; }
-      sp->x_inLow = (double *)TA_Malloc( sizeof(double) * (size_t)sp->xPhys );
-      if( !sp->x_inLow ) { TA_AROON_ReleaseImpl( sp ); return TA_ALLOC_ERR; }
-      { int fillJ;
-        for( fillJ = historyLen - sp->xCap; fillJ < historyLen; fillJ++ )
-        {
-           sp->x_inHigh[fillJ & sp->xMask] = inHigh[fillJ];
-           sp->x_inLow[fillJ & sp->xMask] = inLow[fillJ];
-        }
-      }
-      sp->outRangeBegIdx = *outBegIdx;
-      sp->outRangeCount = *outNBElement;
-      sp->cur_outAroonDown = outAroonDown[(*outNBElement - 1) * outStride];
-      sp->cur_outAroonUp = outAroonUp[(*outNBElement - 1) * outStride];
-      *stream = sp;
-      return TA_SUCCESS;
-   }
-}
-
-static TA_OPEN_BODY TA_RetCode TA_AROON_OpenFillFrame( struct TA_AROON_Stream **stream, const double inHigh[], const double inLow[], int startIdx, int historyLen, int optInTimePeriod, int *outBegIdx, int *outNBElement, double outAroonDown[], double outAroonUp[] )
-{
-   return TA_AROON_OpenBody( stream, inHigh, inLow, startIdx, historyLen, optInTimePeriod, outBegIdx, outNBElement, outAroonDown, outAroonUp, 1 );
-}
-
-static TA_OPEN_BODY TA_RetCode TA_AROON_OpenSinkFrame( struct TA_AROON_Stream **stream, const double inHigh[], const double inLow[], int startIdx, int historyLen, int optInTimePeriod, int *outBegIdx, int *outNBElement, double outAroonDown[], double outAroonUp[] )
-{
-   double sink_outAroonDown = 0;
-   double sink_outAroonUp = 0;
-   TA_RetCode retCode = TA_AROON_OpenBody( stream, inHigh, inLow, startIdx, historyLen, optInTimePeriod, outBegIdx, outNBElement, &sink_outAroonDown, &sink_outAroonUp, 0 );
-   if( retCode == TA_SUCCESS )
-   {
-      if( outAroonDown ) *outAroonDown = sink_outAroonDown;
-      if( outAroonUp ) *outAroonUp = sink_outAroonUp;
-   }
-   return retCode;
-}
-
-static TA_RetCode TA_AROON_OpenImpl( struct TA_AROON_Stream **stream, const double inHigh[], const double inLow[], int startIdx, int historyLen, int optInTimePeriod, int *outBegIdx, int *outNBElement, double outAroonDown[], double outAroonUp[], int outStride )
-{
    if( !stream ) return TA_BAD_PARAM;
    *stream = NULL;
    if( historyLen > TA_INDEX_MAX + 1 ) return TA_OUT_OF_RANGE_END_INDEX;
@@ -611,7 +592,96 @@ static TA_RetCode TA_AROON_OpenImpl( struct TA_AROON_Stream **stream, const doub
       return TA_INSUFFICIENT_HISTORY;
    }
 
-   return outStride ? TA_AROON_OpenFillFrame( stream, inHigh, inLow, startIdx, historyLen, optInTimePeriod, outBegIdx, outNBElement, outAroonDown, outAroonUp ) : TA_AROON_OpenSinkFrame( stream, inHigh, inLow, startIdx, historyLen, optInTimePeriod, outBegIdx, outNBElement, outAroonDown, outAroonUp );
+   endIdx = historyLen - 1;
+   adjStart = startIdx < optInTimePeriod ? optInTimePeriod : startIdx;
+   if( adjStart > endIdx )
+   {
+      *outBegIdx = 0;
+      *outNBElement = 0;
+      return TA_INSUFFICIENT_HISTORY;
+   }
+
+   sp = (struct TA_AROON_Stream *)TA_Malloc( sizeof(*sp) );
+   if( !sp ) { return TA_ALLOC_ERR; }
+   memset( sp, 0, sizeof(*sp) );
+   sp->optInTimePeriod = optInTimePeriod;
+   sp->factor = (double)100.0 / (double)optInTimePeriod;
+   sp->mask = 2;
+   while( sp->mask < optInTimePeriod + 2 ) sp->mask <<= 1;
+   sp->mask -= 1;
+   sp->slotBuf = (int *)TA_Malloc( sizeof(int) * 2 * (size_t)(sp->mask + 1) );
+   sp->valBuf = (double *)TA_Malloc( sizeof(double) * 2 * (size_t)(sp->mask + 1) );
+   sp->ringHigh = (double *)TA_Malloc( sizeof(double) * (size_t)(sp->mask + 1) );
+   sp->ringLow = (double *)TA_Malloc( sizeof(double) * (size_t)(sp->mask + 1) );
+   if( !sp->slotBuf || !sp->valBuf || !sp->ringHigh || !sp->ringLow )
+   {
+      TA_AROON_ReleaseImpl( sp );
+      return TA_ALLOC_ERR;
+   }
+   sp->hi.slots = sp->slotBuf;
+   sp->hi.vals = sp->valBuf;
+   sp->lo.slots = sp->slotBuf + (sp->mask + 1);
+   sp->lo.vals = sp->valBuf + (sp->mask + 1);
+   /* Ring seed: the window is [endIdx-optInTimePeriod, endIdx], which every
+    * later scalar rescan or deque seed reads from.
+    */
+   for( i = endIdx - optInTimePeriod; i <= endIdx; i++ )
+   {
+      sp->ringHigh[i & sp->mask] = inHigh[i];
+      sp->ringLow[i & sp->mask] = inLow[i];
+   }
+   if( outStride )
+   {
+      /* Replay the batch walk over the caller's history so the fill is
+       * identical to the batch function, then continue live.
+       */
+      TA_AROON_TrackSeedMax( &sp->hi, inHigh, adjStart - optInTimePeriod, adjStart - 1 );
+      TA_AROON_TrackSeedMin( &sp->lo, inLow, adjStart - optInTimePeriod, adjStart - 1 );
+      outIdx = 0;
+      today = adjStart;
+      trailingIdx = adjStart - optInTimePeriod;
+      while( today <= endIdx )
+      {
+         TA_AROON_TrackStepMax( &sp->hi, inHigh, sp->mask, trailingIdx, today );
+         TA_AROON_TrackStepMin( &sp->lo, inLow, sp->mask, trailingIdx, today );
+         /* Note: Do not forget that input and output buffer can be the same,
+          *       so writing to the output is the last thing being done here.
+          */
+         outAroonUp[outIdx * outStride] = sp->factor * (optInTimePeriod - (today - sp->hi.idx));
+         outAroonDown[outIdx * outStride] = sp->factor * (optInTimePeriod - (today - sp->lo.idx));
+         outIdx += 1;
+         trailingIdx += 1;
+         today += 1;
+      }
+      *outBegIdx= adjStart;
+      *outNBElement= outIdx;
+      sp->cur_outAroonDown = outAroonDown[(outIdx - 1) * outStride];
+      sp->cur_outAroonUp = outAroonUp[(outIdx - 1) * outStride];
+   }
+   else
+   {
+      /* Open hands back only the last value. Compute it from the last window
+       * directly, then seed the trackers so the next Update continues from it.
+       */
+      hiBar = TA_AROON_ScanMax( inHigh, endIdx, endIdx - optInTimePeriod );
+      loBar = TA_AROON_ScanMin( inLow, endIdx, endIdx - optInTimePeriod );
+      aroonUp = sp->factor * (optInTimePeriod - (endIdx - hiBar));
+      aroonDown = sp->factor * (optInTimePeriod - (endIdx - loBar));
+      outAroonDown[0] = aroonDown;
+      outAroonUp[0] = aroonUp;
+      *outBegIdx = adjStart;
+      *outNBElement = endIdx - adjStart + 1;
+      sp->cur_outAroonDown = aroonDown;
+      sp->cur_outAroonUp = aroonUp;
+      TA_AROON_TrackSeedMax( &sp->hi, inHigh, endIdx - optInTimePeriod, endIdx );
+      TA_AROON_TrackSeedMin( &sp->lo, inLow, endIdx - optInTimePeriod, endIdx );
+   }
+   sp->today = endIdx + 1;
+   sp->trailingIdx = sp->today - optInTimePeriod;
+   sp->outRangeBegIdx = *outBegIdx;
+   sp->outRangeCount = *outNBElement;
+   *stream = sp;
+   return TA_SUCCESS;
 }
 
 /* Private function, not in public API. */
@@ -671,79 +741,27 @@ TA_LIB_API TA_RetCode TA_AROON_Update( TA_AROON_Stream *stream, double inHigh, d
 TA_LIB_API TA_RetCode TA_AROON_Peek( const TA_AROON_Stream *stream, double inHigh, double inLow, double *outAroonDown, double *outAroonUp )
 {
    const struct TA_AROON_Stream *sp = stream;
-   double tmp;
-   double highest;
-   int highestIdx;
+   double hiVal;
+   double loVal;
+   int hiBar;
+   int loBar;
    int i;
-   double lowest;
-   int lowestIdx;
-   double *x_inHigh;
-   double *x_inLow;
-   int pkSlot0 = -1;
-   double pkVal0 = 0.0;
-   double pkVal1 = 0.0;
 
    if( !stream || !outAroonDown || !outAroonUp ) return TA_BAD_PARAM;
    if( !TA_IS_FINITE( inHigh ) || !TA_IS_FINITE( inLow ) ) return TA_BAD_PARAM;
-   highest = sp->highest;
-   highestIdx = sp->highestIdx;
-   i = sp->i;
-   lowest = sp->lowest;
-   lowestIdx = sp->lowestIdx;
-   x_inHigh = sp->x_inHigh;
-   x_inLow = sp->x_inLow;
-   pkSlot0 = sp->today & sp->xMask;
-   pkVal0 = inHigh;
-   pkVal1 = inLow;
-   /* Keep track of the lowestIdx */
-   tmp = ((sp->today & sp->xMask) != pkSlot0) ? x_inLow[sp->today & sp->xMask] : pkVal1;
-   if( lowestIdx < sp->trailingIdx )
-   {
-      lowestIdx = sp->today;
-      lowest = ((lowestIdx & sp->xMask) != pkSlot0) ? x_inLow[lowestIdx & sp->xMask] : pkVal1;
-      i = lowestIdx;
-      TA_UNROLL(4)
-      while( --i >= sp->trailingIdx )
-      {
-         tmp = ((i & sp->xMask) != pkSlot0) ? x_inLow[i & sp->xMask] : pkVal1;
-         if( tmp <= lowest )
-         {
-            lowestIdx = i;
-            lowest = tmp;
-         }
-      }
-   } else if( tmp <= lowest )
-   {
-      lowestIdx = sp->today;
-      lowest = tmp;
-   }
-   /* Keep track of the highestIdx */
-   tmp = ((sp->today & sp->xMask) != pkSlot0) ? x_inHigh[sp->today & sp->xMask] : pkVal0;
-   if( highestIdx < sp->trailingIdx )
-   {
-      highestIdx = sp->trailingIdx;
-      highest = ((highestIdx & sp->xMask) != pkSlot0) ? x_inHigh[highestIdx & sp->xMask] : pkVal0;
-      i = highestIdx;
-      TA_UNROLL(4)
-      while( ++i <= sp->today )
-      {
-         tmp = ((i & sp->xMask) != pkSlot0) ? x_inHigh[i & sp->xMask] : pkVal0;
-         if( tmp >= highest )
-         {
-            highestIdx = i;
-            highest = tmp;
-         }
-      }
-   } else if( tmp >= highest )
-   {
-      highestIdx = sp->today;
-      highest = tmp;
-   }
-   /* Note: Do not forget that input and output buffer can be the same,
-    *       so writing to the output is the last thing being done here.
+   /* Incumbent starts at the peeked bar; an older bar replaces it only on a
+    * strict improvement, so the newest bar attaining the extremum survives.
     */
-   *outAroonUp= sp->factor * (sp->optInTimePeriod - (sp->today - highestIdx));
-   *outAroonDown= sp->factor * (sp->optInTimePeriod - (sp->today - lowestIdx));
+   hiVal = inHigh;
+   loVal = inLow;
+   hiBar = sp->today;
+   for( i = sp->today - 1; i >= sp->trailingIdx; i-- )
+      if( sp->ringHigh[i & sp->mask] > hiVal ) { hiVal = sp->ringHigh[i & sp->mask]; hiBar = i; }
+   loBar = sp->today;
+   for( i = sp->today - 1; i >= sp->trailingIdx; i-- )
+      if( sp->ringLow[i & sp->mask] < loVal ) { loVal = sp->ringLow[i & sp->mask]; loBar = i; }
+   *outAroonUp= sp->factor * (sp->optInTimePeriod - (sp->today - hiBar));
+   *outAroonDown= sp->factor * (sp->optInTimePeriod - (sp->today - loBar));
    return TA_SUCCESS;
 }
 
@@ -781,6 +799,7 @@ TA_LIB_API TA_RetCode TA_AROON_Advance( TA_AROON_Stream *stream )
 TA_LIB_API TA_RetCode TA_AROON_Clone( const TA_AROON_Stream *stream, TA_AROON_Stream **clone )
 {
    struct TA_AROON_Stream *sp;
+   size_t copyN;
 
    if( !clone ) return TA_BAD_PARAM;
    *clone = NULL;
@@ -788,19 +807,27 @@ TA_LIB_API TA_RetCode TA_AROON_Clone( const TA_AROON_Stream *stream, TA_AROON_St
    sp = (struct TA_AROON_Stream *)TA_Malloc( sizeof(*sp) );
    if( !sp ) return TA_ALLOC_ERR;
    *sp = *stream;
-   sp->x_inHigh = NULL;
-   sp->x_inLow = NULL;
-   if( stream->x_inHigh )
-   { size_t copyN = (size_t)(sp->xPhys);
-     sp->x_inHigh = (double *)TA_Malloc( sizeof(double) * copyN );
-     if( !sp->x_inHigh ) { TA_AROON_Close( sp ); return TA_ALLOC_ERR; }
-     memcpy( sp->x_inHigh, stream->x_inHigh, sizeof(double) * copyN ); }
-   if( stream->x_inLow )
-   { size_t copyN = (size_t)(sp->xPhys);
-     sp->x_inLow = (double *)TA_Malloc( sizeof(double) * copyN );
-     if( !sp->x_inLow ) { TA_AROON_Close( sp ); return TA_ALLOC_ERR; }
-     memcpy( sp->x_inLow, stream->x_inLow, sizeof(double) * copyN ); }
+   sp->slotBuf = NULL;
+   sp->valBuf = NULL;
+   sp->ringHigh = NULL;
+   sp->ringLow = NULL;
+   copyN = (size_t)(sp->mask + 1);
+   sp->slotBuf = (int *)TA_Malloc( sizeof(int) * 2 * copyN );
+   if( !sp->slotBuf ) { TA_AROON_ReleaseImpl( sp ); return TA_ALLOC_ERR; }
+   sp->valBuf = (double *)TA_Malloc( sizeof(double) * 2 * copyN );
+   if( !sp->valBuf ) { TA_AROON_ReleaseImpl( sp ); return TA_ALLOC_ERR; }
+   sp->ringHigh = (double *)TA_Malloc( sizeof(double) * copyN );
+   if( !sp->ringHigh ) { TA_AROON_ReleaseImpl( sp ); return TA_ALLOC_ERR; }
+   sp->ringLow = (double *)TA_Malloc( sizeof(double) * copyN );
+   if( !sp->ringLow ) { TA_AROON_ReleaseImpl( sp ); return TA_ALLOC_ERR; }
+   memcpy( sp->slotBuf, stream->slotBuf, sizeof(int) * 2 * copyN );
+   memcpy( sp->valBuf, stream->valBuf, sizeof(double) * 2 * copyN );
+   memcpy( sp->ringHigh, stream->ringHigh, sizeof(double) * copyN );
+   memcpy( sp->ringLow, stream->ringLow, sizeof(double) * copyN );
+   sp->hi.slots = sp->slotBuf;
+   sp->hi.vals = sp->valBuf;
+   sp->lo.slots = sp->slotBuf + copyN;
+   sp->lo.vals = sp->valBuf + copyN;
    *clone = sp;
    return TA_SUCCESS;
 }
-
