@@ -25,6 +25,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace boost {
 namespace histogram {
@@ -238,6 +239,7 @@ public:
           std::invalid_argument("forward transform of start or stop invalid"));
     if (delta_ == 0)
       BOOST_THROW_EXCEPTION(std::invalid_argument("range of axis is zero"));
+    build_edge_cache();
   }
 
   /** Construct n bins over real range [start, stop).
@@ -300,49 +302,171 @@ public:
     if (options_type::test(option::circular) && !(begin == 0 && end == src.size()))
       BOOST_THROW_EXCEPTION(std::invalid_argument("cannot shrink circular axis"));
   }
-
   /// Return instance of the transform type.
   const transform_type& transform() const noexcept { return *this; }
 
   /// Return index for value argument.
   index_type index(value_type x) const noexcept {
-    // Runs in hot loop, please measure impact of changes
-    auto z = (this->forward(x / unit_type{}) - min_) / delta_;
+    // Runs in hot loop, please measure impact of changes.
+    //
+    // The bin assignment must agree exactly with the edges reported by value():
+    // bin i is [value(i), value(i+1)). The index from the forward transform
+    // alone, (forward(x) - min) / delta * size, suffers from floating point
+    // rounding, so a reading on (or one ULP from) a reported edge can land one
+    // bin off in either direction. We reconcile against edge_value_, which
+    // caches the reported real-space edges value(k). Comparing in real space is
+    // required because two distinct real values can round to the same
+    // forward-transformed value. The reconciliation is gated: only readings
+    // whose transformed index lands within edge_tolerance of an integer can
+    // possibly be mis-binned, so the (cache-miss) edge comparisons are skipped
+    // for ordinary in-bin readings. The cache itself is immutable after
+    // construction, hence the hot path calls forward() exactly once per
+    // reading and never inverse().
+    const auto fx = this->forward(x / unit_type{});
+    if (size_ == 0) return 0; // default-constructed axis has no bins or edge cache
     if (options_type::test(option::circular)) {
-      if (std::isfinite(z)) {
-        z -= std::floor(z);
-        return static_cast<index_type>(z * size());
+      if (!std::isfinite(fx)) return size(); // NaN or non-finite -> overflow slot
+      auto zr = (fx - min_) * inv_delta_;
+      zr -= std::floor(zr);
+      const auto zn = zr * size();
+      auto i = static_cast<index_type>(zn);
+      if (i >= size()) i = size() - 1; // zr == 1.0 wraps into the last bin
+      const auto j = static_cast<index_type>(std::nearbyint(zn));
+      if (std::fabs(zn - static_cast<internal_value_type>(j)) <= edge_tol_) {
+        // wrap x into the base period [value(0), value(size)) for edge compare
+        const auto period = edge_value_[size_] - edge_value_[0];
+        auto red = std::fmod(x - edge_value_[0], period);
+        if (red < 0) red += period;
+        const auto y = edge_value_[0] + red;
+        if (j >= size_) {
+          // full-period seam: a wrapped value back at the start belongs to bin 0
+          if (size_ == 1 || y < edge_value_[1]) return 0;
+          i = size_ - 1;
+        } else if (j >= 1 && y < edge_value_[j]) {
+          i = j - 1;
+        } else {
+          i = j;
+        }
       }
-    } else {
-      if (z < 1) {
-        if (z >= 0) {
-          auto i = static_cast<index_type>(z * size());
-          if (i > 0 && x < value(i)) --i;
-          return i;
-        } else
-          return -1;
-      }
-      // upper edge of last bin is inclusive if overflow bin is not present
-      if (!options_type::test(option::overflow) && z == 1) return size() - 1;
+      return i;
     }
-    return size(); // also returned if x is NaN
+    if (std::isnan(fx)) return size(); // NaN goes to the overflow slot
+    const auto zn = (fx - min_) * index_scale_;
+    const bool reversed = delta_ < 0;
+    if (!reversed) {
+      if (zn < 0.0) {
+        // the first edge can round to a tiny negative transformed index
+        if (x < edge_value_[0]) return -1;
+        return 0;
+      }
+      if (zn >= size_) {
+        // transformed index at/past the end; the real-space edge decides
+        // whether rounding merely pushed an interior reading up
+        if (x < edge_value_[size_]) {
+          auto i = size_ - 1;
+          if (near_integer(zn, i) && i > 0 && x < edge_value_[i]) --i;
+          return i;
+        }
+        // half-open interval: the upper edge goes to overflow, unless the
+        // axis has no overflow bin, where the last bin is closed
+        if (!options_type::test(option::overflow) && x == edge_value_[size_])
+          return size() - 1;
+        return size();
+      }
+      // interior fast path: the gate fires only when the truncated index lies
+      // within edge_tol_ of an integer; ordinary in-bin readings pay just one
+      // fabs comparison and never touch the edge cache.
+      auto i = static_cast<index_type>(zn);
+      const auto j = static_cast<index_type>(std::nearbyint(zn));
+      if (std::fabs(zn - static_cast<internal_value_type>(j)) <= edge_tol_) {
+        if (x >= edge_value_[size_]) {
+          if (!options_type::test(option::overflow) && x == edge_value_[size_])
+            return size() - 1;
+          return size();
+        }
+        if (x < edge_value_[0]) return -1;
+        // x belongs to bin j iff it reaches edge j; rounding can only move it
+        // one bin below the nearest integer
+        i = (j >= 1 && x < edge_value_[j]) ? j - 1 : j;
+      }
+      return i;
+    }
+    // reversed axis: edges descend, bin i is (value(i+1), value(i)] and an
+    // interior edge value(j) still belongs to bin j.
+    if (zn < 0.0) {
+      if (x > edge_value_[0]) return -1;
+      return 0;
+    }
+    if (zn >= size_) {
+      if (x > edge_value_[size_]) {
+        auto i = size_ - 1;
+        if (near_integer(zn, i) && i > 0 && x > edge_value_[i]) --i;
+        return i;
+      }
+      if (!options_type::test(option::overflow) && x == edge_value_[size_])
+        return size() - 1;
+      return size();
+    }
+    auto i = static_cast<index_type>(zn);
+    if (near_integer(zn, i)) {
+      if (x <= edge_value_[size_]) {
+        if (!options_type::test(option::overflow) && x == edge_value_[size_])
+          return size() - 1;
+        return size();
+      }
+      if (x > edge_value_[0]) return -1;
+      // descending edges: reconcile at most one bin in either direction
+      if (i + 1 < size_ && x <= edge_value_[i + 1]) ++i;
+      else if (i > 0 && x > edge_value_[i]) --i;
+    }
+    return i;
+  }
+
+  // True when the (real-valued) transformed index lies close enough to an
+  // integer that floating point rounding of an exact edge reading could have
+  // moved the truncated index. Sized conservatively: across linear, log, sqrt
+  // and pow axes (including powers up to 200 and 200k bins) the observed error
+  // stays below ~120 ulps of the transformed index, while ordinary in-bin
+  // readings essentially never enter this band. The band is precomputed per
+  // axis, so the hot-path test is two comparisons only.
+  bool near_integer(internal_value_type zn, index_type i) const noexcept {
+    const auto d = zn - static_cast<internal_value_type>(i);
+    return d <= edge_tol_ || (internal_value_type{1} - d) <= edge_tol_;
   }
 
   /// Returns index and shift (if axis has grown) for the passed argument.
   std::pair<index_type, index_type> update(value_type x) noexcept {
     assert(options_type::test(option::growth));
-    const auto z = (this->forward(x / unit_type{}) - min_) / delta_;
-    if (z < 1) { // don't use i here!
+    if (size_ == 0) return {0, 0}; // default-constructed axis has no edge cache
+    const auto fx = this->forward(x / unit_type{});
+    const auto z = (fx - min_) / delta_;
+    if (z < 1) {
       if (z >= 0) {
-        const auto i = static_cast<axis::index_type>(z * size());
+        // in range: reconcile the truncated index exactly like index() so a
+        // reading on an interior reported edge never lands off
+        auto i = static_cast<axis::index_type>(z * size());
+        const auto zn = (fx - min_) * index_scale_;
+        if (delta_ >= 0) {
+          if (i >= size()) i = size() - 1;
+          const auto j = static_cast<axis::index_type>(std::nearbyint(zn));
+          if (std::fabs(zn - static_cast<internal_value_type>(j)) <= edge_tol_)
+            i = (j >= 1 && x < edge_value_[j]) ? j - 1 : j;
+        } else if (near_integer(zn, i)) {
+          if (i + 1 < size_ && x <= edge_value_[i + 1]) ++i;
+          else if (i > 0 && x > edge_value_[i]) --i;
+        }
         return {i, 0};
       }
+      // A reading on the first reported edge can round to slightly negative z
+      // for a non-perfectly-monotonic transform; it is still the first bin.
+      if (delta_ >= 0 && x >= edge_value_[0]) return {0, 0};
       if (z != -std::numeric_limits<internal_value_type>::infinity()) {
         const auto stop = min_ + delta_;
         const auto i = static_cast<axis::index_type>(std::floor(z * size()));
         min_ += i * (delta_ / size());
         delta_ = stop - min_;
         size_ -= i;
+        build_edge_cache();
         return {0, -i};
       }
       // z is -infinity
@@ -355,6 +479,7 @@ public:
       delta_ /= size();
       delta_ *= size() + n;
       size_ += n;
+      build_edge_cache();
       return {i, -n};
     }
     // z either infinite or NaN
@@ -403,11 +528,35 @@ public:
     ar& make_nvp("meta", this->metadata());
     ar& make_nvp("min", min_);
     ar& make_nvp("delta", delta_);
+    if (Archive::is_loading::value) build_edge_cache();
   }
 
 private:
+  // Cache the reported real-space edges value(k) for k = 0..size(). Comparing
+  // the reading against these reproduces the [value(i), value(i+1)) bin
+  // assignment bit-exactly, including when two distinct real values map to the
+  // same forward-transformed value (e.g. near the upper end of a log axis).
+  // The cache is built once (paying one inverse() call per edge up front) and
+  // never mutated, so the fill hot path needs no synchronization and never
+  // calls inverse() per reading.
+  void build_edge_cache() {
+    edge_value_.assign(static_cast<std::size_t>(size_) + 1, value_type{0});
+    for (index_type k = 0; k <= size_; ++k)
+      edge_value_[static_cast<std::size_t>(k)] = this->value(k);
+    // Reciprocal scales turn the per-reading division in the hot path into a
+    // multiplication. value() and the serialized min_/delta_ are unchanged.
+    inv_delta_ = internal_value_type{1} / delta_;
+    index_scale_ = static_cast<internal_value_type>(size_) * inv_delta_;
+    // |zn| <= size(), so eps * (size() + 1) bounds one ulp of the transformed
+    // index; factor 256 gives headroom for steep custom transforms.
+    edge_tol_ = 256.0 * std::numeric_limits<internal_value_type>::epsilon() *
+                (static_cast<internal_value_type>(size_) + 1);
+  }
+
   index_type size_{0};
   internal_value_type min_{0}, delta_{1};
+  internal_value_type inv_delta_{0}, index_scale_{0}, edge_tol_{0};
+  std::vector<value_type> edge_value_;
 
   template <class V, class T, class M, class O>
   friend class regular;
