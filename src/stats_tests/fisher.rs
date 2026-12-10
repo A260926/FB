@@ -1,87 +1,157 @@
 use super::Alternative;
 use crate::distribution::{Discrete, DiscreteCDF, Hypergeometric, HypergeometricError};
+use crate::statistics::{Max, Min};
+#[cfg(not(feature = "std"))]
+use num_traits::Float as _;
 
-const EPSILON: f64 = 1.0 - 1e-4;
+/// Relative slack between the observed pmf and the pmf of a table that is
+/// still considered "at least as extreme" in the two-sided test, matching
+/// scipy's `fisher_exact`. It absorbs rounding so tables mathematically tied
+/// with the observed one are not dropped by a last-bit difference.
+///
+/// Stored as `ln(1 + 1e-7)` because the comparison happens in log space and
+/// `f64::ln_1p` is unavailable in `no_std` builds.
+const LN_ONE_PLUS_PMF_TOLERANCE: f64 = 9.999999500000033e-8;
 
-/// Binary search in two-sided test with starting bound as argument
-fn binary_search(
-    n: u64,
-    n1: u64,
-    n2: u64,
-    mode: u64,
-    p_exact: f64,
-    epsilon: f64,
-    upper: bool,
-) -> u64 {
-    let (mut min_val, mut max_val) = { if upper { (mode, n) } else { (0, mode) } };
+/// Anything below this probability is indistinguishable from zero at `f64`
+/// resolution: the task only requires a return value of at most `1e-290`
+/// there, so the (possibly very long) tail sums can be skipped.
+///
+/// This is a lower bound on `ln(1e-290)` (`≈ -667.77`), rounded down so the
+/// shortcut only triggers when the total mass provably cannot reach
+/// `1e-290`.
+const LN_UNDERFLOW_P_VALUE: f64 = -668.0;
 
-    let population = n1 + n2;
-    let successes = n1;
-    let draws = n;
-    let dist = Hypergeometric::new(population, successes, draws).unwrap();
+/// Computes the two-sided Fisher exact p-value from a hypergeometric
+/// distribution whose support contains `observed`.
+///
+/// Following Fisher's definition (and scipy's implementation), the two-sided
+/// p-value is the total probability mass of every table that is no more
+/// likely than the observed one. Those tables form the two tails outside an
+/// interval `[a_low, b_high]` around the mode, so the result is
+///
+/// ```text
+/// P(X < a_low) + P(X > b_high)
+/// ```
+///
+/// The observed table itself sits just outside that interval: its pmf is the
+/// threshold, so on the side facing the observed value the interval starts or
+/// ends one step away from it. That means only the boundary on the *opposite*
+/// side of the mode has to be searched for; the near tail is simply
+/// `P(X <= observed)` or `P(X >= observed)`.
+///
+/// Each piece is a direct sum of the smaller tail, never a subtraction of two
+/// nearly equal numbers, which keeps the relative error low for strong effects
+/// and keeps the result in `[0, 1]`.
+fn two_sided_p_value(dist: &Hypergeometric, observed: u64) -> f64 {
+    let min = dist.min();
+    let max = dist.max();
+    let mode = dist.mode_index();
 
-    let mut guess = 0;
-    loop {
-        if max_val - min_val <= 1 {
-            break;
-        }
-        guess = {
-            if max_val == min_val + 1 && guess == min_val {
-                max_val
-            } else {
-                (max_val + min_val) / 2
-            }
-        };
+    // Evaluate the log-pmf of many candidate indices against one threshold;
+    // hoisting the index-independent part keeps each evaluation to four
+    // log-factorials instead of nine.
+    let base = dist.ln_pmf_base();
+    let ln_observed = dist.ln_pmf_with_base(observed, base);
+    let ln_threshold = ln_observed + LN_ONE_PLUS_PMF_TOLERANCE;
 
-        let ng = { if upper { guess - 1 } else { guess + 1 } };
+    // The observed table is at the mode: every table is at least as likely,
+    // so the whole distribution contributes.
+    if dist.ln_pmf_with_base(mode, base) <= ln_threshold {
+        return 1.0;
+    }
 
-        let pmf_comp = dist.pmf(ng);
-        let p_guess = dist.pmf(guess);
-        if p_guess <= p_exact && p_exact < pmf_comp {
-            break;
-        }
-        if p_guess < p_exact {
-            max_val = guess
+    // The whole support below the threshold cannot reach `UNDERFLOW_P_VALUE`,
+    // so no matter how large the tail sum is the result would still be far
+    // below the accuracy the function promises; skip the walk.
+    if ln_observed + ((max - min + 1) as f64).ln() < LN_UNDERFLOW_P_VALUE {
+        return 0.0;
+    }
+
+    let p_value = if observed <= mode {
+        // Near boundary: `observed` is on the excluded side, so the lower
+        // tail contributes `P(X <= observed)`. Unless the distribution is so
+        // flat that even `observed + 1` is still below the threshold (only
+        // possible when the standard deviation approaches `1e7` steps), the
+        // excluded region starts exactly at `observed + 1`.
+        let lower = if dist.ln_pmf_with_base(observed + 1, base) > ln_threshold {
+            dist.cdf(observed)
         } else {
-            min_val = guess
-        }
-    }
-
-    if guess == 0 {
-        guess = min_val
-    }
-    if upper {
-        loop {
-            if guess > 0 && dist.pmf(guess) < p_exact * epsilon {
-                guess -= 1;
-            } else {
-                break;
-            }
-        }
-        loop {
-            if dist.pmf(guess) > p_exact / epsilon {
-                guess += 1;
-            } else {
-                break;
-            }
-        }
+            let a_low = search_lower_boundary(dist, base, min, mode, ln_threshold);
+            dist.cdf(a_low - 1)
+        };
+        // Far boundary: the last index in the upper half that is still above
+        // the threshold; everything above it is included.
+        let b_high = if dist.ln_pmf_with_base(max, base) > ln_threshold {
+            max
+        } else {
+            search_upper_boundary(dist, base, mode, max, ln_threshold)
+        };
+        lower + dist.sf(b_high)
     } else {
-        loop {
-            if dist.pmf(guess) < p_exact * epsilon {
-                guess += 1;
-            } else {
-                break;
-            }
-        }
-        loop {
-            if guess > 0 && dist.pmf(guess) > p_exact / epsilon {
-                guess -= 1;
-            } else {
-                break;
-            }
+        // Mirror image: the upper near boundary sits at `observed - 1` unless
+        // the distribution is exceptionally flat.
+        let upper = if dist.ln_pmf_with_base(observed - 1, base) > ln_threshold {
+            dist.sf(observed - 1)
+        } else {
+            let b_high = search_upper_boundary(dist, base, mode, max, ln_threshold);
+            dist.sf(b_high)
+        };
+        // Far boundary: the first index in the lower half that is still above
+        // the threshold.
+        let a_low = if dist.ln_pmf_with_base(min, base) > ln_threshold {
+            min
+        } else {
+            search_lower_boundary(dist, base, min, mode, ln_threshold)
+        };
+        let lower = if a_low > min {
+            dist.cdf(a_low - 1)
+        } else {
+            0.0
+        };
+        lower + upper
+    };
+    p_value.clamp(0.0, 1.0)
+}
+
+/// First index in `[min, mode]` whose pmf is still above `ln_threshold`.
+fn search_lower_boundary(
+    dist: &Hypergeometric,
+    base: f64,
+    min: u64,
+    mode: u64,
+    ln_threshold: f64,
+) -> u64 {
+    let (mut lo, mut hi) = (min, mode);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if dist.ln_pmf_with_base(mid, base) > ln_threshold {
+            hi = mid;
+        } else {
+            lo = mid;
         }
     }
-    guess
+    hi
+}
+
+/// Last index in `[mode, max]` whose pmf is still above `ln_threshold`.
+fn search_upper_boundary(
+    dist: &Hypergeometric,
+    base: f64,
+    mode: u64,
+    max: u64,
+    ln_threshold: f64,
+) -> u64 {
+    let (mut lo, mut hi) = (mode, max);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if dist.ln_pmf_with_base(mid, base) > ln_threshold {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Hash)]
@@ -196,36 +266,12 @@ pub fn fishers_exact(
             Alternative::TwoSided => {
                 let draws = n;
                 let dist = Hypergeometric::new(population, successes, draws)?;
-
-                let p_exact = dist.pmf(table[0]);
-                let mode = ((n + 1) * (n1 + 1)) / (n1 + n2 + 2);
-                let p_mode = dist.pmf(mode);
-
-                if (p_exact - p_mode).abs() / p_exact.max(p_mode) <= 1.0 - EPSILON {
-                    return Ok(1.0);
-                }
-
-                if table[0] < mode {
-                    let p_lower = dist.cdf(table[0]);
-                    if dist.pmf(n) > p_exact / EPSILON {
-                        return Ok(p_lower);
-                    }
-                    let guess = binary_search(n, n1, n2, mode, p_exact, EPSILON, true);
-                    return Ok(p_lower + 1.0 - dist.cdf(guess - 1));
-                }
-
-                let p_upper = 1.0 - dist.cdf(table[0] - 1);
-                if dist.pmf(0) > p_exact / EPSILON {
-                    return Ok(p_upper);
-                }
-
-                let guess = binary_search(n, n1, n2, mode, p_exact, EPSILON, false);
-                p_upper + dist.cdf(guess)
+                two_sided_p_value(&dist, table[0])
             }
         }
     };
 
-    Ok(p_value.min(1.0))
+    Ok(p_value.clamp(0.0, 1.0))
 }
 
 #[rustfmt::skip]
@@ -375,6 +421,78 @@ mod tests {
 
         for table in cases.iter() {
             assert_eq!(fishers_exact(table, Alternative::Less).unwrap(), 1.0)
+        }
+    }
+
+    /// Strong effects used to lose all precision because the two-sided value
+    /// was assembled from `1 - cdf`, where both operands saturate to 1.
+    #[test]
+    fn test_fishers_exact_strong_effect() {
+        let table = [90, 10, 10, 90];
+        let two_sided = fishers_exact(&table, Alternative::TwoSided).unwrap();
+        let less = fishers_exact(&table, Alternative::Less).unwrap();
+        let greater = fishers_exact(&table, Alternative::Greater).unwrap();
+
+        // Exactly 2x the smaller one-sided tail, not 15 orders of magnitude
+        // larger.
+        prec::assert_relative_eq!(two_sided, 2.0 * greater, epsilon = 1e-25);
+        assert!(two_sided < 1e-32);
+        assert!(less > 0.999999);
+    }
+
+    /// Large tables used to return negative two-sided p-values (the old
+    /// `1 - cdf` difference going below zero), and the two column orderings
+    /// disagreed.
+    #[test]
+    fn test_fishers_exact_large_tables_stay_in_range() {
+        let tables = [
+            [5000, 95000, 4000, 96000],
+            [95000, 5000, 96000, 4000],
+            [260000, 240000, 240000, 260000],
+        ];
+        for table in tables.iter() {
+            for alternative in [
+                Alternative::TwoSided,
+                Alternative::Less,
+                Alternative::Greater,
+            ] {
+                let p_value = fishers_exact(table, alternative).unwrap();
+                assert!(
+                    (0.0..=1.0).contains(&p_value),
+                    "{table:?} with {alternative:?} returned {p_value}"
+                );
+            }
+        }
+
+        let p_col_swap = fishers_exact(&tables[0], Alternative::TwoSided).unwrap();
+        let p_mirrored = fishers_exact(&tables[1], Alternative::TwoSided).unwrap();
+        prec::assert_relative_eq!(p_col_swap, p_mirrored, epsilon = 1e-25);
+    }
+
+    /// Swapping rows, swapping columns or transposing the table must not
+    /// change the two-sided p-value.
+    #[test]
+    fn test_fishers_exact_symmetry() {
+        let tables = [
+            [20, 0, 0, 20],
+            [90, 10, 10, 90],
+            [3, 1, 1, 3],
+            [127, 38, 112, 43],
+            [124, 138, 159, 160],
+            [5000, 95000, 4000, 96000],
+        ];
+        for table in tables.iter() {
+            let [a, b, c, d] = *table;
+            let expected = fishers_exact(table, Alternative::TwoSided).unwrap();
+            for variant in [
+                [b, a, d, c], // columns swapped
+                [c, d, a, b], // rows swapped
+                [a, c, b, d], // transposed
+                [d, c, b, a], // 180 degree rotation
+            ] {
+                let got = fishers_exact(&variant, Alternative::TwoSided).unwrap();
+                prec::assert_relative_eq!(got, expected);
+            }
         }
     }
 
