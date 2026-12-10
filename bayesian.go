@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"sync/atomic"
 )
@@ -16,6 +17,12 @@ import (
 // as a fallback when Laplace smoothing cannot be applied
 // (e.g., when the classifier has no training data).
 const defaultProb = 1e-11
+
+// tfidfIDFStrength shrinks the logarithmic IDF contrast towards the
+// constant term. It keeps TF-IDF reweighting effective for common
+// boilerplate while avoiding over-amplification of noisy rare terms when
+// training sets are small or class document lengths are very skewed.
+const tfidfIDFStrength = 0.5
 
 // ErrUnderflow is returned when an underflow is detected.
 var ErrUnderflow = errors.New("possible underflow detected")
@@ -30,20 +37,27 @@ var ErrAlreadyConverted = errors.New("cannot add class after TF-IDF conversion")
 // C = {C_1, ..., C_n}. You should define your classes as a
 // set of constants, for example as follows:
 //
-//    const (
-//        Good Class = "Good"
-//        Bad Class = "Bad
-//    )
+//	const (
+//	    Good Class = "Good"
+//	    Bad Class = "Bad
+//	)
 //
 // Class values should be unique.
 type Class string
 
 // Classifier implements the Naive Bayesian Classifier.
 type Classifier struct {
-	Classes         []Class
-	learned         int   // docs learned
-	seen            int32 // docs seen
-	datas           map[Class]*classData
+	Classes []Class
+	learned int   // docs learned
+	seen    int32 // docs seen
+	datas   map[Class]*classData
+	// docFreq is the global document frequency of every word seen during
+	// training: docFreq[w] is the number of training documents that contain
+	// w at least once. It is the sufficient statistic used for the IDF part
+	// of TF-IDF and its key count is the size V of the training vocabulary
+	// used by Laplace smoothing. It is maintained for both classifier modes
+	// so that gob round-trips and incremental training preserve it.
+	docFreq         map[string]int
 	tfIdf           bool
 	DidConvertTfIdf bool // we can't classify a TF-IDF classifier if we haven't yet
 	// called ConvertTermsFreqToTfIdf
@@ -58,6 +72,7 @@ type serializableClassifier struct {
 	Learned         int
 	Seen            int
 	Datas           map[Class]*classData
+	DocFreq         map[string]int
 	TfIdf           bool
 	DidConvertTfIdf bool
 }
@@ -66,10 +81,37 @@ type serializableClassifier struct {
 // particular class. In the future, we may replace this
 // structure with a trie-like structure for more
 // efficient storage.
+//
+// Freqs always holds the per-class word counts while the
+// classifier is still in its learning phase. After a
+// successful ConvertTermsFreqToTfIdf call on a TF-IDF
+// classifier, Freqs holds the rescaled TF-IDF weights
+// a'(w,C) = scale(C) * count(w,C) * idf(w), with
+// sum_w a'(w,C) == Total (the rescale keeps the weights on
+// the raw token-count scale). The scoring path then evaluates
+//
+//	P(w|C) = (a'(w,C) + 1) / (WeightSum + Vocab)
+//
+// where WeightSum is Total after conversion, a Laplace-
+// smoothed distribution over the whole training vocabulary
+// (Vocab is the global vocabulary size). For plain
+// classifiers the scoring path uses
+//
+//	P(w|C) = (count(w,C) + 1) / (Total + Vocab).
+//
+// FreqTfs is retained for wire and source compatibility
+// with older versions but is no longer populated: keeping
+// one TF sample per (document, word) made both resident
+// memory and the gob model grow with the number of
+// documents instead of with the vocabulary.
 type classData struct {
-	Freqs   map[string]float64
-	FreqTfs map[string][]float64
-	Total   int
+	Freqs     map[string]float64
+	FreqTfs   map[string][]float64
+	Total     int // total word tokens observed in this class
+	Docs      int // number of training documents learned into this class
+	Vocab     int // size of the global training vocabulary used for smoothing
+	WeightSum float64
+	Converted bool // Freqs currently holds TF-IDF weights
 }
 
 // newClassData creates a new empty classData node.
@@ -82,10 +124,31 @@ func newClassData() *classData {
 
 // getWordProb returns P(W|C_j) -- the probability of seeing
 // a particular word W in a document of this class.
-// Uses Laplace smoothing (add-one smoothing) to handle unseen words:
-// P(W|C) = (count(W,C) + 1) / (total_words_in_C + vocabulary_size)
+//
+// Both modes use add-one (Laplace) smoothing over the full
+// training vocabulary, so that the probabilities returned
+// for all vocabulary words sum to exactly 1 for every
+// class. For a plain classifier the underlying values are
+// raw counts; for a converted TF-IDF classifier they are
+// the TF-IDF weights produced by ConvertTermsFreqToTfIdf
+// and normalized with the stored WeightSum.
+//
+// When the global vocabulary size is not known on this
+// node (e.g. a classData constructed by older callers), the
+// class-local Freqs map size is used as the smoothing
+// vocabulary, preserving the historical behavior.
 func (d *classData) getWordProb(word string) float64 {
-	vocab := len(d.Freqs)
+	vocab := d.Vocab
+	if vocab <= 0 {
+		vocab = len(d.Freqs)
+	}
+	if d.Converted {
+		if d.WeightSum <= 0 || vocab == 0 {
+			return defaultProb
+		}
+		value := d.Freqs[word] // 0 if not found
+		return (value + 1) / (d.WeightSum + float64(vocab))
+	}
 	if d.Total == 0 || vocab == 0 {
 		return defaultProb
 	}
@@ -114,6 +177,7 @@ func newClassifier(tfIdf bool, classes []Class) *Classifier {
 	c := &Classifier{
 		Classes: classes,
 		datas:   make(map[Class]*classData, n),
+		docFreq: make(map[string]int),
 		tfIdf:   tfIdf,
 	}
 	for _, class := range classes {
@@ -152,16 +216,25 @@ func NewClassifierFromReader(r io.Reader) (c *Classifier, err error) {
 	dec := gob.NewDecoder(r)
 	w := new(serializableClassifier)
 	err = dec.Decode(w)
+	if err != nil {
+		return nil, err
+	}
+
+	docFreq := w.DocFreq
+	if docFreq == nil {
+		docFreq = make(map[string]int)
+	}
 
 	return &Classifier{
 		Classes:         w.Classes,
 		learned:         w.Learned,
 		seen:            int32(w.Seen),
 		datas:           w.Datas,
+		docFreq:         docFreq,
 		tfIdf:           w.TfIdf,
 		DidConvertTfIdf: w.DidConvertTfIdf,
 		// mu is zero-valued and ready to use
-	}, err
+	}, nil
 }
 
 // AddClass adds a new class to the classifier dynamically.
@@ -189,18 +262,64 @@ func (c *Classifier) AddClass(class Class) error {
 
 // getPriors returns the prior probabilities for the
 // classes provided -- P(C_j).
-// Uses Laplace smoothing to ensure no prior is zero:
-// P(C_j) = (count_j + 1) / (total + num_classes)
+//
+// Priors are document frequencies: P(C_j) is the share of
+// training documents that belonged to class j. This keeps a
+// blank document's scores proportional to the real queue
+// traffic share regardless of how long the tickets of a
+// queue are. When every class has at least one training
+// document the shares are returned exactly; if some class
+// has no documents (e.g. a class added dynamically and not
+// yet trained) add-one Laplace smoothing over document
+// counts is applied so no prior is zero.
+//
+// Classifiers trained exclusively through Observe (which
+// feeds externally aggregated word counts and carries no
+// document counts) fall back to the historical word-token
+// totals with Laplace smoothing.
 func (c *Classifier) getPriors() (priors []float64) {
 	n := len(c.Classes)
 	priors = make([]float64, n)
+
+	docSum := 0
+	for index, class := range c.Classes {
+		docs := c.datas[class].Docs
+		priors[index] = float64(docs)
+		docSum += docs
+	}
+
+	if docSum > 0 {
+		allPositive := true
+		for i := range priors {
+			if priors[i] == 0 {
+				allPositive = false
+				break
+			}
+		}
+		if allPositive {
+			// Exact empirical queue shares.
+			for i := range priors {
+				priors[i] /= float64(docSum)
+			}
+			return
+		}
+		// Laplace smoothing over document counts to avoid log(0).
+		floatN := float64(n)
+		floatSum := float64(docSum)
+		for i := 0; i < n; i++ {
+			priors[i] = (priors[i] + 1) / (floatSum + floatN)
+		}
+		return
+	}
+
+	// Observe-only / empty classifier: weight classes by their
+	// word-token totals with Laplace smoothing (legacy behavior).
 	sum := 0
 	for index, class := range c.Classes {
 		total := c.datas[class].Total
 		priors[index] = float64(total)
 		sum += total
 	}
-	// Apply Laplace smoothing to priors to avoid log(0)
 	floatN := float64(n)
 	floatSum := float64(sum)
 	for i := 0; i < n; i++ {
@@ -220,7 +339,6 @@ func (c *Classifier) Learned() int {
 func (c *Classifier) Seen() int {
 	return int(atomic.LoadInt32(&c.seen))
 }
-
 
 // IsTfIdf returns true if we are a classifier of type TfIdf
 func (c *Classifier) IsTfIdf() bool {
@@ -250,6 +368,19 @@ func (c *Classifier) Observe(word string, count int, which Class) {
 	data := c.datas[which]
 	data.Freqs[word] += float64(count)
 	data.Total += count
+	if _, ok := c.docFreq[word]; !ok {
+		c.docFreq[word] = 1
+	}
+	c.syncVocabLocked()
+}
+
+// syncVocabLocked refreshes the global vocabulary size cached on every class
+// node. Caller must hold c.mu (write lock).
+func (c *Classifier) syncVocabLocked() {
+	v := len(c.docFreq)
+	for _, data := range c.datas {
+		data.Vocab = v
+	}
 }
 
 // Learn will accept new training documents for
@@ -259,42 +390,75 @@ func (c *Classifier) Learn(document []string, which Class) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// If we are a tfidf classifier we first need to get terms as
-	// terms frequency and store that to work out the idf part later
-	// in ConvertToIDF().
-	if c.tfIdf {
-		if c.DidConvertTfIdf {
-			panic("Cannot call ConvertTermsFreqToTfIdf more than once. Reset and relearn to reconvert.")
-		}
-
-		// Term Frequency: word count in document / document length
-		docTf := make(map[string]float64)
-		for _, word := range document {
-			docTf[word]++
-		}
-
-		docLen := float64(len(document))
-
-		for wIndex, wCount := range docTf {
-			docTf[wIndex] = wCount / docLen
-			// add the TF sample, after training we can get IDF values.
-			c.datas[which].FreqTfs[wIndex] = append(c.datas[which].FreqTfs[wIndex], docTf[wIndex])
-		}
-
+	// Conversion is the terminal step of a learning cycle: the TF-IDF
+	// weights are derived from the accumulated sufficient statistics, so
+	// adding documents afterwards would make them stale. Daily incremental
+	// training therefore saves and reloads the unconverted model and only
+	// converts once all days have been learned.
+	if c.tfIdf && c.DidConvertTfIdf {
+		panic("Cannot call Learn after ConvertTermsFreqToTfIdf. Save/reload the unconverted model for incremental training.")
 	}
 
 	data := c.datas[which]
+
+	// Document frequency for IDF: each distinct word of the document
+	// contributes exactly one document, regardless of how often it occurs
+	// inside the document. Keeping only this compact per-word statistic
+	// (instead of one TF sample per document/word pair) is what keeps
+	// TF-IDF training memory and serialized model size bounded by the
+	// vocabulary rather than by the number of documents.
+	seenInDoc := make(map[string]struct{}, len(document))
+	for _, word := range document {
+		if _, ok := seenInDoc[word]; !ok {
+			seenInDoc[word] = struct{}{}
+			c.docFreq[word]++
+		}
+	}
+
 	for _, word := range document {
 		data.Freqs[word]++
 		data.Total++
 	}
+	data.Docs++
 	c.learned++
+	c.syncVocabLocked()
 }
 
-// ConvertTermsFreqToTfIdf uses all the TF samples for the class and converts
-// them to TF-IDF https://en.wikipedia.org/wiki/Tf%E2%80%93idf
-// once we have finished learning all the classes and have the totals.
+// ConvertTermsFreqToTfIdf converts the accumulated raw term counts into
+// TF-IDF weighted class word distributions. It must be called once after
+// all training documents for the current learning cycle have been learned
+// and before any classification method is used on a TF-IDF classifier.
 // This method is safe for concurrent use.
+//
+// For every word w the inverse document frequency is computed from the
+// global document frequency across ALL classes:
+//
+//	idf(w) = 1 + strength * log((N + 1) / (df(w) + 1)),  strength = 0.5
+//
+// where N is the total number of training documents and df(w) is the number
+// of documents containing w. The logarithmic term is the smoothed IDF and
+// the leading one keeps every idf positive; the half strength is a mild
+// shrinkage towards raw counts that keeps the reweighting stable when only
+// a few hundred documents are available and queue lengths are very
+// unequal. The IDF remains strictly decreasing in df, so boilerplate words
+// occurring in most queues are still down-weighted while queue-specific
+// words are up-weighted.
+//
+// The class weight is a(w,C) = count(w,C) * idf(w). The weights are then
+// rescaled per class so that their total mass equals the class's raw token
+// count Total_C. On the logarithmic IDF scale the raw weight sums differ
+// between queues and would otherwise move the normalization denominator of
+// the smoothed probabilities and bias every score towards the shortest
+// queues; the rescale keeps the Laplace denominator at Total_C + V, exactly
+// on the plain model's scale, while the relative word weights retain the
+// IDF signal. The scoring path evaluates
+//
+//	P(w|C) = (a'(w,C) + 1) / (Total_C + V),  sum_w a'(w,C) = Total_C
+//
+// so the per-class word probabilities sum to 1 over the training
+// vocabulary, blank documents score according to the document-count priors,
+// and the stored model is a compact map whose size tracks the vocabulary
+// rather than the document count.
 func (c *Classifier) ConvertTermsFreqToTfIdf() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -303,19 +467,59 @@ func (c *Classifier) ConvertTermsFreqToTfIdf() {
 		panic("Cannot call ConvertTermsFreqToTfIdf more than once. Reset and relearn to reconvert.")
 	}
 
-	for className := range c.datas {
-		for wIndex := range c.datas[className].FreqTfs {
-			tfIdfAdder := float64(0)
-
-			for tfSampleIndex := range c.datas[className].FreqTfs[wIndex] {
-				// we always want a positive TF-IDF score.
-				tf := c.datas[className].FreqTfs[wIndex][tfSampleIndex]
-				c.datas[className].FreqTfs[wIndex][tfSampleIndex] = math.Log1p(tf) * math.Log1p(float64(c.learned)/float64(c.datas[className].Total))
-				tfIdfAdder += c.datas[className].FreqTfs[wIndex][tfSampleIndex]
-			}
-			// convert the 'counts' to TF-IDF's
-			c.datas[className].Freqs[wIndex] = tfIdfAdder
+	nDocs := float64(c.learned)
+	vocab := len(c.docFreq)
+	if vocab == 0 {
+		// Nothing was learned; mark the classifier converted so the
+		// classification guards are satisfied, with empty tables that
+		// resolve to the tiny default probability.
+		for _, data := range c.datas {
+			data.Converted = true
+			data.Vocab = 0
 		}
+		c.DidConvertTfIdf = true
+		return
+	}
+
+	for _, class := range c.Classes {
+		data := c.datas[class]
+		tokenTotal := float64(data.Total)
+
+		// First pass: raw TF-IDF weights a(w,C) = count * idf(w).
+		// Iterate words in a fixed order so the weight sum (and hence the
+		// rescale factor and every stored weight) is bit-for-bit
+		// reproducible across runs and across save/reload incremental
+		// training versus a one-shot run.
+		words := make([]string, 0, len(data.Freqs))
+		for word := range data.Freqs {
+			words = append(words, word)
+		}
+		sort.Strings(words)
+		weightSum := 0.0
+		for _, word := range words {
+			count := data.Freqs[word]
+			df := c.docFreq[word]
+			idf := 1.0 + tfidfIDFStrength*math.Log((nDocs+1.0)/(float64(df)+1.0))
+			weight := count * idf
+			data.Freqs[word] = weight
+			weightSum += weight
+		}
+
+		// Rescale the weights onto the raw token-count scale so the
+		// add-one denominator stays Total_C + V (the plain model's
+		// scale). The relative weights, and hence the IDF reweighting of
+		// common versus queue-specific words, are preserved.
+		if weightSum > 0 && tokenTotal > 0 {
+			scale := tokenTotal / weightSum
+			for word, weight := range data.Freqs {
+				data.Freqs[word] = weight * scale
+			}
+			data.WeightSum = tokenTotal
+		} else {
+			data.WeightSum = weightSum
+		}
+		data.Vocab = vocab
+		data.Converted = true
 	}
 
 	c.DidConvertTfIdf = true
@@ -590,7 +794,6 @@ func (c *Classifier) WordsByClass(class Class) (freqMap map[string]float64) {
 	return freqMap
 }
 
-
 // WriteToFile serializes this classifier to a file.
 // This method is safe for concurrent use.
 func (c *Classifier) WriteToFile(name string) error {
@@ -635,7 +838,6 @@ func (c *Classifier) writeClassToFileLocked(name Class, rootPath string) error {
 	return gob.NewEncoder(file).Encode(data)
 }
 
-
 // WriteGob serializes this classifier to GOB and writes to Writer.
 // This method is safe for concurrent use.
 func (c *Classifier) WriteGob(w io.Writer) (err error) {
@@ -647,10 +849,17 @@ func (c *Classifier) WriteGob(w io.Writer) (err error) {
 // writeGobLocked serializes this classifier to GOB (caller must hold lock).
 func (c *Classifier) writeGobLocked(w io.Writer) (err error) {
 	enc := gob.NewEncoder(w)
-	err = enc.Encode(&serializableClassifier{c.Classes, c.learned, int(c.seen), c.datas, c.tfIdf, c.DidConvertTfIdf})
+	err = enc.Encode(&serializableClassifier{
+		Classes:         c.Classes,
+		Learned:         c.learned,
+		Seen:            int(c.seen),
+		Datas:           c.datas,
+		DocFreq:         c.docFreq,
+		TfIdf:           c.tfIdf,
+		DidConvertTfIdf: c.DidConvertTfIdf,
+	})
 	return
 }
-
 
 // ReadClassFromFile loads existing class data from a
 // file.
@@ -674,7 +883,17 @@ func (c *Classifier) ReadClassFromFile(class Class, location string) (err error)
 	defer c.mu.Unlock()
 	c.learned++
 	c.datas[class] = w
-	return
+	// A class file exported from a converted TF-IDF model is already a
+	// ready-to-score weight table; mark the whole classifier converted so
+	// that the classification guards accept it and scores match the
+	// pre-export model.
+	if w.Converted {
+		c.DidConvertTfIdf = true
+	}
+	if c.docFreq == nil {
+		c.docFreq = make(map[string]int)
+	}
+	return nil
 }
 
 // findMax finds the maximum of a set of scores; if the

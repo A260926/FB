@@ -412,19 +412,29 @@ func TestTfIdClassifier_Tf_Checks(t *testing.T) {
 	data := c.datas[Good]
 	// Total words seen in training.
 	Assert(t, data.Total == 6)
+	// Three training documents were learned into Good.
+	Assert(t, data.Docs == 3)
 
-	// Plain old counts for words.
+	// Plain old raw counts for words (the compact sufficient statistics
+	// used to derive TF-IDF at conversion time).
 	Assert(t, data.Freqs["tall"] == 3)
 	Assert(t, data.Freqs["blonde"] == 1)
 
-	// Check for term frequency's per 'document' (tall)
-	Assert(t, data.FreqTfs["tall"][0] == float64(0.3333333333333333))
-	Assert(t, data.FreqTfs["tall"][1] == float64(0.5))
-	Assert(t, data.FreqTfs["tall"][2] == float64(1))
+	// Global document frequency counts each word once per document that
+	// contains it: "tall" occurs in all three Good documents; the other
+	// words occur in one. This compact map replaces the old per-document
+	// TF sample slices that grew with the number of tickets.
+	Assert(t, c.docFreq["tall"] == 3, "docFreq tall")
+	Assert(t, c.docFreq["handsome"] == 1, "docFreq handsome")
+	Assert(t, c.docFreq["rich"] == 1, "docFreq rich")
+	Assert(t, c.docFreq["blonde"] == 1, "docFreq blonde")
+	// The global training vocabulary is synced onto every class node for
+	// the full-vocabulary Laplace normalization.
+	Assert(t, data.Vocab == 4, "global vocab size")
+	Assert(t, c.datas[Bad].Vocab == 4, "vocab synced to all classes")
 
-	// Check for term frequency's per 'document' (blonde)
-	Assert(t, data.FreqTfs["blonde"][0] == float64(0.5))
-
+	// Before conversion the TF-IDF scoring table is not active.
+	Assert(t, data.Converted == false, "not converted yet")
 }
 
 func TestTfIdClassifier_ConvertToTfIdf(t *testing.T) {
@@ -434,23 +444,39 @@ func TestTfIdClassifier_ConvertToTfIdf(t *testing.T) {
 	c.Learn([]string{"tall", "handsome", "rich"}, Good)
 	c.Learn([]string{"tall", "blonde"}, Good)
 	c.Learn([]string{"tall"}, Good)
+	c.Learn([]string{"fat"}, Bad)
+	c.Learn([]string{"short", "poor"}, Bad)
 
-	// Now we convert the TF's to Tf/Idf
-	// We can only this after we have learned all the documents and classes.
-	// We can add more learning afterwards but need to call ConvertToTfIdf() again before
-	// we can predict classes.
+	// Now convert the accumulated statistics to calibrated TF-IDF weights.
 	c.ConvertTermsFreqToTfIdf()
 
-	data := c.datas[Good]
+	good := c.datas[Good]
+	bad := c.datas[Bad]
+	Assert(t, good.Converted == true, "good converted marker")
+	Assert(t, bad.Converted == true, "bad converted marker")
+	Assert(t, good.Vocab == len(c.docFreq), "vocab stored on class")
 
-	// Tf-Idf after we have converted the tf's
-	Assert(t, data.Freqs["tall"] == float64(0.5620939930012151))
-	Assert(t, data.Freqs["blonde"] == float64(0.16440195389316542))
-	Assert(t, data.Freqs["notseen"] == float64(0))
-	Assert(t, data.FreqTfs["tall"][0] == float64(0.11664504260744213))
-	Assert(t, data.FreqTfs["tall"][1] == float64(0.16440195389316542))
-	Assert(t, data.FreqTfs["tall"][2] == float64(0.28104699650060755))
+	// The rescaled weights keep the class mass on the raw token-count
+	// scale used by the Laplace denominator.
+	Assert(t, good.WeightSum == float64(good.Total), "good weight mass == token total")
+	Assert(t, bad.WeightSum == float64(bad.Total), "bad weight mass == token total")
 
+	// Word probabilities form a proper distribution over the whole
+	// training vocabulary for every class (sum ~= 1).
+	for _, d := range []*classData{good, bad} {
+		sum := 0.0
+		for w := range c.docFreq {
+			sum += d.getWordProb(w)
+		}
+		Assert(t, sum > 0.97 && sum <= 1.0+1e-9, "tf-idf word probs sum to 1, got", sum)
+	}
+
+	// Queue-specific-ish signal: "tall" is a Good word and its probability
+	// under Good must exceed its probability under Bad.
+	pGoodTall := good.getWordProb("tall")
+	pBadTall := bad.getWordProb("tall")
+	Assert(t, pGoodTall > pBadTall, "tall should favor Good", pGoodTall, pBadTall)
+	Assert(t, good.getWordProb("notseen") > 0, "unseen words get smoothing floor")
 }
 
 func TestTfIdClassifier_CheckForDoubleConvert(t *testing.T) {
