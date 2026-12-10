@@ -12,8 +12,8 @@ double distanceMarcher::updatePointOrderOne(int i)
     double value = maxDouble;
     for (int j=-1; j<2; j+=2) // each direction
     {
-      naddr = _getN(i,dim,j,Mask);
-      if (naddr!=-1 && flag_[naddr]==Frozen)
+      naddr = _getN(i,dim,j,ST_MASK);
+      if (naddr!=-1 && stateAt(naddr)==ST_FROZEN)
       {
         if (fabs(distance_[naddr])<fabs(value))
         {
@@ -53,15 +53,15 @@ double distanceMarcher::updatePointOrderTwo(int i)
     double value2 = maxDouble;
     for (int j=-1; j<2; j+=2) // each direction
     {
-      naddr = _getN(i,dim,j,Mask);
-      if (naddr!=-1 && flag_[naddr]==Frozen)
+      naddr = _getN(i,dim,j,ST_MASK);
+      if (naddr!=-1 && stateAt(naddr)==ST_FROZEN)
       {
         if (fabs(distance_[naddr])<fabs(value1))
         {
           value1 = distance_[naddr];
-          int naddr2 = _getN(i,dim,j*2,Mask);
+          int naddr2 = _getN(i,dim,j*2,ST_MASK);
           if (naddr2!=-1 &&
-              flag_[naddr2]==Frozen &&
+              stateAt(naddr2)==ST_FROZEN &&
               ((distance_[naddr2]<=value1 && value1 >=0) ||
                (distance_[naddr2]>=value1 && value1 <=0)))
           {
@@ -102,7 +102,7 @@ double distanceMarcher::solveQuadratic(int i, const double &a,
   double det = pow(b,2)-4*a*c;
   if (det >= 0)
   {
-    if (phi_[i] > doubleEpsilon) { return (-b + sqrt(det)) / 2.0 / a; }
+    if (phi_(i) > doubleEpsilon) { return (-b + sqrt(det)) / 2.0 / a; }
     else                         { return (-b - sqrt(det)) / 2.0 / a; }
   }
   else
@@ -118,9 +118,9 @@ void distanceMarcher::initializeFrozen()
   //  and mark them as frozen
   for (int i=0; i<size_; i++)
   {
-    if (flag_[i] != Mask && phi_[i]==0.0)
+    if (stateAt(i) != ST_MASK && phi_(i)==0.0)
     {
-      flag_[i]=Frozen;
+      setState(i, ST_FROZEN);
       distance_[i]=0.0;
     }
   }
@@ -129,7 +129,7 @@ void distanceMarcher::initializeFrozen()
   //     if so calculate the minimum distance to the zero level set
   //     mark as frozen.
   for (int i=0; i<size_; i++)
-  if (flag_[i] == Far)
+  if (stateAt(i) == ST_FAR)
   {
     double ldistance[MaximumDimension];
     bool borders=false;
@@ -138,13 +138,13 @@ void distanceMarcher::initializeFrozen()
       ldistance[dim]=0;
       for (int j=-1; j<2; j+=2) // each direction
       {
-        int naddr = _getN(i,dim,j,Mask);
-        if (naddr!=-1 && phi_[i] * phi_[naddr]<0)
+        int naddr = _getN(i,dim,j,ST_MASK);
+        if (naddr!=-1 && phi_(i) * phi_(naddr)<0)
         {
           // this cell and neighbor span the zero level set.
           borders=true;
           //calculate the distance to the zero level set.
-          double d = dx_[dim]*phi_[i]/(phi_[i]-phi_[naddr]);
+          double d = dx_[dim]*phi_(i)/(phi_(i)-phi_(naddr));
           if (ldistance[dim]==0 || ldistance[dim]>d)
           {
             ldistance[dim] = d;
@@ -157,10 +157,10 @@ void distanceMarcher::initializeFrozen()
       double dsum = 0;
       for (int dim=0; dim<dim_; dim++)
         if (ldistance[dim]>0) dsum += 1/ldistance[dim]/ldistance[dim];
-      if (phi_[i]<0)
+      if (phi_(i)<0)
         distance_[i] = -sqrt(1/dsum);
       else distance_[i] = sqrt(1/dsum);
-      flag_[i]=Frozen;
+      setState(i, ST_FROZEN);
     }
   }// for each point in the far field
 }

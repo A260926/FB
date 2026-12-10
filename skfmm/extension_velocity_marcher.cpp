@@ -13,11 +13,11 @@ void extensionVelocityMarcher::initializeFrozen()
   //  and mark them as frozen
   for (int i=0; i<size_; i++)
   {
-    if (flag_[i] != Mask && phi_[i]==0.0)
+    if (stateAt(i) != ST_MASK && phi_(i)==0.0)
     {
-      flag_[i]=Frozen;
+      setState(i, ST_FROZEN);
       distance_[i]=0.0;
-      f_ext_[i]=speed_[i];
+      f_ext_[i]=speed_(i);
     }
   }
   //loop over all of phi and for each point check each direction
@@ -25,7 +25,7 @@ void extensionVelocityMarcher::initializeFrozen()
   //     if so calculate the minimum distance to the zero level set
   //     mark as frozen.
   for (int i=0; i<size_; i++)
-  if (flag_[i] == Far)
+  if (stateAt(i) == ST_FAR)
   {
     double ldistance[MaximumDimension];
     double lspeed[MaximumDimension];
@@ -36,22 +36,22 @@ void extensionVelocityMarcher::initializeFrozen()
       lspeed[dim]=0;
       for (int j=-1; j<2; j+=2) // each direction
       {
-        int naddr = _getN(i,dim,j,Mask);
-        if (naddr!=-1 && phi_[i] * phi_[naddr]<0)
+        int naddr = _getN(i,dim,j,ST_MASK);
+        if (naddr!=-1 && phi_(i) * phi_(naddr)<0)
         {
           // this cell and neighbor span the zero level set.
           borders=true;
           //calculate the distance to the zero level set.
-          double d = dx_[dim]*phi_[i]/(phi_[i]-phi_[naddr]);
+          double d = dx_[dim]*phi_(i)/(phi_(i)-phi_(naddr));
           if (ldistance[dim]==0 || ldistance[dim]>d)
           {
             ldistance[dim] = d;
-            if (ext_mask_[i])
-              lspeed[dim] = speed_[naddr];
-            else if (ext_mask_[naddr])
-              lspeed[dim] = speed_[i];
+            if (extMask_.get(i))
+              lspeed[dim] = speed_(naddr);
+            else if (extMask_.get(naddr))
+              lspeed[dim] = speed_(i);
             else
-              lspeed[dim] = speed_[i] + d / dx_[dim] * (speed_[naddr] - speed_[i]);
+              lspeed[dim] = speed_(i) + d / dx_[dim] * (speed_(naddr) - speed_(i));
           }
         }
       } // for each direction
@@ -81,10 +81,10 @@ void extensionVelocityMarcher::initializeFrozen()
       double dsum = 0;
       for (int dim=0; dim<dim_; dim++)
         if (ldistance[dim]>0) dsum += 1/ldistance[dim]/ldistance[dim];
-      if (phi_[i]<0)
+      if (phi_(i)<0)
         distance_[i] = -sqrt(1/dsum);
       else distance_[i] = sqrt(1/dsum);
-      flag_[i]=Frozen;
+      setState(i, ST_FROZEN);
     }
   }// for each point in the far field
 }
@@ -110,8 +110,8 @@ void extensionVelocityMarcher::finalizePoint(int i, double phi_i)
     ldistance[dim]=0;
     for (int j=-1; j<2; j+=2) // each direction
     {
-      int naddr = _getN(i,dim,j,Mask);
-      if (naddr!=-1 && flag_[naddr]==Frozen)
+      int naddr = _getN(i,dim,j,ST_MASK);
+      if (naddr!=-1 && stateAt(naddr)==ST_FROZEN)
       {
         //determine which direction, in this dimension, is nearest to
         //the front. Calculate the distance to front in this direction
@@ -152,6 +152,6 @@ void extensionVelocityMarcher::cleanUp()
 {
   for (int i=0; i<size_; i++)
   {
-    if (flag_[i] != Frozen) f_ext_[i] = maxDouble;
+    if (stateAt(i) != ST_FROZEN) f_ext_[i] = maxDouble;
   }
 }

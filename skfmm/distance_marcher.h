@@ -5,12 +5,13 @@
 class distanceMarcher : public baseMarcher
 {
 public:
-  distanceMarcher(double *phi,      double *dx, long long *flag,
-                  double *distance, int ndim,   int *shape,
-                  bool self_test,   int order,  double narrow,
-                  int periodic):
-    baseMarcher(phi, dx, flag, distance, ndim, shape, self_test, order,
-                narrow, periodic) { }
+  distanceMarcher(const DoubleField &phi, const DoubleField &speed,
+                  const MaskField &mask, const MaskField &extMask,
+                  double *dx, double *distance, double *f_ext,
+                  int ndim, const int *shape,
+                  bool self_test, int order, double narrow, int periodic):
+    baseMarcher(phi, speed, mask, extMask, dx, distance, f_ext, ndim,
+                shape, self_test, order, narrow, periodic) { }
   virtual ~distanceMarcher() { }
 
 protected:

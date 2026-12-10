@@ -1,5 +1,12 @@
 // This file provides the interface between Python and the C++
-// implementation of the fast marching method in fast_marching.cpp
+// implementation of the fast marching method.
+//
+// NumPy arrays are read through the non-owning views in field_view.h,
+// so strided, transposed or single-precision inputs are addressed in
+// place without allocating a full-size double copy. Only genuine
+// array-likes (e.g. Python lists) fall back to the historical
+// PyArray_FROMANY conversion, which is also what produces the original
+// type/shape error messages.
 
 #include "Python.h"
 #include "numpy/ndarrayobject.h"
@@ -8,11 +15,14 @@
 #define NPY_IN_ARRAY NPY_ARRAY_IN_ARRAY
 #endif
 
+#include "field_view.h"
+#include "base_marcher.h"
 #include "distance_marcher.h"
 #include "travel_time_marcher.h"
 #include "extension_velocity_marcher.h"
 
 #include <stdexcept>
+#include <vector>
 
 #define DISTANCE              0
 #define TRAVEL_TIME           1
@@ -44,14 +54,174 @@ static struct PyModuleDef moduledef = {
 PyMODINIT_FUNC
 PyInit_cfmm(void)
 {
-    PyObject* m = PyModule_Create(&moduledef);
+  PyObject* m = PyModule_Create(&moduledef);
 
-    if (m == NULL)
-        return NULL;
+  if (m == NULL)
+    return NULL;
 
-    import_array();
-    return m;
+  import_array();
+  return m;
 }
+
+namespace {
+
+// A view plus an optional temporary array created when the input was not
+// already an ndarray (the historical PyArray_FROMANY conversion path).
+// tmp must be Py_XDECREF'd once the marcher has finished.
+struct DoubleHolder
+{
+  DoubleField view;
+  PyArrayObject *tmp = nullptr;
+};
+
+struct MaskHolder
+{
+  MaskField view;
+  PyArrayObject *tmp = nullptr;
+};
+
+DoubleField::Kind doubleKind(int typeNum, bool &supported)
+{
+  supported = true;
+  switch (typeNum) {
+    case NPY_DOUBLE: return DoubleField::F64;
+    case NPY_FLOAT:  return DoubleField::F32;
+    case NPY_HALF:   return DoubleField::F16;
+    case NPY_INT8:   return DoubleField::I8;
+    case NPY_UINT8:  return DoubleField::U8;
+    case NPY_INT16:  return DoubleField::I16;
+    case NPY_UINT16: return DoubleField::U16;
+    case NPY_INT32:  return DoubleField::I32;
+    case NPY_UINT32: return DoubleField::U32;
+    case NPY_INT64:  return DoubleField::I64;
+    case NPY_UINT64: return DoubleField::U64;
+    case NPY_BOOL:   return DoubleField::BOOL;
+    default:         supported = false; return DoubleField::F64;
+  }
+}
+
+MaskField::Kind maskKind(int typeNum, bool &supported)
+{
+  supported = true;
+  switch (typeNum) {
+    case NPY_BOOL:
+    case NPY_UINT8:
+    case NPY_INT8:   return MaskField::BYTE;
+    case NPY_INT16:
+    case NPY_UINT16: return MaskField::INT16;
+    case NPY_INT32:
+    case NPY_UINT32: return MaskField::INT32;
+    case NPY_INT64:
+    case NPY_UINT64: return MaskField::INT64;
+    case NPY_FLOAT:  return MaskField::FLOAT32;
+    case NPY_DOUBLE: return MaskField::FLOAT64;
+    default:         supported = false; return MaskField::INT64;
+  }
+}
+
+// Build a zero-copy view over a numeric ndarray.
+DoubleField viewOfDoubleArray(PyArrayObject *arr)
+{
+  int ndim = PyArray_NDIM(arr);
+  int shape[FMM_MAX_DIM];
+  int64_t strides[FMM_MAX_DIM];
+  for (int i = 0; i < ndim; ++i) {
+    shape[i] = static_cast<int>(PyArray_DIM(arr, i));
+    strides[i] = static_cast<int64_t>(PyArray_STRIDE(arr, i));
+  }
+  bool supported;
+  DoubleField::Kind kind = doubleKind(PyArray_TYPE(arr), supported);
+  if (!supported) {
+    // Should not happen: callers fall back to conversion in this case.
+    throw std::runtime_error("unsupported array dtype");
+  }
+  return DoubleField(PyArray_DATA(arr), ndim, shape, strides, kind);
+}
+
+// Only native-endian, element-aligned numeric arrays are read in place.
+// Byte-swapped or unaligned inputs (e.g. some structured-field views) fall
+// back to the historical PyArray_FROMANY conversion, which yields a native,
+// aligned copy; ordinary arrays always satisfy both conditions.
+bool canViewInPlace(PyArrayObject *arr)
+{
+  return PyArray_ISNOTSWAPPED(arr) && PyArray_IS_ALIGNED(arr);
+}
+
+MaskField viewOfMaskArray(PyArrayObject *arr)
+{
+  int ndim = PyArray_NDIM(arr);
+  int shape[FMM_MAX_DIM];
+  int64_t strides[FMM_MAX_DIM];
+  for (int i = 0; i < ndim; ++i) {
+    shape[i] = static_cast<int>(PyArray_DIM(arr, i));
+    strides[i] = static_cast<int64_t>(PyArray_STRIDE(arr, i));
+  }
+  bool supported;
+  MaskField::Kind kind = maskKind(PyArray_TYPE(arr), supported);
+  if (!supported) throw std::runtime_error("unsupported mask dtype");
+  return MaskField(PyArray_DATA(arr), ndim, shape, strides, kind);
+}
+
+// Acquire a double field. Numeric ndarrays are viewed in place; anything
+// else is converted exactly as PyArray_FROMANY used to. On failure the
+// historical ValueError message is raised and false is returned.
+bool acquireDouble(PyObject *obj, int minDim, int maxDim,
+                   const char *errMsg, DoubleHolder &out)
+{
+  if (PyArray_Check(obj)) {
+    PyArrayObject *arr = reinterpret_cast<PyArrayObject *>(obj);
+    int ndim = PyArray_NDIM(arr);
+    bool supported;
+    doubleKind(PyArray_TYPE(arr), supported);
+    if (supported && ndim >= minDim && ndim <= maxDim &&
+        canViewInPlace(arr)) {
+      out.view = viewOfDoubleArray(arr);
+      return true;
+    }
+  }
+  PyArrayObject *conv = reinterpret_cast<PyArrayObject *>(
+      PyArray_FROMANY(obj, NPY_DOUBLE, minDim, maxDim, NPY_IN_ARRAY));
+  if (!conv) {
+    PyErr_SetString(PyExc_ValueError, errMsg);
+    return false;
+  }
+  out.tmp = conv;
+  out.view = viewOfDoubleArray(conv);
+  return true;
+}
+
+bool acquireMask(PyObject *obj, int minDim, int maxDim,
+                 const char *errMsg, MaskHolder &out)
+{
+  // Python None denotes the all-zero mask used when no cells are masked.
+  if (obj == Py_None)
+  {
+    out.view = MaskField();
+    return true;
+  }
+  if (PyArray_Check(obj)) {
+    PyArrayObject *arr = reinterpret_cast<PyArrayObject *>(obj);
+    int ndim = PyArray_NDIM(arr);
+    bool supported;
+    maskKind(PyArray_TYPE(arr), supported);
+    if (supported && ndim >= minDim && ndim <= maxDim &&
+        canViewInPlace(arr)) {
+      out.view = viewOfMaskArray(arr);
+      return true;
+    }
+  }
+  PyArrayObject *conv = reinterpret_cast<PyArrayObject *>(
+      PyArray_FROMANY(obj, NPY_LONGLONG, minDim, maxDim, NPY_IN_ARRAY));
+  if (!conv) {
+    PyErr_SetString(PyExc_ValueError, errMsg);
+    return false;
+  }
+  out.tmp = conv;
+  out.view = viewOfMaskArray(conv);
+  return true;
+}
+
+} // namespace
 
 static PyObject *distance_method(PyObject *self, PyObject *args)
 {
@@ -61,14 +231,9 @@ static PyObject *distance_method(PyObject *self, PyObject *args)
 
   PyObject *pphi, *pdx, *pflag, *pspeed, *pext_mask;
   int       self_test, mode, order, periodic;
-  PyArrayObject *phi, *dx, *flag, *speed, *distance, *f_ext, *ext_mask;
+  PyArrayObject *dx = nullptr, *distance = nullptr, *f_ext = nullptr;
   double narrow=0;
-  distance = 0;
   f_ext    = 0;
-  speed    = 0;
-  ext_mask = 0;
-
-
 
   if (!PyArg_ParseTuple(args, "OOOOOiiidi", &pphi, &pdx, &pflag,
                         &pspeed, &pext_mask, &self_test, &mode,
@@ -98,153 +263,167 @@ static PyObject *distance_method(PyObject *self, PyObject *args)
     return NULL;
   }
 
-  phi = (PyArrayObject *)PyArray_FROMANY(pphi, NPY_DOUBLE, 1,
-                                         10, NPY_IN_ARRAY);
-  if (!phi)
-  {
-    PyErr_SetString(PyExc_ValueError,
-                    "phi must be a 1 to 12-D array of doubles");
+  DoubleHolder phiH, speedH;
+  MaskHolder flagH, extMaskH;
+
+  if (!acquireDouble(pphi, 1, 10,
+                     "phi must be a 1 to 12-D array of doubles", phiH))
     return NULL;
-  }
 
   dx = (PyArrayObject *)PyArray_FROMANY(pdx, NPY_DOUBLE, 1,
                                         1, NPY_IN_ARRAY);
   if (!dx)
   {
     PyErr_SetString(PyExc_ValueError, "dx must be a 1D array of doubles");
-    Py_XDECREF(phi);
+    Py_XDECREF(phiH.tmp);
     return NULL;
   }
 
-  flag = (PyArrayObject *)PyArray_FROMANY(pflag, NPY_LONGLONG, 1,
-                                          10, NPY_IN_ARRAY);
-  if (!flag)
+  if (!acquireMask(pflag, 1, 10,
+                   "flag must be a 1D to 12-D array of integers", flagH))
   {
-    PyErr_SetString(PyExc_ValueError,
-                    "flag must be a 1D to 12-D array of integers");
-    Py_XDECREF(phi);
-    Py_XDECREF(dx);
+    Py_XDECREF(phiH.tmp);
+    Py_DECREF(dx);
     return NULL;
   }
+
+  // ndarray describing the logical phi shape (the original object when it
+  // was already an ndarray, otherwise the conversion temporary).
+  PyArrayObject *phiArr = PyArray_Check(pphi)
+      ? reinterpret_cast<PyArrayObject *>(pphi) : phiH.tmp;
+  int ndim = PyArray_NDIM(phiArr);
 
   if (mode == TRAVEL_TIME || mode == EXTENSION_VELOCITY)
   {
+    if (!acquireDouble(pspeed, 1, 10,
+                       "speed must be a 1D to 12-D array of doubles",
+                       speedH))
     {
-      speed = (PyArrayObject *)PyArray_FROMANY(pspeed, NPY_DOUBLE, 1,
-                                               10, NPY_IN_ARRAY);
-      if (!speed)
-      {
-        PyErr_SetString(PyExc_ValueError,
-                        "speed must be a 1D to 12-D array of doubles");
-        Py_XDECREF(phi);
-        Py_XDECREF(dx);
-        Py_XDECREF(flag);
-        return NULL;
-      }
-
-      if (! PyArray_SAMESHAPE(phi,speed))
-      {
-        PyErr_SetString(PyExc_ValueError,
-                        "phi and speed must have the same shape");
-        Py_XDECREF(phi);
-        Py_XDECREF(dx);
-        Py_XDECREF(flag);
-        Py_XDECREF(speed);
-        return NULL;
-      }
+      Py_XDECREF(phiH.tmp);
+      Py_XDECREF(flagH.tmp);
+      Py_DECREF(dx);
+      return NULL;
     }
-  }
 
-  if (! (PyArray_NDIM(phi)==(npy_intp)PyArray_DIM(dx,0))) // ?!
-  {
-    PyErr_SetString(PyExc_ValueError, "dx must be of length len(phi.shape)");
-    Py_XDECREF(phi);
-    Py_XDECREF(dx);
-    Py_XDECREF(flag);
-    Py_XDECREF(speed);
-    return NULL;
-  }
-
-  for (int i=0; i<PyArray_DIM(dx,0); i++)
-  {
-    double d = *(double *)PyArray_GETPTR1(dx,i);
-    if (d<=0.0)
+    PyArrayObject *speedArr = PyArray_Check(pspeed)
+        ? reinterpret_cast<PyArrayObject *>(pspeed) : speedH.tmp;
+    if (! PyArray_SAMESHAPE(phiArr, speedArr))
     {
-      PyErr_SetString(PyExc_ValueError, "dx must be greater than zero");
-      Py_XDECREF(phi);
-      Py_XDECREF(dx);
-      Py_XDECREF(flag);
-      Py_XDECREF(speed);
+      PyErr_SetString(PyExc_ValueError,
+                      "phi and speed must have the same shape");
+      Py_XDECREF(phiH.tmp);
+      Py_XDECREF(flagH.tmp);
+      Py_XDECREF(speedH.tmp);
+      Py_DECREF(dx);
       return NULL;
     }
   }
 
-  if (! PyArray_SAMESHAPE(phi,flag))
+  if (! (ndim==PyArray_DIM(dx,0)))
   {
-    PyErr_SetString(PyExc_ValueError, "phi and flag must have the same shape");
-    Py_XDECREF(phi);
-    Py_XDECREF(dx);
-    Py_XDECREF(flag);
-    Py_XDECREF(speed);
+    PyErr_SetString(PyExc_ValueError, "dx must be of length len(phi.shape)");
+    Py_XDECREF(phiH.tmp);
+    Py_XDECREF(flagH.tmp);
+    Py_XDECREF(speedH.tmp);
+    Py_DECREF(dx);
     return NULL;
   }
 
   int shape[MaximumDimension];
   npy_intp shape2[MaximumDimension];
-  for (int i=0; i<PyArray_NDIM(phi); i++)
+  for (int i=0; i<ndim; i++)
   {
-    shape[i] = PyArray_DIM(phi,i);
-    shape2[i] = PyArray_DIM(phi,i);
+    npy_intp dim = PyArray_DIM(phiArr, i);
+    shape[i] = static_cast<int>(dim);
+    shape2[i] = dim;
+  }
+
+  // dx is a tiny 1D array (one entry per dimension, at most 12) so the
+  // historical conversion is retained without affecting the budget.
+  std::vector<double> dxVec(PyArray_DIM(dx,0));
+  for (Py_ssize_t i=0; i<PyArray_DIM(dx,0); i++)
+  {
+    double d = *reinterpret_cast<double *>(PyArray_GETPTR1(dx,i));
+    dxVec[static_cast<std::size_t>(i)] = d;
+    if (d<=0.0)
+    {
+      PyErr_SetString(PyExc_ValueError, "dx must be greater than zero");
+      Py_XDECREF(phiH.tmp);
+      Py_XDECREF(flagH.tmp);
+      Py_XDECREF(speedH.tmp);
+      Py_DECREF(dx);
+      return NULL;
+    }
+  }
+
+  PyArrayObject *flagArr = PyArray_Check(pflag)
+      ? reinterpret_cast<PyArrayObject *>(pflag) : flagH.tmp;
+  // a None flag is the implicit all-zero mask and has no array shape
+  if (pflag != Py_None && ! PyArray_SAMESHAPE(phiArr, flagArr))
+  {
+    PyErr_SetString(PyExc_ValueError, "phi and flag must have the same shape");
+    Py_XDECREF(phiH.tmp);
+    Py_XDECREF(flagH.tmp);
+    Py_XDECREF(speedH.tmp);
+    Py_DECREF(dx);
+    return NULL;
   }
 
   // make a new array for the return value
-  distance = (PyArrayObject *)PyArray_ZEROS(PyArray_NDIM(phi),
-                                            shape2, NPY_DOUBLE, 0);
-  if (! distance) return NULL;
+  distance = (PyArrayObject *)PyArray_ZEROS(ndim, shape2, NPY_DOUBLE, 0);
+  if (! distance) {
+    Py_XDECREF(phiH.tmp);
+    Py_XDECREF(flagH.tmp);
+    Py_XDECREF(speedH.tmp);
+    Py_DECREF(dx);
+    return NULL;
+  }
 
   if (mode == EXTENSION_VELOCITY)
   {
-    f_ext = (PyArrayObject *)PyArray_ZEROS(PyArray_NDIM(phi),
-                                           shape2, NPY_DOUBLE, 0);
-    if (! f_ext) return NULL;
+    f_ext = (PyArrayObject *)PyArray_ZEROS(ndim, shape2, NPY_DOUBLE, 0);
+    if (! f_ext) {
+      Py_XDECREF(phiH.tmp);
+      Py_XDECREF(flagH.tmp);
+      Py_XDECREF(speedH.tmp);
+      Py_DECREF(dx);
+      Py_XDECREF(distance);
+      return NULL;
+    }
 
-    ext_mask = (PyArrayObject *)PyArray_FROMANY(pext_mask, NPY_LONGLONG, 1,
-                                                10, NPY_IN_ARRAY);
-    if (! ext_mask)
-      {
-        PyErr_SetString(PyExc_ValueError,
-                        "ext_mask must be a 1D, 12-D array of integers");
-        Py_XDECREF(phi);
-        Py_XDECREF(dx);
-        Py_XDECREF(flag);
-        Py_XDECREF(speed);
-        return NULL;
-      }
-
+    if (!acquireMask(pext_mask, 1, 10,
+                     "ext_mask must be a 1D, 12-D array of integers",
+                     extMaskH))
+    {
+      Py_XDECREF(phiH.tmp);
+      Py_XDECREF(flagH.tmp);
+      Py_XDECREF(speedH.tmp);
+      Py_DECREF(dx);
+      Py_XDECREF(distance);
+      Py_XDECREF(f_ext);
+      return NULL;
+    }
   }
 
-  // create a level set object to do the calculation
-  double * local_phi        = (double *) PyArray_DATA(phi);
-  double * local_dx         = (double *) PyArray_DATA(dx);
-  long long   * local_flag       = (long long *)   PyArray_DATA(flag);
-  long long   * local_ext_mask   = 0;
-  if (ext_mask) local_ext_mask = (long long *) PyArray_DATA(ext_mask);
-  double * local_speed      = 0;
-  if (speed) local_speed    = (double *) PyArray_DATA(speed);
-  double * local_distance   = (double *) PyArray_DATA(distance);
-  int error;
+  double * local_distance = (double *) PyArray_DATA(distance);
+  double * local_fext = nullptr;
+  if (f_ext) local_fext = (double *) PyArray_DATA(f_ext);
 
-  baseMarcher *marcher = 0;
+  int error = 1;
+  baseMarcher *marcher = nullptr;
   switch (mode)
   {
     case DISTANCE:
     {
       marcher = new distanceMarcher(
-        local_phi,
-        local_dx,
-        local_flag,
+        phiH.view,
+        DoubleField(),
+        flagH.view,
+        MaskField(),
+        dxVec.data(),
         local_distance,
-        PyArray_NDIM(phi),
+        nullptr,
+        ndim,
         shape,
         self_test,
         order,
@@ -255,34 +434,35 @@ static PyObject *distance_method(PyObject *self, PyObject *args)
     case TRAVEL_TIME:
     {
       marcher = new travelTimeMarcher(
-        local_phi,
-        local_dx,
-        local_flag,
+        phiH.view,
+        speedH.view,
+        flagH.view,
+        MaskField(),
+        dxVec.data(),
         local_distance,
-        PyArray_NDIM(phi),
+        nullptr,
+        ndim,
         shape,
         self_test,
         order,
-        local_speed,
         narrow,
         periodic);
     }
     break;
     case EXTENSION_VELOCITY:
     {
-      double * local_fext = (double *) PyArray_DATA(f_ext);
       marcher = new extensionVelocityMarcher(
-        local_phi,
-        local_dx,
-        local_flag,
+        phiH.view,
+        speedH.view,
+        flagH.view,
+        extMaskH.view,
+        dxVec.data(),
         local_distance,
-        PyArray_NDIM(phi),
+        local_fext,
+        ndim,
         shape,
         self_test,
         order,
-        local_ext_mask,
-        local_speed,
-        local_fext,
         narrow,
         periodic);
     }
@@ -296,20 +476,23 @@ static PyObject *distance_method(PyObject *self, PyObject *args)
       delete marcher;
     } catch (const std::exception& exn) {
       // propagate error
+      delete marcher;
       PyErr_SetString(PyExc_RuntimeError, exn.what());
-      Py_XDECREF(phi);
-      Py_XDECREF(dx);
-      Py_XDECREF(flag);
-      Py_XDECREF(speed);
-      Py_XDECREF(ext_mask);
+      Py_XDECREF(phiH.tmp);
+      Py_XDECREF(flagH.tmp);
+      Py_XDECREF(speedH.tmp);
+      Py_XDECREF(extMaskH.tmp);
+      Py_DECREF(dx);
+      Py_XDECREF(distance);
+      Py_XDECREF(f_ext);
       return NULL;
     }
 
-  Py_DECREF(phi);
-  Py_DECREF(flag);
+  Py_XDECREF(phiH.tmp);
+  Py_XDECREF(flagH.tmp);
+  Py_XDECREF(speedH.tmp);
+  Py_XDECREF(extMaskH.tmp);
   Py_DECREF(dx);
-  Py_XDECREF(speed);
-  Py_XDECREF(ext_mask);
 
   switch (error)
   {
@@ -321,11 +504,13 @@ static PyObject *distance_method(PyObject *self, PyObject *args)
                     "an unknown error has occurred in the scikit-fmm c "
                     "extension module");
     Py_XDECREF(distance);
+    Py_XDECREF(f_ext);
     return NULL;
   case 2:
     PyErr_SetString(PyExc_ValueError,
                     "the array phi contains no zero contour (no zero level set)");
     Py_XDECREF(distance);
+    Py_XDECREF(f_ext);
     return NULL;
   }
 

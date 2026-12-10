@@ -4,11 +4,12 @@ cp ../skfmm/base_marcher.cpp .
 cp ../skfmm/base_marcher.h .
 cp ../skfmm/distance_marcher.cpp .
 cp ../skfmm/distance_marcher.h .
-cp ../skfmm/heap.cpp .
-cp ../skfmm/heap.h .
+cp ../skfmm/fmheap.cpp .
+cp ../skfmm/fmheap.h .
+cp ../skfmm/field_view.h .
 
-g++ -O2 base_marcher.cpp distance_marcher.cpp heap.cpp prof.cpp -g -pg  -o a.out
-g++ -O2 base_marcher.cpp distance_marcher.cpp heap.cpp prof.cpp  -o clean.out
+g++ -O2 base_marcher.cpp distance_marcher.cpp fmheap.cpp prof.cpp -g -pg  -o a.out
+g++ -O2 base_marcher.cpp distance_marcher.cpp fmheap.cpp prof.cpp  -o clean.out
 
 time ./clean.out
 time ./a.out

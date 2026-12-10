@@ -27,7 +27,7 @@ includes = include_directories('skfmm')
 
 srcs = [
   'skfmm/fmm.cpp',
-  'skfmm/heap.cpp',
+  'skfmm/fmheap.cpp',
   'skfmm/base_marcher.cpp',
   'skfmm/distance_marcher.cpp',
   'skfmm/travel_time_marcher.cpp',

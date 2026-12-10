@@ -1,37 +1,30 @@
 //travel_time_marcher.h
 #include "distance_marcher.h"
-#include <set>
-
-class heap;
 
 class travelTimeMarcher : public distanceMarcher
 {
 public:
-  travelTimeMarcher(double *phi,      double *dx, long long *flag,
-                    double *distance, int ndim,   int *shape,
-                    bool self_test,   int order,
-                    double *speed,    double narrow,
-                    int periodic) :
-    distanceMarcher(phi, dx, flag, distance, ndim, shape, self_test,
-                    order, narrow, periodic),
-    speed_(speed)
-  {
-    for (int i=0; i<size_; i++)
-    {
-      // we need to be carefull here: very small speed values can result
-      // in an overflow
-      if (speed_[i]<doubleEpsilon) flag_[i]=Mask;
-    }
-  }
+  travelTimeMarcher(const DoubleField &phi, const DoubleField &speed,
+                    const MaskField &mask, const MaskField &extMask,
+                    double *dx, double *distance, double *f_ext,
+                    int ndim, const int *shape,
+                    bool self_test, int order,
+                    double narrow, int periodic) :
+    distanceMarcher(phi, speed, mask, extMask, dx, distance, f_ext, ndim,
+                    shape, self_test, order, narrow, periodic) { }
 
   virtual ~travelTimeMarcher() { }
 
 protected:
+  virtual void             prepareState();
   virtual void             initializeFrozen();
   virtual double           updatePointOrderTwo(int i);
-  virtual double           updatePointOrderTwo(int i, std::set<int> avoid_dim);
   virtual double           solveQuadratic(int i, const double &a,
                                           const double &b, double &c);
+
 private:
-  double *speed_;
+  // Recursive second-order update. avoidMask is a bitmask of the
+  // dimensions dropped from the stencil. Fixed-size stack storage keeps
+  // this allocation-free (the dimensionality is at most MaximumDimension).
+  double                   updatePointOrderTwoMasked(int i, unsigned avoidMask);
 };

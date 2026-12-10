@@ -3,6 +3,9 @@ import numpy as np
 
 from .cfmm import cFastMarcher
 
+# Cell lifecycle / mode constants retained for backwards compatibility.
+# The C extension now keeps the cell state in a single compact array, so
+# these are only part of the historical Python-level interface.
 FAR, NARROW, FROZEN, MASK = 0, 1, 2, 3
 DISTANCE, TRAVEL_TIME, EXTENSION_VELOCITY = 0, 1, 2
 
@@ -10,24 +13,36 @@ DISTANCE, TRAVEL_TIME, EXTENSION_VELOCITY = 0, 1, 2
 def pre_process_args(phi, dx, narrow, periodic, ext_mask=None):
     """
     get input data into the correct form for calling the c extension module
-    This wrapper allows for a little bit of flexibility in the input types
+    This wrapper allows for a little bit of flexibility in the input types.
+
+    The level set, speed and mask arrays are passed through unchanged: the
+    C extension reads strided, transposed and single-precision arrays in
+    place via non-owning views, so no full-size working copies are made.
+    Only the (tiny) grid-spacing vector and scalar validation live here.
     """
     if not isinstance(phi, np.ndarray):
         phi = np.array(phi)
+
+    # separate the underlying data from the mask of a masked array
+    mask = None
+    if isinstance(phi, np.ma.MaskedArray):
+        raw_mask = phi.mask
+        if raw_mask is not np.ma.nomask:
+            if np.ndim(raw_mask) == 0:
+                # a scalar mask applies uniformly; broadcast_to yields a
+                # zero-stride view rather than a full-size copy
+                if bool(raw_mask):
+                    mask = np.broadcast_to(np.True_, phi.shape)
+            else:
+                mask = raw_mask
+        phi = phi.data
 
     dx = np.asarray(dx)
     if dx.ndim == 0:
         dx = np.repeat(dx, phi.ndim)
 
-    if isinstance(phi, np.ma.MaskedArray):
-        flag = np.zeros(phi.shape, dtype=np.dtype("longlong"))
-        flag[phi.mask] = MASK
-        phi = phi.data
-    else:
-        flag = np.zeros(phi.shape, dtype=np.dtype("longlong"))
-
-    if ext_mask is None:
-        ext_mask = np.zeros(phi.shape, dtype=np.dtype("longlong"))
+    if ext_mask is not None and not isinstance(ext_mask, np.ndarray):
+        ext_mask = np.asarray(ext_mask)
 
     periodic_data = 0
     if isinstance(periodic, bool):
@@ -44,7 +59,7 @@ def pre_process_args(phi, dx, narrow, periodic, ext_mask=None):
     if narrow < 0:
         raise ValueError("parameter \"narrow\" must be greater than or equal to zero.")
 
-    return phi, dx, flag, ext_mask, periodic_data
+    return phi, dx, mask, ext_mask, periodic_data
 
 
 def post_process_result(result):
@@ -105,9 +120,9 @@ def distance(phi, dx=1.0, self_test=False, order=2,
         of phi at the given point.
 
     """
-    phi, dx, flag, ext_mask, periodic = \
+    phi, dx, mask, ext_mask, periodic = \
         pre_process_args(phi, dx, narrow, periodic)
-    d = cFastMarcher(phi, dx, flag, None, ext_mask,
+    d = cFastMarcher(phi, dx, mask, None, ext_mask,
                      int(self_test), DISTANCE, order, narrow, periodic)
     d = post_process_result(d)
     return d
@@ -167,9 +182,9 @@ def travel_time(phi, speed, dx=1.0, self_test=False, order=2,
         than or equal to zero the return value will be a masked array.
 
     """
-    phi, dx, flag, ext_mask, periodic \
+    phi, dx, mask, ext_mask, periodic \
         = pre_process_args(phi, dx, narrow, periodic)
-    t = cFastMarcher(phi, dx, flag, speed, ext_mask,
+    t = cFastMarcher(phi, dx, mask, speed, ext_mask,
                      int(self_test), TRAVEL_TIME, order, narrow, periodic)
     t = post_process_result(t)
     return t
@@ -233,10 +248,10 @@ def extension_velocities(phi, speed, dx=1.0, self_test=False, order=2,
         extension velocities f_ext.
 
     """
-    phi, dx, flag, ext_mask, periodic = \
+    phi, dx, mask, ext_mask, periodic = \
         pre_process_args(phi, dx, narrow, periodic, ext_mask)
 
-    distance, f_ext = cFastMarcher(phi, dx, flag, speed, ext_mask,
+    distance, f_ext = cFastMarcher(phi, dx, mask, speed, ext_mask,
                                    int(self_test), EXTENSION_VELOCITY,
                                    order, narrow, periodic)
     distance = post_process_result(distance)
