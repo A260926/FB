@@ -35,6 +35,16 @@ void pacf_yw(double* vec, int N, double* par, int M);
 
 void pacf_mle(double* vec, int N, double* par, int M);
 
+/* Robust scale/shift-invariant AR core (see initest.c) */
+int ar_validate_input(const double *x, int N);
+double ar_robust_mean(const double *x, int N);
+int ar_default_pmax(int N, int method);
+int ar_yw_fit(const double *x, int N, int p, double *phi, double *var);
+int ar_burg_fit(const double *x, int N, int p, double *phi, double *var);
+int ar_auto_select_order(const double *x, int N, int method, int pmax, double *outvars);
+int ar_auto_fit(const double *x, int N, int method, int pmax, int *pbest,
+                double *phiOut, double *varOut);
+
 #ifdef __cplusplus
 }
 #endif
