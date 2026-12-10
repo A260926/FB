@@ -166,8 +166,13 @@ def epanechnikov(x, dims=1):
 
 def gaussian(x, dims=1):
     normalization = dims * gauss_integral(dims - 1)
-    dist_sq = x**2
-    return np.exp(-dist_sq / 2) / normalization
+    # Compute in place to avoid several temporary arrays the size of `x`, which
+    # matters when the kernel is evaluated on a long grid.
+    out = x * x
+    out *= -0.5
+    np.exp(out, out=out)
+    out /= normalization
+    return out
 
 
 def box(x, dims=1):
@@ -269,18 +274,38 @@ class Kernel(collections.abc.Callable):
         # unit variance.
         self.support = support / np.sqrt(self.var)
 
-    def practical_support(self, bw, atol=10e-5):
+    def practical_support(self, bw, atol=1e-6):
         """
         Return the support for practical purposes. Used to find a support value
         for computations for kernel functions without finite (bounded) support.
 
+        For kernels with finite support this is simply ``support * bw``.
+
+        For kernels with infinite support the support is chosen so that the
+        *relative* height of the kernel at the boundary, compared to the peak,
+        is no larger than ``atol``.  Working with a relative tolerance (and in
+        normalized coordinates) makes the support scale invariant: doubling
+        ``bw`` doubles the support, independently of the magnitude of ``bw``.
+        An absolute tolerance would both fail for very large ``bw`` (where the
+        peak itself is below the tolerance) and lose a growing fraction of the
+        kernel mass for wide kernels.
+
+        Parameters
+        ----------
+        bw : float
+            The bandwidth (standard deviation of the kernel).
+        atol : float
+            Relative tolerance, i.e. the allowed kernel height at the boundary
+            as a fraction of the peak height. Must be in the open interval
+            (0, 1).
+
         Examples
         --------
         >>> kernel = Kernel(gaussian, var=1, support=np.inf)
-        >>> kernel.practical_support(bw=1)
-        3.8994...
-        >>> kernel.practical_support(bw=2)
-        7.4331...
+        >>> round(kernel.practical_support(bw=1), 4)
+        5.2565
+        >>> round(kernel.practical_support(bw=2), 4)
+        10.513
         """
         # If the kernel has finite support, return the support accounting for
         # the bw
@@ -288,21 +313,32 @@ class Kernel(collections.abc.Callable):
             return self.support * bw
 
         # If the function does not have finite support, find a practical value
-        else:
+        if not (0 < atol < 1):
+            raise ValueError("atol must be in the open interval (0, 1).")
 
-            def f(x):
-                return self.evaluate(x, bw=bw)[0] - atol
+        # Solve in normalized coordinates (bw = 1) so that the result is
+        # exactly proportional to `bw`. This keeps the computation well
+        # conditioned for both very small and very large bandwidths, and avoids
+        # an absolute solver tolerance dominating the result.
+        peak = float(self.evaluate(0.0, bw=1.0)[0])
 
-            try:
-                xtol = 1e-3
-                ans = brentq(f, a=0, b=8 * bw, xtol=xtol, full_output=False)
-                return ans + xtol
-            except ValueError:
+        def f(u):
+            return float(self.evaluate(u, bw=1.0)[0]) / peak - atol
+
+        # Bracket the root. f(0) = 1 - atol > 0 and f -> -atol for large u.
+        upper = 8.0
+        while f(upper) > 0:
+            upper *= 2.0
+            if upper > 1e9:
                 msg = (
                     "Unable to solve for support numerically. Use a "
                     + "kernel with finite support or scale data to smaller bw."
                 )
                 raise ValueError(msg)
+
+        xtol = 1e-10
+        return brentq(f, a=0.0, b=upper, xtol=xtol, full_output=False) * bw
+
 
     def evaluate(self, x, bw=1, norm=2):
         """
@@ -318,9 +354,9 @@ class Kernel(collections.abc.Callable):
 
         # If x is a number, convert it to a length-1 NumPy vector
         if isinstance(x, numbers.Number):
-            x = np.asarray_chkfinite([x])
+            x = np.asarray_chkfinite([x], dtype=float)
         else:
-            x = np.asarray_chkfinite(x)
+            x = np.asarray_chkfinite(x, dtype=float)
 
         if len(x.shape) == 1:
             x = x.reshape(-1, 1)
@@ -332,13 +368,22 @@ class Kernel(collections.abc.Callable):
 
         # Set the volume function
         volume_func = functools.partial(volume_unit_ball, p=norm)
+        normalization = (real_bw**dims) * volume_func(dims)
 
         if dims > 1:
             distances = p_norm(x, norm).ravel()
         else:
             distances = np.abs(x).ravel()
 
-        return self.function(distances / real_bw, dims) / ((real_bw**dims) * volume_func(dims))
+        # Scale in place where possible, then evaluate the kernel. This avoids
+        # holding several full-size temporary arrays at once, which matters for
+        # long kernel grids.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            distances /= np.asarray(real_bw).ravel()
+        out = self.function(distances, dims)
+        out /= normalization
+        return out
+
 
     __call__ = evaluate
 

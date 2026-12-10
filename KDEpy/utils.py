@@ -130,6 +130,13 @@ def autogrid(data, boundary_abs=3, num_points=None, boundary_rel=0.05):
         outside_borders = max(boundary_rel * rang, boundary_abs)
         list_of_grids.append(np.linspace(minimum - outside_borders, maximum + outside_borders, num=points))
 
+    # In 1D the cartesian product of a single array is just that array as a
+    # column. Building it directly avoids the index arrays and fancy indexing
+    # that `cartesian` would allocate, which matters when a large grid is
+    # created for every evaluation.
+    if len(list_of_grids) == 1:
+        return list_of_grids[0].reshape(-1, 1)
+
     return cartesian(list_of_grids)
 
 

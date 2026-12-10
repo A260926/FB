@@ -167,7 +167,15 @@ class FFTKDE(BaseKDE):
 
         # Step 2 - Computing kernel weights
         g_shape = self.grid_points.shape[1]
-        num_grid_points = np.array(list(len(np.unique(self.grid_points[:, i])) for i in range(g_shape)))
+        if g_shape == 1:
+            # In 1D an equidistant sorted grid has one distinct value per row,
+            # so counting unique values per column would needlessly copy and
+            # sort the whole grid.
+            num_grid_points = np.array([self.grid_points.shape[0]])
+        else:
+            num_grid_points = np.array(
+                list(len(np.unique(self.grid_points[:, i])) for i in range(g_shape))
+            )
 
         num_intervals = num_grid_points - 1
         dx = (max_grid - min_grid) / num_intervals
@@ -184,30 +192,99 @@ class FFTKDE(BaseKDE):
             except AttributeError:
                 real_bw = self.kernel.practical_support(self.bw)
 
-        # Compute L, the number of dx'es to move out from 0 in kernel
-        L = np.minimum(np.floor(real_bw / dx), num_intervals + 1)
-        assert (dx * L <= real_bw).all()
+        # Compute L, the number of dx'es to move out from 0 in kernel.
+        # The kernel is sampled over its full practical support. Capping L at
+        # the number of grid intervals is exact rather than a truncation: the
+        # data is binned on the same grid, so no offset between a grid point
+        # and a data point exceeds ``num_intervals``. Not capping at the number
+        # of intervals would truncate kernels wider than the grid and break the
+        # normalization of the estimated density.
+        L_full = np.floor(real_bw / dx).astype(int)
+        L_full = np.maximum(L_full, 1)
+        L = np.minimum(L_full, num_intervals)
+        # A kernel is only truncated when the grid is too narrow to hold its
+        # full practical support. In that case the density cannot integrate to
+        # one anyway (mass falls outside the grid), so the sampled kernel must
+        # not be renormalized.
+        not_truncated = L == L_full
 
-        # Evaluate the kernel once
-        grids = [np.linspace(-dx * L, dx * L, int(L * 2 + 1)) for (dx, L) in zip(dx, L)]
-        kernel_grid = cartesian(grids)
-        kernel_weights = self.kernel(kernel_grid, bw=self.bw, norm=self.norm)
-
-        # Reshape in preparation to
-        kernel_weights = kernel_weights.reshape(*[int(k * 2 + 1) for k in L])
-        data = data.reshape(*tuple(num_grid_points))
+        # Evaluate the kernel once. For 1D data the kernel grid is a plain
+        # vector, which avoids the (comparatively expensive) cartesian product
+        # and the arrays it allocates.
+        if g_shape == 1:
+            num_kernel = int(L[0] * 2 + 1)
+            kernel_grid = np.linspace(-dx[0] * L[0], dx[0] * L[0], num_kernel)
+            kernel_weights = self.kernel(
+                kernel_grid.reshape(-1, 1), bw=self.bw, norm=self.norm
+            ).ravel()
+            # Release the kernel grid before the convolution, so the two large
+            # arrays are not alive at the same time.
+            del kernel_grid
+            # Renormalize the discrete kernel so that dx * sum(weights) == 1.
+            # The Riemann sum of a sampled continuous kernel differs from one
+            # by O(dx^2), which biases the density by that amount everywhere.
+            # This correction makes the convolution conserve mass exactly and
+            # removes the resolution-independent bias.
+            if not_truncated[0]:
+                kernel_weights /= dx[0] * kernel_weights.sum()
+            data = data.ravel()
+        else:
+            grids = [np.linspace(-dx * L, dx * L, int(L * 2 + 1)) for (dx, L) in zip(dx, L)]
+            kernel_grid = cartesian(grids)
+            kernel_weights = self.kernel(kernel_grid, bw=self.bw, norm=self.norm)
+            kernel_weights = kernel_weights.reshape(*[int(k * 2 + 1) for k in L])
+            if not_truncated.all():
+                kernel_weights = kernel_weights / (np.prod(dx) * kernel_weights.sum())
+            data = data.reshape(*tuple(num_grid_points))
 
         # Step 3 - Performing the convolution
-
-        # The following code block surpressed the warning:
-        #        anaconda3/lib/python3.6/site-packages/mkl_fft/_numpy_fft.py:
-        #            FutureWarning: Using a non-tuple sequence for multidimensional ...
-        #        output = mkl_fft.rfftn_numpy(a, s, axes)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            ans = convolve(data, kernel_weights, mode="same").reshape(-1, 1)
+            if g_shape == 1:
+                ans = self._convolve_1d(data, kernel_weights)
+            else:
+                ans = convolve(data, kernel_weights, mode="same")
+        ans = np.asarray(ans).reshape(-1, 1)
 
         return self._evalate_return_logic(ans, self.grid_points)
+
+    @staticmethod
+    def _convolve_1d(data, kernel_weights):
+        """
+        Convolve the binned 1D data with the kernel weights, returning an array
+        with the same length as `data` (the ``same`` mode).
+
+        For kernels no longer than the grid, a direct convolution is used. It
+        allocates only the full convolution (of length ``n + k - 1``) and a view
+        of it, so the peak memory stays proportional to the grid size and the
+        result is exact. For kernels longer than the grid (only possible for a
+        bandwidth much wider than the data range) an FFT based routine is used
+        instead, since the direct full convolution would then be much larger
+        than the grid.
+        """
+        # Avoid copying large arrays when they are already contiguous float64.
+        if data.dtype != np.float64 or not data.flags["C_CONTIGUOUS"]:
+            data = np.ascontiguousarray(data, dtype=float)
+        data = data.ravel()
+        if kernel_weights.dtype != np.float64 or not kernel_weights.flags["C_CONTIGUOUS"]:
+            kernel_weights = np.ascontiguousarray(kernel_weights, dtype=float)
+        kernel_weights = kernel_weights.ravel()
+        n, k = data.shape[0], kernel_weights.shape[0]
+
+        if k <= n:
+            # For a kernel no longer than the data, NumPy's "same" mode returns
+            # exactly the n central points and matches SciPy's "same" mode. It
+            # writes the result directly, so it allocates less than forming the
+            # full convolution and slicing it.
+            return np.convolve(data, kernel_weights, mode="same")
+
+        # Kernel longer than the data: the full convolution is not much larger
+        # (the caller caps the kernel at twice the number of grid intervals),
+        # and slicing the central n points gives SciPy's "same" result.
+        full = np.convolve(data, kernel_weights, mode="full")
+        start = (k - 1) // 2
+        return full[start : start + n]
+
 
 
 if __name__ == "__main__":

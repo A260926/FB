@@ -154,6 +154,105 @@ def FFTKDE_test_grid_inside_data_2D():
         FFTKDE().fit(data).evaluate(grid)
 
 
+def _latency_data(n=5000, seed=7):
+    """A bimodal positive data set resembling request latencies (in ms)."""
+    rng = np.random.default_rng(seed)
+    n_hit = int(n * 0.75)
+    return np.abs(np.concatenate([rng.gamma(2.0, 4.0, n_hit), rng.normal(150.0, 18.0, n - n_hit)]))
+
+
+@pytest.mark.parametrize("bw", [0.5, 5.0, 60.0, 400.0])
+def test_density_integrates_to_one_on_auto_grid(bw):
+    """
+    The density on the automatic grid must integrate to one. Truncating the
+    kernel at the grid (or neglecting the discretization of the kernel) used to
+    lose a growing fraction of the mass for wide bandwidths.
+    """
+    data = _latency_data()
+    x, y = FFTKDE(kernel="gaussian", bw=bw).fit(data).evaluate(4096)
+    mass = np.sum(y) * (x[1] - x[0])
+    assert abs(mass - 1.0) < 1e-4
+
+
+@pytest.mark.parametrize("scale", [1e-6, 1e-3, 1e3, 1e6])
+def test_density_is_invariant_under_scaling(scale):
+    """
+    Rescaling the unit of the data (and the bandwidth) must not change the
+    density once converted back to the original units.
+    """
+    data = _latency_data()
+    x_ref, y_ref = FFTKDE(kernel="gaussian", bw=60.0).fit(data).evaluate(4096)
+
+    x, y = FFTKDE(kernel="gaussian", bw=60.0 * scale).fit(data * scale).evaluate(4096)
+    y_back = np.interp(x_ref, x / scale, y * scale)
+    assert np.abs(y_back - y_ref).sum() / np.abs(y_ref).sum() < 2e-4
+
+
+@pytest.mark.parametrize("offset", [1e9, 1e10, 1.7e12])
+def test_density_is_invariant_under_epoch_offset(offset):
+    """
+    Adding a large epoch offset to the data must not change the density.
+    Evaluating such a batch used to raise an AssertionError because the grid
+    was no longer numerically equidistant.
+    """
+    data = _latency_data()
+    x_ref, y_ref = FFTKDE(kernel="gaussian", bw=60.0).fit(data).evaluate(4096)
+
+    x, y = FFTKDE(kernel="gaussian", bw=60.0).fit(data + offset).evaluate(4096)
+    y_back = np.interp(x_ref, x - offset, y)
+    assert np.abs(y_back - y_ref).sum() / np.abs(y_ref).sum() < 2e-4
+
+
+def test_integer_weights_match_repetition():
+    """Integer weights must give the same result as repeating the samples."""
+    data = np.array([0.0, 0.2, 1.0, 2.0, 2.5])
+    weights = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    grid = np.linspace(-2, 4, 2**10)
+    y_w = FFTKDE(kernel="epa", bw=0.5).fit(data, weights).evaluate(grid)
+    y_r = FFTKDE(kernel="epa", bw=0.5).fit(np.repeat(data, weights.astype(int))).evaluate(grid)
+    assert np.allclose(y_w, y_r, atol=1e-9)
+
+
+def test_constant_weights_match_unweighted():
+    """A constant weight vector must give the same result as no weights."""
+    data = np.array([0.0, 0.2, 1.0, 2.0, 2.5])
+    grid = np.linspace(-2, 4, 2**10)
+    y_c = FFTKDE(kernel="epa", bw=0.5).fit(data, np.ones_like(data)).evaluate(grid)
+    y_u = FFTKDE(kernel="epa", bw=0.5).fit(data).evaluate(grid)
+    assert np.allclose(y_c, y_u, atol=1e-9)
+
+
+@pytest.mark.parametrize("bw", [0.5, 2.0, 10.0])
+def test_against_exact_gaussian_on_tight_grid(bw):
+    """
+    Compare against the exact Gaussian KDE on a grid that only just encloses
+    the data. The maximum error, relative to the peak, must be small.
+    """
+    data = np.array([0.0, 0.1, 0.3, 0.7, 1.0])
+    lo, hi = data.min(), data.max()
+    pad = 1e-3 * (hi - lo)
+    grid = np.linspace(lo - pad, hi + pad, 2**12)
+    y = FFTKDE(kernel="gaussian", bw=bw).fit(data).evaluate(grid)
+
+    z = (grid[:, None] - data[None, :]) / bw
+    ref = np.exp(-0.5 * z * z).sum(axis=1) / (len(data) * bw * np.sqrt(2 * np.pi))
+    assert np.max(np.abs(y - ref)) / ref.max() < 2e-3
+
+
+def test_tree_kde_default_precision():
+    """TreeKDE at the default precision must be accurate to 1e-3 in absolute terms."""
+    from KDEpy.TreeKDE import TreeKDE
+
+    rng = np.random.default_rng(0)
+    data = rng.normal(0, 2, 200)
+    grid = np.linspace(-8, 8, 2**12)
+    bw = 1.0
+    y = TreeKDE(kernel="gaussian", bw=bw).fit(data).evaluate(grid)
+    z = (grid[:, None] - data[None, :]) / bw
+    ref = np.exp(-0.5 * z * z).sum(axis=1) / (len(data) * bw * np.sqrt(2 * np.pi))
+    assert np.max(np.abs(y - ref)) < 1e-3
+
+
 if __name__ == "__main__":
     # --durations=10  <- May be used to show potentially slow tests
     pytest.main(args=[".", "--doctest-modules", "-v"])

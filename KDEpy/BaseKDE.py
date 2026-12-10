@@ -221,8 +221,10 @@ class BaseKDE(ABC):
         """
         Return either evaluation points y, or tuple (x, y) based on inputs.
         """
-        # Adding epsilon to output helps contour plotting functions
-        evaluated = evaluated.ravel() + np.finfo(float).eps
+        # Adding epsilon to output helps contour plotting functions. Work in
+        # place to avoid allocating a second array the size of the output.
+        evaluated = evaluated.ravel()
+        evaluated += np.finfo(float).eps
         obs, dims = grid_points.shape
         if self._user_supplied_grid:
             return evaluated

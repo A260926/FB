@@ -69,7 +69,7 @@ def iterate_data_1D(double[:] transformed_data, double[:] result):
     """
     1D fast binning weights. Faster than N-dimensional cython function
     because it unrolls the loops.
-    
+
     Parameters
     ----------
     transformed_data : the transformed (scaled w.r.t grid) data
@@ -86,6 +86,91 @@ def iterate_data_1D(double[:] transformed_data, double[:] result):
         result[integral + 1] += fractional
 
     return result
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.cdivision(True)
+def iterate_data_1D_raw(double[:] data, double min_grid, double inv_dx,
+                        double[:] result):
+    """
+    1D binning directly from untransformed data, without materializing the
+    transformed array ``(data - min_grid) / dx``. This keeps the memory
+    footprint independent of the number of observations.
+    """
+    cdef int obs, integral
+    cdef double data_point, fractional, min_grid_local, inv_dx_local
+    obs = data.shape[0]
+    inv_dx_local = inv_dx
+    min_grid_local = min_grid
+    for i in range(obs):
+        data_point = (data[i] - min_grid_local) * inv_dx_local
+        integral = <int> floor(data_point)
+        fractional = data_point - integral
+        result[integral] += 1 - fractional
+        result[integral + 1] += fractional
+
+    return result
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.cdivision(True)
+def iterate_data_1D_weighted_raw(double[:] data, double min_grid, double inv_dx,
+                                 double[:] weights, double weight_scale,
+                                 double[:] result):
+    """
+    1D weighted binning directly from untransformed data, without
+    materializing the transformed array or a normalized copy of the weights.
+    The weights are multiplied by the scalar ``weight_scale`` in the loop.
+    """
+    cdef int obs, integral
+    cdef double data_point, weight, fractional, frac_times_weight
+    cdef double min_grid_local, inv_dx_local, weight_scale_local
+    obs = data.shape[0]
+    inv_dx_local = inv_dx
+    min_grid_local = min_grid
+    weight_scale_local = weight_scale
+    for i in range(obs):
+        data_point = (data[i] - min_grid_local) * inv_dx_local
+        weight = weights[i] * weight_scale_local
+        integral = <int> floor(data_point)
+        fractional = data_point - integral
+        frac_times_weight = fractional * weight
+        result[integral + 1] += frac_times_weight
+        result[integral] += weight - frac_times_weight
+
+    return result
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.cdivision(True)
+def grid_is_equidistant(double[:] grid, double rtol, double atol):
+    """
+    Verify that a 1D grid is equidistant, to within a relative and an absolute
+    tolerance. Working in absolute terms alone fails for grids with a large
+    offset (e.g. epoch timestamps), where consecutive differences differ by
+    roughly one unit in the last place of the grid values. Passing
+    ``atol ~ a few ULP of max(|grid|)`` accepts such grids.
+
+    Returns
+    -------
+    valid : bool
+        True if every consecutive difference is close to the first one.
+    """
+    cdef int n = grid.shape[0], i
+    cdef double d0, d, tol
+    if n < 3:
+        return True
+    d0 = grid[1] - grid[0]
+    tol = atol + rtol * abs(d0)
+    for i in range(1, n):
+        d = grid[i] - grid[i - 1]
+        if abs(d - d0) > tol:
+            return False
+    return True
+
 
 
 @cython.boundscheck(False)

@@ -47,6 +47,34 @@ from KDEpy.utils import cartesian
 _use_Cython = True
 
 
+def _check_finite_1d(array, name):
+    """
+    Verify that a 1D float array contains only finite values without
+    allocating an array the size of the data. ``np.asarray_chkfinite`` builds a
+    full boolean mask, which is costly for millions of observations.
+    """
+    if array.size == 0:
+        raise ValueError("Array {!r} must not be empty.".format(name))
+    if not np.isfinite(array.min()) or not np.isfinite(array.max()):
+        raise ValueError("Array {!r} must not contain NaN or infinity.".format(name))
+
+
+def _grid_is_equidistant_1d(grid_points):
+    """
+    Check that a 1D grid is equidistant, tolerating floating point round-off.
+
+    An absolute comparison (``np.allclose`` defaults) fails when the grid is
+    offset by a large constant, such as epoch timestamps, because consecutive
+    differences then differ by roughly one unit in the last place of the grid
+    values. The tolerance below is relative to the grid spacing, plus a small
+    absolute floor proportional to the magnitude of the grid coordinates.
+    """
+    scale = float(np.max(np.abs(grid_points)))
+    ulp = float(np.spacing(scale)) if np.isfinite(scale) else 0.0
+    atol = max(4.0 * ulp, 0.0)
+    return bool(_cutils.grid_is_equidistant(grid_points, 1e-9, atol))
+
+
 def linbin_cython(data, grid_points, weights=None):
     """
     1D Linear binning using Cython. Assigns weights to grid points from data.
@@ -78,42 +106,56 @@ def linbin_cython(data, grid_points, weights=None):
     >>> np.allclose(ans, np.array([0, 0.375, 0.375, 0.25, 0, 0]))
     True
     """
-    # Convert the data and grid points
-    data = np.asarray_chkfinite(data, dtype=float)
-    grid_points = np.asarray_chkfinite(grid_points, dtype=float)
+    # Convert the data and grid points (contiguity is required by the
+    # typed memoryviews used in the Cython routines)
+    data = np.ascontiguousarray(data, dtype=float)
+    grid_points = np.ascontiguousarray(grid_points, dtype=float)
 
     assert len(data.shape) == 1
     assert len(grid_points.shape) == 1
 
+    _check_finite_1d(data, "data")
+    _check_finite_1d(grid_points, "grid_points")
+
     # Verify that the grid is equidistant
-    diffs = np.diff(grid_points)
-    assert np.allclose(np.ones_like(diffs) * diffs[0], diffs)
+    if not _grid_is_equidistant_1d(grid_points):
+        raise ValueError("The grid must be equidistant.")
 
     if weights is not None:
+        weights = np.ascontiguousarray(weights, dtype=float)
         assert len(weights.shape) == 1
-        weights = np.asarray_chkfinite(weights, dtype=float)
-        weights = weights / np.sum(weights)
+        _check_finite_1d(weights, "weights")
+        total = np.sum(weights)
+        if not total > 0:
+            raise ValueError("The sum of the weights must be positive.")
+        weight_scale = 1.0 / total
+    else:
+        weight_scale = None
 
     if (weights is not None) and (len(data) != len(weights)):
         raise ValueError("Length of data must match length of weights.")
 
-    # Transform the data
+    # Transform the data. The transform is applied inside the Cython loop so
+    # that no array proportional to the number of observations is allocated.
     min_grid = np.min(grid_points)
     max_grid = np.max(grid_points)
     num_intervals = len(grid_points) - 1  # Number of intervals
     dx = (max_grid - min_grid) / num_intervals
-    transformed_data = (data - min_grid) / dx
+    inv_dx = 1.0 / dx
 
-    result = np.asarray(np.zeros(num_intervals + 2), dtype=float)
+    result = np.zeros(num_intervals + 2, dtype=float)
 
     # Two Cython functions are implemented, one for weighted data and one
     # for unweighted data, since creating equal weights is costly w.r.t time
     if weights is None:
-        result = _cutils.iterate_data_1D(transformed_data, result)
-        return np.asarray(result[:-1], dtype=float) / transformed_data.shape[0]
+        result = _cutils.iterate_data_1D_raw(data, min_grid, inv_dx, result)
+        return np.asarray(result[:-1], dtype=float) / data.shape[0]
     else:
-        res = _cutils.iterate_data_1D_weighted(transformed_data, weights, result)
+        res = _cutils.iterate_data_1D_weighted_raw(
+            data, min_grid, inv_dx, weights, weight_scale, result
+        )
         return np.asarray(res[:-1], dtype=float)  # Remove last, outside of grid
+
 
 
 def linbin_numpy(data, grid_points, weights=None):
@@ -410,10 +452,13 @@ def linear_binning(data, grid_points, weights=None):
     >>> np.allclose(data, np.array([0.33333, 0.36667, 0.3]))
     True
     """
-    data = np.asarray_chkfinite(data, dtype=float)
-    grid_points = np.asarray_chkfinite(grid_points, dtype=float)
+    # Determine the dimensionality first, using cheap shape inspection. The
+    # 1D path validates finiteness without allocating an array proportional to
+    # the number of observations (which ``np.asarray_chkfinite`` would do).
+    data = np.asarray(data, dtype=float)
+    grid_points = np.asarray(grid_points, dtype=float)
     if weights is not None:
-        weights = np.asarray_chkfinite(weights, dtype=float)
+        weights = np.asarray(weights, dtype=float)
 
     # Make sure the dimensionality makes sense
     try:
@@ -433,8 +478,16 @@ def linear_binning(data, grid_points, weights=None):
         if _use_Cython:
             return linbin_cython(data.ravel(), grid_points.ravel(), weights=weights)
         else:
-            return linbin_numpy(data.ravel(), grid_points.ravel(), weights=weights)
+            return linbin_numpy(
+                np.asarray_chkfinite(data, dtype=float),
+                np.asarray_chkfinite(grid_points, dtype=float),
+                weights=weights,
+            )
     else:
+        data = np.asarray_chkfinite(data, dtype=float)
+        grid_points = np.asarray_chkfinite(grid_points, dtype=float)
+        if weights is not None:
+            weights = np.asarray_chkfinite(weights, dtype=float)
         return linbin_Ndim(data, grid_points, weights=weights)
 
 
