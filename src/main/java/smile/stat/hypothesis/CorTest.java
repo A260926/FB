@@ -16,6 +16,7 @@
  */
 package smile.stat.hypothesis;
 
+import java.util.Arrays;
 import smile.math.MathEx;
 import smile.math.special.Beta;
 import smile.math.special.Erf;
@@ -56,6 +57,11 @@ public record CorTest(String method, double cor, double t, double df, double pva
 
     /**
      * Pearson correlation coefficient test.
+     * <p>
+     * Missing values (NaN) are deleted in pairs: an observation takes part
+     * in the test only when both variables are observed, exactly as if the
+     * incomplete rows had been removed up front. If no complete pair of
+     * observations is available, the statistics are NaN.
      *
      * @param x the sample values.
      * @param y the sample values.
@@ -64,20 +70,41 @@ public record CorTest(String method, double cor, double t, double df, double pva
     public static CorTest pearson(double[] x, double[] y) {
         final double TINY = 1.0e-16;
 
-        int n = x.length;
+        if (x.length != y.length) {
+            throw new IllegalArgumentException("Input vectors have different size");
+        }
+
+        // pairwise deletion of missing values.
+        int n = 0;
+        double[] xs = new double[x.length];
+        double[] ys = new double[x.length];
+        for (int i = 0; i < x.length; i++) {
+            if (!Double.isNaN(x[i]) && !Double.isNaN(y[i])) {
+                xs[n] = x[i];
+                ys[n] = y[i];
+                n++;
+            }
+        }
+
+        if (n < 2) {
+            // not a single complete pair of observations. the coefficient
+            // is undefined; report NaN instead of a plausible-looking value.
+            return new CorTest("Pearson", Double.NaN, Double.NaN, n - 2.0, Double.NaN);
+        }
+
         double syy = 0.0, sxy = 0.0, sxx = 0.0, ay = 0.0, ax = 0.0;
 
         for (int j = 0; j < n; j++) {
-            ax += x[j];
-            ay += y[j];
+            ax += xs[j];
+            ay += ys[j];
         }
 
         ax /= n;
         ay /= n;
 
         for (int j = 0; j < n; j++) {
-            double xt = x[j] - ax;
-            double yt = y[j] - ay;
+            double xt = xs[j] - ax;
+            double yt = ys[j] - ay;
             sxx += xt * xt;
             syy += yt * yt;
             sxy += xt * yt;
@@ -92,12 +119,11 @@ public record CorTest(String method, double cor, double t, double df, double pva
     }
 
     /**
-     * Given a sorted array, replaces the elements by their rank, including
-     * mid-ranking of ties, and returns the sum of f<sup>3</sup>-f, where
-     * f is the number of elements in each tie.
+     * Given a sorted array, replaces the first n elements by their rank,
+     * including mid-ranking of ties, and returns the sum of
+     * f<sup>3</sup>-f, where f is the number of elements in each tie.
      */
-    private static double crank(double[] w) {
-        int n = w.length;
+    private static double crank(double[] w, int n) {
         double s = 0.0;
         int j = 1;
         while (j < n) {
@@ -138,6 +164,11 @@ public record CorTest(String method, double cor, double t, double df, double pva
      * the ranks of each observation on the two variables are calculated.
      * <p>
      * The p-value is calculated by approximation, which is good for {@code n > 10}.
+     * <p>
+     * Missing values (NaN) are deleted in pairs: an observation takes part
+     * in the test only when both variables are observed, exactly as if the
+     * incomplete rows had been removed up front. If no complete pair of
+     * observations is available, the statistics are NaN.
      *
      * @param x the sample values.
      * @param y the sample values.
@@ -148,18 +179,28 @@ public record CorTest(String method, double cor, double t, double df, double pva
             throw new IllegalArgumentException("Input vectors have different size");
         }
 
-        int n = x.length;
-        double[] wksp1 = new double[n];
-        double[] wksp2 = new double[n];
-        for (int j = 0; j < n; j++) {
-            wksp1[j] = x[j];
-            wksp2[j] = y[j];
+        // pairwise deletion of missing values.
+        int n = 0;
+        double[] wksp1 = new double[x.length];
+        double[] wksp2 = new double[x.length];
+        for (int i = 0; i < x.length; i++) {
+            if (!Double.isNaN(x[i]) && !Double.isNaN(y[i])) {
+                wksp1[n] = x[i];
+                wksp2[n] = y[i];
+                n++;
+            }
         }
 
-        QuickSort.sort(wksp1, wksp2);
-        double sf = crank(wksp1);
-        QuickSort.sort(wksp2, wksp1);
-        double sg = crank(wksp2);
+        if (n < 2) {
+            // not a single complete pair of observations. the coefficient
+            // is undefined; report NaN instead of a plausible-looking value.
+            return new CorTest("Spearman", Double.NaN, Double.NaN, n - 2.0, Double.NaN);
+        }
+
+        QuickSort.sort(wksp1, wksp2, n);
+        double sf = crank(wksp1, n);
+        QuickSort.sort(wksp2, wksp1, n);
+        double sg = crank(wksp2, n);
 
         double d = 0.0;
         for (int j = 0; j < n; j++) {
@@ -188,6 +229,11 @@ public record CorTest(String method, double cor, double t, double df, double pva
      * between sets of rankings where the measures are not equidistant.
      * It is used with non-parametric data. The p-value is calculated by
      * approximation, which is good for {@code n > 10}.
+     * <p>
+     * Missing values (NaN) are deleted in pairs: an observation takes part
+     * in the test only when both variables are observed, exactly as if the
+     * incomplete rows had been removed up front. If no complete pair of
+     * observations is available, the statistics are NaN.
      *
      * @param x the sample values.
      * @param y the sample values.
@@ -198,47 +244,149 @@ public record CorTest(String method, double cor, double t, double df, double pva
             throw new IllegalArgumentException("Input vectors have different size");
         }
 
-        // pair counters reach n(n-1)/2, overflowing int for large n. use long.
-        long is = 0, n2 = 0, n1 = 0;
-        int n = x.length;
-        double aa, a2, a1;
-        for (int j = 0; j < n - 1; j++) {
-            for (int k = j + 1; k < n; k++) {
-                a1 = x[j] - x[k];
-                a2 = y[j] - y[k];
-                aa = a1 * a2;
-                if (aa != 0.0) {
-                    ++n1;
-                    ++n2;
-                    if (aa > 0)
-                        ++is;
-                    else
-                        --is;
-
-                } else {
-                    if (a1 != 0.0) ++n1;
-                    if (a2 != 0.0) ++n2;
-                }
+        // pairwise deletion of missing values.
+        int n = 0;
+        double[] xs = new double[x.length];
+        double[] ys = new double[x.length];
+        for (int i = 0; i < x.length; i++) {
+            if (!Double.isNaN(x[i]) && !Double.isNaN(y[i])) {
+                xs[n] = x[i];
+                ys[n] = y[i];
+                n++;
             }
         }
 
-        double tau = is / (Math.sqrt(n1) * Math.sqrt(n2));
+        if (n < 2) {
+            // not a single complete pair of observations. the coefficient
+            // is undefined; report NaN instead of a plausible-looking value.
+            return new CorTest("Kendall", Double.NaN, Double.NaN, 0, Double.NaN);
+        }
+
+        // sort the pairs by x, carrying y along. observations with equal x
+        // form contiguous blocks.
+        QuickSort.sort(xs, ys, n);
+
+        // sorted copy of y to compress the values to ranks 0..k-1.
+        double[] ySorted = new double[n];
+        System.arraycopy(ys, 0, ySorted, 0, n);
+        QuickSort.sort(ySorted);
+
+        int[] rank = new int[n];
+        for (int i = 0; i < n; i++) {
+            rank[i] = Arrays.binarySearch(ySorted, ys[i]);
+        }
+
+        // Kendall's S is the number of concordant minus discordant pairs.
+        // Counting all pairs takes O(n^2); a Fenwick tree over the y ranks
+        // does it in O(n log n). Observations enter the tree in blocks of
+        // equal x, so pairs tied on x never contribute, and pairs tied on y
+        // are counted as neither concordant nor discordant.
+        long s = 0;
+        int[] bit = new int[n + 1];
+        int processed = 0;
+        int i = 0;
+        while (i < n) {
+            int j = i + 1;
+            while (j < n && xs[j] == xs[i]) {
+                j++;
+            }
+
+            for (int p = i; p < j; p++) {
+                // the processed observations all have a strictly smaller x.
+                // among them, a smaller y makes a concordant pair and a
+                // larger y a discordant one.
+                s += bitSum(bit, rank[p]) - (processed - bitSum(bit, rank[p] + 1));
+            }
+            for (int p = i; p < j; p++) {
+                bitAdd(bit, rank[p] + 1);
+            }
+            processed += j - i;
+            i = j;
+        }
+
+        // tie group statistics: sums of t(t-1), t(t-1)(2t+5) and
+        // t(t-1)(t-2) over the groups of t tied values.
+        double[] xt = tieStats(xs, n);
+        double[] yt = tieStats(ySorted, n);
+
+        // pairs not tied on x resp. y.
+        double n0 = n * (n - 1.0) / 2.0;
+        double n1 = n0 - xt[0] / 2.0;
+        double n2 = n0 - yt[0] / 2.0;
+
+        double tau = s / (Math.sqrt(n1) * Math.sqrt(n2));
 
         // Kendall test is non-parametric as it does not rely on any
         // assumptions on the distributions of X or Y or the distribution
         // of (X,Y).
 
-        // Under the null hypothesis of independence of X and Y, the sampling
-        // distribution of tau has an expected value of zero. The precise
-        // distribution cannot be characterized in terms of common distributions,
-        // but may be calculated exactly for small samples. For larger samples,
-        // it is common to use an approximation to the normal distribution,
-        // with mean zero and variance sqrt(2(2n+5)/9n(n-1)).
-        double var = (4.0 * n + 10.0) / (9.0 * n * (n - 1.0));
-        double z = tau / Math.sqrt(var);
-        double pvalue = Erf.erfcc(Math.abs(z) / 1.4142136);
+        // Under the null hypothesis of independence of X and Y, S has
+        // expected value zero and is asymptotically normal. The variance
+        // below is corrected for ties (Kendall, 1975); this is the
+        // large-sample approximation also used by R's cor.test and by
+        // scipy.stats.kendalltau.
+        double var = (n * (n - 1.0) * (2.0 * n + 5.0) - xt[1] - yt[1]) / 18.0
+                + xt[0] * yt[0] / (2.0 * n * (n - 1.0));
+        if (xt[2] != 0.0 && yt[2] != 0.0) {
+            // the denominator vanishes for n = 2, where the term is 0 anyway.
+            var += xt[2] * yt[2] / (9.0 * n * (n - 1.0) * (n - 2.0));
+        }
+
+        double z = s / Math.sqrt(var);
+        double pvalue = Erf.erfc(Math.abs(z) / Math.sqrt(2.0));
+        // the erfc approximation may exceed 1 by a few ulps near z = 0.
+        // keep the p-value a legal probability; NaN (undefined) stays NaN.
+        pvalue = Math.min(1.0, Math.max(0.0, pvalue));
 
         // Set the degree of freedom to 0 as the test is non-parametric.
         return new CorTest("Kendall", tau, z, 0, pvalue);
+    }
+
+    /**
+     * Returns the tie statistics of the first n elements of a sorted array:
+     * the sums of t(t-1), t(t-1)(2t+5) and t(t-1)(t-2) over the groups of
+     * t tied values.
+     */
+    private static double[] tieStats(double[] w, int n) {
+        double s2 = 0.0, s25 = 0.0, s32 = 0.0;
+        int i = 0;
+        while (i < n) {
+            int j = i + 1;
+            while (j < n && w[j] == w[i]) {
+                j++;
+            }
+
+            double t = j - i;
+            if (t > 1) {
+                s2 += t * (t - 1);
+                s25 += t * (t - 1) * (2 * t + 5);
+                s32 += t * (t - 1) * (t - 2);
+            }
+            i = j;
+        }
+
+        return new double[] {s2, s25, s32};
+    }
+
+    /**
+     * Adds one to the Fenwick tree at the 1-based position i.
+     */
+    private static void bitAdd(int[] bit, int i) {
+        while (i < bit.length) {
+            bit[i]++;
+            i += i & -i;
+        }
+    }
+
+    /**
+     * Returns the sum of the first i entries of the Fenwick tree.
+     */
+    private static long bitSum(int[] bit, int i) {
+        long s = 0;
+        while (i > 0) {
+            s += bit[i];
+            i -= i & -i;
+        }
+        return s;
     }
 }
