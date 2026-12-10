@@ -101,9 +101,62 @@ CUDA_HOST
 void
 InternalSchemeHelper::allocateGridsInc (InternalScheme<Type, TCoord, layout_type> *intScheme, YeeGridLayout<Type, TCoord, layout_type> *layout)
 {
-  // TODO: allocate considering number of time steps
-  intScheme->EInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(layout->getSize ().get1 ()), CoordinateType::X), 2, "EInc");
-  intScheme->HInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(layout->getSize ().get1 ()), CoordinateType::X), 2, "HInc");
+  /*
+   * Size of the auxiliary 1D incident-wave grids.
+   *
+   * The grid must be long enough that the outgoing wave never reaches its
+   * far end during the whole simulation: the far end is then a natural
+   * zero-field (perfectly absorbing) boundary, which keeps the incident
+   * wave identical to the reference 1D FDTD propagation without any
+   * absorbing-boundary approximation.
+   *
+   * The required length is the sum of:
+   *   1. the propagation span of the grid geometry (covers oblique incidence
+   *      and waves coming from any direction), and
+   *   2. the distance the auxiliary wave travels in the configured number of
+   *      time steps.
+   *
+   * It depends on the number of time steps and on the geometric propagation
+   * span, but no longer on the raw grid length, so the overhead stays bounded
+   * even for very long waveguide-like grids (the previous implementation
+   * allocated 500 cells per main-grid cell in every case).
+   */
+  FPValue minD = 0.0;
+  FPValue maxD = 0.0;
+  layout->getIncidentWavePropagationRange (minD, maxD);
+
+  FPValue geometrySize = maxD - minD;
+
+  /*
+   * Effective Courant number of the auxiliary 1D wave. The 1D propagation
+   * uses a phase-velocity correction for oblique incidence, which equals the
+   * ratio computed in initScheme() as relPhaseVelocity = v_phase0 / v_phase.
+   * ApproximateWaveNumber is evaluated at the same angles.
+   */
+  FPValue dx = SOLVER_SETTINGS.getGridStep ();
+  FPValue waveLength = SOLVER_SETTINGS.getSourceWaveLength ();
+  FPValue courantNum = SOLVER_SETTINGS.getCourantNum ();
+  FPValue nLambda = waveLength / dx;
+  FPValue angle1 = layout->getIncidentWaveAngle1 ();
+  FPValue angle2 = layout->getIncidentWaveAngle2 ();
+
+  FPValue phaseVelocity0 = Approximation::phaseVelocityIncidentWave (dx, waveLength, courantNum, nLambda, PhysicsConst::Pi / 2, 0);
+  FPValue phaseVelocity = Approximation::phaseVelocityIncidentWave (dx, waveLength, courantNum, nLambda, angle1, angle2);
+  FPValue relPhaseVelocity = phaseVelocity0 / phaseVelocity;
+  FPValue auxCourant = courantNum / relPhaseVelocity;
+
+  FPValue travelSize = FPValue (SOLVER_SETTINGS.getNumTimeSteps ()) * auxCourant;
+
+  FPValue requiredSize = geometrySize + travelSize + FPValue (8.0);
+
+  grid_coord incSize = (grid_coord) requiredSize;
+  if (incSize < 8)
+  {
+    incSize = 8;
+  }
+
+  intScheme->EInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (incSize, CoordinateType::X), 2, "EInc");
+  intScheme->HInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (incSize, CoordinateType::X), 2, "HInc");
 }
 
 #ifdef PARALLEL_GRID
@@ -219,8 +272,8 @@ InternalSchemeHelperGPU::allocateGridsFromCPU (InternalSchemeGPU<Type, TCoord, l
   if (SOLVER_SETTINGS.getDoUseTFSF ())
   {
     GridCoordinate1D zero = GRID_COORDINATE_1D (0, CoordinateType::X);
-    intScheme->EInc = new CudaGrid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(cpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X), zero, cpuScheme->EInc);
-    intScheme->HInc = new CudaGrid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(cpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X), zero, cpuScheme->HInc);
+    intScheme->EInc = new CudaGrid<GridCoordinate1D> (cpuScheme->EInc->getSize (), zero, cpuScheme->EInc);
+    intScheme->HInc = new CudaGrid<GridCoordinate1D> (cpuScheme->HInc->getSize (), zero, cpuScheme->HInc);
   }
 }
 
@@ -329,8 +382,8 @@ InternalSchemeHelperGPU::copyGridsFromCPU (InternalSchemeGPU<Type, TCoord, layou
   if (SOLVER_SETTINGS.getDoUseTFSF ())
   {
     GridCoordinate1D zero = GRID_COORDINATE_1D (0, CoordinateType::X);
-    gpuScheme->EInc->copyFromCPU (zero, GRID_COORDINATE_1D (500*(gpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X));
-    gpuScheme->HInc->copyFromCPU (zero, GRID_COORDINATE_1D (500*(gpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X));
+    gpuScheme->EInc->copyFromCPU (zero, gpuScheme->EInc->getSize ());
+    gpuScheme->HInc->copyFromCPU (zero, gpuScheme->HInc->getSize ());
   }
 }
 

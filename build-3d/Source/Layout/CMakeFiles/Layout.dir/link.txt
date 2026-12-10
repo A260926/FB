@@ -1,0 +1,2 @@
+/usr/bin/ar qc libLayout.a CMakeFiles/Layout.dir/Approximation.cpp.o CMakeFiles/Layout.dir/ParallelYeeGridLayout.cpp.o CMakeFiles/Layout.dir/YeeGridLayout.cpp.o
+/usr/bin/ranlib libLayout.a

@@ -1,0 +1,2 @@
+/usr/bin/ar qc libFM.a CMakeFiles/FM.dir/BMPHelper.cpp.o CMakeFiles/FM.dir/Commons.cpp.o
+/usr/bin/ranlib libFM.a

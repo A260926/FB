@@ -436,6 +436,17 @@ public:
     return isDoubleMaterialPrecision;
   }
 
+  /**
+   * Compute the range of signed distances along the propagation direction
+   * that are queried on the TF/SF borders, measured from the zero coordinate
+   * of the auxiliary incident wave grid (without the E/H half-cell shift).
+   *
+   * The minimum may be negative when the wave comes from a direction outside
+   * of the first quadrant. The auxiliary 1D grid is allocated and shifted
+   * based on this range.
+   */
+  CUDA_DEVICE CUDA_HOST void getIncidentWavePropagationRange (FPValue & minD, FPValue & maxD) const;
+
   CUDA_DEVICE CUDA_HOST FieldValue getExFromIncidentE (FieldValue valE) const;
   CUDA_DEVICE CUDA_HOST FieldValue getEyFromIncidentE (FieldValue valE) const;
   CUDA_DEVICE CUDA_HOST FieldValue getEzFromIncidentE (FieldValue valE) const;
@@ -649,6 +660,41 @@ private:
                     || realCoordFP.get3 () >= coordRightBorderPMLFP.get3 ();
 
     return isInXPML || isInYPML || isInZPML;
+  }
+
+  /*
+   * Position of the virtual source plane of the auxiliary 1D incident wave.
+   *
+   * It is placed 2.5 cells backwards along the propagation direction from
+   * the TF/SF box corner with the smallest projection onto the propagation
+   * direction. This keeps all signed propagation distances on the TF/SF
+   * borders positive for arbitrary incident angles, including waves coming
+   * from the right/top/back (angles outside of the first quadrant).
+   */
+  CUDA_DEVICE CUDA_HOST static GridCoordinateFP2D
+  getIncidentZeroCoord2D (GridCoordinate2D leftBorder, GridCoordinate2D rightBorder,
+                          FPValue weight1, FPValue weight2,
+                          CoordinateType ct1, CoordinateType ct2)
+  {
+    FPValue corner1 = weight1 >= 0 ? FPValue (leftBorder.get1 ()) : FPValue (rightBorder.get1 ());
+    FPValue corner2 = weight2 >= 0 ? FPValue (leftBorder.get2 ()) : FPValue (rightBorder.get2 ());
+
+    return GRID_COORDINATE_FP_2D (corner1 - FPValue (2.5) * weight1,
+                                  corner2 - FPValue (2.5) * weight2, ct1, ct2);
+  }
+
+  CUDA_DEVICE CUDA_HOST static GridCoordinateFP3D
+  getIncidentZeroCoord3D (GridCoordinate3D leftBorder, GridCoordinate3D rightBorder,
+                          FPValue weight1, FPValue weight2, FPValue weight3,
+                          CoordinateType ct1, CoordinateType ct2, CoordinateType ct3)
+  {
+    FPValue corner1 = weight1 >= 0 ? FPValue (leftBorder.get1 ()) : FPValue (rightBorder.get1 ());
+    FPValue corner2 = weight2 >= 0 ? FPValue (leftBorder.get2 ()) : FPValue (rightBorder.get2 ());
+    FPValue corner3 = weight3 >= 0 ? FPValue (leftBorder.get3 ()) : FPValue (rightBorder.get3 ());
+
+    return GRID_COORDINATE_FP_3D (corner1 - FPValue (2.5) * weight1,
+                                  corner2 - FPValue (2.5) * weight2,
+                                  corner3 - FPValue (2.5) * weight3, ct1, ct2, ct3);
   }
 };
 
@@ -2353,6 +2399,98 @@ CUDA_DEVICE CUDA_HOST inline FieldValue
 YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim3), GridCoordinate3DTemplate, H_CENTERED>::getHzFromIncidentH (FieldValue valH) const
 {
   return - valH * (FPValue) (cos (incidentWaveAngle3) * sin (incidentWaveAngle1));
+}
+
+/*
+ * Generic computation of the signed propagation-distance range. The signed
+ * distance is the projection of a field point onto the incident propagation
+ * direction, measured from the zero coordinate of the auxiliary grid.
+ *
+ * Direction weights follow the same formulas as the
+ * InternalSchemeHelper::approximateIncidentWave specializations. All eight
+ * corners of the grid bounding box are evaluated, which is sufficient because
+ * the projection is linear in the coordinates.
+ */
+template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>
+CUDA_DEVICE CUDA_HOST inline void
+YeeGridLayout<Type, TCoord, layout_type>::getIncidentWavePropagationRange (FPValue & minD, FPValue & maxD) const
+{
+  FPValue w1 = 0.0;
+  FPValue w2 = 0.0;
+  FPValue w3 = 0.0;
+
+  switch (Type)
+  {
+    case static_cast<SchemeType_t> (SchemeType::Dim1_ExHy):
+    case static_cast<SchemeType_t> (SchemeType::Dim1_ExHz):
+    case static_cast<SchemeType_t> (SchemeType::Dim1_EyHx):
+    case static_cast<SchemeType_t> (SchemeType::Dim1_EyHz):
+    case static_cast<SchemeType_t> (SchemeType::Dim1_EzHx):
+    case static_cast<SchemeType_t> (SchemeType::Dim1_EzHy):
+    {
+      w1 = 1.0;
+      break;
+    }
+    case static_cast<SchemeType_t> (SchemeType::Dim2_TEx):
+    case static_cast<SchemeType_t> (SchemeType::Dim2_TMx):
+    case static_cast<SchemeType_t> (SchemeType::Dim2_TEy):
+    case static_cast<SchemeType_t> (SchemeType::Dim2_TMy):
+    {
+      w1 = sin (incidentWaveAngle1);
+      w2 = cos (incidentWaveAngle1);
+      break;
+    }
+    case static_cast<SchemeType_t> (SchemeType::Dim2_TEz):
+    case static_cast<SchemeType_t> (SchemeType::Dim2_TMz):
+    {
+      w1 = cos (incidentWaveAngle2);
+      w2 = sin (incidentWaveAngle2);
+      break;
+    }
+    case static_cast<SchemeType_t> (SchemeType::Dim3):
+    {
+      w1 = sin (incidentWaveAngle1) * cos (incidentWaveAngle2);
+      w2 = sin (incidentWaveAngle1) * sin (incidentWaveAngle2);
+      w3 = cos (incidentWaveAngle1);
+      break;
+    }
+    default:
+    {
+      UNREACHABLE;
+    }
+  }
+
+  FPValue extent1 = FPValue (size.get1 ());
+  FPValue extent2 = FPValue (size.get2 ());
+  FPValue extent3 = FPValue (size.get3 ());
+
+  FPValue zeroProj = w1 * zeroIncCoordFP.get1 ()
+                     + w2 * zeroIncCoordFP.get2 ()
+                     + w3 * zeroIncCoordFP.get3 ();
+
+  minD = FPValue (0);
+  maxD = FPValue (0);
+
+  /*
+   * Evaluate the projection at all corners of the bounding box.
+   */
+  for (uint8_t corner = 0; corner < 8; ++corner)
+  {
+    FPValue r1 = (corner & 1) ? extent1 : FPValue (0);
+    FPValue r2 = (corner & 2) ? extent2 : FPValue (0);
+    FPValue r3 = (corner & 4) ? extent3 : FPValue (0);
+
+    FPValue d = w1 * r1 + w2 * r2 + w3 * r3 - zeroProj;
+
+    if (corner == 0 || d < minD)
+    {
+      minD = d;
+    }
+    if (corner == 0 || d > maxD)
+    {
+      maxD = d;
+    }
+  }
 }
 
 #endif /* YEE_GRID_LAYOUT_H */

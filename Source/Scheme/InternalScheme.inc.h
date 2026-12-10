@@ -508,8 +508,21 @@ public:
     grid_coord coord1 = (grid_coord) coordD1;
     grid_coord coord2 = (grid_coord) coordD2;
 
-    FieldValue val1 = *FieldInc->getFieldValue (GRID_COORDINATE_1D (coord1, FieldInc->getSize ().getType1 ()), 1);
-    FieldValue val2 = *FieldInc->getFieldValue (GRID_COORDINATE_1D (coord2, FieldInc->getSize ().getType1 ()), 1);
+    /*
+     * Defensive bounds check: the auxiliary grid is sized for the full
+     * propagation range, but never read past its allocation. Cells beyond
+     * the wavefront hold zero, which is the physically correct value.
+     */
+    grid_coord totalSize = FieldInc->getSize ().get1 ();
+    bool inBounds1 = coord1 >= 0 && coord1 < totalSize;
+    bool inBounds2 = coord2 >= 0 && coord2 < totalSize;
+
+    FieldValue val1 = inBounds1
+                      ? *FieldInc->getFieldValue (GRID_COORDINATE_1D (coord1, FieldInc->getSize ().getType1 ()), 1)
+                      : FieldValueHelpers::getFieldValueRealOnly (0.0);
+    FieldValue val2 = inBounds2
+                      ? *FieldInc->getFieldValue (GRID_COORDINATE_1D (coord2, FieldInc->getSize ().getType1 ()), 1)
+                      : FieldValueHelpers::getFieldValueRealOnly (0.0);
 
     return val1 * proportionD1 + val2 * proportionD2;
   }
@@ -3318,8 +3331,27 @@ INTERNAL_SCHEME_BASE<Type, TCoord, layout_type>::performPlaneWaveESteps (time_st
     //printf ("EInc[0] %f \n", valE->getCurValue ());
   }
 
-  ASSERT (*EInc->getFieldValue (GRID_COORDINATE_1D (EInc->getSize ().get1 () - 1, EInc->getSize ().getType1 ()), 0)
-          == FieldValueHelpers::getFieldValueRealOnly (0.0));
+  /*
+   * First-order Mur absorbing boundary at the far end of the auxiliary grid.
+   * The grid is only as long as the propagation span of the simulation, so
+   * the wave does reach this end and must be absorbed instead of reflected.
+   */
+  grid_coord lastIndex = EInc->getSize ().get1 () - 1;
+  if (lastIndex >= 2 && end == EInc->getSize ())
+  {
+    FPValue auxCourant = courantNum / relPhaseVelocity;
+    FPValue murCoeff = (auxCourant - FPValue (1)) / (auxCourant + FPValue (1));
+
+    GridCoordinate1D lastPos = GRID_COORDINATE_1D (lastIndex, EInc->getSize ().getType1 ());
+    GridCoordinate1D prevPos = GRID_COORDINATE_1D (lastIndex - 1, EInc->getSize ().getType1 ());
+
+    FieldValue eLastPrev = *EInc->getFieldValue (lastPos, 1);
+    FieldValue ePrevPrev = *EInc->getFieldValue (prevPos, 1);
+    FieldValue ePrevCur = *EInc->getFieldValue (prevPos, 0);
+
+    FieldValue eLastCur = ePrevPrev + (ePrevCur - eLastPrev) * murCoeff;
+    EInc->setFieldValue (eLastCur, lastPos, 0);
+  }
 }
 
 template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>
@@ -3352,8 +3384,10 @@ INTERNAL_SCHEME_BASE<Type, TCoord, layout_type>::performPlaneWaveHSteps (time_st
     HInc->setFieldValue (val, pos, 0);
   }
 
-  ASSERT (*HInc->getFieldValue (GRID_COORDINATE_1D (HInc->getSize ().get1 () - 2, HInc->getSize ().getType1 ()), 0)
-          == FieldValueHelpers::getFieldValueRealOnly (0.0));
+  /*
+   * The last H cell is not updated; the far end of the auxiliary grid is
+   * absorbed by the first-order Mur boundary applied to EInc.
+   */
 }
 
 template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>

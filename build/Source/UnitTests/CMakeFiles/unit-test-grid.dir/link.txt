@@ -1,0 +1,1 @@
+/usr/bin/clang++  -D_FORCE_INLINES   -Wformat=2 -Wformat-security -Wuninitialized -Winit-self -Wno-stack-protector -O2 -g -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names "CMakeFiles/unit-test-grid.dir/unit-test-grid.cpp.o" -o unit-test-grid  ../Coordinate/libCoordinate.a ../Grid/libGrid.a ../Kernels/libKernels.a ../Settings/libSettings.a ../Helpers/libHelpers.a

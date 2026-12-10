@@ -608,7 +608,7 @@ public:
       FieldValue valSigma;
       TCoord<FPValue, true> posAbs = layout->getEpsCoordFP (sigma->getTotalPosition (pos));
 
-      TCoord<FPValue, true> size = convertCoord (sigma->getTotalSize ());
+      TCoord<FPValue, true> size = layout->getEpsCoordFP (sigma->getTotalSize ());
 
       /*
        * TODO: add layout coordinates for material: sigma, eps, etc.
@@ -658,12 +658,12 @@ public:
       ASSERT (FPValue (grid_coord (posAbs.get2 () - FPValue (0.5))) == posAbs.get2 () - FPValue (0.5));
       if (posAbs.get2 () < PMLSizeY)
       {
-        grid_coord dist = (grid_coord) (PMLSizeY - posAbs.get2 ());
+        FPValue dist = (PMLSizeY - posAbs.get2 ());
         SchemeHelper::initSigma (&valSigma, dist, boundary, dx);
       }
       else if (posAbs.get2 () >= size.get2 () - PMLSizeY)
       {
-        grid_coord dist = (grid_coord) (posAbs.get2 () - (size.get2 () - PMLSizeY));
+        FPValue dist = (posAbs.get2 () - (size.get2 () - PMLSizeY));
         SchemeHelper::initSigma (&valSigma, dist, boundary, dx);
       }
       else
@@ -700,12 +700,12 @@ public:
       ASSERT (FPValue (grid_coord (posAbs.get3 () - FPValue (0.5))) == posAbs.get3 () - FPValue (0.5));
       if (posAbs.get3 () < PMLSizeZ)
       {
-        grid_coord dist = (grid_coord) (PMLSizeZ - posAbs.get3 ());
+        FPValue dist = (PMLSizeZ - posAbs.get3 ());
         SchemeHelper::initSigma (&valSigma, dist, boundary, dx);
       }
       else if (posAbs.get3 () >= size.get3 () - PMLSizeZ)
       {
-        grid_coord dist = (grid_coord) (posAbs.get3 () - (size.get3 () - PMLSizeZ));
+        FPValue dist = (posAbs.get3 () - (size.get3 () - PMLSizeZ));
         SchemeHelper::initSigma (&valSigma, dist, boundary, dx);
       }
       else

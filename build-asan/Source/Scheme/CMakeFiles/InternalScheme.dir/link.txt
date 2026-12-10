@@ -1,0 +1,2 @@
+/usr/bin/ar qc libInternalScheme.a CMakeFiles/InternalScheme.dir/CallBack.cpp.o CMakeFiles/InternalScheme.dir/InternalScheme.cpp.o
+/usr/bin/ranlib libInternalScheme.a

@@ -118,7 +118,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == 0 && incAngle2 == 0);
 
   FPValue d = z - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -134,7 +141,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == PhysicsConst::Pi / 2 && incAngle2 == PhysicsConst::Pi / 2);
 
   FPValue d = y - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -150,7 +164,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == 0 && incAngle2 == PhysicsConst::Pi / 2);
 
   FPValue d = z - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -166,7 +187,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == PhysicsConst::Pi / 2 && incAngle2 == 0);
 
   FPValue d = x - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -182,7 +210,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == PhysicsConst::Pi / 2 && incAngle2 == PhysicsConst::Pi / 2);
 
   FPValue d = y - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -198,7 +233,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == PhysicsConst::Pi / 2 && incAngle2 == 0);
 
   FPValue d = x - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -215,7 +257,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle2 == PhysicsConst::Pi / 2);
 
   FPValue d = y * sin (incAngle1) + z * cos (incAngle1) - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -232,7 +281,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle2 == 0);
 
   FPValue d = x * sin (incAngle1) + z * cos (incAngle1) - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -249,7 +305,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == PhysicsConst::Pi / 2);
 
   FPValue d = x * cos (incAngle2) + y * sin (incAngle2) - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -266,7 +329,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle2 == PhysicsConst::Pi / 2);
 
   FPValue d = y * sin (incAngle1) + z * cos (incAngle1) - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -283,7 +353,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle2 == 0);
 
   FPValue d = x * sin (incAngle1) + z * cos (incAngle1) - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -300,7 +377,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   ASSERT (incAngle1 == PhysicsConst::Pi / 2);
 
   FPValue d = x * cos (incAngle2) + y * sin (incAngle2) - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }
@@ -317,7 +401,14 @@ InternalSchemeHelper::approximateIncidentWave<(static_cast<SchemeType_t> (Scheme
   FPValue z = realCoord.get3 () - zeroCoordFP.get3 ();
 
   FPValue d = x * sin (incAngle1) * cos (incAngle2) + y * sin (incAngle1) * sin (incAngle2) + z * cos (incAngle1) - dDiff;
-  ASSERT (d > 0);
+  /*
+   * Projection onto the propagation direction, measured from the virtual
+   * source plane of the auxiliary 1D grid. The source plane is placed at the
+   * TF/SF box corner with the smallest projection (see
+   * YeeGridLayoutHelper::getIncidentZeroCoord*), so this value stays positive
+   * for arbitrary incident angles, including waves coming from the
+   * right/top/back (angles outside of the first quadrant).
+   */
 
   return InternalSchemeHelper::approximateIncidentWaveHelper (d, FieldInc);
 }

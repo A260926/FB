@@ -2329,14 +2329,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TEx), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == PhysicsConst::Pi / 2 && incWaveAngle3 == PhysicsConst::Pi / 2);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2354,14 +2354,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TEx), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == PhysicsConst::Pi / 2 && incWaveAngle3 == PhysicsConst::Pi / 2);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 #endif /* MODE_TEX */
 
@@ -2382,14 +2382,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TEy), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == 0 && incWaveAngle3 == PhysicsConst::Pi / 2);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2407,14 +2407,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TEy), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == 0 && incWaveAngle3 == PhysicsConst::Pi / 2);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 #endif /* MODE_TEY */
 
@@ -2435,14 +2435,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TEz), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle2), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         cos (incWaveAngle2), sin (incWaveAngle2), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle1 == PhysicsConst::Pi / 2 && incWaveAngle3 == 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= 2 * PhysicsConst::Pi);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2460,14 +2460,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TEz), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle2), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         cos (incWaveAngle2), sin (incWaveAngle2), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle1 == PhysicsConst::Pi / 2 && incWaveAngle3 == 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= 2 * PhysicsConst::Pi);
 }
 #endif /* MODE_TEZ */
 
@@ -2488,14 +2488,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMx), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == PhysicsConst::Pi / 2 && incWaveAngle3 == 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2513,14 +2513,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMx), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == PhysicsConst::Pi / 2 && incWaveAngle3 == 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 #endif /* MODE_TMX */
 
@@ -2541,14 +2541,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMy), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == 0 && incWaveAngle3 == 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2566,14 +2566,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMy), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1),
-                                         leftBorderTotalField.get2 () - 2.5 * cos (incWaveAngle1), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1), cos (incWaveAngle1), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle2 == 0 && incWaveAngle3 == 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= 2 * PhysicsConst::Pi);
 }
 #endif /* MODE_TMY */
 
@@ -2594,14 +2594,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMz), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle2), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         cos (incWaveAngle2), sin (incWaveAngle2), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle1 == PhysicsConst::Pi / 2 && incWaveAngle3 == PhysicsConst::Pi / 2);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= 2 * PhysicsConst::Pi);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2619,14 +2619,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMz), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle2), ct1, ct2))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord2D (leftBorderTotalField, rightBorderTotalField,
+                                         cos (incWaveAngle2), sin (incWaveAngle2), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle1 == PhysicsConst::Pi / 2 && incWaveAngle3 == PhysicsConst::Pi / 2);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
+  // Incident direction may point from any side, so the in-plane angle spans [0, 2*Pi]
+  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= 2 * PhysicsConst::Pi);
 }
 #endif /* MODE_TMZ */
 
@@ -2647,16 +2647,17 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim3), GridCoordinate3DTemp
 , ct3 (CoordinateType::Z)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_3D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1) * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle1) * sin (incWaveAngle2),
-                                         leftBorderTotalField.get3 () - 2.5 * cos (incWaveAngle1), ct1, ct2, ct3))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord3D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1) * cos (incWaveAngle2),
+                                         sin (incWaveAngle1) * sin (incWaveAngle2),
+                                         cos (incWaveAngle1), ct1, ct2, ct3))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0 && size.get3 () > 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
-  ASSERT (incWaveAngle3 >= 0 && incWaveAngle3 <= PhysicsConst::Pi / 2);
+  // Incident direction covers the whole sphere: teta in [0, Pi], phi and psi in [0, 2*Pi)
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi);
+  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= 2 * PhysicsConst::Pi);
+  ASSERT (incWaveAngle3 >= 0 && incWaveAngle3 <= 2 * PhysicsConst::Pi);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2674,16 +2675,17 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim3), GridCoordinate3DTemp
 , ct3 (CoordinateType::Z)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_3D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1) * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle1) * sin (incWaveAngle2),
-                                         leftBorderTotalField.get3 () - 2.5 * cos (incWaveAngle1), ct1, ct2, ct3))
+, zeroIncCoordFP (YeeGridLayoutHelper::getIncidentZeroCoord3D (leftBorderTotalField, rightBorderTotalField,
+                                         sin (incWaveAngle1) * cos (incWaveAngle2),
+                                         sin (incWaveAngle1) * sin (incWaveAngle2),
+                                         cos (incWaveAngle1), ct1, ct2, ct3))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0 && size.get3 () > 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
-  ASSERT (incWaveAngle3 >= 0 && incWaveAngle3 <= PhysicsConst::Pi / 2);
+  // Incident direction covers the whole sphere: teta in [0, Pi], phi and psi in [0, 2*Pi)
+  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi);
+  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= 2 * PhysicsConst::Pi);
+  ASSERT (incWaveAngle3 >= 0 && incWaveAngle3 <= 2 * PhysicsConst::Pi);
 }
 #endif /* MODE_DIM3 */
 

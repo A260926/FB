@@ -1,0 +1,2 @@
+/usr/bin/ar qc libHelpers.a CMakeFiles/Helpers.dir/PAssert.cpp.o
+/usr/bin/ranlib libHelpers.a

@@ -1,0 +1,2 @@
+/usr/bin/ar qc libCoordinate.a CMakeFiles/Coordinate.dir/GridCoordinate.cpp.o
+/usr/bin/ranlib libCoordinate.a
