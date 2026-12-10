@@ -69,10 +69,21 @@ impl<I: Iterator<Item = char>> Decompositions<I> {
 impl<I> Decompositions<I> {
     #[inline]
     fn push_back(&mut self, ch: char) {
-        let class = super::char::canonical_combining_class(ch);
+        // Every ASCII character has canonical combining class 0; skip the
+        // direct-table lookup in the common ASCII-heavy path.
+        let class = if ch <= '\x7f' {
+            0
+        } else {
+            super::char::canonical_combining_class(ch)
+        };
 
         if class == 0 {
-            self.sort_pending();
+            // Sort only the pending block; when it is empty (the usual
+            // one-character-at-a-time case) the sort is a no-op anyway and
+            // skipping the call keeps the hot path tight.
+            if self.ready.end < self.buffer.len() {
+                self.sort_pending();
+            }
             self.buffer.push((class, ch));
             self.ready.end = self.buffer.len();
         } else {
@@ -110,32 +121,43 @@ impl<I> Decompositions<I> {
     }
 }
 
-impl<I: Iterator<Item = char>> Iterator for Decompositions<I> {
-    type Item = char;
-
+impl<I: Iterator<Item = char>> Decompositions<I> {
+    /// Advance the decomposition and return the next output character together
+    /// with its canonical combining class (the class is already stored in the
+    /// sorted buffer, so the recomposition layer need not look it up again).
     #[inline]
-    fn next(&mut self) -> Option<char> {
+    pub(crate) fn next_classified(&mut self) -> Option<(char, u8)> {
         while self.ready.end == 0 {
-            match (self.iter.next(), &self.kind) {
-                (Some(ch), &DecompositionType::Canonical) => {
+            let Some(ch) = self.iter.next() else {
+                if self.buffer.is_empty() {
+                    return None;
+                } else {
+                    self.sort_pending();
+                    self.ready.end = self.buffer.len();
+
+                    // This implementation means that we can call `next`
+                    // on an exhausted iterator; the last outer `next` call
+                    // will result in an inner `next` call. To make this
+                    // safe, we use `fuse`.
+                    break;
+                }
+            };
+
+            // Fast path: 7-bit ASCII is its own decomposition with class 0 for
+            // both forms. When there is no pending combining block the sort and
+            // buffer round-trip are pure overhead; yield the classified char
+            // directly. If a pending block exists, fall through to the normal
+            // buffering/sorting path so ordering is preserved.
+            if ch <= '\x7f' && self.buffer.is_empty() {
+                return Some((ch, 0));
+            }
+
+            match &self.kind {
+                DecompositionType::Canonical => {
                     super::char::decompose_canonical(ch, |d| self.push_back(d));
                 }
-                (Some(ch), &DecompositionType::Compatible) => {
+                DecompositionType::Compatible => {
                     super::char::decompose_compatible(ch, |d| self.push_back(d));
-                }
-                (None, _) => {
-                    if self.buffer.is_empty() {
-                        return None;
-                    } else {
-                        self.sort_pending();
-                        self.ready.end = self.buffer.len();
-
-                        // This implementation means that we can call `next`
-                        // on an exhausted iterator; the last outer `next` call
-                        // will result in an inner `next` call. To make this
-                        // safe, we use `fuse`.
-                        break;
-                    }
                 }
             }
         }
@@ -150,9 +172,18 @@ impl<I: Iterator<Item = char>> Iterator for Decompositions<I> {
         // This less-than-obviously-safe implementation is chosen for performance,
         // minimizing the number & complexity of branches in `next` in the common
         // case of buffering then unbuffering a single character with each call.
-        let (_, ch) = self.buffer[self.ready.start];
+        let (class, ch) = self.buffer[self.ready.start];
         self.increment_next_ready();
-        Some(ch)
+        Some((ch, class))
+    }
+}
+
+impl<I: Iterator<Item = char>> Iterator for Decompositions<I> {
+    type Item = char;
+
+    #[inline]
+    fn next(&mut self) -> Option<char> {
+        self.next_classified().map(|(ch, _)| ch)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

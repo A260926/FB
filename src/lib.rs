@@ -64,15 +64,19 @@ pub use crate::stream_safe::{StreamSafe, StreamSafeState};
 pub use crate::tables::UNICODE_VERSION;
 use core::{option, str::Chars};
 
+mod compose_table;
 mod decompose;
+mod decomp_table;
 mod lookups;
 mod normalize;
 mod perfect_hash;
+mod props_table;
 mod quick_check;
 mod recompose;
 mod replace;
 mod stream_safe;
 mod tables;
+mod verify;
 
 #[doc(hidden)]
 pub mod __test_api;

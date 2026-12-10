@@ -1,6 +1,5 @@
-use crate::lookups::canonical_combining_class;
+use crate::props_table::NORMALIZATION_PROPS;
 use crate::stream_safe;
-use crate::tables;
 use crate::UnicodeNormalization;
 
 /// QuickCheck quickly determines if a string is normalized, it can return
@@ -19,12 +18,39 @@ pub enum IsNormalized {
     Maybe,
 }
 
-// https://unicode.org/reports/tr15/#Detecting_Normalization_Forms
+// QC result encoding stored in each `NORMALIZATION_PROPS` nibble:
+// 0 = Yes, 1 = No, 2 = Maybe. The table is generated from the same
+// DerivedNormalizationProps data as the `qc_*` match functions in `tables`.
+const QC_NO: u16 = 1;
+const QC_MAYBE: u16 = 2;
+
+/// Bit shift of the QC nibble for each normalization form inside the packed
+/// property word. The low byte is the canonical combining class.
+const QC_SHIFT_NFC: u32 = 8;
+const QC_SHIFT_NFKC: u32 = 10;
+const QC_SHIFT_NFD: u32 = 12;
+const QC_SHIFT_NFKD: u32 = 14;
+
 #[inline]
-fn quick_check<F, I>(s: I, is_allowed: F, stream_safe: bool) -> IsNormalized
+fn qc_from_packed(packed: u16, shift: u32) -> IsNormalized {
+    match (packed >> shift) & 0b11 {
+        QC_NO => IsNormalized::No,
+        QC_MAYBE => IsNormalized::Maybe,
+        _ => IsNormalized::Yes,
+    }
+}
+
+// https://unicode.org/reports/tr15/#Detecting_Normalization_Forms
+//
+// `QC_SHIFT` selects which QuickCheck property nibble of the packed table is
+// consulted. The table values are generated from the same per-character QC
+// match functions and combining-class table as the original implementation,
+// so every conclusion (Yes/No/Maybe), including the stream-safe counters, is
+// unchanged.
+#[inline]
+fn quick_check<I, const QC_SHIFT: u32>(s: I, stream_safe: bool) -> IsNormalized
 where
     I: Iterator<Item = char>,
-    F: Fn(char) -> IsNormalized,
 {
     let mut last_cc = 0u8;
     let mut nonstarter_count = 0;
@@ -37,12 +63,14 @@ where
             continue;
         }
 
-        // Otherwise, lookup the combining class and QC property
-        let cc = canonical_combining_class(ch);
+        // Otherwise, look up the combining class and QC property from the
+        // single packed direct table.
+        let packed = NORMALIZATION_PROPS[ch as u32 as usize];
+        let cc = packed as u8;
         if last_cc > cc && cc != 0 {
             return IsNormalized::No;
         }
-        match is_allowed(ch) {
+        match qc_from_packed(packed, QC_SHIFT) {
             IsNormalized::Yes => (),
             IsNormalized::No => return IsNormalized::No,
             IsNormalized::Maybe => {
@@ -73,77 +101,61 @@ where
 /// like `s.chars().nfc().eq(s.chars())` should suffice.
 #[inline]
 pub fn is_nfc_quick<I: Iterator<Item = char>>(s: I) -> IsNormalized {
-    quick_check(s, tables::qc_nfc, false)
+    quick_check::<I, QC_SHIFT_NFC>(s, false)
 }
 
 /// Quickly check if a string is in NFKC.
 #[inline]
 pub fn is_nfkc_quick<I: Iterator<Item = char>>(s: I) -> IsNormalized {
-    quick_check(s, tables::qc_nfkc, false)
+    quick_check::<I, QC_SHIFT_NFKC>(s, false)
 }
 
 /// Quickly check if a string is in NFD.
 #[inline]
 pub fn is_nfd_quick<I: Iterator<Item = char>>(s: I) -> IsNormalized {
-    quick_check(s, tables::qc_nfd, false)
+    quick_check::<I, QC_SHIFT_NFD>(s, false)
 }
 
 /// Quickly check if a string is in NFKD.
 #[inline]
 pub fn is_nfkd_quick<I: Iterator<Item = char>>(s: I) -> IsNormalized {
-    quick_check(s, tables::qc_nfkd, false)
+    quick_check::<I, QC_SHIFT_NFKD>(s, false)
 }
 
 /// Quickly check if a string is Stream-Safe NFC.
 #[inline]
 pub fn is_nfc_stream_safe_quick<I: Iterator<Item = char>>(s: I) -> IsNormalized {
-    quick_check(s, tables::qc_nfc, true)
+    quick_check::<I, QC_SHIFT_NFC>(s, true)
 }
 
 /// Quickly check if a string is Stream-Safe NFD.
 #[inline]
 pub fn is_nfd_stream_safe_quick<I: Iterator<Item = char>>(s: I) -> IsNormalized {
-    quick_check(s, tables::qc_nfd, true)
+    quick_check::<I, QC_SHIFT_NFD>(s, true)
 }
 
 /// Authoritatively check if a string is in NFC.
 #[inline]
 pub fn is_nfc(s: &str) -> bool {
-    match is_nfc_quick(s.chars()) {
-        IsNormalized::Yes => true,
-        IsNormalized::No => false,
-        IsNormalized::Maybe => s.chars().eq(s.chars().nfc()),
-    }
+    crate::verify::check(s, crate::verify::Form::Nfc)
 }
 
 /// Authoritatively check if a string is in NFKC.
 #[inline]
 pub fn is_nfkc(s: &str) -> bool {
-    match is_nfkc_quick(s.chars()) {
-        IsNormalized::Yes => true,
-        IsNormalized::No => false,
-        IsNormalized::Maybe => s.chars().eq(s.chars().nfkc()),
-    }
+    crate::verify::check(s, crate::verify::Form::Nfkc)
 }
 
 /// Authoritatively check if a string is in NFD.
 #[inline]
 pub fn is_nfd(s: &str) -> bool {
-    match is_nfd_quick(s.chars()) {
-        IsNormalized::Yes => true,
-        IsNormalized::No => false,
-        IsNormalized::Maybe => s.chars().eq(s.chars().nfd()),
-    }
+    crate::verify::check(s, crate::verify::Form::Nfd)
 }
 
 /// Authoritatively check if a string is in NFKD.
 #[inline]
 pub fn is_nfkd(s: &str) -> bool {
-    match is_nfkd_quick(s.chars()) {
-        IsNormalized::Yes => true,
-        IsNormalized::No => false,
-        IsNormalized::Maybe => s.chars().eq(s.chars().nfkd()),
-    }
+    crate::verify::check(s, crate::verify::Form::Nfkd)
 }
 
 /// Authoritatively check if a string is Stream-Safe NFC.

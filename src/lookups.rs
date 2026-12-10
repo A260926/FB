@@ -16,54 +16,81 @@ use crate::tables::*;
 /// Look up the canonical combining class for a codepoint.
 ///
 /// The value returned is as defined in the Unicode Character Database.
+///
+/// This is the low byte of the packed direct property table over every Unicode
+/// scalar value; the table is generated from the same data as the
+/// minimal-perfect-hash tables and returns exactly the same value (zero for
+/// codepoints with no combining class).
+#[inline]
 pub fn canonical_combining_class(c: char) -> u8 {
-    mph_lookup(
-        c.into(),
-        CANONICAL_COMBINING_CLASS_SALT,
-        CANONICAL_COMBINING_CLASS_KV,
-        u8_lookup_fk,
-        u8_lookup_fv,
-        0,
-    )
+    crate::props_table::NORMALIZATION_PROPS[c as u32 as usize] as u8
 }
 
 pub(crate) fn composition_table(c1: char, c2: char) -> Option<char> {
     if c1 < '\u{10000}' && c2 < '\u{10000}' {
-        mph_lookup(
-            (c1 as u32) << 16 | (c2 as u32),
-            COMPOSITION_TABLE_SALT,
-            COMPOSITION_TABLE_KV,
-            pair_lookup_fk,
-            pair_lookup_fv_opt,
-            None,
-        )
+        // Compact first-component index generated from the same BMP
+        // composition pairs as the minimal-perfect-hash table.
+        let info = crate::compose_table::COMPOSE_FIRST_INFO[c1 as u32 as usize];
+        if info != 0 {
+            let count = (info & 0xffff) as usize;
+            let offset = (info >> 16) as usize;
+            let key2 = c2 as u32;
+            for &(second, result) in &crate::compose_table::COMPOSE_PAIRS[offset..offset + count] {
+                if second == key2 {
+                    return Some(result);
+                }
+                if second > key2 {
+                    break; // pairs are sorted by second component
+                }
+            }
+        }
+        None
     } else {
         composition_table_astral(c1, c2)
     }
 }
 
+/// Whether `compose(k, ch)` is guaranteed to be `None` without evaluating the
+/// full composition lookup. Used on the hot starter-to-starter path: Hangul
+/// composition is handled separately and the BMP first-component index has no
+/// descriptor for `k`, so no BMP pair can match.
+#[inline]
+pub(crate) fn composition_definitely_misses(k: char, ch: char) -> bool {
+    // The first-component index only covers BMP pairs; astral pairs are
+    // handled by `composition_table_astral`, so never shortcut those.
+    if k as u32 >= 0x10000 || ch as u32 >= 0x10000 {
+        return false;
+    }
+    fn hangul_related(c: char) -> bool {
+        let u = c as u32;
+        (0x1100..=0x11FF).contains(&u) || (0xAC00..=0xD7AF).contains(&u)
+    }
+    if hangul_related(k) || hangul_related(ch) {
+        return false;
+    }
+    crate::compose_table::COMPOSE_FIRST_INFO[k as u32 as usize] == 0
+}
+
 pub(crate) fn canonical_fully_decomposed(c: char) -> Option<&'static [char]> {
-    mph_lookup(
-        c.into(),
-        CANONICAL_DECOMPOSED_SALT,
-        CANONICAL_DECOMPOSED_KV,
-        pair_lookup_fk,
-        pair_lookup_fv_opt,
-        None,
-    )
-    .map(|(start, len)| &CANONICAL_DECOMPOSED_CHARS[start as usize..][..len as usize])
+    // Compact direct index generated from the same canonical decomposition
+    // data as the minimal-perfect-hash table (which remains in `tables`).
+    let idx = crate::decomp_table::CANON_DECOMP_INDEX[c as u32 as usize] as usize;
+    if idx == 0 {
+        None
+    } else {
+        let (start, len) = crate::decomp_table::CANON_DECOMP_ENTRIES[idx - 1];
+        Some(&crate::decomp_table::CANON_DECOMP_CHARS[start as usize..][..len as usize])
+    }
 }
 
 pub(crate) fn compatibility_fully_decomposed(c: char) -> Option<&'static [char]> {
-    mph_lookup(
-        c.into(),
-        COMPATIBILITY_DECOMPOSED_SALT,
-        COMPATIBILITY_DECOMPOSED_KV,
-        pair_lookup_fk,
-        pair_lookup_fv_opt,
-        None,
-    )
-    .map(|(start, len)| &COMPATIBILITY_DECOMPOSED_CHARS[start as usize..][..len as usize])
+    let idx = crate::decomp_table::COMPAT_DECOMP_INDEX[c as u32 as usize] as usize;
+    if idx == 0 {
+        None
+    } else {
+        let (start, len) = crate::decomp_table::COMPAT_DECOMP_ENTRIES[idx - 1];
+        Some(&crate::decomp_table::COMPAT_DECOMP_CHARS[start as usize..][..len as usize])
+    }
 }
 
 pub(crate) fn cjk_compat_variants_fully_decomposed(c: char) -> Option<&'static [char]> {

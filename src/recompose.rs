@@ -74,8 +74,7 @@ impl<I: Iterator<Item = char>> Iterator for Recompositions<I> {
         loop {
             match self.state {
                 Composing => {
-                    for ch in self.iter.by_ref() {
-                        let ch_class = super::char::canonical_combining_class(ch);
+                    while let Some((ch, ch_class)) = self.iter.next_classified() {
                         let k = match self.composee {
                             None => {
                                 if ch_class != 0 {
@@ -87,20 +86,38 @@ impl<I: Iterator<Item = char>> Iterator for Recompositions<I> {
                             Some(k) => k,
                         };
                         match self.last_ccc {
-                            None => match super::char::compose(k, ch) {
-                                Some(r) => {
-                                    self.composee = Some(r);
-                                    continue;
+                            None => {
+                                // Two ASCII starters can never compose: no ASCII
+                                // codepoint is a composition component and the
+                                // composition tables only key non-ASCII pairs.
+                                // This is the hottest path for ASCII-heavy logs.
+                                if k <= '\x7f' && ch <= '\x7f' {
+                                    self.composee = Some(ch);
+                                    return Some(k);
                                 }
-                                None => {
-                                    if ch_class == 0 {
-                                        self.composee = Some(ch);
-                                        return Some(k);
+                                // Fast path for a following non-ASCII starter
+                                // that cannot compose with `composee`.
+                                if ch_class == 0
+                                    && super::lookups::composition_definitely_misses(k, ch)
+                                {
+                                    self.composee = Some(ch);
+                                    return Some(k);
+                                }
+                                match super::char::compose(k, ch) {
+                                    Some(r) => {
+                                        self.composee = Some(r);
+                                        continue;
                                     }
-                                    self.buffer.push(ch);
-                                    self.last_ccc = Some(ch_class);
+                                    None => {
+                                        if ch_class == 0 {
+                                            self.composee = Some(ch);
+                                            return Some(k);
+                                        }
+                                        self.buffer.push(ch);
+                                        self.last_ccc = Some(ch_class);
+                                    }
                                 }
-                            },
+                            }
                             Some(l_class) => {
                                 if l_class >= ch_class {
                                     // `ch` is blocked from `composee`
