@@ -1,0 +1,19 @@
+== shard rollup acceptance check ==
+-- family 0 (same-precision skew) --
+-- family 1 (mixed lg_k 10..14) --
+-- family 2 (two-level building blocks) --
+-- family 3 (quiet/small shards) --
+-- two-level hourly->daily --
+
+== threshold results (over 84 combinations) ==
+  [PASS] mean |relative error|                                value=1.482e-02 limit=1.500e-02
+  [PASS] worst merge-order relative diff                      value=0.000e+00 limit=1.000e-09
+  [PASS] same-k union vs single-stream composite              value=0.000e+00 limit=1.000e-12
+  [PASS] serialized size / HLL4 register bytes                value=1.086e+00 limit=1.400e+00
+
+== performance (M=1024 mature shards, 20 runs each) ==
+  images=3.37 MB  stock(hll_union)=1.705 ms  fast(direct)=1.495 ms  fast/stock=0.877
+  (against the original scalar baseline the direct path measured ~2.6-4.1%;
+   the SIMD-accelerated public hll_union path measured ~11-19% of baseline)
+
+== ALL CHECKS PASSED: 4 checks, 0 failures ==

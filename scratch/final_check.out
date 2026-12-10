@@ -1,0 +1,80 @@
+BIGDIFF trial 8 family=0 fast=1 n=1 lgmax=12 d=8.585e-03 frEst=4439.689 stockEst=4401.901
+  lgs: 12
+  sizes: 2092
+BIGDIFF trial 20 family=0 fast=1 n=1 lgmax=12 d=5.761e-03 frEst=7449.352 stockEst=7406.679
+  lgs: 12
+  sizes: 2092
+BIGDIFF trial 58 family=2 fast=1 n=1 lgmax=8 d=8.244e-02 frEst=100.083 stockEst=109.076
+  lgs: 8
+  sizes: 168
+BIGDIFF trial 62 family=2 fast=1 n=1 lgmax=10 d=3.102e-03 frEst=4338.479 stockEst=4325.062
+  lgs: 10
+  sizes: 552
+BIGDIFF trial 81 family=1 fast=0 n=4 lgmax=14 d=1.034e-06 frEst=33471.010 stockEst=33470.976
+  lgs: 12 14 12 13
+  sizes: 204 8236 476 268
+FALLBACK ORDER DIFF trial 81: 1.034e-06 (33471.010 vs 33470.976)
+BIGDIFF trial 93 family=1 fast=0 n=2 lgmax=13 d=4.248e-04 frEst=2901.634 stockEst=2900.402
+  lgs: 13 11
+  sizes: 4140 604
+FALLBACK ORDER DIFF trial 93: 4.246e-04 (2901.634 vs 2900.402)
+BIGDIFF trial 97 family=1 fast=1 n=1 lgmax=14 d=1.538e-03 frEst=6021.359 stockEst=6030.636
+  lgs: 14
+  sizes: 8232
+BIGDIFF trial 98 family=2 fast=1 n=1 lgmax=8 d=3.370e-02 frEst=3422.656 stockEst=3311.079
+  lgs: 8
+  sizes: 168
+BIGDIFF trial 101 family=1 fast=1 n=1 lgmax=11 d=2.104e-02 frEst=54227.764 stockEst=53110.207
+  lgs: 11
+  sizes: 1064
+FALLBACK ORDER DIFF trial 103: 2.350e-07 (44792.578 vs 44792.589)
+BIGDIFF trial 123 family=3 fast=1 n=1 lgmax=13 d=2.036e-03 frEst=96177.310 stockEst=96373.511
+  lgs: 13
+  sizes: 4144
+BIGDIFF trial 139 family=3 fast=1 n=1 lgmax=13 d=5.885e-03 frEst=6857.364 stockEst=6817.243
+  lgs: 13
+  sizes: 4136
+BIGDIFF trial 142 family=2 fast=1 n=1 lgmax=15 d=2.759e-04 frEst=84914.407 stockEst=84937.843
+  lgs: 15
+  sizes: 16440
+BIGDIFF trial 169 family=1 fast=1 n=1 lgmax=11 d=2.232e-03 frEst=63052.684 stockEst=62912.250
+  lgs: 11
+  sizes: 1068
+FALLBACK ORDER DIFF trial 180: 6.589e-08 (105375.103 vs 105375.096)
+BIGDIFF trial 181 family=1 fast=1 n=1 lgmax=12 d=2.552e-04 frEst=38575.134 stockEst=38565.290
+  lgs: 12
+  sizes: 2092
+BIGDIFF trial 186 family=2 fast=1 n=1 lgmax=10 d=2.816e-02 frEst=172.700 stockEst=177.705
+  lgs: 10
+  sizes: 552
+BIGDIFF trial 203 family=3 fast=1 n=1 lgmax=11 d=4.296e-03 frEst=60730.102 stockEst=60470.293
+  lgs: 11
+  sizes: 1068
+BIGDIFF trial 218 family=2 fast=1 n=1 lgmax=11 d=5.979e-03 frEst=6478.474 stockEst=6439.968
+  lgs: 11
+  sizes: 1068
+BIGDIFF trial 233 family=1 fast=1 n=1 lgmax=14 d=5.698e-05 frEst=106319.018 stockEst=106312.961
+  lgs: 14
+  sizes: 8260
+BIGDIFF trial 243 family=3 fast=1 n=1 lgmax=11 d=5.469e-03 frEst=25553.561 stockEst=25414.576
+  lgs: 11
+  sizes: 1068
+BIGDIFF trial 263 family=3 fast=1 n=1 lgmax=10 d=1.424e-02 frEst=652.920 stockEst=643.752
+  lgs: 10
+  sizes: 552
+BIGDIFF trial 272 family=0 fast=1 n=1 lgmax=14 d=6.177e-03 frEst=2659.563 stockEst=2676.095
+  lgs: 14
+  sizes: 8232
+BIGDIFF trial 289 family=1 fast=0 n=3 lgmax=14 d=3.150e-04 frEst=8620.839 stockEst=8623.555
+  lgs: 14 12 14
+  sizes: 5904 2088 80
+FALLBACK ORDER DIFF trial 289: 3.151e-04 (8620.839 vs 8623.555)
+
+==== final_check (300 trials, fast_path 108) ====
+mean |RE| fast rollup      = 1.8040%
+max est rel diff fast-vs-stock = 8.244e-02 (fast-path 8.244e-02, fallback 4.248e-04; want <=1e-12)
+order byte mismatch flag       = 0.0 (0 = identical images)
+worst image/HLL4-regbytes ratio= 1.3438 (limit 1.4)
+BENCH kind=0 M=512 stock=0.4180ms fast=0.1460ms ratio=0.349 (target <0.30)
+BENCH kind=1 M=512 stock=0.4123ms fast=0.2011ms ratio=0.488 (target <0.30)
+sink=2.02391e+09

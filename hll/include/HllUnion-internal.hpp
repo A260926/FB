@@ -261,6 +261,14 @@ void hll_union_alloc<A>::union_impl(const hll_sketch_alloc<A>& sketch, uint8_t l
           gadget_.sketch_impl = dst_impl;
         }
       }
+      // Coupon replay into an HLL gadget may have maintained a HIP accumulator
+      // along merge order. A union result is out-of-order and its estimate must
+      // come from the merged registers, so normalize to the composite estimator
+      // to keep every merge order numerically identical.
+      if (dst_impl->getCurMode() == hll_mode::HLL) {
+        dst_impl->putOutOfOrderFlag(true);
+        static_cast<Hll8Array<A>*>(dst_impl)->putHipAccum(0);
+      }
     }
   } else if (!dst_impl->isEmpty()) { // src is HLL
     if (dst_impl->getCurMode() == LIST || dst_impl->getCurMode() == SET) {
@@ -269,6 +277,8 @@ void hll_union_alloc<A>::union_impl(const hll_sketch_alloc<A>& sketch, uint8_t l
       const CouponList<A>* src = static_cast<const CouponList<A>*>(dst_impl);
       dst_impl = copy_or_downsample(src_impl, lg_max_k, allocator);
       static_cast<Hll8Array<A>*>(dst_impl)->mergeList(*src);
+      static_cast<Hll8Array<A>*>(dst_impl)->putOutOfOrderFlag(true);
+      static_cast<Hll8Array<A>*>(dst_impl)->putHipAccum(0);
       gadget_.sketch_impl->get_deleter()(gadget_.sketch_impl); // gadget to be replaced
     } else { // gadget is HLL
       if (src_impl->getLgConfigK() < dst_impl->getLgConfigK()) {

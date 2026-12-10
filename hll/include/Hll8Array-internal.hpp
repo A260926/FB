@@ -21,6 +21,7 @@
 #define _HLL8ARRAY_INTERNAL_HPP_
 
 #include "Hll8Array.hpp"
+#include "HllMergeKernel-internal.hpp"
 
 namespace datasketches {
 
@@ -118,13 +119,8 @@ void Hll8Array<A>::mergeHll(const HllArray<A>& src) {
   // we can optimize further when the k values are equal
   if (this->getLgConfigK() == src.getLgConfigK()) {
     if (src.getTgtHllType() == target_hll_type::HLL_8) {
-      // Hoist the data pointer out of the loop to encourage vectorization
-      const uint8_t* src_data = src.getHllArray().data();
-      uint8_t* data = this->hllByteArr_.data();
-      const size_t n = src.getHllArray().size();
-      for (size_t i = 0; i < n; ++i) {
-        data[i] = std::max(data[i], src_data[i]);
-      }
+      hll_merge_detail::merge_hll8_dense<A>(this->hllByteArr_.data(), this->getLgConfigK(),
+                                            src.getHllArray().data(), src.getLgConfigK());
     } else if (src.getTgtHllType() == target_hll_type::HLL_6) {
       const uint8_t* src_data = src.getHllArray().data();
       uint8_t* data = this->hllByteArr_.data();
@@ -144,50 +140,43 @@ void Hll8Array<A>::mergeHll(const HllArray<A>& src) {
       }
     } else { // HLL_4
       const auto& src4 = static_cast<const Hll4Array<A>&>(src);
-      uint32_t i = 0;
-      for (const auto byte: src.getHllArray()) {
-        const uint8_t lo = byte & hll_constants::loNibbleMask;
-        const uint8_t hi = byte >> 4;
-        if (lo != 0) this->hllByteArr_[i] = std::max(this->hllByteArr_[i], src4.adjustRawValue(i, lo));
-        ++i;
-        if (hi != 0) this->hllByteArr_[i] = std::max(this->hllByteArr_[i], src4.adjustRawValue(i, hi));
-        ++i;
-      }
+      hll_merge_detail::merge_hll4_nibbles<A>(this->hllByteArr_.data(), this->getLgConfigK(),
+          src.getHllArray().data(), src.getLgConfigK(), src4.getCurMin());
+      hll_merge_detail::patch_aux_coupons<A>(this->hllByteArr_.data(), this->getLgConfigK(),
+          src4.getAuxHashMap());
     }
   } else {
-    // src_k > dst_k
-    const uint8_t dst_shift = src.getLgConfigK() - this->getLgConfigK();
+    // src_k > dst_k. A register slot is the low lgK bits of the hash-derived
+    // address (see HllUtil::coupon / internalCouponUpdate), so a coarser
+    // destination bucket is the LOW dst_lg_k bits of the source slot and the
+    // source slots sharing one destination are strided by 2^dst_lg_k.
+    const uint32_t dst_mask = (1u << this->getLgConfigK()) - 1;
     // special treatment below to optimize performance
     if (src.getTgtHllType() == target_hll_type::HLL_8) {
-      uint32_t i = 0;
-      for (const auto value: src.getHllArray()) {
-        processValue(i++, dst_shift, value);
-      }
+      hll_merge_detail::merge_hll8_dense<A>(this->hllByteArr_.data(), this->getLgConfigK(),
+                                            src.getHllArray().data(), src.getLgConfigK());
     } else if (src.getTgtHllType() == target_hll_type::HLL_6) {
       const uint32_t src_k = 1 << src.getLgConfigK();
       uint32_t i = 0;
       const uint8_t* ptr = src.getHllArray().data();
       while (i < src_k) {
         uint8_t value = *ptr & 0x3f;
-        processValue(i++, dst_shift, value);
+        processValue(i++, dst_mask, value);
         value = *ptr++ >> 6;
         value |= (*ptr & 0x0f) << 2;
-        processValue(i++, dst_shift, value);
+        processValue(i++, dst_mask, value);
         value = *ptr++ >> 4;
         value |= (*ptr & 3) << 4;
-        processValue(i++, dst_shift, value);
+        processValue(i++, dst_mask, value);
         value = *ptr++ >> 2;
-        processValue(i++, dst_shift, value);
+        processValue(i++, dst_mask, value);
       }
     } else { // HLL_4
       const auto& src4 = static_cast<const Hll4Array<A>&>(src);
-      uint32_t i = 0;
-      for (const auto byte: src.getHllArray()) {
-        processValue(i, dst_shift, src4.adjustRawValue(i, byte & hll_constants::loNibbleMask));
-        ++i;
-        processValue(i, dst_shift, src4.adjustRawValue(i, byte >> 4));
-        ++i;
-      }
+      hll_merge_detail::merge_hll4_nibbles<A>(this->hllByteArr_.data(), this->getLgConfigK(),
+          src.getHllArray().data(), src.getLgConfigK(), src4.getCurMin());
+      hll_merge_detail::patch_aux_coupons<A>(this->hllByteArr_.data(), this->getLgConfigK(),
+          src4.getAuxHashMap());
     }
   }
   this->setRebuildKxqCurminFlag(true);
@@ -195,8 +184,8 @@ void Hll8Array<A>::mergeHll(const HllArray<A>& src) {
 
 
 template<typename A>
-void Hll8Array<A>::processValue(uint32_t slot, uint8_t shift, uint8_t new_val) {
-  const size_t index = slot >> shift;
+void Hll8Array<A>::processValue(uint32_t slot, uint32_t dst_mask, uint8_t new_val) {
+  const size_t index = slot & dst_mask;
   this->hllByteArr_[index] = std::max(this->hllByteArr_[index], new_val);
 }
 
