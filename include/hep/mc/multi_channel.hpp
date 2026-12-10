@@ -22,6 +22,7 @@
 #include "hep/mc/accumulator.hpp"
 #include "hep/mc/callback.hpp"
 #include "hep/mc/discrete_distribution.hpp"
+#include "hep/mc/generator_helper.hpp"
 #include "hep/mc/integrand.hpp"
 #include "hep/mc/multi_channel_chkpt.hpp"
 #include "hep/mc/multi_channel_map.hpp"
@@ -153,12 +154,21 @@ inline Checkpoint multi_channel(
 
     auto generator = chkpt.generator();
 
+    // counts the exact number of engine draws consumed by each iteration; every call uses
+    // `integrand.dimensions()` canonical numbers for the coordinates plus one for the channel
+    // selection, and each canonical number may consume several engine draws
+    using engine_type = typename std::decay<decltype (generator)>::type;
+    hep::counting_generator<engine_type> counted_generator(generator);
+
     for (auto const calls : iteration_calls)
     {
         auto const& weights = chkpt.channel_weights();
-        auto const& result = multi_channel_iteration(integrand, calls, weights, generator);
 
-        chkpt.add(result, calls * (integrand.dimensions() + 1));
+        counted_generator.reset_draws();
+        auto const result = multi_channel_iteration(integrand, calls, weights, counted_generator);
+
+        chkpt.add(result, counted_generator.draws());
+        chkpt.update_generator(generator);
 
         if (!callback(chkpt))
         {

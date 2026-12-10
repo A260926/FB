@@ -21,6 +21,7 @@
 
 #include "hep/mc/accumulator.hpp"
 #include "hep/mc/callback.hpp"
+#include "hep/mc/generator_helper.hpp"
 #include "hep/mc/integrand.hpp"
 #include "hep/mc/mc_point.hpp"
 #include "hep/mc/plain_chkpt.hpp"
@@ -29,6 +30,7 @@
 #include <cstddef>
 #include <limits>
 #include <random>
+#include <type_traits>
 #include <vector>
 
 namespace hep
@@ -85,12 +87,20 @@ inline Checkpoint plain(
 ) {
     auto generator = chkpt.generator();
 
+    // counts the exact number of engine draws consumed by each iteration; the number of random
+    // numbers (`calls * dimensions`) is not equal to the number of engine calls in general
+    using engine_type = typename std::decay<decltype (generator)>::type;
+    hep::counting_generator<engine_type> counted_generator(generator);
+
     // perform iterations
     for (auto const calls : iteration_calls)
     {
-        auto const result = plain_iteration(integrand, calls, generator);
+        counted_generator.reset_draws();
 
-        chkpt.add(result, calls * integrand.dimensions());
+        auto const result = plain_iteration(integrand, calls, counted_generator);
+
+        chkpt.add(result, counted_generator.draws());
+        chkpt.update_generator(generator);
 
         if (!callback(chkpt))
         {

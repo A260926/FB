@@ -83,6 +83,7 @@ inline Checkpoint mpi_vegas(
             sub_result.adjustment_data(), calls), pdf, buffer};
 
         chkpt.add(result, usage * calls);
+        chkpt.update_generator(generator);
 
         if (!callback(communicator, chkpt))
         {

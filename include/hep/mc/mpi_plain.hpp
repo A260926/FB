@@ -84,6 +84,7 @@ inline Checkpoint mpi_plain(
         );
 
         chkpt.add(new_result, usage * calls);
+        chkpt.update_generator(generator);
 
         if (!callback(communicator, chkpt))
         {

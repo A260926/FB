@@ -83,6 +83,7 @@ inline Checkpoint mpi_multi_channel(
             buffer, sub_result.adjustment_data(), calls), buffer, weights};
 
         chkpt.add(result, usage * calls);
+        chkpt.update_generator(generator);
 
         if (!callback(communicator, chkpt))
         {
