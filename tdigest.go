@@ -50,7 +50,11 @@ func New(options ...tdigestOption) (*TDigest, error) {
 		return nil, err
 	}
 
-	tdigest.summary = newSummary(estimateCapacity(tdigest.compression))
+	// Start with zero-capacity backing arrays: most digests (for
+	// instance one per route) only ever hold a handful of centroids,
+	// and eager capacity sized for the compression budget would waste
+	// tens of kilobytes per digest. The slices grow on demand.
+	tdigest.summary = newSummary(0)
 	return tdigest, nil
 }
 
@@ -164,6 +168,9 @@ func (t *TDigest) AddWeighted(value float64, count uint64) (err error) {
 	if count == 0 {
 		return fmt.Errorf("illegal datapoint <value: %.4f, count: %d>", value, count)
 	}
+	if math.IsNaN(value) {
+		return fmt.Errorf("key must not be NaN")
+	}
 
 	if t.summary.Len() == 0 {
 		err = t.summary.Add(value, count)
@@ -236,21 +243,84 @@ func (t *TDigest) Add(value float64) error {
 // may completely ignore this and it will compress itself automatically
 // after it grows too much. If you are minimizing network traffic
 // it might be a good idea to compress before serializing.
+//
+// The merge is a deterministic greedy pass over the centroids in
+// ascending mean order: adjacent centroids are combined while the
+// resulting cluster stays within the t-digest size bound for its
+// quantile. The bound shrinks towards both tails, so extreme
+// quantiles keep unit-weight centroids instead of being averaged into
+// a few heavy clusters.
 func (t *TDigest) Compress() (err error) {
 	if t.summary.Len() <= 1 {
 		return nil
 	}
 
-	oldTree := t.summary
-	t.summary = newSummary(estimateCapacity(t.compression))
-	t.count = 0
+	means, counts := compactCentroids(t.summary.means, t.summary.counts, t.count, t.compression)
+	t.summary.means = means
+	t.summary.counts = counts
+	t.summary.bit = nil
+	return nil
+}
 
-	oldTree.shuffle(t.rng)
-	oldTree.ForEach(func(mean float64, count uint64) bool {
-		err = t.AddWeighted(mean, count)
-		return err == nil
-	})
-	return err
+// compactCentroids merges adjacent sorted centroids into a canonical
+// t-digest clustering. It returns new slices; the input slices are not
+// modified.
+//
+// A cluster whose midpoint sits at quantile q may hold at most
+//
+//	w <= 4*N*q*(1-q)/compression
+//
+// samples. This is the k1 scale derivative used by the online inserter
+// as well: in the body it allows large clusters, while at q=1-1e-5
+// and N in the millions the bound drops below 2, so tail samples stay
+// as individual centroids and the far quantiles remain resolvable.
+func compactCentroids(means []float64, counts []uint64, total uint64, compression float64) ([]float64, []uint64) {
+	n := len(means)
+	if n <= 1 {
+		outMeans := append([]float64(nil), means...)
+		outCounts := append([]uint64(nil), counts...)
+		return outMeans, outCounts
+	}
+
+	outMeans := make([]float64, 0, n)
+	outCounts := make([]uint64, 0, n)
+
+	curMean := means[0]
+	curWeight := counts[0]
+	var emittedWeight uint64
+
+	for i := 1; i < n; i++ {
+		nextWeight := counts[i]
+		candidateWeight := curWeight + nextWeight
+
+		mergeable := true
+		if total > 1 && compression > 0 && !math.IsNaN(compression) {
+			q := (float64(emittedWeight) + float64(candidateWeight-1)/2) / float64(total-1)
+			if q < 0 {
+				q = 0
+			} else if q > 1 {
+				q = 1
+			}
+			bound := 4 * float64(total) * q * (1 - q) / compression
+			mergeable = float64(candidateWeight) <= bound
+		}
+
+		if mergeable {
+			curMean = boundedWeightedAverage(curMean, float64(curWeight), means[i], float64(nextWeight))
+			curWeight = candidateWeight
+			continue
+		}
+
+		outMeans = append(outMeans, curMean)
+		outCounts = append(outCounts, curWeight)
+		emittedWeight += curWeight
+		curMean = means[i]
+		curWeight = nextWeight
+	}
+
+	outMeans = append(outMeans, curMean)
+	outCounts = append(outCounts, curWeight)
+	return outMeans, outCounts
 }
 
 // Merge joins a given digest into itself.
@@ -340,9 +410,10 @@ func (t *TDigest) CDF(value float64) float64 {
 
 // Clone returns a deep copy of a TDigest.
 //
-// Notice that the provided RNG (via options.LocalRandomNumberGenerator)
-// does NOT clone its state - a brand new source is created. Users
-// must implement their own RNG if they want something different.
+// The centroid storage is fully copied. The RNG is cloned via its
+// Clone method; the default local RNG copies its state, so the clone
+// continues the same deterministic stream. Users supplying a custom
+// RNG control how Clone behaves for it.
 func (t *TDigest) Clone() *TDigest {
 	return &TDigest{
 		summary:     t.summary.Clone(),
@@ -388,13 +459,21 @@ func (t TDigest) findNeighbors(start int, value float64) (int, int) {
 
 func (t TDigest) chooseMergeCandidate(begin, end int, count uint64) int {
 	closest := t.summary.Len()
-	sum := float64(t.count) * float64(begin) / float64(t.summary.Len())
+	// The quantile of a centroid is its midpoint inside its own weight
+	// block, measured against the real cumulative counts. The previous
+	// implementation approximated the cumulative weight at `begin` as
+	// `count * begin / len(means)`, which is only correct when every
+	// centroid carries the same weight; with skewed cluster sizes it put
+	// far-tail centroids near q~0.9995 instead of q~0.99999 and made
+	// the merge bound far too loose in the tails, collapsing the extreme
+	// quantiles into a few heavy clusters.
+	sum := float64(t.summary.HeadSum(begin))
 	var n float32
 
 	for neighbor := begin; neighbor != end; neighbor++ {
 		c := float64(t.summary.Count(neighbor))
 		var q float64
-		if t.count == 1 {
+		if t.count <= 1 {
 			q = 0.5
 		} else {
 			q = (sum + (c-1)/2) / float64(t.count-1)

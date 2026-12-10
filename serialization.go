@@ -158,6 +158,9 @@ func (t *TDigest) FromBytes(buf []byte) error {
 	}
 	t.summary.means = t.summary.means[:numCentroids]
 	t.summary.counts = t.summary.counts[:numCentroids]
+	// The buffer fully replaces the centroids; any cached prefix tree
+	// from the previous contents must be rebuilt.
+	t.summary.bit = nil
 	if t.rng == nil {
 		t.rng = newLocalRNG(1) // sensible default as in newWithoutSummary
 	}

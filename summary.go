@@ -9,6 +9,11 @@ import (
 type summary struct {
 	means  []float64
 	counts []uint64
+	// bit is a Fenwick tree over counts[0:len(counts)] used to answer
+	// HeadSum in O(log n) on the write hot path. It is lazily built and
+	// invalidated by structural changes (inserts, deserialization);
+	// point updates and adjacent swaps keep it in sync incrementally.
+	bit []uint64
 }
 
 func newSummary(initialCapacity int) *summary {
@@ -42,6 +47,9 @@ func (s *summary) Add(key float64, value uint64) error {
 	s.means[idx] = key
 	s.counts[idx] = value
 
+	// The insertion shifted every later centroid, so positional
+	// Fenwick indices are no longer valid; rebuild lazily.
+	s.bit = nil
 	return nil
 }
 
@@ -63,7 +71,48 @@ func (s *summary) findInsertionIndex(x float64) int {
 }
 
 func (s *summary) HeadSum(idx int) (sum float64) {
-	return float64(sumUntilIndex(s.counts, idx))
+	if s.bit == nil || len(s.bit) != len(s.counts)+1 {
+		// Lazily build the cache; this also covers summaries created as
+		// struct literals in tests and summaries invalidated by a
+		// structural change.
+		s.buildBIT()
+	}
+	// Fenwick prefix over 1-indexed positions: centroid i (0-based)
+	// lives at position i+1, so the sum of counts[0:idx] is the
+	// prefix at position idx.
+	var u uint64
+	for p := idx; p > 0; p -= p & -p {
+		u += s.bit[p]
+	}
+	return float64(u)
+}
+
+// buildBIT constructs the Fenwick tree in O(len(counts)).
+func (s *summary) buildBIT() {
+	n := len(s.counts)
+	bit := make([]uint64, n+1)
+	for i, c := range s.counts {
+		bit[i+1] = c
+	}
+	for i := 1; i <= n; i++ {
+		if parent := i + i&-i; parent <= n {
+			bit[parent] += bit[i]
+		}
+	}
+	s.bit = bit
+}
+
+// bitChange applies a point change at the 1-indexed position pos. The
+// delta is computed in uint64 arithmetic so signed swaps are handled
+// by wraparound; all real totals stay far below 2^64.
+func (s *summary) bitChange(pos int, newVal, oldVal uint64) {
+	if s.bit == nil || len(s.bit) != len(s.counts)+1 {
+		return
+	}
+	delta := newVal - oldVal
+	for p := pos; p < len(s.bit); p += p & -p {
+		s.bit[p] += delta
+	}
 }
 
 func (s *summary) Floor(x float64) int {
@@ -116,23 +165,25 @@ func (s *summary) FloorSum(sum float64) (index int, cumSum float64) {
 }
 
 func (s *summary) setAt(index int, mean float64, count uint64) {
+	oldCount := s.counts[index]
 	s.means[index] = mean
 	s.counts[index] = count
+	if count != oldCount {
+		s.bitChange(index+1, count, oldCount)
+	}
 	s.adjustRight(index)
 	s.adjustLeft(index)
 }
 
 func (s *summary) adjustRight(index int) {
 	for i := index + 1; i < len(s.means) && s.means[i-1] > s.means[i]; i++ {
-		s.means[i-1], s.means[i] = s.means[i], s.means[i-1]
-		s.counts[i-1], s.counts[i] = s.counts[i], s.counts[i-1]
+		s.Swap(i-1, i)
 	}
 }
 
 func (s *summary) adjustLeft(index int) {
 	for i := index - 1; i >= 0 && s.means[i] > s.means[i+1]; i-- {
-		s.means[i], s.means[i+1] = s.means[i+1], s.means[i]
-		s.counts[i], s.counts[i+1] = s.counts[i+1], s.counts[i]
+		s.Swap(i, i+1)
 	}
 }
 
@@ -162,6 +213,7 @@ func (s *summary) Clone() *summary {
 func (s *summary) Reset() {
 	s.means = s.means[:0]
 	s.counts = s.counts[:0]
+	s.bit = nil
 }
 
 // Randomly shuffles summary contents, so they can be added to another summary
@@ -174,8 +226,18 @@ func (s *summary) shuffle(rng RNG) {
 
 // for sort.Interface
 func (s *summary) Swap(i, j int) {
+	syncBIT := s.bit != nil && len(s.bit) == len(s.counts)+1
+	var ci, cj uint64
+	if syncBIT {
+		ci, cj = s.counts[i], s.counts[j]
+	}
 	s.means[i], s.means[j] = s.means[j], s.means[i]
 	s.counts[i], s.counts[j] = s.counts[j], s.counts[i]
+	if syncBIT {
+		// Position i now holds the old count at j and vice versa.
+		s.bitChange(i+1, cj, ci)
+		s.bitChange(j+1, ci, cj)
+	}
 }
 
 func (s *summary) Less(i, j int) bool {
