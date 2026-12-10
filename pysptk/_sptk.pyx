@@ -900,6 +900,73 @@ def mlsadft(x, np.ndarray[np.float64_t, ndim=1, mode="c"] b not None,
 
     return _mlsadft(x, &b[0], order, alpha, pd, &delay[0])
 
+
+def mlsadf_synthesis(source not None,
+                      np.ndarray[np.float64_t, ndim=2, mode="c"] b not None,
+                      int hopsize,
+                      double alpha,
+                      int pd,
+                      np.ndarray[np.float64_t, ndim=1, mode="c"] delay not None,
+                      bint transpose=False):
+    """Fused whole-utterance MLSA synthesis.
+
+    Runs the same frame-wise coefficient interpolation and per-sample
+    ``mlsadf``/``mlsadft`` filtering as the Python loop in
+    :class:`pysptk.synthesis.Synthesizer` in a single C call, while
+    mutating ``delay`` in place so filter state carries over across
+    calls.  ``source`` may be float32 or float64; the returned array
+    has the same dtype.
+    """
+    assert_pade(pd)
+
+    # Normalize strides without copying when already contiguous.
+    b = np.ascontiguousarray(b)
+    delay = np.ascontiguousarray(delay)
+
+    cdef int n_frames = b.shape[0]
+    cdef int order = b.shape[1] - 1
+    cdef int n_src = <int>source.shape[0]
+    cdef int dlen = mlsadf_delay_length(order, pd)
+
+    if n_frames < 1 or order < 0:
+        raise ValueError("invalid coefficient shape")
+    if len(delay) != dlen:
+        raise ValueError("inconsistent delay length")
+    if n_src == 0:
+        return np.zeros(0, dtype=source.dtype)
+
+    cdef np.ndarray out
+    cdef np.ndarray[np.float32_t, ndim=1, mode="c"] src32
+    cdef np.ndarray[np.float32_t, ndim=1, mode="c"] out32
+    cdef np.ndarray[np.float64_t, ndim=1, mode="c"] src64
+    cdef np.ndarray[np.float64_t, ndim=1, mode="c"] out64
+    cdef int ret
+    cdef int tt = 1 if transpose else 0
+
+    if source.dtype == np.float32:
+        src32 = np.ascontiguousarray(source)
+        out32 = np.zeros(n_src, dtype=np.float32)
+        ret = mlsa_synth_batch(<const void *>&src32[0], 1,
+                               &b[0, 0], n_frames, order, hopsize, alpha, pd,
+                               &delay[0], tt,
+                               <void *>&out32[0], 1, n_src)
+        out = out32
+    elif source.dtype == np.float64:
+        src64 = np.ascontiguousarray(source)
+        out64 = np.zeros(n_src, dtype=np.float64)
+        ret = mlsa_synth_batch(<const void *>&src64[0], 0,
+                               &b[0, 0], n_frames, order, hopsize, alpha, pd,
+                               &delay[0], tt,
+                               <void *>&out64[0], 0, n_src)
+        out = out64
+    else:
+        raise TypeError("source must be a float32 or float64 array")
+
+    if ret < 0:
+        raise ValueError("MLSA batch synthesis failed")
+
+    return out
+
 def mglsadf_delay_length(int order, int stage):
     return (order + 1) * stage
 

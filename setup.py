@@ -80,7 +80,10 @@ except ImportError:
             self.include_dirs.append(numpy.get_include())
 
 
-include_dirs = [join(os.getcwd(), "lib", "SPTK", "include")]
+include_dirs = [
+    join(os.getcwd(), "lib", "SPTK", "include"),
+    join(os.getcwd(), "pysptk"),
+]
 cmdclass["build_ext"] = build_ext
 if cython:
     ext = ".pyx"
@@ -123,7 +126,11 @@ for ignore in ignore_bin_list:
 ext_modules = [
     Extension(
         name="pysptk._sptk",
-        sources=[join("pysptk", "_sptk" + ext)] + sptk_all_src,
+        sources=[
+            join("pysptk", "_sptk" + ext),
+            join("pysptk", "mlsa_batch.c"),
+        ]
+        + sptk_all_src,
         include_dirs=include_dirs,
         language="c",
         extra_compile_args=["-std=c99"],

@@ -2654,6 +2654,58 @@ def mlsadft(x, b, alpha, pd, delay):
     return _sptk.mlsadft(x, b, alpha, pd, delay)
 
 
+def mlsadf_synthesis(source, b, hopsize, alpha, pd, delay, transpose=False):
+    """Fused batch MLSA waveform synthesis
+
+    This is the bulk counterpart of the per-sample :func:`mlsadf` /
+    :func:`mlsadft` calls used by
+    :class:`pysptk.synthesis.Synthesizer`.  It performs the same
+    frame-wise coefficient interpolation, excitation gain and MLSA
+    filtering loop in a single compiled call, and updates ``delay``
+    in place so the filter state continues across calls.
+
+    Parameters
+    ----------
+    source : array
+        Source excitation, float32 or float64, shape ``(n_samples,)``.
+
+    b : array
+        MLSA filter coefficients, shape ``(n_frames, order + 1)``,
+        float64.
+
+    hopsize : int
+        Frame hop size in samples.
+
+    alpha : float
+        All-pass constant.
+
+    pd : int
+        Order of Pade approximation (4, 5, 6 or 7).
+
+    delay : array
+        Delay state from :func:`mlsadf_delay`; mutated in place.
+
+    transpose : bool, optional
+        If True use the transpose filter (:func:`mlsadft`).
+
+    Returns
+    -------
+    y : array
+        Synthesized waveform with the same dtype as ``source``.
+
+    Raises
+    ------
+    ValueError
+        if ``pd`` is invalid or the delay length does not match the
+        coefficient order.
+
+    """
+
+    return _sptk.mlsadf_synthesis(
+        source, b, hopsize, alpha, pd, delay, transpose
+    )
+
+
 def mglsadf_delay(order, stage):
     """Delay for mglsadf
 

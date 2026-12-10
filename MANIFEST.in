@@ -1,2 +1,2 @@
 recursive-include lib *.c *.h COPYING
-recursive-include pysptk *.c *.pxd *.pyx *.wav COPYING
+recursive-include pysptk *.c *.h *.pxd *.pyx *.wav COPYING

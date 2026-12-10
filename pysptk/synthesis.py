@@ -179,6 +179,47 @@ class Synthesizer(object):
 
         return y
 
+    def _mlsa_batch_output(self, source, b):
+        """Fused fast path for the stock :class:`MLSADF` filter.
+
+        Returns the synthesized waveform when the exact stock
+        ``MLSADF.filt`` / ``MLSADF.filtt`` implementation is in effect and
+        ``source`` is float32/float64; otherwise returns ``None`` so the
+        caller falls back to the per-sample Python loop.
+
+        The method identity check is deliberate: a subclass of
+        :class:`MLSADF` that overrides ``filt`` (or ``filtt``), an
+        instance-level override, or any other :class:`SynthesisFilter`
+        subclass never takes the fused path, so user implementations are
+        still invoked sample by sample exactly as before.  The fused
+        kernel uses the filter's own persistent ``delay`` array, hence
+        state continues across successive ``synthesis`` calls.
+        """
+        filt = self.filt
+
+        if source.dtype not in (np.float32, np.float64):
+            return None
+
+        if self.transpose:
+            base_filt = MLSADF.filtt
+            active_filt = filt.filtt
+        else:
+            base_filt = MLSADF.filt
+            active_filt = filt.filt
+
+        if getattr(active_filt, "__func__", None) is not base_filt:
+            return None
+
+        return pysptk.mlsadf_synthesis(
+            source,
+            b,
+            self.hopsize,
+            filt.alpha,
+            filt.pd,
+            filt.delay,
+            self.transpose,
+        )
+
     def synthesis(self, source, b):
         """Synthesize a waveform given a source excitation and sequence of
         filter coefficients (e.g. cepstrum).
@@ -197,6 +238,13 @@ class Synthesizer(object):
             Synthesized waveform
 
         """
+
+        # Fast fused path for the unmodified MLSADF filter.  Everything
+        # else (custom SynthesisFilter / MLSADF subclasses overriding
+        # filt, unsupported dtypes) keeps the original per-sample loop.
+        y_fast = self._mlsa_batch_output(source, b)
+        if y_fast is not None:
+            return y_fast
 
         y = np.zeros_like(source)
 

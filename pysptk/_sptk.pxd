@@ -138,3 +138,14 @@ cdef extern from "SPTK.h":
     int _lspcheck "lspcheck"(double *lsp, const int ord)
     void _phidf "phidf"(const double x, const int m, double a, double *d)
     int _levdur "levdur"(double *r, double *a, const int m, double eps)
+
+
+# Fused batch MLSA synthesis kernel (pysptk/mlsa_batch.c)
+cdef extern from "mlsa_batch.h":
+    int mlsa_synth_batch(const void *src, int src_is_float,
+                         const double *b, int n_frames, int order,
+                         int hop, double alpha, int pd,
+                         double *delay, int transpose,
+                         void *out, int out_is_float,
+                         int n_src)
+    int mlsa_batch_delay_length(int order, int pd)
