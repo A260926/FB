@@ -1,0 +1,125 @@
+== Phase 1: bad inputs (expect NULL + 0 qoi alloc + RSS <= 9 MiB) ==
+  checked 50/587 bad files ...
+  checked 100/587 bad files ...
+  checked 150/587 bad files ...
+  checked 200/587 bad files ...
+  checked 250/587 bad files ...
+  checked 300/587 bad files ...
+  checked 350/587 bad files ...
+  checked 400/587 bad files ...
+  checked 450/587 bad files ...
+  checked 500/587 bad files ...
+  checked 550/587 bad files ...
+  bad files: 587, within memory bound: 587
+== Phase 2: good inputs byte-identity vs original (ch 0/3/4) ==
+  [1/108] good/g_alpha_64_rgba.qoi
+  [2/108] good/g_blocks_120x80_rgb.qoi
+  [3/108] good/g_grad_1920x1080_rgba.qoi
+  [4/108] good/g_grad_256_rgba.qoi
+  [5/108] good/g_noise_37x53_rgba.qoi
+  [6/108] good/g_noise_512_rgb.qoi
+  [7/108] good/g_solid_100000x1_rgba.qoi
+  [8/108] good/g_solid_8000_rgb.qoi
+  [9/108] good/g_solid_8192_rgba.qoi
+  [10/108] good/g_tall_1x1000_rgb.qoi
+  [11/108] good/g_wide_1000x1_rgba.qoi
+  [12/108] good/gradient.qoi
+  [13/108] good/h_1x1_diff.qoi
+  [14/108] good/h_1x1_index0.qoi
+  [15/108] good/h_1x1_luma.qoi
+  [16/108] good/h_1x1_rgb.qoi
+  [17/108] good/h_1x1_rgba.qoi
+  [18/108] good/h_1x63_run62_plus1.qoi
+  [19/108] good/h_2x1_runc0_twice.qoi
+  [20/108] good/h_3x3_mix.qoi
+  [21/108] good/h_62x1_runmax.qoi
+  [22/108] good/h_63x1_rgb_then_run62.qoi
+  [23/108] good/tiles.qoi
+  [24/108] mut/mut_s2_003.qoi
+  [25/108] mut/mut_s2_004.qoi
+  [26/108] mut/mut_s2_005.qoi
+  [27/108] mut/mut_s2_008.qoi
+  [28/108] mut/mut_s2_011.qoi
+  [29/108] mut/mut_s2_013.qoi
+  [30/108] mut/mut_s2_022.qoi
+  [31/108] mut/mut_s2_023.qoi
+  [32/108] mut/mut_s2_028.qoi
+  [33/108] mut/mut_s2_036.qoi
+  [34/108] mut/mut_s2_037.qoi
+  [35/108] mut/mut_s2_042.qoi
+  [36/108] mut/mut_s2_044.qoi
+  [37/108] mut/mut_s2_045.qoi
+  [38/108] mut/mut_s2_047.qoi
+  [39/108] mut/mut_s2_049.qoi
+  [40/108] mut/mut_s2_050.qoi
+  [41/108] mut/mut_s2_055.qoi
+  [42/108] mut/mut_s2_058.qoi
+  [43/108] mut/mut_s2_062.qoi
+  [44/108] mut/mut_s2_068.qoi
+  [45/108] mut/mut_s2_073.qoi
+  [46/108] mut/mut_s2_076.qoi
+  [47/108] mut/mut_s2_078.qoi
+  [48/108] mut/mut_s2_080.qoi
+  [49/108] mut/mut_s2_082.qoi
+  [50/108] mut/mut_s2_088.qoi
+  [51/108] mut/mut_s2_092.qoi
+  [52/108] mut/mut_s2_093.qoi
+  [53/108] mut/mut_s2_102.qoi
+  [54/108] mut/mut_s2_104.qoi
+  [55/108] mut/mut_s2_107.qoi
+  [56/108] mut/mut_s2_109.qoi
+  [57/108] mut/mut_s2_117.qoi
+  [58/108] mut/mut_s3_002.qoi
+  [59/108] mut/mut_s3_005.qoi
+  [60/108] mut/mut_s3_008.qoi
+  [61/108] mut/mut_s3_021.qoi
+  [62/108] mut/mut_s3_032.qoi
+  [63/108] mut/mut_s3_033.qoi
+  [64/108] mut/mut_s3_036.qoi
+  [65/108] mut/mut_s3_048.qoi
+  [66/108] mut/mut_s3_061.qoi
+  [67/108] mut/mut_s3_066.qoi
+  [68/108] mut/mut_s3_069.qoi
+  [69/108] mut/mut_s3_072.qoi
+  [70/108] mut/mut_s3_078.qoi
+  [71/108] mut/mut_s3_079.qoi
+  [72/108] mut/mut_s3_083.qoi
+  [73/108] mut/mut_s3_089.qoi
+  [74/108] mut/mut_s3_094.qoi
+  [75/108] mut/mut_s3_098.qoi
+  [76/108] mut/mut_s3_099.qoi
+  [77/108] mut/mut_s3_103.qoi
+  [78/108] mut/mut_s3_104.qoi
+  [79/108] mut/mut_s3_114.qoi
+  [80/108] mut/mut_s3_115.qoi
+  [81/108] mut/mut_s4_003.qoi
+  [82/108] mut/mut_s4_012.qoi
+  [83/108] mut/mut_s4_014.qoi
+  [84/108] mut/mut_s4_015.qoi
+  [85/108] mut/mut_s4_017.qoi
+  [86/108] mut/mut_s4_018.qoi
+  [87/108] mut/mut_s4_022.qoi
+  [88/108] mut/mut_s4_026.qoi
+  [89/108] mut/mut_s4_046.qoi
+  [90/108] mut/mut_s4_054.qoi
+  [91/108] mut/mut_s4_056.qoi
+  [92/108] mut/mut_s4_061.qoi
+  [93/108] mut/mut_s4_062.qoi
+  [94/108] mut/mut_s4_063.qoi
+  [95/108] mut/mut_s4_067.qoi
+  [96/108] mut/mut_s4_072.qoi
+  [97/108] mut/mut_s4_078.qoi
+  [98/108] mut/mut_s4_079.qoi
+  [99/108] mut/mut_s4_081.qoi
+  [100/108] mut/mut_s4_083.qoi
+  [101/108] mut/mut_s4_086.qoi
+  [102/108] mut/mut_s4_088.qoi
+  [103/108] mut/mut_s4_089.qoi
+  [104/108] mut/mut_s4_094.qoi
+  [105/108] mut/mut_s4_096.qoi
+  [106/108] mut/mut_s4_102.qoi
+  [107/108] mut/mut_s4_107.qoi
+  [108/108] mut/mut_s4_111.qoi
+
+Summary: bad=587 (mem-ok=587), good=108, channel comparisons=324
+ALL CHECKS PASSED

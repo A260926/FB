@@ -1,0 +1,8 @@
+=== campaign start Fri Dec 11 01:57:31 JST 2026 ===
+standalone fuzz done: 4000000 iterations
+gradient-seed rc=0
+standalone fuzz done: 4000000 iterations
+cut-seed rc=0
+standalone fuzz done: 4000000 iterations
+noise-seed rc=0
+=== campaign done Fri Dec 11 01:57:34 JST 2026 ===

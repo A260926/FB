@@ -485,14 +485,182 @@ void *qoi_encode(const void *data, const qoi_desc *desc, int *out_len) {
 	return bytes;
 }
 
+/* Strictly check that the chunk stream in bytes[0..size) is a complete QOI
+   image for width*height pixels:
+    - the 8 byte end marker (7 zero bytes followed by 0x01) must be the
+      final 8 bytes of the buffer,
+    - every chunk tag and all of its payload bytes must stay inside the
+      chunk region (the bytes before the end marker),
+    - the number of pixels produced by all chunks must be exactly
+      width*height (a QOI_OP_RUN with 6-bit field k produces k+1 pixels).
+   This pass allocates no memory and is run before the pixel buffer is
+   allocated, so a header that claims enormous dimensions while the stream
+   contains only a few chunks is rejected without ever touching the large
+   allocation that the declared dimensions would otherwise imply. */
+static int qoi_validate_stream(const unsigned char *bytes, int size,
+		unsigned int width, unsigned int height) {
+	const unsigned char *end = bytes + (size_t)size - sizeof(qoi_padding);
+	const unsigned char *cur = bytes + QOI_HEADER_SIZE;
+	size_t target = (size_t)width * (size_t)height;
+	size_t pixels = 0;
+
+	if (memcmp(end, qoi_padding, sizeof(qoi_padding)) != 0) {
+		return 0;
+	}
+
+	while (cur < end) {
+		unsigned int b1 = *cur++;
+		unsigned int payload;
+
+		/* The 8-bit tags take precedence over the 2-bit tags. */
+		if (b1 == QOI_OP_RGB) {
+			payload = 3;
+		}
+		else if (b1 == QOI_OP_RGBA) {
+			payload = 4;
+		}
+		else if ((b1 & QOI_MASK_2) == QOI_OP_LUMA) {
+			payload = 1;
+		}
+		else {
+			payload = 0;
+		}
+
+		/* The tag byte and all payload bytes must be inside the
+		   chunk region, i.e. before the end marker. */
+		if ((size_t)(end - cur) < payload) {
+			return 0;
+		}
+		cur += payload;
+
+		/* Every chunk covers at least one pixel. A QOI_OP_RUN chunk
+		   with 6-bit field k covers k+1 pixels; the 0xfe/0xff
+		   8-bit tags also match the RUN mask and are excluded. */
+		if ((b1 & QOI_MASK_2) == QOI_OP_RUN &&
+			b1 != QOI_OP_RGB && b1 != QOI_OP_RGBA) {
+			pixels += (size_t)(b1 & 0x3f) + 1;
+		}
+		else {
+			pixels += 1;
+		}
+
+		if (pixels > target) {
+			return 0;
+		}
+	}
+
+	return pixels == target;
+}
+
+/* Decode the verified chunk stream into pixels using the exact same pixel
+   reconstruction as the reference decoder. Every chunk read is bounds
+   checked and the stream must be consumed exactly when width*height pixels
+   have been produced; any violation returns 0 (the caller frees pixels). */
+static int qoi_decode_pixels(const unsigned char *bytes, int size,
+		int channels, size_t px_len, unsigned char *pixels) {
+	qoi_rgba_t index[64];
+	qoi_rgba_t px;
+	size_t px_pos;
+	int chunks_len = size - (int)sizeof(qoi_padding);
+	int p = QOI_HEADER_SIZE, run = 0;
+
+	QOI_ZEROARR(index);
+	px.rgba.r = 0;
+	px.rgba.g = 0;
+	px.rgba.b = 0;
+	px.rgba.a = 255;
+
+	for (px_pos = 0; px_pos < px_len; px_pos += (size_t)channels) {
+		if (run > 0) {
+			run--;
+		}
+		else {
+			int b1;
+
+			/* No chunk left but more pixels are expected: the stream
+			   is truncated or does not cover the declared size. */
+			if (p >= chunks_len) {
+				return 0;
+			}
+			b1 = bytes[p++];
+
+			if (b1 == QOI_OP_RGB) {
+				if (p + 3 > chunks_len) {
+					return 0;
+				}
+				px.rgba.r = bytes[p++];
+				px.rgba.g = bytes[p++];
+				px.rgba.b = bytes[p++];
+			}
+			else if (b1 == QOI_OP_RGBA) {
+				if (p + 4 > chunks_len) {
+					return 0;
+				}
+				px.rgba.r = bytes[p++];
+				px.rgba.g = bytes[p++];
+				px.rgba.b = bytes[p++];
+				px.rgba.a = bytes[p++];
+			}
+			else if ((b1 & QOI_MASK_2) == QOI_OP_INDEX) {
+				px = index[b1];
+			}
+			else if ((b1 & QOI_MASK_2) == QOI_OP_DIFF) {
+				px.rgba.r += ((b1 >> 4) & 0x03) - 2;
+				px.rgba.g += ((b1 >> 2) & 0x03) - 2;
+				px.rgba.b += ( b1       & 0x03) - 2;
+			}
+			else if ((b1 & QOI_MASK_2) == QOI_OP_LUMA) {
+				int b2;
+				int vg;
+				if (p + 1 > chunks_len) {
+					return 0;
+				}
+				b2 = bytes[p++];
+				vg = (b1 & 0x3f) - 32;
+				px.rgba.r += vg - 8 + ((b2 >> 4) & 0x0f);
+				px.rgba.g += vg;
+				px.rgba.b += vg - 8 +  (b2       & 0x0f);
+			}
+			else if ((b1 & QOI_MASK_2) == QOI_OP_RUN) {
+				run = (b1 & 0x3f);
+			}
+
+			index[QOI_COLOR_HASH(px) & (64 - 1)] = px;
+		}
+
+		pixels[px_pos + 0] = px.rgba.r;
+		pixels[px_pos + 1] = px.rgba.g;
+		pixels[px_pos + 2] = px.rgba.b;
+
+		if (channels == 4) {
+			pixels[px_pos + 3] = px.rgba.a;
+		}
+	}
+
+	/* A leftover run or unparsed chunk bytes mean the pixel count did
+	   not match the declared dimensions (too many/few pixels). */
+	if (run != 0 || p != chunks_len) {
+		return 0;
+	}
+
+	return 1;
+}
+
+/* Outputs at or below this size are decoded with the single strict pass:
+   the allocation itself is bounded by this limit, so a malformed input can
+   not drive a large allocation on this path. Larger declared images go
+   through the allocation-free qoi_validate_stream() gate first, which is
+   what keeps a header claiming huge dimensions from allocating hundreds of
+   MiB for a tiny fabricated stream. This is a verification-strategy choice,
+   not a dimension limit: arbitrarily large valid images still decode. */
+#define QOI_DECODE_DIRECT_LIMIT ((size_t)4 * 1024 * 1024)
+
 void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 	const unsigned char *bytes;
 	unsigned int header_magic;
 	unsigned char *pixels;
-	qoi_rgba_t index[64];
-	qoi_rgba_t px;
-	int px_len, chunks_len, px_pos;
-	int p = 0, run = 0;
+	size_t px_len, npixels;
+	int p = 0;
 
 	if (
 		data == NULL || desc == NULL ||
@@ -514,8 +682,7 @@ void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 		desc->width == 0 || desc->height == 0 ||
 		desc->channels < 3 || desc->channels > 4 ||
 		desc->colorspace > 1 ||
-		header_magic != QOI_MAGIC ||
-		desc->height >= QOI_PIXELS_MAX / desc->width
+		header_magic != QOI_MAGIC
 	) {
 		return NULL;
 	}
@@ -524,66 +691,39 @@ void *qoi_decode(const void *data, int size, qoi_desc *desc, int channels) {
 		channels = desc->channels;
 	}
 
-	px_len = desc->width * desc->height * channels;
+	/* Size the output buffer with overflow checks. */
+	npixels = (size_t)desc->width;
+	if (desc->height > (size_t)-1 / npixels) {
+		return NULL;
+	}
+	npixels *= (size_t)desc->height;
+	if ((size_t)channels > (size_t)-1 / npixels) {
+		return NULL;
+	}
+	px_len = npixels * (size_t)channels;
+
+	if (px_len > QOI_DECODE_DIRECT_LIMIT) {
+		/* Strict, allocation-free verification before any large
+		   allocation: wrong marker, truncated chunks and pixel counts
+		   that do not match the header are rejected here. */
+		if (!qoi_validate_stream(bytes, size, desc->width, desc->height)) {
+			return NULL;
+		}
+	}
+	else if (memcmp(bytes + (size_t)size - sizeof(qoi_padding),
+			qoi_padding, sizeof(qoi_padding)) != 0) {
+		/* Cheap marker gate for the bounded single-pass path. */
+		return NULL;
+	}
+
 	pixels = (unsigned char *) QOI_MALLOC(px_len);
 	if (!pixels) {
 		return NULL;
 	}
 
-	QOI_ZEROARR(index);
-	px.rgba.r = 0;
-	px.rgba.g = 0;
-	px.rgba.b = 0;
-	px.rgba.a = 255;
-
-	chunks_len = size - (int)sizeof(qoi_padding);
-	for (px_pos = 0; px_pos < px_len; px_pos += channels) {
-		if (run > 0) {
-			run--;
-		}
-		else if (p < chunks_len) {
-			int b1 = bytes[p++];
-
-			if (b1 == QOI_OP_RGB) {
-				px.rgba.r = bytes[p++];
-				px.rgba.g = bytes[p++];
-				px.rgba.b = bytes[p++];
-			}
-			else if (b1 == QOI_OP_RGBA) {
-				px.rgba.r = bytes[p++];
-				px.rgba.g = bytes[p++];
-				px.rgba.b = bytes[p++];
-				px.rgba.a = bytes[p++];
-			}
-			else if ((b1 & QOI_MASK_2) == QOI_OP_INDEX) {
-				px = index[b1];
-			}
-			else if ((b1 & QOI_MASK_2) == QOI_OP_DIFF) {
-				px.rgba.r += ((b1 >> 4) & 0x03) - 2;
-				px.rgba.g += ((b1 >> 2) & 0x03) - 2;
-				px.rgba.b += ( b1       & 0x03) - 2;
-			}
-			else if ((b1 & QOI_MASK_2) == QOI_OP_LUMA) {
-				int b2 = bytes[p++];
-				int vg = (b1 & 0x3f) - 32;
-				px.rgba.r += vg - 8 + ((b2 >> 4) & 0x0f);
-				px.rgba.g += vg;
-				px.rgba.b += vg - 8 +  (b2       & 0x0f);
-			}
-			else if ((b1 & QOI_MASK_2) == QOI_OP_RUN) {
-				run = (b1 & 0x3f);
-			}
-
-			index[QOI_COLOR_HASH(px) & (64 - 1)] = px;
-		}
-
-		pixels[px_pos + 0] = px.rgba.r;
-		pixels[px_pos + 1] = px.rgba.g;
-		pixels[px_pos + 2] = px.rgba.b;
-		
-		if (channels == 4) {
-			pixels[px_pos + 3] = px.rgba.a;
-		}
+	if (!qoi_decode_pixels(bytes, size, channels, px_len, pixels)) {
+		QOI_FREE(pixels);
+		return NULL;
 	}
 
 	return pixels;
