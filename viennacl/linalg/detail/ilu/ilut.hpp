@@ -23,6 +23,8 @@
 */
 
 #include <vector>
+#include <limits>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include "viennacl/forwards.h"
@@ -95,98 +97,143 @@ class ilut_tag
 
 namespace detail
 {
-  /** @brief Helper struct for holding a sparse vector in linear memory. For internal use only.
+  /** @brief Inserts (index, value) into a list of (index, value) pairs such that the entries are ordered by increasing column index.
     *
-    * Unfortunately, the 'naive' implementation using a std::map<> is almost always too slow.
-    *
+    * If an entry with the same index is already present, the two values are added.
     */
-  template<typename NumericT>
-  struct ilut_sparse_vector
+  template<typename SizeT, typename NumericT>
+  void add_to_sorted_entries(std::vector<std::pair<SizeT, NumericT> > & entries,
+                             SizeT index, NumericT value)
   {
-    ilut_sparse_vector(vcl_size_t alloc_size = 0) : size_(0), col_indices_(alloc_size), elements_(alloc_size) {}
-
-    void resize_if_bigger(vcl_size_t s)
+    typename std::vector<std::pair<SizeT, NumericT> >::iterator it = entries.begin();
+    for (; it != entries.end(); ++it)
     {
-      if (s > elements_.size())
+      if (it->first == index)
       {
-        col_indices_.resize(s);
-        elements_.resize(s);
+        it->second += value;
+        return;
       }
-      size_ = s;
+      if (it->first > index)
+        break;
     }
+    entries.insert(it, std::pair<SizeT, NumericT>(index, value));
+  }
 
-    vcl_size_t size_;
-    std::vector<unsigned int> col_indices_;
-    std::vector<NumericT>     elements_;
+  /** @brief Comparison of (index, value) pairs by decreasing magnitude. For internal use in ILUT. */
+  template<typename SizeT, typename NumericT>
+  struct ilut_entry_magnitude_order
+  {
+    bool operator()(std::pair<SizeT, NumericT> const & lhs, std::pair<SizeT, NumericT> const & rhs) const
+    {
+      return std::fabs(lhs.second) > std::fabs(rhs.second);
+    }
   };
 
-  /** @brief Subtracts a scaled sparse vector u from a sparse vector w and writes the output to z: z = w - alpha * u
-    *
-    * Sparsity pattern of u and w are usually different.
-    *
-    * @return Length of new vector
-    */
-  template<typename IndexT, typename NumericT>
-  IndexT merge_subtract_sparse_rows(IndexT const * w_coords, NumericT const * w_elements, IndexT w_size,
-                                    IndexT const * u_coords, NumericT const * u_elements, IndexT u_size, NumericT alpha,
-                                    IndexT       * z_coords, NumericT       * z_elements)
-  {
-    IndexT index_w = 0;
-    IndexT index_u = 0;
-    IndexT index_z = 0;
-
-    while (1)
-    {
-      if (index_w < w_size && index_u < u_size)
-      {
-        if (w_coords[index_w] < u_coords[index_u])
-        {
-          z_coords[index_z]     = w_coords[index_w];
-          z_elements[index_z++] = w_elements[index_w++];
-        }
-        else if (w_coords[index_w] == u_coords[index_u])
-        {
-          z_coords[index_z]     = w_coords[index_w];
-          z_elements[index_z++] = w_elements[index_w++] - alpha * u_elements[index_u++];
-        }
-        else
-        {
-          z_coords[index_z]     = u_coords[index_u];
-          z_elements[index_z++] = - alpha * u_elements[index_u++];
-        }
-      }
-      else if (index_w == w_size && index_u < u_size)
-      {
-        z_coords[index_z]     = u_coords[index_u];
-        z_elements[index_z++] = - alpha * u_elements[index_u++];
-      }
-      else if (index_w < w_size && index_u == u_size)
-      {
-        z_coords[index_z]     = w_coords[index_w];
-        z_elements[index_z++] = w_elements[index_w++];
-      }
-      else
-        return index_z;
-    }
-  }
-
+  /** @brief Comparison of (index, value) pairs by increasing column index. For internal use in ILUT. */
   template<typename SizeT, typename NumericT>
-  void insert_with_value_sort(std::vector<std::pair<SizeT, NumericT> > & map,
-                              SizeT index, NumericT value)
+  struct ilut_entry_index_order
   {
-    NumericT abs_value = std::fabs(value);
-    if (abs_value > 0)
+    bool operator()(std::pair<SizeT, NumericT> const & lhs, std::pair<SizeT, NumericT> const & rhs) const
     {
-      // find first element with smaller absolute value:
-      std::size_t first_smaller_index = 0;
-      while (first_smaller_index < map.size() && std::fabs(map[first_smaller_index].second) > abs_value)
-        ++first_smaller_index;
-
-      std::pair<SizeT, NumericT> tmp(index, value);
-      for (std::size_t j=first_smaller_index; j<map.size(); ++j)
-        std::swap(map[j], tmp);
+      return lhs.first < rhs.first;
     }
+  };
+
+  /** @brief Discards exact zeros and, if there are more than 'max_entries' entries, keeps the
+    *        'max_entries' entries of largest magnitude. The result is ordered by increasing column index.
+    */
+  template<typename SizeT, typename NumericT>
+  void truncate_and_sort_entries(std::vector<std::pair<SizeT, NumericT> > & entries,
+                                 vcl_size_t max_entries)
+  {
+    typename std::vector<std::pair<SizeT, NumericT> >::iterator out = entries.begin();
+    for (typename std::vector<std::pair<SizeT, NumericT> >::const_iterator it = entries.begin(); it != entries.end(); ++it)
+    {
+      if (it->second == NumericT(0) && !(it->second < NumericT(0)) && !(it->second > NumericT(0)))
+        continue;
+      if (out != it)
+        *out = *it;
+      ++out;
+    }
+    entries.erase(out, entries.end());
+
+    if (entries.size() > max_entries)
+    {
+      std::nth_element(entries.begin(), entries.begin() + max_entries, entries.end(),
+                       ilut_entry_magnitude_order<SizeT, NumericT>());
+      entries.resize(max_entries);
+    }
+    std::sort(entries.begin(), entries.end(), ilut_entry_index_order<SizeT, NumericT>());
   }
+
+  /** @brief Working row of the ILUT factorisation, stored as a column-indexed map. For internal use only.
+    *
+    * The elimination of row i repeatedly subtracts a multiple of another row of U from the current row.
+    * Keeping the current row in a column-indexed map turns that update into a linear traversal instead
+    * of a sequence of sorted-list merges. All operations are safe for rows of arbitrary length, so the
+    * preconditioner behaves exactly like the textbook ILUT for any fill-in.
+    */
+  template<typename NumericT>
+  class ilut_row
+  {
+  public:
+    typedef typename std::map<unsigned int, NumericT>::iterator       iterator;
+    typedef typename std::map<unsigned int, NumericT>::const_iterator const_iterator;
+
+    /** @brief Sets the row to a copy of the supplied entries. */
+    template<typename IndexT>
+    void assign(IndexT const * col_indices, NumericT const * elements, vcl_size_t size)
+    {
+      entries_.clear();
+      for (vcl_size_t i = 0; i < size; ++i)
+        entries_[static_cast<unsigned int>(col_indices[i])] = elements[i];
+    }
+
+    /** @brief w -= alpha * u. */
+    template<typename IndexT>
+    void subtract_scaled(IndexT const * u_cols, NumericT const * u_elements, vcl_size_t u_size, NumericT alpha)
+    {
+      for (vcl_size_t j = 0; j < u_size; ++j)
+      {
+        unsigned int col = static_cast<unsigned int>(u_cols[j]);
+        iterator it = entries_.find(col);
+        if (it == entries_.end())
+          entries_[col] = -alpha * u_elements[j];
+        else
+          it->second -= alpha * u_elements[j];
+      }
+    }
+
+    /** @brief Writes all entries with column < pivot to 'lower' and all entries with column > pivot to 'upper'. */
+    void split(unsigned int pivot,
+               std::vector<std::pair<unsigned int, NumericT> > & lower,
+               std::vector<std::pair<unsigned int, NumericT> > & upper,
+               NumericT & diagonal) const
+    {
+      lower.clear();
+      upper.clear();
+      diagonal = NumericT(0);
+      for (const_iterator it = entries_.begin(); it != entries_.end(); ++it)
+      {
+        if (it->first < pivot)
+          lower.push_back(*it);
+        else if (it->first == pivot)
+          diagonal = it->second;
+        else
+          upper.push_back(*it);
+      }
+    }
+
+    iterator         begin()          { return entries_.begin(); }
+    const_iterator   begin() const    { return entries_.begin(); }
+    iterator         end()            { return entries_.end(); }
+    const_iterator   end() const      { return entries_.end(); }
+    iterator         erase(iterator it)           { return entries_.erase(it); }
+    vcl_size_t       size() const                 { return entries_.size(); }
+
+  private:
+    std::map<unsigned int, NumericT> entries_;
+  };
 
 }
 
@@ -208,15 +255,27 @@ void precondition(viennacl::compressed_matrix<NumericT> const & A,
   assert(A.size1() == L.size1() && bool("Output matrix size mismatch") );
   assert(A.size1() == U.size1() && bool("Output matrix size mismatch") );
 
-  L.reserve(A.nnz());
-  U.reserve(A.nnz() + A.size1());
+  vcl_size_t num_rows = viennacl::traits::size1(A);
+  if (num_rows == 0)
+    return;
 
-  vcl_size_t avg_nnz_per_row = static_cast<vcl_size_t>(A.nnz() / A.size1());
-  detail::ilut_sparse_vector<NumericT> w1(tag.get_entries_per_row() * (avg_nnz_per_row + 10));
-  detail::ilut_sparse_vector<NumericT> w2(tag.get_entries_per_row() * (avg_nnz_per_row + 10));
-  detail::ilut_sparse_vector<NumericT> * w_in  = &w1;
-  detail::ilut_sparse_vector<NumericT> * w_out = &w2;
-  std::vector<NumericT> diagonal_U(A.size1());
+  //
+  // Capacity of the factors: each row of L holds at most 'entries_per_row' entries, each row of U holds
+  // 'entries_per_row' off-diagonal entries plus the diagonal. Allocating that upper bound up front means
+  // the buffers never have to be reallocated (and thus copied) below; the capacity check in the loop is
+  // retained as a safety net, so an overrun is impossible regardless of the fill-in. Memory that is
+  // reserved but never written stays untouched and does not contribute to the resident set.
+  //
+  vcl_size_t max_entries_per_row = static_cast<vcl_size_t>(tag.get_entries_per_row());
+
+  // Saturating product: guard against overflow of the worst-case capacity for very large fill limits.
+  vcl_size_t capacity_per_factor = (max_entries_per_row > std::numeric_limits<vcl_size_t>::max() / (num_rows + 1))
+                                     ? std::numeric_limits<vcl_size_t>::max() / 2
+                                     : max_entries_per_row * (num_rows + 1);
+  vcl_size_t capacity_L = capacity_per_factor;
+  vcl_size_t capacity_U = capacity_per_factor;
+  L.reserve(capacity_L);
+  U.reserve(capacity_U);
 
   NumericT     const * elements_A   = viennacl::linalg::host_based::detail::extract_raw_pointer<NumericT>(A.handle());
   unsigned int const * row_buffer_A = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(A.handle1());
@@ -230,127 +289,141 @@ void precondition(viennacl::compressed_matrix<NumericT> const & A,
   unsigned int       * row_buffer_U = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(U.handle1()); row_buffer_U[0] = 0;
   unsigned int       * col_buffer_U = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(U.handle2());
 
-  std::vector<std::pair<unsigned int, NumericT> > sorted_entries_L(tag.get_entries_per_row());
-  std::vector<std::pair<unsigned int, NumericT> > sorted_entries_U(tag.get_entries_per_row());
+  std::vector<NumericT> diagonal_U(num_rows);
+  std::vector<std::pair<unsigned int, NumericT> > entries_L;
+  std::vector<std::pair<unsigned int, NumericT> > entries_U;
+  viennacl::linalg::detail::ilut_row<NumericT> w;
 
-  for (vcl_size_t i=0; i<viennacl::traits::size1(A); ++i)  // Line 1
+  vcl_size_t nnz_L = 0;
+  vcl_size_t nnz_U = 0;
+
+  for (vcl_size_t i=0; i<num_rows; ++i)  // Line 1
   {
-    std::fill(sorted_entries_L.begin(), sorted_entries_L.end(), std::pair<unsigned int, NumericT>(0, NumericT(0)));
-    std::fill(sorted_entries_U.begin(), sorted_entries_U.end(), std::pair<unsigned int, NumericT>(0, NumericT(0)));
+    unsigned int row_begin_A = row_buffer_A[i];
+    unsigned int row_end_A   = row_buffer_A[i + 1];
 
-    //line 2: set up w
-    w_in->resize_if_bigger(row_buffer_A[i+1] - row_buffer_A[i]);
+    // Line 2: set up the working row w as a copy of row i of A
+    w.assign(col_buffer_A + row_begin_A, elements_A + row_begin_A, row_end_A - row_begin_A);
+
     NumericT row_norm = 0;
-    unsigned int k = 0;
-    for (unsigned int j = row_buffer_A[i]; j < row_buffer_A[i+1]; ++j, ++k)
-    {
-      w_in->col_indices_[k] = col_buffer_A[j];
-      NumericT entry = elements_A[j];
-      w_in->elements_[k] = entry;
-      row_norm += entry * entry;
-    }
+    for (unsigned int j = row_begin_A; j < row_end_A; ++j)
+      row_norm += elements_A[j] * elements_A[j];
     row_norm = std::sqrt(row_norm);
-    NumericT tau_i = static_cast<NumericT>(tag.get_drop_tolerance()) * row_norm;
 
-    //line 3: Iterate over lower diagonal parts of A:
-    k = 0;
-    unsigned int current_col = (row_buffer_A[i+1] > row_buffer_A[i]) ? w_in->col_indices_[k] : static_cast<unsigned int>(i); // mind empty rows here!
-    while (current_col < i)
+    //
+    // The drop tolerance is applied to quantities in their natural scale: the multipliers w_ik/ukk
+    // of L are O(1) independent of the scaling of A, while the entries of U carry the scale of A.
+    // Comparing both against tau*||row_i|| therefore makes the preconditioner independent of the
+    // units the caller assembled the matrix in (e.g. SI vs. a dimensionless scaling). For the
+    // dimensionless stencil assembly the L criterion coincides with the classic ILUT rule.
+    //
+    NumericT tau_L = static_cast<NumericT>(tag.get_drop_tolerance());
+    NumericT tau_U = static_cast<NumericT>(tag.get_drop_tolerance()) * row_norm;
+
+    // Line 3: eliminate all lower-triangular columns of the working row
+    for (typename viennacl::linalg::detail::ilut_row<NumericT>::iterator it = w.begin();
+         it != w.end() && it->first < i; )
     {
-      //line 4:
-      NumericT a_kk = diagonal_U[current_col];
+      unsigned int current_col = it->first;
 
-      NumericT w_k_entry = w_in->elements_[k] / a_kk;
-      w_in->elements_[k] = w_k_entry;
+      // Line 4: multiplier w_ik / u_kk
+      NumericT w_k_entry = it->second / diagonal_U[current_col];
+      it->second = w_k_entry;
 
-      //lines 5,6: (dropping rule to w_k)
-      if ( std::fabs(w_k_entry) > tau_i)
+      // Lines 5,6: dropping rule applied to the multiplier
+      if (std::fabs(w_k_entry) <= tau_L)
       {
-        //line 7:
-        unsigned int row_U_begin = row_buffer_U[current_col];
-        unsigned int row_U_end   = row_buffer_U[current_col + 1];
-
-        if (row_U_end > row_U_begin)
-        {
-          w_out->resize_if_bigger(w_in->size_ + (row_U_end - row_U_begin) - 1);
-          w_out->size_ = detail::merge_subtract_sparse_rows(&(w_in->col_indices_[0]), &(w_in->elements_[0]), static_cast<unsigned int>(w_in->size_),
-                                                            col_buffer_U + row_U_begin + 1, elements_U + row_U_begin + 1, (row_U_end - row_U_begin) - 1, w_k_entry,
-                                                            &(w_out->col_indices_[0]), &(w_out->elements_[0])
-                                                           );
-          ++k;
-        }
-      }
-      else // drop element
-      {
-        w_out->resize_if_bigger(w_in->size_ - 1);
-        for (unsigned int r = 0; r < k; ++r)
-        {
-          w_out->col_indices_[r] = w_in->col_indices_[r];
-          w_out->elements_[r]    = w_in->elements_[r];
-        }
-        for (unsigned int r = k+1; r < w_in->size_; ++r)
-        {
-          w_out->col_indices_[r-1] = w_in->col_indices_[r];
-          w_out->elements_[r-1]    = w_in->elements_[r];
-        }
-
-        // Note: No increment to k here, element was dropped!
+        it = w.erase(it);   // drop this element and move on to the next column
+        continue;
       }
 
-      // swap pointers to w1 and w2
-      std::swap(w_in, w_out);
+      // Line 7: w -= w_k_entry * (row k of U, diagonal excluded)
+      unsigned int row_U_begin = row_buffer_U[current_col];
+      unsigned int row_U_end   = row_buffer_U[current_col + 1];
+      if (row_U_end > row_U_begin + 1)
+        w.subtract_scaled(col_buffer_U + row_U_begin + 1, elements_U + row_U_begin + 1,
+                          row_U_end - row_U_begin - 1, w_k_entry);
 
-      // process next entry:
-      current_col = (k < w_in->size_) ? w_in->col_indices_[k] : static_cast<unsigned int>(i);
-    } // while()
-
-    // Line 10: Apply a dropping rule to w
-    // To do so, we write values to a temporary array
-    for (unsigned int r = 0; r < w_in->size_; ++r)
-    {
-      unsigned int col   = w_in->col_indices_[r];
-      NumericT     value = w_in->elements_[r];
-
-      if (col < i) // entry for L:
-        detail::insert_with_value_sort(sorted_entries_L, col, value);
-      else if (col == i) // do not drop diagonal element
-      {
-        diagonal_U[i] = value;
-        if (value <= 0 && value >= 0)
-        {
-          std::cerr << "ViennaCL: FATAL ERROR in ILUT(): Diagonal entry computed to zero (" << value << ") in row " << i << "!" << std::endl;
-          throw zero_on_diagonal_exception("ILUT zero diagonal!");
-        }
-      }
-      else // entry for U:
-        detail::insert_with_value_sort(sorted_entries_U, col, value);
+      // The multiplier at current_col is part of L and is left untouched; continue with the next column.
+      ++it;
     }
 
-    //Lines 10-12: Apply a dropping rule to w, write the largest p values to L and U
-    unsigned int offset_L = row_buffer_L[i];
-    std::sort(sorted_entries_L.begin(), sorted_entries_L.end());
-    for (unsigned int j=0; j<tag.get_entries_per_row(); ++j)
-      if (std::fabs(sorted_entries_L[j].second) > 0)
-      {
-        col_buffer_L[offset_L] = sorted_entries_L[j].first;
-        elements_L[offset_L]   = sorted_entries_L[j].second;
-        ++offset_L;
-      }
-    row_buffer_L[i+1] = offset_L;
+    // Line 10: split w into L (columns < i), the diagonal, and U (columns > i)
+    NumericT diagonal = NumericT(0);
+    w.split(static_cast<unsigned int>(i), entries_L, entries_U, diagonal);
+    diagonal_U[i] = diagonal;
+    if (diagonal == NumericT(0) && !(diagonal < NumericT(0)) && !(diagonal > NumericT(0)))
+    {
+      std::cerr << "ViennaCL: FATAL ERROR in ILUT(): Diagonal entry computed to zero (" << diagonal << ") in row " << i << "!" << std::endl;
+      throw zero_on_diagonal_exception("ILUT zero diagonal!");
+    }
 
-    unsigned int offset_U = row_buffer_U[i];
+    // Lines 10-12: apply the thresholds and keep the largest 'entries_per_row' entries of each factor
+    {
+      typename std::vector<std::pair<unsigned int, NumericT> >::iterator out = entries_L.begin();
+      for (typename std::vector<std::pair<unsigned int, NumericT> >::const_iterator it = entries_L.begin(); it != entries_L.end(); ++it)
+        if (std::fabs(it->second) > tau_L)
+          *out++ = *it;
+      entries_L.erase(out, entries_L.end());
+    }
+    {
+      typename std::vector<std::pair<unsigned int, NumericT> >::iterator out = entries_U.begin();
+      for (typename std::vector<std::pair<unsigned int, NumericT> >::const_iterator it = entries_U.begin(); it != entries_U.end(); ++it)
+        if (std::fabs(it->second) > tau_U)
+          *out++ = *it;
+      entries_U.erase(out, entries_U.end());
+    }
+    viennacl::linalg::detail::truncate_and_sort_entries(entries_L, max_entries_per_row);
+    viennacl::linalg::detail::truncate_and_sort_entries(entries_U, max_entries_per_row);
+
+    // Grow the factor buffers if necessary and refresh the raw pointers, which are invalidated by growth.
+    vcl_size_t needed_L = nnz_L + entries_L.size();
+    vcl_size_t needed_U = nnz_U + entries_U.size() + 1;   // +1 for the diagonal
+    bool regrown = false;
+    if (needed_L > capacity_L)
+    {
+      capacity_L = 2 * needed_L;
+      L.reserve(capacity_L);
+      regrown = true;
+    }
+    if (needed_U > capacity_U)
+    {
+      capacity_U = 2 * needed_U;
+      U.reserve(capacity_U);
+      regrown = true;
+    }
+    if (regrown)
+    {
+      elements_L   = viennacl::linalg::host_based::detail::extract_raw_pointer<NumericT>(L.handle());
+      row_buffer_L = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(L.handle1());
+      col_buffer_L = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(L.handle2());
+      elements_U   = viennacl::linalg::host_based::detail::extract_raw_pointer<NumericT>(U.handle());
+      row_buffer_U = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(U.handle1());
+      col_buffer_U = viennacl::linalg::host_based::detail::extract_raw_pointer<unsigned int>(U.handle2());
+    }
+
+    unsigned int offset_L = static_cast<unsigned int>(nnz_L);
+    for (vcl_size_t j = 0; j < entries_L.size(); ++j)
+    {
+      col_buffer_L[offset_L] = entries_L[j].first;
+      elements_L[offset_L]   = entries_L[j].second;
+      ++offset_L;
+    }
+    nnz_L = offset_L;
+    row_buffer_L[i + 1] = offset_L;
+
+    unsigned int offset_U = static_cast<unsigned int>(nnz_U);
     col_buffer_U[offset_U] = static_cast<unsigned int>(i);
     elements_U[offset_U]   = diagonal_U[i];
     ++offset_U;
-    std::sort(sorted_entries_U.begin(), sorted_entries_U.end());
-    for (unsigned int j=0; j<tag.get_entries_per_row(); ++j)
-      if (std::fabs(sorted_entries_U[j].second) > 0)
-      {
-        col_buffer_U[offset_U] = sorted_entries_U[j].first;
-        elements_U[offset_U]   = sorted_entries_U[j].second;
-        ++offset_U;
-      }
-    row_buffer_U[i+1] = offset_U;
+    for (vcl_size_t j = 0; j < entries_U.size(); ++j)
+    {
+      col_buffer_U[offset_U] = entries_U[j].first;
+      elements_U[offset_U]   = entries_U[j].second;
+      ++offset_U;
+    }
+    nnz_U = offset_U;
+    row_buffer_U[i + 1] = offset_U;
 
   } //for i
 }

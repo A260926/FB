@@ -427,6 +427,21 @@ namespace detail
     if (norm_rhs_host <= tag.abs_tolerance()) //solution is zero if RHS norm is zero
       return result;
 
+    //
+    // The iteration works with the preconditioned residual r~ = M^{-1} r, so the stopping criterion
+    // has to measure r~ relative to the preconditioned right-hand side M^{-1} b. Using the norm of
+    // the unpreconditioned b here would make the effective tolerance depend on the scaling of M
+    // (and thus on the units in which the caller assembled the system).
+    //
+    CPU_NumericType norm_precond_rhs_host = norm_rhs_host;
+    {
+      VectorT precond_rhs = rhs;
+      precond.apply(precond_rhs);
+      norm_precond_rhs_host = viennacl::linalg::norm_2(precond_rhs);
+    }
+    if (norm_precond_rhs_host <= tag.abs_tolerance()) //degenerate preconditioner, fall back to the raw norm
+      norm_precond_rhs_host = norm_rhs_host;
+
     bool restart_flag = true;
     vcl_size_t last_restart = 0;
     for (unsigned int i = 0; i < tag.max_iterations(); ++i)
@@ -460,9 +475,9 @@ namespace detail
       residual = s - omega * tmp1;
 
       residual_norm = viennacl::linalg::norm_2(residual);
-      if (monitor && monitor(result, std::fabs(residual_norm / norm_rhs_host), monitor_data))
+      if (monitor && monitor(result, std::fabs(residual_norm / norm_precond_rhs_host), monitor_data))
         break;
-      if (residual_norm / norm_rhs_host < tag.tolerance() || residual_norm < tag.abs_tolerance())
+      if (residual_norm / norm_precond_rhs_host < tag.tolerance() || residual_norm < tag.abs_tolerance())
         break;
 
       new_ip_rr0star = viennacl::linalg::inner_prod(residual, r0star);
