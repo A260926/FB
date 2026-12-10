@@ -3,14 +3,13 @@
 use crate::errors::{ErrorPosition, ParseError};
 use crate::parser::record::SequenceRecord;
 use crate::parser::utils::{
-    fill_buf, find_line_ending, grow_to, trim_cr, FastxReader, Format, LineEnding, Position,
-    BUFSIZE,
+    fill_buf, find_line_ending, grow_to, trim_cr, Buffer, FastxReader, Format, LineEnding,
+    Position, BUFSIZE,
 };
 use memchr::{memchr2, Memchr};
 use std::borrow::Cow;
 use std::fs::File;
 use std::io;
-use std::io::BufRead;
 use std::path::Path;
 
 #[derive(Clone, Debug)]
@@ -112,7 +111,7 @@ impl BufferPosition {
 /// it does not handle decompression.
 /// If you are unsure, it's better to use [`parse_fastx_file`](fn.parse_fastx_file.html).
 pub struct Reader<R: io::Read> {
-    buf_reader: buffer_redux::BufReader<R>,
+    buf: Buffer<R>,
     buf_pos: BufferPosition,
     search_pos: usize,
     position: Position,
@@ -149,7 +148,7 @@ where
     pub fn with_capacity(reader: R, capacity: usize) -> Self {
         assert!(capacity >= 3);
         Self {
-            buf_reader: buffer_redux::BufReader::with_capacity(capacity, reader),
+            buf: Buffer::with_capacity(capacity, reader),
             buf_pos: BufferPosition {
                 start: 0,
                 seq_pos: Vec::with_capacity(1),
@@ -187,7 +186,7 @@ where
 {
     #[inline]
     fn get_buf(&self) -> &[u8] {
-        self.buf_reader.buffer()
+        self.buf.buffer()
     }
 
     #[inline]
@@ -222,7 +221,7 @@ where
     #[inline]
     fn _find(&mut self) -> bool {
         let bufsize = self.get_buf().len();
-        for pos in Memchr::new(b'\n', &self.buf_reader.buffer()[self.search_pos..]) {
+        for pos in Memchr::new(b'\n', &self.buf.buffer()[self.search_pos..]) {
             let pos = self.search_pos + pos;
             let next_line_start = pos + 1;
 
@@ -252,16 +251,10 @@ where
     /// this function assumes that the buffer was fully searched
     fn next_complete(&mut self) -> Result<bool, ParseError> {
         loop {
-            if self.buf_pos.start == 0 {
-                // first record -> buffer too small
-                self.grow();
-            } else {
-                // not the first record -> buffer may be big enough
-                self.make_room();
-            }
+            self.ensure_room();
 
             // fetch more data
-            if fill_buf(&mut self.buf_reader)? == 0 {
+            if fill_buf(&mut self.buf)? == 0 {
                 self.eof = true;
             }
 
@@ -271,19 +264,39 @@ where
         }
     }
 
+    /// Make sure that the next `fill_buf` call has space to write into.
+    ///
+    /// Data is only moved or more memory is only requested once the buffer is
+    /// actually full. Doing this on every iteration would turn a record that
+    /// arrives in many small pieces into a quadratic amount of copying and one
+    /// reallocation per arriving piece.
+    fn ensure_room(&mut self) {
+        if !self.buf.is_full() {
+            return;
+        }
+
+        if self.buf_pos.start == 0 {
+            // first record -> buffer too small
+            self.grow();
+        } else {
+            // not the first record -> buffer may be big enough but we need to make some space
+            self.make_room();
+        }
+    }
+
     /// Grow internal buffer as needed
     fn grow(&mut self) {
-        let cap = self.buf_reader.capacity();
+        let cap = self.buf.capacity();
         let new_size = grow_to(cap);
         let additional = new_size - cap;
-        self.buf_reader.reserve(additional);
+        self.buf.reserve(additional);
     }
 
     /// Move incomplete bytes to start of buffer
     fn make_room(&mut self) {
         let consumed = self.buf_pos.start;
-        self.buf_reader.consume(consumed);
-        self.buf_reader.make_room();
+        self.buf.consume(consumed);
+        self.buf.make_room();
         self.buf_pos.start = 0;
         self.search_pos -= consumed;
         for s in &mut self.buf_pos.seq_pos {
@@ -300,7 +313,7 @@ impl<R: io::Read + Send> FastxReader for Reader<R> {
 
         // Load some data in the buffer to start
         if self.position.line == 0 {
-            match fill_buf(&mut self.buf_reader) {
+            match fill_buf(&mut self.buf) {
                 Ok(n) => {
                     if n == 0 {
                         self.finished = true;

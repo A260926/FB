@@ -34,8 +34,10 @@ pub(crate) fn grow_to(current_size: usize) -> usize {
 ///
 /// Records are handed out as soon as they are complete, so a parser reading
 /// from a pipe, a socket or a slow decompressor does not have to wait until a
-/// whole buffer worth of data has arrived. Returns `0` at EOF.
-pub(crate) fn fill_buf<R>(reader: &mut buffer_redux::BufReader<R>) -> io::Result<usize>
+/// whole buffer worth of data has arrived. Returns `0` at EOF. The caller is
+/// responsible for making sure that the buffer has free space (see
+/// [`Buffer::is_full`]); a full buffer also reports `0` here.
+pub(crate) fn fill_buf<R>(reader: &mut Buffer<R>) -> io::Result<usize>
 where
     R: io::Read,
 {
@@ -45,6 +47,85 @@ where
             Err(ref e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
+    }
+}
+
+/// The parser's internal buffer, sized on demand to hold one record.
+///
+/// Bytes before `pos` have been consumed and are only reclaimed by
+/// [`Buffer::make_room`]; `end` is one past the last byte handed over by the
+/// reader. A read is only performed into the free space after `end`, and the
+/// buffer is only grown or compacted once that free space is exhausted. That
+/// keeps a record that arrives in many tiny pieces from reallocating and
+/// re-copying its bytes once per piece.
+pub(crate) struct Buffer<R> {
+    buf: Vec<u8>,
+    pos: usize,
+    end: usize,
+    reader: R,
+}
+
+impl<R> Buffer<R>
+where
+    R: io::Read,
+{
+    #[inline]
+    pub(crate) fn with_capacity(capacity: usize, reader: R) -> Self {
+        Self {
+            buf: vec![0; capacity],
+            pos: 0,
+            end: 0,
+            reader,
+        }
+    }
+
+    /// The bytes that have not been consumed yet.
+    #[inline]
+    pub(crate) fn buffer(&self) -> &[u8] {
+        &self.buf[self.pos..self.end]
+    }
+
+    #[inline]
+    pub(crate) fn capacity(&self) -> usize {
+        self.buf.len()
+    }
+
+    /// Mark `amount` bytes of the unconsumed data as consumed.
+    #[inline]
+    pub(crate) fn consume(&mut self, amount: usize) {
+        self.pos = (self.pos + amount).min(self.end);
+    }
+
+    /// Reclaim the consumed bytes at the front of the buffer.
+    pub(crate) fn make_room(&mut self) {
+        if self.pos > 0 {
+            let len = self.end - self.pos;
+            self.buf.copy_within(self.pos..self.end, 0);
+            self.pos = 0;
+            self.end = len;
+        }
+    }
+
+    /// Grow the buffer, keeping its contents.
+    pub(crate) fn reserve(&mut self, additional: usize) {
+        self.buf.resize(self.buf.len() + additional, 0);
+    }
+
+    /// Whether there is no space left for another read.
+    #[inline]
+    pub(crate) fn is_full(&self) -> bool {
+        self.end == self.buf.len()
+    }
+
+    /// Read once from the underlying reader into the free tail of the buffer.
+    #[inline]
+    pub(crate) fn read_into_buf(&mut self) -> io::Result<usize> {
+        if self.is_full() {
+            return Ok(0);
+        }
+        let n = self.reader.read(&mut self.buf[self.end..])?;
+        self.end += n;
+        Ok(n)
     }
 }
 

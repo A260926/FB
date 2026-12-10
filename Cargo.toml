@@ -26,7 +26,6 @@ python_test = ["pyo3"]
 xz2 = ["liblzma"]
 
 [dependencies]
-buffer-redux = { version = "1", default-features = false }
 bytecount = { version = "0.6", features = ["runtime-dispatch-simd"] }
 bzip2 = { version = "0.6", optional = true }
 flate2 = { version = "1.0.30", optional = true }

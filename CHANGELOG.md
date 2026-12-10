@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Parsing a stream that arrives in small pieces (a pipe, a socket, a slow
+  decompressor) no longer degenerates on long records. The readers used to
+  grow or compact their buffer on every refill and the FASTQ reader rescanned
+  a record from its start on every refill, so a multi-megabase single-line
+  read cost time quadratic in the number of arriving pieces and allocated once
+  per piece. The buffer is now only grown or compacted when it is actually
+  full, and line scanning resumes where it stopped, so parsing work stays
+  linear in the input size. Records and errors are unchanged, and a record is
+  still returned as soon as it is complete.
+- The parser's internal buffer is now provided by the crate itself instead of
+  `buffer-redux`, which is no longer a direct dependency. This makes the
+  buffer's refill and compact behaviour explicit instead of relying on the
+  dependency's buffer-full semantics.
+
 ## [0.7.4] - 2026-10-30
 
 ### Changed

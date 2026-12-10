@@ -1,14 +1,14 @@
 //! The vast majority of the code is taken from https://github.com/markschl/seq_io/blob/master/src/fastq.rs
 
 use std::fs::File;
-use std::io::{self, BufRead};
+use std::io;
 use std::path::Path;
 
 use crate::errors::{ErrorPosition, ParseError};
 use crate::parser::record::SequenceRecord;
 use crate::parser::utils::{
-    fill_buf, find_line_ending, grow_to, trim_cr, FastxReader, Format, LineEnding, Position,
-    BUFSIZE,
+    fill_buf, find_line_ending, grow_to, trim_cr, Buffer, FastxReader, Format, LineEnding,
+    Position, BUFSIZE,
 };
 use memchr::memchr;
 
@@ -77,9 +77,14 @@ enum SearchPosition {
 /// it does not handle decompression.
 /// If you are unsure, it's better to use [`parse_fastx_file`](fn.parse_fastx_file.html).
 pub struct Reader<R: io::Read> {
-    buf_reader: buffer_redux::BufReader<R>,
+    buf: Buffer<R>,
     buf_pos: BufferPosition,
     search_pos: SearchPosition,
+    /// Where to resume searching for the next line terminator. Newlines that
+    /// were already searched for at the end of the buffer are not searched
+    /// again when more data arrives, which keeps a long record arriving in many
+    /// small pieces from being rescanned from its beginning every time.
+    line_scan: usize,
     position: Position,
     finished: bool,
     /// the underlying reader reported EOF
@@ -112,9 +117,10 @@ where
     pub fn with_capacity(reader: R, capacity: usize) -> Self {
         assert!(capacity >= 3);
         Self {
-            buf_reader: buffer_redux::BufReader::with_capacity(capacity, reader),
+            buf: Buffer::with_capacity(capacity, reader),
             buf_pos: BufferPosition::default(),
             search_pos: SearchPosition::Id,
+            line_scan: 0,
             position: Position::new(1, 0),
             finished: false,
             eof: false,
@@ -146,7 +152,7 @@ where
 {
     #[inline]
     fn get_buf(&self) -> &[u8] {
-        self.buf_reader.buffer()
+        self.buf.buffer()
     }
 
     // TODO: avoid duplication with find_incomplete.
@@ -156,28 +162,30 @@ where
     /// meaning that the last record may be incomplete.
     /// Updates `self.search_pos`.
     fn find(&mut self) -> Result<bool, ParseError> {
-        self.buf_pos.seq = if let Some(p) = self.find_line(self.buf_pos.start) {
+        self.line_scan = self.buf_pos.start;
+
+        self.buf_pos.seq = if let Some(p) = self.find_line() {
             p
         } else {
             self.search_pos = SearchPosition::Id;
             return Ok(false);
         };
 
-        self.buf_pos.sep = if let Some(p) = self.find_line(self.buf_pos.seq) {
+        self.buf_pos.sep = if let Some(p) = self.find_line() {
             p
         } else {
             self.search_pos = SearchPosition::Sequence;
             return Ok(false);
         };
 
-        self.buf_pos.qual = if let Some(p) = self.find_line(self.buf_pos.sep) {
+        self.buf_pos.qual = if let Some(p) = self.find_line() {
             p
         } else {
             self.search_pos = SearchPosition::Separator;
             return Ok(false);
         };
 
-        self.buf_pos.end = if let Some(p) = self.find_line(self.buf_pos.qual) {
+        self.buf_pos.end = if let Some(p) = self.find_line() {
             p - 1
         } else {
             self.search_pos = SearchPosition::Quality;
@@ -194,39 +202,39 @@ where
     // The resulting position may still be incomplete (-> false).
     fn find_incomplete(&mut self) -> Result<bool, ParseError> {
         if self.search_pos == SearchPosition::Id {
-            self.buf_pos.seq = if let Some(p) = self.find_line(self.buf_pos.start) {
-                p
+            if let Some(p) = self.find_line() {
+                self.buf_pos.seq = p;
             } else {
                 self.search_pos = SearchPosition::Id;
                 return Ok(false);
-            };
+            }
         }
 
         if self.search_pos <= SearchPosition::Sequence {
-            self.buf_pos.sep = if let Some(p) = self.find_line(self.buf_pos.seq) {
-                p
+            if let Some(p) = self.find_line() {
+                self.buf_pos.sep = p;
             } else {
                 self.search_pos = SearchPosition::Sequence;
                 return Ok(false);
-            };
+            }
         }
 
         if self.search_pos <= SearchPosition::Separator {
-            self.buf_pos.qual = if let Some(p) = self.find_line(self.buf_pos.sep) {
-                p
+            if let Some(p) = self.find_line() {
+                self.buf_pos.qual = p;
             } else {
                 self.search_pos = SearchPosition::Separator;
                 return Ok(false);
-            };
+            }
         }
 
         if self.search_pos <= SearchPosition::Quality {
-            self.buf_pos.end = if let Some(p) = self.find_line(self.buf_pos.qual) {
-                p - 1
+            if let Some(p) = self.find_line() {
+                self.buf_pos.end = p - 1;
             } else {
                 self.search_pos = SearchPosition::Quality;
                 return Ok(false);
-            };
+            }
         }
 
         self.search_pos = SearchPosition::Id;
@@ -306,8 +314,11 @@ where
     }
 
     #[inline]
-    fn find_line(&self, search_start: usize) -> Option<usize> {
-        memchr(b'\n', &self.get_buf()[search_start..]).map(|pos| search_start + pos + 1)
+    fn find_line(&mut self) -> Option<usize> {
+        let from = self.line_scan;
+        let found = memchr(b'\n', &self.get_buf()[from..]).map(|pos| from + pos + 1);
+        self.line_scan = found.unwrap_or_else(|| self.get_buf().len());
+        found
     }
 
     /// Called when we couldn't find a complete record.
@@ -319,21 +330,35 @@ where
                 return self.check_end();
             }
 
-            if self.buf_pos.start == 0 {
-                // first record already incomplete -> buffer too small
-                self.grow();
-            } else {
-                // not the first record -> buffer may be big enough but we need to make some space
-                self.make_room();
-            }
+            self.ensure_room();
 
-            if fill_buf(&mut self.buf_reader)? == 0 {
+            if fill_buf(&mut self.buf)? == 0 {
                 self.eof = true;
             }
 
             if self.find_incomplete()? {
                 return Ok(true);
             }
+        }
+    }
+
+    /// Make sure that the next `fill_buf` call has space to write into.
+    ///
+    /// Data is only moved or more memory is only requested once the buffer is
+    /// actually full. Doing this on every iteration would turn a record that
+    /// arrives in many small pieces into a quadratic amount of copying and one
+    /// reallocation per arriving piece.
+    fn ensure_room(&mut self) {
+        if !self.buf.is_full() {
+            return;
+        }
+
+        if self.buf_pos.start == 0 {
+            // first record already incomplete -> buffer too small
+            self.grow();
+        } else {
+            // not the first record -> buffer may be big enough but we need to make some space
+            self.make_room();
         }
     }
 
@@ -363,18 +388,17 @@ where
     // Grow the internal buffer. Used if the original buffer is not big
     // enough for a record
     fn grow(&mut self) {
-        let cap = self.buf_reader.capacity();
+        let cap = self.buf.capacity();
         let new_size = grow_to(cap);
         let additional = new_size - cap;
-        self.buf_reader.reserve(additional);
+        self.buf.reserve(additional);
     }
 
     // Consume bytes from records we've seen and move incomplete bytes to start of buffer
     fn make_room(&mut self) {
         let consumed = self.buf_pos.start;
-        self.buf_reader.consume(consumed);
-        self.buf_reader.make_room();
-
+        self.buf.consume(consumed);
+        self.buf.make_room();
         self.buf_pos.start = 0;
 
         if self.search_pos >= SearchPosition::Sequence {
@@ -385,6 +409,11 @@ where
         }
         if self.search_pos >= SearchPosition::Quality {
             self.buf_pos.qual -= consumed;
+        }
+        if self.line_scan >= consumed {
+            self.line_scan -= consumed;
+        } else {
+            self.line_scan = 0;
         }
     }
 }
@@ -399,7 +428,7 @@ impl<R: io::Read + Send> FastxReader for Reader<R> {
         // Empty buffer, let's fill it
         if self.get_buf().is_empty() {
             // If we get an ParseError when reading or get back 0 bytes, we're done
-            match fill_buf(&mut self.buf_reader) {
+            match fill_buf(&mut self.buf) {
                 Ok(n) => {
                     if n == 0 {
                         self.finished = true;
