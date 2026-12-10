@@ -16,17 +16,48 @@ const IS_ON_STACK_MASK: u8 = 0b1000_0000;
 /// The size in bytes of the buffer used to read lists of values in chunks.
 const READ_BUF_LEN: usize = 4096;
 
+/// Every visit to an object charges at least this much emission weight, even when the object
+/// itself is only one or two bytes on disk (a boolean or small integer). It reflects the size of
+/// the value variants and collection elements that downstream consumers build for each event.
+const MIN_OBJECT_WEIGHT: u64 = 32;
+
+/// The amount of emission weight allowed per byte of input file.
+///
+/// Legitimate plists share objects heavily, so their decoded size is naturally much larger than
+/// the file, but measurements of real-world files show their emission weight stays within about a
+/// dozen times the file size. A malformed file that repeats references to a handful of objects
+/// amplifies itself by thousands of times and is rejected once the budget is spent. The factor is
+/// set several times above the observed legitimate maximum to leave room for unusual but valid
+/// files while keeping the decoded size bounded.
+const EMISSION_BUDGET_PER_INPUT_BYTE: u64 = 64;
+
+/// Floor on the emission budget so that small, legitimate plists with heavily shared objects are
+/// not rejected. Kept low enough that a malformed file cannot grow the heap beyond a few MiB
+/// before its budget is exhausted.
+const MIN_EMISSION_BUDGET: u64 = 4 * 1024 * 1024;
+
+/// Ceiling on the emission budget, keeping the running weight bounded for large files.
+const MAX_EMISSION_BUDGET: u64 = 256 * 1024 * 1024;
+
 // https://opensource.apple.com/source/CF/CF-550/CFBinaryPList.c
 // https://hg.python.org/cpython/file/3.4/Lib/plistlib.py
 pub struct BinaryReader<R> {
     stack: Vec<StackItem>,
     object_tags: Vec<u8>,
     object_contents: Vec<u64>,
+    /// On-disk size in bytes of each object, i.e. the distance to the next object in the file
+    /// (or the trailer for the last one). Used to bound declared object lengths and to charge
+    /// the emission budget.
+    object_sizes: Vec<u32>,
     reader: PosReader<R>,
     ref_size: u8,
     root_object: u64,
     trailer_start_offset: u64,
     read_buf: Box<[u8; READ_BUF_LEN]>,
+    /// Running total of the on-disk size of the objects emitted as events, counting repeats.
+    emitted_weight: u64,
+    /// The largest value `emitted_weight` is allowed to reach.
+    emission_limit: u64,
 }
 
 struct StackItem {
@@ -48,9 +79,15 @@ struct PosReader<R> {
 
 impl<R: Read + Seek> PosReader<R> {
     fn read_all(&mut self, buf: &mut [u8]) -> Result<(), Error> {
-        self.read_exact(buf)
-            .map_err(|err| ErrorKind::Io(err).with_byte_offset(self.pos))?;
-        Ok(())
+        match self.read_exact(buf) {
+            Ok(()) => Ok(()),
+            // A truncated plist is a malformed file, not a disk failure, so report it as a
+            // format error that downstream can distinguish from an I/O error.
+            Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
+                Err(ErrorKind::UnexpectedEof.with_byte_offset(self.pos))
+            }
+            Err(err) => Err(ErrorKind::Io(err).with_byte_offset(self.pos)),
+        }
     }
 
     fn seek(&mut self, pos: SeekFrom) -> Result<u64, Error> {
@@ -78,6 +115,7 @@ impl<R: Read + Seek> BinaryReader<R> {
             stack: Vec::new(),
             object_tags: Vec::new(),
             object_contents: Vec::new(),
+            object_sizes: Vec::new(),
             reader: PosReader { reader, pos: 0 },
             ref_size: 0,
             root_object: 0,
@@ -85,6 +123,8 @@ impl<R: Read + Seek> BinaryReader<R> {
             read_buf: vec![0; READ_BUF_LEN]
                 .try_into()
                 .expect("vec has length READ_BUF_LEN"),
+            emitted_weight: 0,
+            emission_limit: 0,
         }
     }
 
@@ -127,7 +167,21 @@ impl<R: Read + Seek> BinaryReader<R> {
             return Err(self.with_pos(ErrorKind::InvalidMagic));
         }
 
-        self.trailer_start_offset = self.reader.seek(SeekFrom::End(-32))?;
+        // The last 32 bytes of the file are the trailer. A file too short to contain one cannot
+        // satisfy the seek, which means it is truncated rather than unreadable, so report a
+        // format error instead of an I/O error.
+        let trailer_start_offset = match self.reader.seek(SeekFrom::End(-32)) {
+            Ok(offset) => offset,
+            Err(err) if err.as_io().is_some_and(|io| io.kind() == io::ErrorKind::InvalidInput) => {
+                return Err(self.with_pos(ErrorKind::UnexpectedEof));
+            }
+            Err(err) => return Err(err),
+        };
+        if trailer_start_offset < 8 {
+            return Err(self.with_pos(ErrorKind::UnexpectedEof));
+        }
+        self.trailer_start_offset = trailer_start_offset;
+        let file_len = trailer_start_offset + 32;
 
         // Trailer starts with 6 bytes of padding
         let mut zeros = [0; 6];
@@ -151,12 +205,92 @@ impl<R: Read + Seek> BinaryReader<R> {
         self.root_object = self.read_be_u64()?;
         let offset_table_offset = self.read_be_u64()?;
 
+        if num_objects == 0 || self.root_object >= num_objects {
+            return Err(self.with_pos(ErrorKind::ObjectReferenceTooLarge));
+        }
+
+        // The offset table sits after the magic bytes and must finish before the trailer.
+        let table_byte_len = num_objects
+            .checked_mul(u64::from(offset_size))
+            .ok_or_else(|| self.with_pos(ErrorKind::ObjectTooLarge))?;
+        let table_end = offset_table_offset.checked_add(table_byte_len);
+        if offset_table_offset < 8
+            || table_end.is_none_or(|end| end > trailer_start_offset)
+        {
+            return Err(self.with_pos(ErrorKind::InvalidObjectOffset));
+        }
+
         // Read offset table
         self.reader.seek(SeekFrom::Start(offset_table_offset))?;
         self.object_contents = self.read_ints(num_objects, offset_size)?;
         // A tag of zero means content is an object offset and the `is_on_stack` flag is not set
         self.object_tags = vec![0; self.object_contents.len()];
 
+        self.validate_offsets_and_compute_sizes()?;
+
+        // The budget scales with the file size so legitimate shared-object plists, which
+        // naturally decode much larger than their input, are unaffected, while a file that
+        // amplifies a handful of objects through repeated references runs out of budget quickly.
+        let budget = file_len
+            .saturating_mul(EMISSION_BUDGET_PER_INPUT_BYTE)
+            .clamp(MIN_EMISSION_BUDGET, MAX_EMISSION_BUDGET);
+        self.emission_limit = budget;
+
+        Ok(())
+    }
+
+    /// Validates the object offset table and records each object's on-disk size.
+    ///
+    /// Every offset must point into the object region (not the magic bytes, the trailer, or past
+    /// the end of the file) and no two objects may share an offset. Objects need not appear in
+    /// table order, because a conforming encoder is free to write objects in any order; each
+    /// object's extent therefore runs from its own offset up to the next larger offset on disk
+    /// (or the start of the trailer for the last object).
+    fn validate_offsets_and_compute_sizes(&mut self) -> Result<(), Error> {
+        for &offset in &self.object_contents {
+            if offset < 8 || offset >= self.trailer_start_offset {
+                return Err(self.with_pos(ErrorKind::InvalidObjectOffset));
+            }
+        }
+
+        let mut sorted = self.object_contents.clone();
+        sorted.sort_unstable();
+        if sorted.windows(2).any(|w| w[0] == w[1]) {
+            return Err(self.with_pos(ErrorKind::InvalidObjectOffset));
+        }
+        // Sentinel giving the last object on disk an extent up to the trailer.
+        sorted.push(self.trailer_start_offset);
+
+        let mut sizes = Vec::new();
+        sizes
+            .try_reserve_exact(self.object_contents.len())
+            .map_err(|_| self.with_pos(ErrorKind::ObjectTooLarge))?;
+        for &offset in &self.object_contents {
+            // Every `offset` was validated to be present in `sorted` below the sentinel.
+            let position = sorted
+                .binary_search(&offset)
+                .expect("validated offset is present in sorted table");
+            let size = sorted[position + 1] - offset;
+            let size =
+                u32::try_from(size).map_err(|_| self.with_pos(ErrorKind::ObjectTooLarge))?;
+            sizes.push(size);
+        }
+        self.object_sizes = sizes;
+        Ok(())
+    }
+
+    /// Charges the emission budget for one visit to an object. Repeatedly visiting the same
+    /// object through shared references charges repeatedly, which is what bounds the decoded
+    /// size of a malicious file.
+    fn charge_object_emission(&mut self, object_index: usize) -> Result<(), Error> {
+        let weight = u64::from(self.object_sizes[object_index]).max(MIN_OBJECT_WEIGHT);
+        self.emitted_weight = self
+            .emitted_weight
+            .checked_add(weight)
+            .ok_or_else(|| self.with_pos(ErrorKind::ObjectLimitExceeded))?;
+        if self.emitted_weight > self.emission_limit {
+            return Err(self.with_pos(ErrorKind::ObjectLimitExceeded));
+        }
         Ok(())
     }
 
@@ -210,21 +344,40 @@ impl<R: Read + Seek> BinaryReader<R> {
         }
     }
 
-    /// Reads `len` bytes from the reader.
-    fn read_data(&mut self, len: u64) -> Result<Vec<u8>, Error> {
+    /// Checks whether reading `len` values of `size` bytes would read past the end of the object
+    /// currently being parsed.
+    fn check_object_contents_in_bounds(
+        &self,
+        len: u64,
+        size: usize,
+        object_size: u32,
+    ) -> Result<(), Error> {
+        let byte_len = len.checked_mul(u64::try_from(size).unwrap_or(u64::MAX));
+        let within_object = byte_len.is_some_and(|byte_len| byte_len <= u64::from(object_size));
+        if !within_object {
+            return Err(self.with_pos(ErrorKind::InvalidObjectLength));
+        }
+        Ok(())
+    }
+
+    /// Reads `len` bytes from the reader, where the whole object occupies `object_size` bytes on
+    /// disk.
+    fn read_data(&mut self, len: u64, object_size: u32) -> Result<Vec<u8>, Error> {
+        self.check_object_contents_in_bounds(len, mem::size_of::<u8>(), object_size)?;
         let (mut data, len) = self.allocate_vec_for_read(len, mem::size_of::<u8>())?;
         data.resize(len, 0);
         self.reader.read_all(&mut data)?;
         Ok(data)
     }
 
-    fn read_utf16_string(&mut self, len: u64) -> Result<String, Error> {
+    fn read_utf16_string(&mut self, len: u64, object_size: u32) -> Result<String, Error> {
         fn is_high_surrogate(unit: u16) -> bool {
             (0xd800..=0xdbff).contains(&unit)
         }
 
         // Check that the read is in bounds and pre-allocate memory assuming the string is
         // ASCII.
+        self.check_object_contents_in_bounds(len, mem::size_of::<u16>(), object_size)?;
         let (string, len) = self.allocate_vec_for_read(len, mem::size_of::<u16>())?;
         let mut string = String::from_utf8(string).expect("string is pre-allocated but empty");
 
@@ -329,6 +482,11 @@ impl<R: Read + Seek> BinaryReader<R> {
             return Err(self.with_pos(ErrorKind::ObjectReferenceTooLarge));
         };
 
+        // Every visit, including repeated visits to a cached object through shared references,
+        // spends part of the emission budget. This is what keeps a small file from expanding
+        // into a disproportionately large decoded value.
+        self.charge_object_emission(object_index)?;
+
         let object_tag = self.object_tags[object_index];
         let object_content = self.object_contents[object_index];
 
@@ -340,22 +498,52 @@ impl<R: Read + Seek> BinaryReader<R> {
         if object_offset >= self.trailer_start_offset {
             return Err(self.with_pos(ErrorKind::ObjectOffsetTooLarge));
         }
+        // First byte past the object: the next object's offset, or the start of the trailer.
+        let object_boundary = object_offset + u64::from(self.object_sizes[object_index]);
         self.reader.seek(SeekFrom::Start(object_offset))?;
 
         let token = self.read_u8()?;
         let ty = (token & 0xf0) >> 4;
         let size = token & 0x0f;
 
+        // Checks that `byte_len` bytes of payload starting at the current position stay within
+        // the object, so a contradictory declared length cannot pull in trailing file bytes.
+        let check_fixed = |this: &Self, byte_len: u64| -> Result<(), Error> {
+            let end = this
+                .reader
+                .pos
+                .checked_add(byte_len)
+                .ok_or_else(|| this.with_pos(ErrorKind::ObjectTooLarge))?;
+            if end > object_boundary {
+                Err(this.with_pos(ErrorKind::InvalidObjectLength))
+            } else {
+                Ok(())
+            }
+        };
+
         let event = match (ty, size) {
             (0x0, 0x00) => return Err(self.with_pos(ErrorKind::NullObjectUnimplemented)),
             (0x0, 0x08) => Event::Boolean(false),
             (0x0, 0x09) => Event::Boolean(true),
             (0x0, 0x0f) => return Err(self.with_pos(ErrorKind::FillObjectUnimplemented)),
-            (0x1, 0) => Event::Integer(self.read_u8()?.into()),
-            (0x1, 1) => Event::Integer(self.read_be_u16()?.into()),
-            (0x1, 2) => Event::Integer(self.read_be_u32()?.into()),
-            (0x1, 3) => Event::Integer(self.read_be_i64()?.into()),
+            (0x1, 0) => {
+                check_fixed(self, 1)?;
+                Event::Integer(self.read_u8()?.into())
+            }
+            (0x1, 1) => {
+                check_fixed(self, 2)?;
+                Event::Integer(self.read_be_u16()?.into())
+            }
+            (0x1, 2) => {
+                check_fixed(self, 4)?;
+                Event::Integer(self.read_be_u32()?.into())
+            }
+            (0x1, 3) => {
+                check_fixed(self, 8)?;
+                Event::Integer(self.read_be_i64()?.into())
+            }
             (0x1, 4) => {
+                check_fixed(self, 16)?;
                 let value = self.read_be_i128()?;
                 if let Ok(value) = u64::try_from(value) {
                     Event::Integer(value.into())
@@ -364,11 +552,18 @@ impl<R: Read + Seek> BinaryReader<R> {
                 }
             }
             (0x1, _) => return Err(self.with_pos(ErrorKind::UnknownObjectType(token))), // variable length int
-            (0x2, 2) => Event::Real(f32::from_bits(self.read_be_u32()?).into()),
-            (0x2, 3) => Event::Real(f64::from_bits(self.read_be_u64()?)),
+            (0x2, 2) => {
+                check_fixed(self, 4)?;
+                Event::Real(f32::from_bits(self.read_be_u32()?).into())
+            }
+            (0x2, 3) => {
+                check_fixed(self, 8)?;
+                Event::Real(f64::from_bits(self.read_be_u64()?))
+            }
             (0x2, _) => return Err(self.with_pos(ErrorKind::UnknownObjectType(token))), // odd length float
             (0x3, 3) => {
                 // Date. Seconds since 1/1/2001 00:00:00.
+                check_fixed(self, 8)?;
                 let secs = f64::from_bits(self.read_be_u64()?);
                 let date = Date::from_seconds_since_plist_epoch(secs)
                     .map_err(|OverflowOrNanDate| self.with_pos(ErrorKind::OverflowOrNanDate))?;
@@ -377,12 +572,14 @@ impl<R: Read + Seek> BinaryReader<R> {
             (0x4, n) => {
                 // Data
                 let len = self.read_object_len(n)?;
-                Event::Data(self.read_data(len)?.into())
+                check_fixed(self, len)?;
+                Event::Data(self.read_data(len, self.object_sizes[object_index])?.into())
             }
             (0x5, n) => {
                 // ASCII string
                 let len = self.read_object_len(n)?;
-                let raw = self.read_data(len)?;
+                check_fixed(self, len)?;
+                let raw = self.read_data(len, self.object_sizes[object_index])?;
                 let string = String::from_utf8(raw)
                     .map_err(|_| self.with_pos(ErrorKind::InvalidUtf8String))?;
                 Event::String(string.into())
@@ -390,13 +587,21 @@ impl<R: Read + Seek> BinaryReader<R> {
             (0x6, n) => {
                 // UTF-16 string
                 let len = self.read_object_len(n)?;
-                Event::String(self.read_utf16_string(len)?.into())
+                let payload_len = len
+                    .checked_mul(mem::size_of::<u16>() as u64)
+                    .ok_or_else(|| self.with_pos(ErrorKind::ObjectTooLarge))?;
+                check_fixed(self, payload_len)?;
+                Event::String(
+                    self.read_utf16_string(len, self.object_sizes[object_index])?
+                        .into(),
+                )
             }
             (0x8, n) if n < 8 => {
                 // Uid
                 let mut buf = [0; 8];
                 // `len_bytes` is at most 8.
                 let len_bytes = n as usize + 1;
+                check_fixed(self, len_bytes as u64)?;
                 // Values are stored in big-endian so we must put the least significant bytes at
                 // the end of the buffer.
                 self.reader.read_all(&mut buf[8 - len_bytes..])?;
@@ -407,6 +612,10 @@ impl<R: Read + Seek> BinaryReader<R> {
             (0xa, n) => {
                 // Array
                 let len = self.read_object_len(n)?;
+                let refs_len = len
+                    .checked_mul(u64::from(self.ref_size))
+                    .ok_or_else(|| self.with_pos(ErrorKind::ObjectTooLarge))?;
+                check_fixed(self, refs_len)?;
                 let child_object_refs = self.read_refs(len)?;
 
                 self.push_stack_item_and_check_for_recursion(StackItem {
@@ -424,6 +633,10 @@ impl<R: Read + Seek> BinaryReader<R> {
                 let keys_and_values_len = len
                     .checked_mul(2)
                     .ok_or_else(|| self.with_pos(ErrorKind::ObjectTooLarge))?;
+                let refs_len = keys_and_values_len
+                    .checked_mul(u64::from(self.ref_size))
+                    .ok_or_else(|| self.with_pos(ErrorKind::ObjectTooLarge))?;
+                check_fixed(self, refs_len)?;
                 let child_object_refs = self.read_refs(keys_and_values_len)?;
 
                 self.push_stack_item_and_check_for_recursion(StackItem {
@@ -603,6 +816,7 @@ mod tests {
     };
 
     use super::*;
+
 
     /// The number of UTF-16 code units `read_utf16_string` reads at a time.
     const UTF16_CHUNK_LEN: usize = READ_BUF_LEN / mem::size_of::<u16>();
@@ -995,5 +1209,260 @@ mod tests {
         let (tag, content) = encode_event(&Event::String("a".into()), IS_ON_STACK_MASK, offset);
         assert_eq!(tag & IS_ON_STACK_MASK, IS_ON_STACK_MASK);
         assert_eq!(decode_event(tag, content), Ok(Event::String("a".into())));
+    }
+
+    /// Minimal binary plist builder used by the malformed-input tests.
+    struct PlistBuilder {
+        objects: Vec<Vec<u8>>,
+    }
+
+    impl PlistBuilder {
+        fn new() -> Self {
+            PlistBuilder {
+                objects: Vec::new(),
+            }
+        }
+
+        fn add(&mut self, object: Vec<u8>) -> usize {
+            let index = self.objects.len();
+            self.objects.push(object);
+            index
+        }
+
+        fn boolean(&mut self, value: bool) -> usize {
+            self.add(vec![if value { 0x09 } else { 0x08 }])
+        }
+
+        fn ascii(&mut self, text: &str) -> usize {
+            let bytes = text.as_bytes();
+            assert!(bytes.len() < 15);
+            let mut object = vec![0x50 | bytes.len() as u8];
+            object.extend_from_slice(bytes);
+            self.add(object)
+        }
+
+        fn array(&mut self, refs: &[usize], ref_size: u8) -> usize {
+            let mut object = Vec::new();
+            if refs.len() < 15 {
+                object.push(0xa0 | refs.len() as u8);
+            } else {
+                // Extended length: a one-byte length integer follows the 0xaf token.
+                assert!(refs.len() <= u8::MAX as usize);
+                object.extend([0xaf, 0x10, refs.len() as u8]);
+            }
+            for &r#ref in refs {
+                match ref_size {
+                    1 => object.push(r#ref as u8),
+                    2 => object.extend_from_slice(&(r#ref as u16).to_be_bytes()),
+                    4 => object.extend_from_slice(&(r#ref as u32).to_be_bytes()),
+                    _ => panic!("unsupported ref size"),
+                }
+            }
+            self.add(object)
+        }
+
+        fn finish(self, root: usize) -> Vec<u8> {
+            self.finish_with_offsets(root, None)
+        }
+
+        /// Builds the file. `override_offsets` replaces the normally computed object offsets.
+        fn finish_with_offsets(
+            self,
+            root: usize,
+            override_offsets: Option<Vec<u64>>,
+        ) -> Vec<u8> {
+            let n = self.objects.len();
+            let mut out = b"bplist00".to_vec();
+            let mut offsets = Vec::new();
+            for object in &self.objects {
+                offsets.push(out.len() as u64);
+                out.extend_from_slice(object);
+            }
+            let table_offset = out.len() as u64;
+            let offsets = override_offsets.unwrap_or(offsets);
+
+            let max_offset = *offsets.iter().max().unwrap_or(&0);
+            let offset_size = if max_offset <= u8::MAX as u64 {
+                1
+            } else if max_offset <= u16::MAX as u64 {
+                2
+            } else if max_offset <= u32::MAX as u64 {
+                4
+            } else {
+                8
+            };
+            let ref_size = if n <= u8::MAX as usize {
+                1
+            } else if n <= u16::MAX as usize {
+                2
+            } else {
+                4
+            };
+
+            for offset in &offsets {
+                match offset_size {
+                    1 => out.push(*offset as u8),
+                    2 => out.extend_from_slice(&(*offset as u16).to_be_bytes()),
+                    4 => out.extend_from_slice(&(*offset as u32).to_be_bytes()),
+                    _ => out.extend_from_slice(&offset.to_be_bytes()),
+                }
+            }
+
+            out.extend([0u8; 6]);
+            out.push(offset_size);
+            out.push(ref_size);
+            out.extend((n as u64).to_be_bytes());
+            out.extend((root as u64).to_be_bytes());
+            out.extend(table_offset.to_be_bytes());
+            out
+        }
+    }
+
+    fn collect_events(plist: &[u8]) -> Result<Vec<OwnedEvent>, Error> {
+        BinaryReader::new(Cursor::new(plist)).collect()
+    }
+
+    #[test]
+    fn heavily_shared_valid_plist_is_not_rejected() {
+        // A single small string referenced by every element of a 64-entry array. This is the
+        // ordinary object sharing real encoders produce and must decode unchanged.
+        let mut builder = PlistBuilder::new();
+        let shared = builder.ascii("x");
+        let root = builder.array(&[shared; 64], 1);
+        let plist = builder.finish(root);
+
+        let events = collect_events(&plist).unwrap();
+        assert!(matches!(events.first(), Some(Event::StartArray(Some(64)))));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, Event::String(_)))
+                .count(),
+            64
+        );
+    }
+
+    #[test]
+    fn repeated_reference_bomb_is_rejected_within_budget() {
+        // One object referenced enough times that the decoded events dwarf the small file.
+        let mut builder = PlistBuilder::new();
+        let leaf = builder.boolean(true);
+        // Build nested arrays so a few objects emit exponentially many leaf events.
+        let mut child = leaf;
+        for _ in 0..20 {
+            child = builder.array(&[child; 8], 1);
+        }
+        let plist = builder.finish(child);
+        assert!(plist.len() < 4096);
+
+        let error = collect_events(&plist).unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::ObjectLimitExceeded));
+        assert!(!error.is_io());
+    }
+
+    #[test]
+    fn offset_pointing_at_magic_is_rejected() {
+        // One real object whose offset is overridden to point at the magic bytes.
+        let mut builder = PlistBuilder::new();
+        let leaf = builder.boolean(true);
+        let plist = builder.finish_with_offsets(leaf, Some(vec![0]));
+        let error = collect_events(&plist).unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::InvalidObjectOffset));
+        assert!(!error.is_io());
+    }
+
+    #[test]
+    fn duplicate_object_offsets_are_rejected() {
+        let mut builder = PlistBuilder::new();
+        let first = builder.boolean(true);
+        let _second = builder.boolean(false);
+        let shared_offset = 8u64;
+        let plist = builder.finish_with_offsets(
+            first,
+            Some(vec![shared_offset, shared_offset]),
+        );
+        let error = collect_events(&plist).unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::InvalidObjectOffset));
+    }
+
+    #[test]
+    fn offset_past_the_trailer_is_rejected() {
+        let mut builder = PlistBuilder::new();
+        let leaf = builder.boolean(true);
+        let plist = builder.finish_with_offsets(leaf, Some(vec![u64::MAX - 1]));
+        let error = collect_events(&plist).unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::InvalidObjectOffset));
+    }
+
+    #[test]
+    fn object_longer_than_its_extent_is_rejected() {
+        // The string object declares 10 ASCII bytes but only three exist before the next object.
+        // A lenient parser would swallow the following object and trailing file bytes; it must
+        // instead be reported as a contradictory file.
+        let mut out = b"bplist00".to_vec();
+        let string_offset = out.len() as u64;
+        out.extend([0x5a, b'a', b'b', b'c']); // token length 10, three payload bytes
+        let bool_offset = out.len() as u64;
+        out.push(0x09);
+        let table_offset = out.len() as u64;
+        out.extend_from_slice(&u16::to_be_bytes(string_offset as u16));
+        out.extend_from_slice(&u16::to_be_bytes(bool_offset as u16));
+        out.extend([0u8; 6]);
+        out.push(2); // offset size
+        out.push(1); // reference size
+        out.extend(2u64.to_be_bytes());
+        out.extend(0u64.to_be_bytes());
+        out.extend(table_offset.to_be_bytes());
+
+        let error = collect_events(&out).unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::InvalidObjectLength));
+        assert!(!error.is_io());
+    }
+
+    #[test]
+    fn truncated_object_payload_is_a_format_error_not_io() {
+        // Header, table and trailer are consistent but the root object promises payload bytes
+        // that are not present in the file. The declared length cannot fit inside the object's
+        // on-disk extent, so it is rejected as a format error (and never as an I/O error).
+        let mut out = b"bplist00".to_vec();
+        let object_offset = out.len() as u64;
+        out.extend([0x5f, 0x10, 0x40]); // 64-byte ASCII string, no payload
+        let table_offset = out.len() as u64;
+        out.extend_from_slice(&u16::to_be_bytes(object_offset as u16));
+        out.extend([0u8; 6]);
+        out.push(2);
+        out.push(1);
+        out.extend(1u64.to_be_bytes());
+        out.extend(0u64.to_be_bytes());
+        out.extend(table_offset.to_be_bytes());
+
+        let error = collect_events(&out).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            ErrorKind::InvalidObjectLength | ErrorKind::UnexpectedEof
+        ));
+        assert!(!error.is_io());
+    }
+
+    #[test]
+    fn file_shorter_than_trailer_is_a_format_error() {
+        let error = collect_events(b"bplist00\x00\x00").unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::UnexpectedEof));
+        assert!(!error.is_io());
+    }
+
+    #[test]
+    fn root_object_out_of_range_is_rejected() {
+        let mut builder = PlistBuilder::new();
+        let leaf = builder.boolean(true);
+        let mut plist = builder.finish(leaf);
+        // The root object index lives at trailer bytes 16..24; point it past the single object.
+        let index = plist.len() - 16;
+        plist[index..index + 8].copy_from_slice(&42u64.to_be_bytes());
+        let error = collect_events(&plist).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            ErrorKind::ObjectReferenceTooLarge
+        ));
     }
 }

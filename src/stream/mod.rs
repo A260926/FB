@@ -348,7 +348,15 @@ impl<R: Read + Seek> Reader<R> {
 
     fn is_binary(reader: &mut R) -> Result<bool, Error> {
         let mut magic = [0; 8];
-        reader.read_exact(&mut magic).map_err(from_io_offset_0)?;
+        match reader.read_exact(&mut magic) {
+            Ok(()) => {}
+            // A file shorter than the magic marker is a truncated, malformed plist rather than a
+            // failure to read the underlying stream, so surface a format error, not an I/O error.
+            Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
+                return Err(ErrorKind::UnexpectedEof.with_byte_offset(0));
+            }
+            Err(err) => return Err(from_io_offset_0(err)),
+        }
         reader.rewind().map_err(from_io_offset_0)?;
 
         Ok(&magic == b"bplist00")

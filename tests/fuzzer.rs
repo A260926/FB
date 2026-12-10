@@ -45,6 +45,40 @@ fn binary_circular_array() {
     test_fuzzer_data_err(data);
 }
 
+// Amplification and contradictory-file regressions. These used to exhaust memory or decode
+// successfully; they must now fail fast with a format error rather than an I/O error.
+
+#[test]
+fn exponential_dag_bomb_is_a_format_error() {
+    // fuzz/samples/fuzz-0007.plist: ~1.2 KB exponential DAG that previously hung/OOMed.
+    let data = include_bytes!("../fuzz/samples/fuzz-0007.plist");
+    let error = test_fuzzer_data(data).unwrap_err();
+    assert!(!error.is_io(), "malformed file must not be reported as I/O: {error:?}");
+}
+
+#[test]
+fn repeated_reference_bomb_is_a_format_error() {
+    // fuzz/samples/fuzz-0013.plist: ~20 KB file expanding to ~16 MiB through repeated refs.
+    let data = include_bytes!("../fuzz/samples/fuzz-0013.plist");
+    let error = test_fuzzer_data(data).unwrap_err();
+    assert!(!error.is_io(), "malformed file must not be reported as I/O: {error:?}");
+}
+
+#[test]
+fn truncated_magic_is_a_format_error() {
+    // Fewer than the eight magic bytes: truncated input, not a disk failure.
+    let error = test_fuzzer_data(b"bplist").unwrap_err();
+    assert!(!error.is_io());
+    assert!(error.is_eof());
+}
+
+#[test]
+fn truncated_trailer_is_a_format_error() {
+    let error = test_fuzzer_data(b"bplist00\x00\x00\x00").unwrap_err();
+    assert!(!error.is_io());
+    assert!(error.is_eof());
+}
+
 // Issue 20 - not found by fuzzing but this is a convenient place to put the test.
 #[test]
 fn issue_20_binary_with_data_in_trailer() {

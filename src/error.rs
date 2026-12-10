@@ -66,6 +66,12 @@ pub(crate) enum ErrorKind {
     InvalidObjectLength,
     ObjectReferenceTooLarge,
     ObjectOffsetTooLarge,
+    /// An entry in the object offset table points outside the region holding plist objects,
+    /// e.g. into the file magic, the trailer, or past the end of the file.
+    InvalidObjectOffset,
+    /// The plist expands to more data than its size can legitimately account for, indicating a
+    /// maliciously constructed file that repeats references to amplify its contents.
+    ObjectLimitExceeded,
     RecursiveObject,
     NullObjectUnimplemented,
     FillObjectUnimplemented,

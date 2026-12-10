@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- Harden binary plist reading against malformed and maliciously amplified files.
+  - Reject contradictory object offset tables (offsets into the magic bytes or trailer, past the
+    end of the file, or shared between objects) and object contents that extend past their
+    on-disk object, so bytes from other objects or the file tail can no longer be decoded as part
+    of a string or data object.
+  - Add an emission budget that bounds how much a file can expand when its objects are referenced
+    repeatedly. Files that amplify a handful of objects through repeated references (e.g. a few
+    hundred bytes expanding to hundreds of MiB) now fail with a format error instead of exhausting
+    memory. Legitimate plists that share objects are unaffected.
+  - Report truncated input as a format error rather than an I/O error, so callers can distinguish
+    a malformed file from a failure to read the underlying stream.
+- Add `ErrorKind::InvalidObjectOffset` and `ErrorKind::ObjectLimitExceeded`.
+
+### Changed
+- Binary readers use an explicit, size-bounded object table and per-object extents, keeping peak
+  heap usage bounded for malformed input without changing the decoded result for valid plists.
+
 ## [1.10.5] - 2026-11-27
 
 ### Changed
