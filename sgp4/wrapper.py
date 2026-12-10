@@ -63,11 +63,12 @@ class SatrecArray(vallado_cpp.SatrecArray):
         jlength, = jd.shape
 
         array = type(jd)
-        e = array((jlength, ilength), 'uint8')
-        r = array((jlength, ilength, 3), 'float64')
-        v = array((jlength, ilength, 3), 'float64')
+        # The C routine writes satellite-major (i, j) ordering directly
+        # into these buffers, so we can allocate them in their final
+        # shape and skip the transposes and full copies that would
+        # otherwise double the memory beyond the returned arrays.
+        e = array((ilength, jlength), 'uint8')
+        r = array((ilength, jlength, 3), 'float64')
+        v = array((ilength, jlength, 3), 'float64')
         self._sgp4(jd, fr, e, r, v)
-        e = e.T.copy()
-        r = r.transpose(1, 0, 2).copy()
-        v = v.transpose(1, 0, 2).copy()
         return e, r, v

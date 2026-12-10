@@ -1,5 +1,6 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
+#include <algorithm>
 #include "SGP4.h"
 #include "structmember.h"
 
@@ -26,10 +27,31 @@ static PyObject* SatrecType = NULL;
 static PyObject* SatrecArrayType = NULL;
 
 /* Support routine that is used to support NumPy array broadcasting for
-   both individual satellite objects and also arrays. */
+   both individual satellite objects and also arrays.
+
+   Output arrays use satellite-major order: element (i, j) of the
+   satellite array (i.e. satellite i at time j) lives at index
+   i*jmax + j.  Callers allocate their outputs in their final shape, so
+   no transposition or extra copying is needed afterwards.
+
+   Propagation is organized satellite-outer, time-inner, with the
+   propagation record copied once per satellite instead of once per
+   (satellite, time) pair, and with the requested times visited in
+   ascending order.  SGP4's deep-space resonance integrator keeps its
+   state (atime/xli/xni) in the record and restarts from the epoch
+   whenever it is asked for a time earlier than the state it holds, so
+   visiting times in ascending order makes its work proportional to the
+   span of the whole request instead of to the sum of each point's
+   distance from the epoch.  Because every forward continuation starts
+   from a state at exactly a multiple of 720 minutes, it reproduces the
+   same arithmetic as a restart from the epoch, so the results are
+   identical to calling SGP4Funcs::sgp4 separately for each point.
+
+   The sort is on an index array, so it adds only a few bytes per time
+   and leaves the caller's date arrays untouched. */
 
 static PyObject *
-_vectorized_sgp4(PyObject *args, elsetrec *raw_satrec_array, int imax)
+_vectorized_sgp4(PyObject *args, const elsetrec *raw_satrec_array, int imax)
 {
     PyObject *jd_arg, *fr_arg, *e_arg, *r_arg, *v_arg;
     Py_buffer jd_buf, fr_buf, e_buf, r_buf, v_buf;
@@ -71,14 +93,78 @@ _vectorized_sgp4(PyObject *args, elsetrec *raw_satrec_array, int imax)
         double *v = (double*) v_buf.buf;
         uint8_t *e = (uint8_t*) e_buf.buf;
 
+        // Visit the times in ascending order, sorting an index array on
+        // whole and fractional Julian date.  Ties are broken on the
+        // index, so the ordering is fully deterministic; NaN, if it ever
+        // shows up in the schedule, is ordered deterministically at the
+        // end.
+        Py_ssize_t *order = NULL;
+        if (jmax > 1) {
+            order = (Py_ssize_t*) PyMem_Malloc(sizeof(Py_ssize_t) * jmax);
+            if (!order) {
+                PyErr_NoMemory();
+                goto cleanup;
+            }
+            for (Py_ssize_t j=0; j < jmax; j++)
+                order[j] = j;
+            struct {
+                const double *jd, *fr;
+                bool operator()(Py_ssize_t a, Py_ssize_t b) const {
+                    double ja = jd[a], jb = jd[b];
+                    bool na = ja != ja, nb = jb != jb;
+                    if (na != nb) return !na;      // NaNs last
+                    if (na) return a < b;          // stable among NaNs
+                    if (ja != jb) return ja < jb;
+                    double fa = fr[a], fb = fr[b];
+                    bool fa_nan = fa != fa, fb_nan = fb != fb;
+                    if (fa_nan != fb_nan) return !fa_nan;
+                    if (fa_nan) return a < b;
+                    return fa < fb;
+                }
+            } less = { jd, fr };
+            // The comparator breaks ties on the index, so it is a total
+            // order and std::sort is deterministic; unlike std::stable_sort
+            // it needs no scratch buffer, keeping the extra memory to the
+            // index array itself.
+            std::sort(order, order + jmax, less);
+        }
+
 #pragma omp parallel for
-        for (Py_ssize_t j=0; j < jmax; j++) {
-            for (Py_ssize_t i=0; i < imax; i++) {
-                elsetrec satrec = raw_satrec_array[i];
+        for (Py_ssize_t i=0; i < imax; i++) {
+            // One copy of the record per satellite, not per point.
+            elsetrec satrec = raw_satrec_array[i];
+            const Py_ssize_t base = i * jmax;
+
+            // The deep-space resonance integrator carries its state
+            // (atime/xli/xni) between calls.  Reset it to the epoch
+            // state so that a batch's result never depends on earlier
+            // propagations of the same Satrec object: the sorted walk
+            // below must start from the same state every time.  (A
+            // non-resonant record has irez == 0 and does not use it.)
+            if (satrec.irez != 0) {
+                satrec.atime = 0.0;
+                satrec.xni = satrec.no_unkozai;
+                satrec.xli = satrec.xlamo;
+            }
+
+            if (jmax == 1) {
+                double t = (jd[0] - satrec.jdsatepoch) * 1440.0
+                         + (fr[0] - satrec.jdsatepochF) * 1440.0;
+                SGP4Funcs::sgp4(satrec, t, r + base*3, v + base*3);
+                e[base] = (uint8_t) satrec.error;
+                if (satrec.error && satrec.error < 6) {
+                    r[base*3] = r[base*3+1] = r[base*3+2] = NAN;
+                    v[base*3] = v[base*3+1] = v[base*3+2] = NAN;
+                }
+                continue;
+            }
+
+            for (Py_ssize_t oi=0; oi < jmax; oi++) {
+                const Py_ssize_t j = order[oi];
+                const Py_ssize_t k1 = base + j;
+                const Py_ssize_t k3 = 3 * k1;
                 double t = (jd[j] - satrec.jdsatepoch) * 1440.0
                          + (fr[j] - satrec.jdsatepochF) * 1440.0;
-                Py_ssize_t k1 = j * imax + i;
-                Py_ssize_t k3 = 3 * k1;
                 SGP4Funcs::sgp4(satrec, t, r + k3, v + k3);
                 e[k1] = (uint8_t) satrec.error;
                 if (satrec.error && satrec.error < 6) {
@@ -86,6 +172,8 @@ _vectorized_sgp4(PyObject *args, elsetrec *raw_satrec_array, int imax)
                 }
             }
         }
+
+        PyMem_Free(order);
     }
 
     Py_INCREF(Py_None);
