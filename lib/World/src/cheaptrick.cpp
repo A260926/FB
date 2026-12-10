@@ -115,19 +115,19 @@ static void GetWindowedWaveform(const double *x, int x_length, int fs,
   SetParametersForGetWindowedWaveform(half_window_length, fs, current_f0,
       base_index, window);
 
-  // Edge-extended view of the input so that the windowing loop is branch-free.
+  // F0-adaptive windowing. Out-of-range indices are clamped to the signal
+  // edges, which is equivalent to the edge-extended view used before but
+  // touches only the O(window) samples of the analysis frame instead of
+  // copying the whole input signal for every frame.
   int origin = matlab_round(currnet_position * fs + 0.001);
-  int lower = MyMinInt(0, origin - half_window_length);
-  int upper = MyMaxInt(x_length - 1, origin + half_window_length);
-  double *extended_x = new double[upper - lower + 1];
-  for (int i = lower; i <= upper; ++i)
-    extended_x[i - lower] = x[MyMinInt(x_length - 1, MyMaxInt(0, i))];
-
-  // F0-adaptive windowing
   double *waveform = forward_real_fft->waveform;
-  for (int i = 0; i <= half_window_length * 2; ++i)
-    waveform[i] = extended_x[origin + base_index[i] - lower] * window[i] +
+  for (int i = 0; i <= half_window_length * 2; ++i) {
+    int index = origin + base_index[i];
+    if (index < 0) index = 0;
+    if (index >= x_length) index = x_length - 1;
+    waveform[i] = x[index] * window[i] +
       randn(randn_state) * world::kMySafeGuardMinimum;
+  }
   double tmp_weight1 = 0;
   double tmp_weight2 = 0;
   for (int i = 0; i <= half_window_length * 2; ++i) {
@@ -139,7 +139,6 @@ static void GetWindowedWaveform(const double *x, int x_length, int fs,
     waveform[i] -= window[i] * weighting_coefficient;
 
   delete[] base_index;
-  delete[] extended_x;
   delete[] window;
 }
 

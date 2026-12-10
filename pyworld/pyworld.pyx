@@ -91,7 +91,16 @@ default_f0_floor = 71.0
 default_f0_ceil = 800.0
 
 
-def dio(np.ndarray[double, ndim=1, mode="c"] x not None, int fs,
+def _as_c1d_float64(array):
+    # The WORLD C++ entry points read a contiguous sequence of doubles.
+    # Slices of a Fortran-ordered speaker matrix (a row utterance) or a
+    # column of a strided two-column table are not C-contiguous; normalize
+    # them here so they can be passed directly.  A C-contiguous float64
+    # array is returned as-is, so the common path never copies.
+    return np.ascontiguousarray(array, dtype=np.float64)
+
+
+def dio(x, int fs,
         f0_floor=default_f0_floor, f0_ceil=default_f0_ceil,
         channels_in_octave=2.0, frame_period=default_frame_period,
         speed=1, allowed_range=0.1):
@@ -134,7 +143,8 @@ def dio(np.ndarray[double, ndim=1, mode="c"] x not None, int fs,
     temporal_positions : ndarray
         Temporal position of each frame.
     """
-    cdef int x_length = <int>len(x)
+    cdef np.ndarray[double, ndim=1, mode="c"] xc = _as_c1d_float64(x)
+    cdef int x_length = <int>len(xc)
     cdef DioOption option
     InitializeDioOption(&option)
     option.channels_in_octave = channels_in_octave
@@ -149,7 +159,7 @@ def dio(np.ndarray[double, ndim=1, mode="c"] x not None, int fs,
     cdef np.ndarray[double, ndim=1, mode="c"] temporal_positions = \
         np.zeros(f0_length, dtype=np.dtype('float64'))
     with nogil, cython.boundscheck(False):
-        Dio(&x[0], x_length, fs, &option, &temporal_positions[0], &f0[0])
+        Dio(&xc[0], x_length, fs, &option, &temporal_positions[0], &f0[0])
     return f0, temporal_positions
 
 
@@ -197,10 +207,7 @@ def harvest(np.ndarray[double, ndim=1, mode="c"] x not None, int fs,
     return f0, temporal_positions
 
 
-def stonemask(np.ndarray[double, ndim=1, mode="c"] x not None,
-              np.ndarray[double, ndim=1, mode="c"] f0 not None,
-              np.ndarray[double, ndim=1, mode="c"] temporal_positions not None,
-              int fs):
+def stonemask(x, f0, temporal_positions, int fs):
     """StoneMask F0 refinement algorithm.
 
     Parameters
@@ -219,13 +226,17 @@ def stonemask(np.ndarray[double, ndim=1, mode="c"] x not None,
     refined_f0 : ndarray
         Refined F0 contour.
     """
-    cdef int x_length = <int>len(x)
-    cdef int f0_length = <int>len(f0)
+    cdef np.ndarray[double, ndim=1, mode="c"] xc = _as_c1d_float64(x)
+    cdef np.ndarray[double, ndim=1, mode="c"] f0c = _as_c1d_float64(f0)
+    cdef np.ndarray[double, ndim=1, mode="c"] tc = \
+        _as_c1d_float64(temporal_positions)
+    cdef int x_length = <int>len(xc)
+    cdef int f0_length = <int>len(f0c)
     cdef np.ndarray[double, ndim=1, mode="c"] refined_f0 = \
         np.zeros(f0_length, dtype=np.dtype('float64'))
     with nogil, cython.boundscheck(False):
-        StoneMask(&x[0], x_length, fs, &temporal_positions[0],
-            &f0[0], f0_length, &refined_f0[0])
+        StoneMask(&xc[0], x_length, fs, &tc[0],
+            &f0c[0], f0_length, &refined_f0[0])
     return refined_f0
 
 
@@ -272,9 +283,7 @@ def get_cheaptrick_f0_floor(int fs, int fft_size):
     cdef double f0_floor = GetF0FloorForCheapTrick(fs, fft_size)
     return f0_floor
 
-def cheaptrick(np.ndarray[double, ndim=1, mode="c"] x not None,
-               np.ndarray[double, ndim=1, mode="c"] f0 not None,
-               np.ndarray[double, ndim=1, mode="c"] temporal_positions not None,
+def cheaptrick(x, f0, temporal_positions,
                int fs,
                q1=-0.15, f0_floor=default_f0_floor, fft_size=None):
     """CheapTrick harmonic spectral envelope estimation algorithm.
@@ -315,11 +324,21 @@ def cheaptrick(np.ndarray[double, ndim=1, mode="c"] x not None,
     else:
         option.fft_size = fft_size
         # the f0_floor used by CheapTrick() will be re-compute from this given fft_size
-    cdef int x_length = <int>len(x)
-    cdef int f0_length = <int>len(f0)
+    cdef np.ndarray[double, ndim=1, mode="c"] xc = _as_c1d_float64(x)
+    cdef np.ndarray[double, ndim=1, mode="c"] f0c = _as_c1d_float64(f0)
+    cdef np.ndarray[double, ndim=1, mode="c"] tc = \
+        _as_c1d_float64(temporal_positions)
+    cdef int x_length = <int>len(xc)
+    cdef int f0_length = <int>len(f0c)
 
-    cdef double[:, ::1] spectrogram = np.zeros((f0_length, option.fft_size//2 + 1),
-                                               dtype=np.dtype('float64'))
+    # The output array is handed directly to the C++ layer (via per-row
+    # pointers) and returned as-is.  Returning an ``np.array(memoryview)``
+    # copy instead would keep two output-sized buffers alive at once and
+    # double the peak heap footprint.
+    cdef np.ndarray[double, ndim=2, mode="c"] spectrogram_arr = \
+        np.zeros((f0_length, option.fft_size//2 + 1),
+                 dtype=np.dtype('float64'))
+    cdef double[:, ::1] spectrogram = spectrogram_arr
     cdef np.intp_t[:] tmp = np.zeros(f0_length, dtype=np.intp)
     cdef double **cpp_spectrogram = <double**> (<void*> &tmp[0])
     cdef np.intp_t i
@@ -327,14 +346,12 @@ def cheaptrick(np.ndarray[double, ndim=1, mode="c"] x not None,
         for i in range(f0_length):
             cpp_spectrogram[i] = &spectrogram[i, 0]
 
-        CheapTrick(&x[0], x_length, fs, &temporal_positions[0],
-            &f0[0], f0_length, &option, cpp_spectrogram)
-    return np.array(spectrogram, dtype=np.float64)
+        CheapTrick(&xc[0], x_length, fs, &tc[0],
+            &f0c[0], f0_length, &option, cpp_spectrogram)
+    return spectrogram_arr
 
 
-def d4c(np.ndarray[double, ndim=1, mode="c"] x not None,
-        np.ndarray[double, ndim=1, mode="c"] f0 not None,
-        np.ndarray[double, ndim=1, mode="c"] temporal_positions not None,
+def d4c(x, f0, temporal_positions,
         int fs,
         threshold=0.85, fft_size=None):
     """D4C aperiodicity estimation algorithm.
@@ -374,8 +391,12 @@ def d4c(np.ndarray[double, ndim=1, mode="c"] x not None,
     aperiodicity : ndarray
         Aperiodicity (envelope, linear magnitude relative to spectral envelope).
     """
-    cdef int x_length = <int>len(x)
-    cdef int f0_length = <int>len(f0)
+    cdef np.ndarray[double, ndim=1, mode="c"] xc = _as_c1d_float64(x)
+    cdef np.ndarray[double, ndim=1, mode="c"] f0c = _as_c1d_float64(f0)
+    cdef np.ndarray[double, ndim=1, mode="c"] tc = \
+        _as_c1d_float64(temporal_positions)
+    cdef int x_length = <int>len(xc)
+    cdef int f0_length = <int>len(f0c)
     cdef int fft_size0
     if fft_size is None:
         fft_size0 = get_cheaptrick_fft_size(fs, default_f0_floor)
@@ -386,8 +407,13 @@ def d4c(np.ndarray[double, ndim=1, mode="c"] x not None,
     InitializeD4COption(&option)
     option.threshold = threshold
 
-    cdef double[:, ::1] aperiodicity = np.zeros((f0_length, fft_size0//2 + 1),
-                                                dtype=np.dtype('float64'))
+    # Return the buffer filled by D4C directly (same rationale as
+    # cheaptrick): no second output-sized copy, so peak heap stays close to
+    # the returned array's own bytes.
+    cdef np.ndarray[double, ndim=2, mode="c"] aperiodicity_arr = \
+        np.zeros((f0_length, fft_size0//2 + 1),
+                 dtype=np.dtype('float64'))
+    cdef double[:, ::1] aperiodicity = aperiodicity_arr
     cdef np.intp_t[:] tmp = np.zeros(f0_length, dtype=np.intp)
     cdef double **cpp_aperiodicity = <double**> (<void*> &tmp[0])
     cdef np.intp_t i
@@ -395,10 +421,10 @@ def d4c(np.ndarray[double, ndim=1, mode="c"] x not None,
         for i in range(f0_length):
             cpp_aperiodicity[i] = &aperiodicity[i, 0]
 
-        D4C(&x[0], x_length, fs, &temporal_positions[0],
-            &f0[0], f0_length, fft_size0, &option,
+        D4C(&xc[0], x_length, fs, &tc[0],
+            &f0c[0], f0_length, fft_size0, &option,
             cpp_aperiodicity)
-    return np.array(aperiodicity, dtype=np.float64)
+    return aperiodicity_arr
 
 
 def synthesize(np.ndarray[double, ndim=1, mode="c"] f0 not None,
@@ -658,6 +684,10 @@ def wav2world(x, fs, fft_size=None, frame_period=default_frame_period):
     ap : ndarray
         Aperiodicity.
     """
+    # Normalize the waveform once: the four analysis steps also accept
+    # strided arrays on their own, but sharing one contiguous copy avoids
+    # redundant copies when the whole pipeline is driven through here.
+    x = _as_c1d_float64(x)
     _f0, t = dio(x, fs, frame_period=frame_period)
     f0 = stonemask(x, _f0, t, fs)
     sp = cheaptrick(x, f0, t, fs, fft_size=fft_size)
