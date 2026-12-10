@@ -202,6 +202,28 @@ TEST_CASE("LCSseq")
         REQUIRE(1 == rapidfuzz::lcs_seq_similarity(a, b));
         REQUIRE(1 == rapidfuzz::CachedLCSseq<char>(a).similarity(b));
     }
+
+    SECTION("testCachedScoreCutoffEqualsLcsLength")
+    {
+        /* Regression test for the cached scorer. The banded LCS implementation dropped the first
+         * column of the last block of the band, which made the cached scorer return 0 when the
+         * score_cutoff was exactly the real LCS length. It only happened for long sequences, since
+         * only then the band is narrower than the full matrix. */
+        std::string a = "faecedebcbeadebebdadaeedfaccfaceefcaffbadcacfdecebdabdaccbcacbdbeccdadfecfcccccddbc"
+                        "adeebebfafbeacffdedadcebdadffeffdbadebafbaeecfbcbddbbbbde";
+        std::string b = "faecedebcbeadebebdadaeedfaccfaceefcaffbadcacfdecebdabdaccbcacbdbeccdadffecfcccccddbc"
+                        "adeebebfafbeacffdedadcebdadffeffdbadebafcbaeecfbcbddbbbbdebdfdafebecbdc";
+        REQUIRE(a.size() == 140);
+        REQUIRE(b.size() == 155);
+
+        rapidfuzz::CachedLCSseq<char> scorer(a);
+        /* the exact LCS length is 140, so it has to be returned for the cutoff 140 and rejected for
+         * a cutoff of 141 */
+        REQUIRE(140 == rapidfuzz::lcs_seq_similarity(a, b, 140));
+        REQUIRE(140 == scorer.similarity(b, 140));
+        REQUIRE(scorer.normalized_similarity(b, 140.0 / 155.0) > 0.0);
+        REQUIRE(0 == scorer.similarity(b, 141));
+    }
 }
 
 #ifdef RAPIDFUZZ_SIMD

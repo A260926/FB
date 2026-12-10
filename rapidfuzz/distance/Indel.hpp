@@ -159,8 +159,12 @@ struct CachedIndel
 
     template <typename InputIt1>
     CachedIndel(InputIt1 first1, InputIt1 last1)
-        : s1_len(static_cast<size_t>(std::distance(first1, last1))), scorer(first1, last1)
-    {}
+        : s1_len(static_cast<size_t>(std::distance(first1, last1))),
+          prefilter_counts(),
+          scorer(first1, last1)
+    {
+        detail::indel_prefilter_insert(prefilter_counts, detail::make_range(first1, last1));
+    }
 
 private:
     friend detail::CachedDistanceBase<CachedIndel<CharT1>, size_t, 0, std::numeric_limits<int64_t>::max()>;
@@ -176,14 +180,23 @@ private:
     size_t _distance(const detail::Range<InputIt2>& s2, size_t score_cutoff, size_t score_hint) const
     {
         size_t maximum_ = maximum(s2);
-        size_t lcs_cutoff = (maximum_ / 2 >= score_cutoff) ? maximum_ / 2 - score_cutoff : 0;
-        size_t lcs_cutoff_hint = (maximum_ / 2 >= score_hint) ? maximum_ / 2 - score_hint : 0;
+        size_t lcs_cutoff = detail::indel_lcs_cutoff(maximum_, score_cutoff);
+        size_t lcs_cutoff_hint = detail::indel_lcs_cutoff(maximum_, score_hint);
+
+        if (lcs_cutoff > 0 && maximum_ >= detail::indel_prefilter_min_length) {
+            detail::IndelPrefilterBuckets buckets2{};
+            detail::indel_prefilter_insert(buckets2, s2);
+            if (detail::indel_prefilter_upper_bound(prefilter_counts, buckets2) < lcs_cutoff)
+                return score_cutoff + 1;
+        }
+
         size_t lcs_sim = scorer.similarity(s2, lcs_cutoff, lcs_cutoff_hint);
         size_t dist = maximum_ - 2 * lcs_sim;
         return (dist <= score_cutoff) ? dist : score_cutoff + 1;
     }
 
     size_t s1_len;
+    detail::IndelPrefilterBuckets prefilter_counts;
     CachedLCSseq<CharT1> scorer;
 };
 

@@ -284,4 +284,25 @@ TEST_CASE("Indel")
             REQUIRE(s2 == rapidfuzz::editops_apply_str<char>(ops, s1, s2));
         }
     }
+
+    SECTION("test score cutoff and prefilter")
+    {
+        /* exercises the banded/narrowed LCS cutoff and the character histogram prefilter. All
+         * results have to match the definition `maximum - 2 * lcs` for every cutoff. */
+        std::string s1 = "dfbeeaceadfbcbaaafabbfdebcbdafdabaeffdeebcddfaffebbaeebbfbddfabeebaeddaa";
+        std::string s2 = "dfaefaceadfbdcadaafabbfdebcbdafdabaefdebcddfaffbbabeebeddfaeecbaeddaafdcbabeeeddefbec"
+                         "eebcfaaaefbaafcedebfdebededabdefcceabddebeffa";
+        const size_t actual_distance = 72;
+        const size_t actual_similarity = s1.size() + s2.size() - actual_distance;
+        REQUIRE(indel_distance(s1, s2) == actual_distance);
+        REQUIRE(indel_distance(s1, s2, actual_distance) == actual_distance);
+        REQUIRE(indel_distance(s1, s2, actual_distance - 1) == actual_distance);
+        for (size_t cutoff = 0; cutoff <= actual_distance + 8; ++cutoff) {
+            size_t expected = (cutoff >= actual_distance) ? actual_distance : cutoff + 1;
+            REQUIRE(indel_distance(s1, s2, cutoff) == expected);
+            REQUIRE(rapidfuzz::CachedIndel<char>(s1).distance(s2, cutoff) == expected);
+            size_t expected_sim = (cutoff <= actual_similarity) ? actual_similarity : 0;
+            REQUIRE(indel_similarity(s1, s2, cutoff) == expected_sim);
+        }
+    }
 }

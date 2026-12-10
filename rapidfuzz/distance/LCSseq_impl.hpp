@@ -279,7 +279,21 @@ auto lcs_blockwise(const PMV& PM, const Range<InputIt1>& s1, const Range<InputIt
 
     size_t word_size = sizeof(uint64_t) * 8;
     size_t words = PM.size();
-    std::vector<uint64_t> S(words, ~UINT64_C(0));
+
+    /* Keep the state on the stack for the common case of short sequences instead of allocating a
+     * vector for every comparison. 128 words cover sequences of up to 8192 characters. */
+    static constexpr size_t stack_word_count = 128;
+    uint64_t stack_storage[stack_word_count];
+    std::vector<uint64_t> heap_storage;
+    uint64_t* S = stack_storage;
+    if (words > stack_word_count) {
+        heap_storage.assign(words, ~UINT64_C(0));
+        S = heap_storage.data();
+    }
+    else {
+        for (size_t i = 0; i < words; ++i)
+            stack_storage[i] = ~UINT64_C(0);
+    }
 
     size_t band_width_left = s1.size() - score_cutoff;
     size_t band_width_right = s2.size() - score_cutoff;
@@ -294,7 +308,10 @@ auto lcs_blockwise(const PMV& PM, const Range<InputIt1>& s1, const Range<InputIt
 
     /* first_block is the index of the first block in Ukkonen band. */
     size_t first_block = 0;
-    size_t last_block = std::min(words, ceil_div(band_width_left + 1, word_size));
+    /* The band covers the columns [row + 1 - band_width_right, row + 1 + band_width_left] of the
+     * row that is processed next. Both bounds are inclusive, so the last block has to contain the
+     * last covered column even when that column is the first one of its block. */
+    size_t last_block = std::min(words, ceil_div(band_width_left + 2, word_size));
 
     auto iter_s2 = s2.begin();
     for (size_t row = 0; row < s2.size(); ++row) {
@@ -329,15 +346,17 @@ auto lcs_blockwise(const PMV& PM, const Range<InputIt1>& s1, const Range<InputIt
 
         if (row > band_width_right) first_block = (row - band_width_right) / word_size;
 
+        /* row + 1 is the length of the prefix of s2 after this row, so the last covered column is
+         * row + 1 + band_width_left. */
         if (row + 1 + band_width_left <= s1.size())
-            last_block = ceil_div(row + 1 + band_width_left, word_size);
+            last_block = std::min(words, ceil_div(row + band_width_left + 2, word_size));
 
         iter_s2++;
     }
 
     res.sim = 0;
-    for (uint64_t Stemp : S)
-        res.sim += popcount(~Stemp);
+    for (size_t i = 0; i < words; ++i)
+        res.sim += popcount(~S[i]);
 
     if (res.sim < score_cutoff) res.sim = 0;
 
