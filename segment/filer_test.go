@@ -250,6 +250,22 @@ func TestRecovery(t *testing.T) {
 			// on-disk index though which is tested in reader_test.go
 		},
 		{
+			name:               "torn seal must not stick",
+			numPreviousEntries: 3,
+			// The final batch seals the segment (index frame + commit) but the
+			// commit frame is lost before it reached disk. The seal was never
+			// acknowledged so recovery must roll back to before the batch and
+			// leave the segment appendable.
+			appendEntrySizes: []int{1024, 1024, 1024, 1024, 1024},
+			corrupt: func(twf *testWritableFile) error {
+				// zero out just the very last commit frame
+				_, err := twf.WriteAt(bytes.Repeat([]byte{0}, frameHeaderLen), int64(twf.maxWritten-frameHeaderLen))
+				return err
+			},
+			wantLastIndex: 3,
+			wantSealed:    false,
+		},
+		{
 			name:               "value larger than minBufSize",
 			numPreviousEntries: 0,
 			// Write a value larger than our minBufSize to check those read/Write code
@@ -378,6 +394,79 @@ func TestRecovery(t *testing.T) {
 				require.True(t, strings.HasPrefix(string(got.Bs), fmt.Sprintf("%05d:", idx)), "bad value for idx=%d", idx)
 			}
 		})
+	}
+}
+
+// TestRecoveryTornSealReappend verifies the full crash cycle around a torn
+// seal: a crash that loses the commit frame of a sealing batch must leave the
+// segment appendable, and the stale index frame left behind in the file must
+// not cause a later recovery to believe the segment was sealed.
+func TestRecoveryTornSealReappend(t *testing.T) {
+	vfs := newTestVFS()
+	f := NewFiler("test", vfs)
+
+	seg0 := testSegment(1)
+
+	w, err := f.Create(seg0)
+	require.NoError(t, err)
+	defer w.Close()
+
+	// A few committed entries first.
+	for i := 1; i <= 3; i++ {
+		v := fmt.Sprintf("%05d: blah", i)
+		require.NoError(t, w.Append([]types.LogEntry{{Index: uint64(i), Data: []byte(v)}}))
+	}
+
+	// A batch that seals the segment (5x1KiB in a 4KiB segment writes an index
+	// frame and a commit frame).
+	batch := make([]types.LogEntry, 0, 5)
+	for i := 4; i <= 8; i++ {
+		v := fmt.Sprintf("%05d:%s", i, strings.Repeat("P", 1024-6))
+		batch = append(batch, types.LogEntry{Index: uint64(i), Data: []byte(v)})
+	}
+	require.NoError(t, w.Append(batch))
+	sealed, _, err := w.Sealed()
+	require.NoError(t, err)
+	require.True(t, sealed)
+
+	// Simulate power loss before the sealing commit frame reached disk: the
+	// index frame survives but the commit frame after it is gone.
+	file := testFileFor(t, w)
+	_, err = file.WriteAt(bytes.Repeat([]byte{0}, frameHeaderLen), int64(file.maxWritten-frameHeaderLen))
+	require.NoError(t, err)
+	w.Close()
+
+	// Recover: the seal was never acknowledged so the segment must come back
+	// unsealed with only the first 3 entries and accept more appends.
+	w2, err := f.RecoverTail(seg0)
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), w2.LastIndex())
+	sealed, _, err = w2.Sealed()
+	require.NoError(t, err)
+	require.False(t, sealed, "torn seal must not seal the recovered segment")
+
+	for i := 4; i <= 10; i++ {
+		v := fmt.Sprintf("%05d: some other bytes of data too", i)
+		require.NoError(t, w2.Append([]types.LogEntry{{Index: uint64(i), Data: []byte(v)}}))
+	}
+	w2.Close()
+
+	// Recover again. The stale index frame from the torn seal is still in the
+	// file past the new commit; it must not seal the segment now either.
+	w3, err := f.RecoverTail(seg0)
+	require.NoError(t, err)
+	defer w3.Close()
+	require.Equal(t, uint64(10), w3.LastIndex())
+	sealed, _, err = w3.Sealed()
+	require.NoError(t, err)
+	require.False(t, sealed, "stale index frame from torn seal must not seal the segment")
+
+	// Everything we ever committed must be readable.
+	for idx := uint64(1); idx <= 10; idx++ {
+		got, err := w3.GetLog(idx)
+		require.NoError(t, err, "failed reading idx=%d", idx)
+		require.True(t, strings.HasPrefix(string(got.Bs), fmt.Sprintf("%05d:", idx)), "bad value for idx=%d", idx)
+		got.Close()
 	}
 }
 

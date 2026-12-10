@@ -4,6 +4,7 @@
 package segment
 
 import (
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -124,8 +125,21 @@ func (w *Writer) recoverTail() error {
 		offset     int64
 		crcStart   int64
 		offsetsLen int
+		// indexStart records the file offset of the most recent index frame
+		// seen before this commit frame. An index frame only proves that the
+		// segment was sealed once the commit frame that follows it is known to
+		// be intact, so we record it against the commit that confirms it
+		// instead of trusting it as soon as it's seen.
+		indexStart uint64
 	}
 	var prevCommit, finalCommit *commitInfo
+
+	// pendingIndexStart is the offset of the most recent index frame seen. It
+	// is only moved into the commit that follows it (and eventually into the
+	// writer state) once that commit frame confirms the index frame made it to
+	// disk as part of a complete batch. A torn seal (index frame without its
+	// commit) is ignored so that appends can continue after recovery.
+	var pendingIndexStart uint64
 
 	offsets := make([]uint32, 0, 32*1024)
 
@@ -139,7 +153,7 @@ func (w *Writer) recoverTail() error {
 			// So this segment was sealed! (or attempted) keep track of this
 			// indexStart in case it turns out the Seal actually committed completely.
 			// We store the start of the actual array not the frame header.
-			w.writer.indexStart = uint64(offset) + frameHeaderLen
+			pendingIndexStart = uint64(offset) + frameHeaderLen
 
 		case FrameCommit:
 			// The payload is not the length field in this case!
@@ -149,7 +163,9 @@ func (w *Writer) recoverTail() error {
 				offset:     offset,
 				crcStart:   0,            // First commit includes the file header
 				offsetsLen: len(offsets), // Track how many entries were found up to this commit point.
+				indexStart: pendingIndexStart,
 			}
+			pendingIndexStart = 0
 			if prevCommit != nil {
 				finalCommit.crcStart = prevCommit.offset + frameHeaderLen
 			}
@@ -194,6 +210,10 @@ func (w *Writer) recoverTail() error {
 		offsets = offsets[:finalCommit.offsetsLen]
 		w.offsets.Store(offsets)
 
+		// Adopt the seal state confirmed by the final commit. Any index frame
+		// after it was not committed and must not seal the segment.
+		w.writer.indexStart = finalCommit.indexStart
+
 		// Since at least one commit was found, the header better be valid!
 		return validateFileHeader(*readInfo, w.info)
 	}
@@ -216,6 +236,7 @@ func (w *Writer) recoverTail() error {
 		// All is good. We already setup the state we need for writer other than
 		// offsets.
 		w.offsets.Store(offsets)
+		w.writer.indexStart = finalCommit.indexStart
 
 		// Since at least one commit was found, the header better be valid!
 		return validateFileHeader(*readInfo, w.info)
@@ -231,6 +252,7 @@ func (w *Writer) recoverTail() error {
 	w.writer.writeOffset = uint32(prevCommit.offset + frameHeaderLen)
 	offsets = offsets[:prevCommit.offsetsLen]
 	w.offsets.Store(offsets)
+	w.writer.indexStart = prevCommit.indexStart
 
 	// Since at least one commit was found, the header better be valid!
 	return validateFileHeader(*readInfo, w.info)
@@ -518,6 +540,15 @@ func (w *Writer) LastIndex() uint64 {
 	return atomic.LoadUint64(&w.commitIdx)
 }
 
+// scanBufSize is the size of the read-ahead window used when scanning through
+// a segment file during recovery. Scanning frame-by-frame with an 8 byte
+// ReadAt per frame header means one syscall per log entry which dominates
+// recovery time on large segments (hundreds of milliseconds for ~500k
+// entries). Reading through a large window instead bounds the number of
+// syscalls to roughly fileSize/scanBufSize while frame payloads are skipped
+// purely by offset arithmetic.
+const scanBufSize = 1 << 20 // 1 MiB
+
 func readThroughSegment(r types.ReadableFile, fn func(info types.SegmentInfo, fh frameHeader, offset int64) (bool, error)) (*types.SegmentInfo, error) {
 	// First read the file header. Note we wrote it as part of the first commit so
 	// it may be missing or partial written and that's OK as long as there are no
@@ -551,24 +582,41 @@ func readThroughSegment(r types.ReadableFile, fn func(info types.SegmentInfo, fh
 	}
 
 	// Read through file from after header until we hit zeros, EOF or corrupt
-	// frames.
+	// frames. To avoid a syscall per frame we read through a large sliding
+	// window: buf holds the file contents starting at bufStart and only the
+	// frame headers are ever consumed from it. Whenever the next frame header
+	// falls outside the window it is refilled starting at that header, which
+	// also means large entry payloads are never read at all.
 	offset := int64(fileHeaderLen)
-	var buf [frameHeaderLen]byte
+	buf := make([]byte, scanBufSize)
+	bufStart := int64(-1) // file offset that buf[0] corresponds to, -1 = empty
+	bufLen := 0
+
+	frameHeaderAt := func(off int64) ([]byte, error) {
+		if bufStart >= 0 && off >= bufStart && off+frameHeaderLen <= bufStart+int64(bufLen) {
+			return buf[off-bufStart : off-bufStart+frameHeaderLen], nil
+		}
+		n, err := r.ReadAt(buf, off)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		bufStart, bufLen = off, n
+		if n < frameHeaderLen {
+			// Fewer than a frame header's worth of bytes left in the file.
+			return nil, io.EOF
+		}
+		return buf[:frameHeaderLen], nil
+	}
 
 	for {
-		n, err := r.ReadAt(buf[:], offset)
+		raw, err := frameHeaderAt(offset)
 		if err == io.EOF {
-			if n < frameHeaderLen {
-				return readInfo, nil
-			}
-			// This is OK! The last frame in file might be a commit frame so as long
-			// as we have it all then we can ignore the EOF for this iteration.
-			err = nil
+			return readInfo, nil
 		}
 		if err != nil {
 			return readInfo, fmt.Errorf("failed reading frame at offset=%d: %w", offset, err)
 		}
-		fh, err := readFrameHeader(buf[:frameHeaderLen])
+		fh, err := readFrameHeader(raw)
 		if err != nil {
 			// This is not actually an error case. If we failed to decode it could be
 			// because of a torn write (since we don't assume writes are atomic). We

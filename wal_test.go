@@ -87,6 +87,27 @@ func TestWALOpen(t *testing.T) {
 			expectLastIndex:  210,
 		},
 		{
+			name: "recover tail sealed on disk rotates",
+			tsOpts: []testStorageOpt{
+				// The tail segment sealed itself on disk (test segments seal at 100
+				// entries) but the metadata commit recording the seal was lost in
+				// a crash so meta still shows it as the unsealed tail. Open must
+				// complete the interrupted rotation or every append would fail
+				// with ErrSealed from now on.
+				segTail(105),
+			},
+			expectSegmentBases: []uint64{1, 106},
+			expectCalls: map[string]int{
+				"List":        1,
+				"Load":        1,
+				"RecoverTail": 1,
+				"CommitState": 1,
+				"Create":      1,
+			},
+			expectFirstIndex: 1,
+			expectLastIndex:  105,
+		},
+		{
 			name: "metadb load fails",
 			tsOpts: []testStorageOpt{
 				func(ts *testStorage) {

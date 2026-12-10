@@ -124,6 +124,10 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 
 	// Build the state
 	recoveredTail := false
+	// recoveredTailIndexStart is set when the recovered tail segment turns out
+	// to be sealed on disk already (see below). It holds the file offset of the
+	// segment's index array needed to record the seal in the meta DB.
+	var recoveredTailIndexStart uint64
 	for i, si := range persisted.Segments {
 
 		// Verify we can decode the entries.
@@ -165,6 +169,21 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 			newState.tail = sw
 			newState.segments = newState.segments.Set(si.BaseIndex, ss)
 			recoveredTail = true
+
+			// The segment may turn out to be sealed on disk even though the
+			// metadata still has it as the unsealed tail. That happens when we
+			// crashed after the seal (index frame and commit) was fsynced to the
+			// segment file but before the metadata commit that records the seal
+			// made it to the meta DB. If we left it like this every append would
+			// fail with ErrSealed from now on, so we complete the interrupted
+			// rotation below before serving any writes.
+			sealed, indexStart, err := sw.Sealed()
+			if err != nil {
+				return nil, err
+			}
+			if sealed {
+				recoveredTailIndexStart = indexStart
+			}
 
 			// We're done with this loop, break here to avoid nesting all the rest of
 			// the logic!
@@ -229,6 +248,19 @@ func Open(dir string, opts ...walOpt) (*WAL, error) {
 
 	// Delete any unused segment files left over after a crash.
 	w.deleteSegments(toDelete)
+
+	if recoveredTailIndexStart > 0 {
+		// The recovered tail was already sealed on disk but the metadata never
+		// recorded it (see above). Complete the interrupted rotation now: this
+		// persists the seal in the meta DB and creates a fresh tail segment so
+		// that the WAL is ready for further appends as soon as Open returns.
+		w.writeMu.Lock()
+		err := w.rotateSegmentLocked(recoveredTailIndexStart)
+		w.writeMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	// Start the rotation routine
 	go w.runRotate()
