@@ -28,6 +28,72 @@ There will be other versions of this code that specialize it and make it fast.
 // defines: dataloader_init, dataloader_reset, dataloader_next_batch, dataloader_free
 #include "llmc/dataloader.h"
 
+// Optional SIMD fast path (ARM NEON). The kernels below keep a correct scalar
+// fallback for every other platform; no external library or extra flag is needed.
+#if defined(__aarch64__) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#define CPU_HAVE_NEON 1
+#endif
+
+// Small helpers shared by the optimized kernels
+#ifdef CPU_HAVE_NEON
+static inline float k_hsum4(float32x4_t v) {
+    return vgetq_lane_f32(v, 0) + vgetq_lane_f32(v, 1)
+         + vgetq_lane_f32(v, 2) + vgetq_lane_f32(v, 3);
+}
+
+// dot(a[0:n], b[0:n]), 16 floats per unrolled NEON step with four independent
+// accumulator chains to hide FMA latency; scalar tail for n % 16.
+static inline float k_dot(const float* a, const float* b, int n) {
+    float s = 0.0f;
+    int i = 0;
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    float32x4_t acc2 = vdupq_n_f32(0.0f);
+    float32x4_t acc3 = vdupq_n_f32(0.0f);
+    for (; i + 16 <= n; i += 16) {
+        acc0 = vfmaq_f32(acc0, vld1q_f32(a + i + 0),  vld1q_f32(b + i + 0));
+        acc1 = vfmaq_f32(acc1, vld1q_f32(a + i + 4),  vld1q_f32(b + i + 4));
+        acc2 = vfmaq_f32(acc2, vld1q_f32(a + i + 8),  vld1q_f32(b + i + 8));
+        acc3 = vfmaq_f32(acc3, vld1q_f32(a + i + 12), vld1q_f32(b + i + 12));
+    }
+    float32x4_t t = vaddq_f32(vaddq_f32(acc0, acc1), vaddq_f32(acc2, acc3));
+    s = k_hsum4(t);
+    for (; i < n; i++) { s += a[i] * b[i]; }
+    return s;
+}
+
+// y[0:n] += alpha * x[0:n], same 16-wide unrolled structure.
+static inline void k_axpy(float* y, const float* x, float alpha, int n) {
+    int i = 0;
+    float32x4_t av = vdupq_n_f32(alpha);
+    for (; i + 16 <= n; i += 16) {
+        float32x4_t y0 = vld1q_f32(y + i + 0);
+        y0 = vfmaq_f32(y0, av, vld1q_f32(x + i + 0));
+        vst1q_f32(y + i + 0, y0);
+        float32x4_t y1 = vld1q_f32(y + i + 4);
+        y1 = vfmaq_f32(y1, av, vld1q_f32(x + i + 4));
+        vst1q_f32(y + i + 4, y1);
+        float32x4_t y2 = vld1q_f32(y + i + 8);
+        y2 = vfmaq_f32(y2, av, vld1q_f32(x + i + 8));
+        vst1q_f32(y + i + 8, y2);
+        float32x4_t y3 = vld1q_f32(y + i + 12);
+        y3 = vfmaq_f32(y3, av, vld1q_f32(x + i + 12));
+        vst1q_f32(y + i + 12, y3);
+    }
+    for (; i < n; i++) { y[i] += alpha * x[i]; }
+}
+#else
+static inline float k_dot(const float* a, const float* b, int n) {
+    float s = 0.0f;
+    for (int i = 0; i < n; i++) { s += a[i] * b[i]; }
+    return s;
+}
+static inline void k_axpy(float* y, const float* x, float alpha, int n) {
+    for (int i = 0; i < n; i++) { y[i] += alpha * x[i]; }
+}
+#endif
+
 // ----------------------------------------------------------------------------
 // all the individual layers' forward and backward passes
 // B = batch_size, T = sequence_length, C = channels, V = vocab_size
@@ -184,57 +250,96 @@ void matmul_forward_naive(float* out,
 void matmul_forward(float* out,
                     const float* inp, const float* weight, const float* bias,
                     int B, int T, int C, int OC) {
-    // most of the running time is spent here and in matmul_backward
-    // therefore, the implementation below is very mildly optimized
-    // this function is otherwise identical to that of matmul_forward_naive()
-    // OC is short for "output channels"
-    // inp is (B,T,C), weight is (OC, C), bias is (OC)
-    // out will be (B,T,OC)
+    // out is (B,T,OC), inp is (B,T,C), weight is (OC,C), bias is (OC)
+    // Computes out[m,o] = bias[o] + sum_k inp[m,k] * weight[o,k], m = b*T+t.
+    //
+    // The reference kernel below this one is a simple 8-row strided loop whose
+    // inner reduction is scalar. Here we use a small register-tiled GEMM:
+    // a 4x4 tile of outputs is reduced over C with 4-wide NEON FMA vectors, so
+    // each loaded weight vector is reused by four token rows and vice versa.
+    // Edge tiles / non-NEON platforms use a straightforward scalar dot path.
+    int M = B * T;
 
-    // make sure the tiled loop will be correct or fallback to naive version
-    const int LOOP_UNROLL = 8;
-    if (B*T % LOOP_UNROLL != 0) {
-        matmul_forward_naive(out, inp, weight, bias, B, T, C, OC);
-        return;
-    }
+#ifndef CPU_HAVE_NEON
+    matmul_forward_naive(out, inp, weight, bias, B, T, C, OC);
+    return;
+#else
+    enum { MR = 4, NR = 4 }; // register tile: MR token rows x NR output channels
+    int k4 = C & ~3; // number of channels covered by whole NEON vectors
 
-    // collapse the B and T loops into one and turn it into a strided loop.
-    // then we can tile the inner loop, and reuse the loaded weight LOOP_UNROLL many times
     #pragma omp parallel for
-    for (int obt = 0; obt < B * T; obt += LOOP_UNROLL) {
-        for (int o = 0; o < OC; o++) {
-            // we'll keep LOOP_UNROLL many results in registers
-            float result[LOOP_UNROLL];
-            // initialize the bias, if it exists
-            for (int ibt = 0; ibt < LOOP_UNROLL; ibt++) {
-                result[ibt] = (bias != NULL) ? bias[o] : 0.0f;
-            }
-            // inner loops. Because we do LOOP_UNROLL steps of inner bt, we can cache
-            // the value of weight[i + o * C] and reuse it.
-            // we compile with -Ofast, so the compiler will turn the inner loop into FMAs
-            for (int i = 0; i < C; i++) {
-                float w = weight[i + o * C];
-                for (int ibt = 0; ibt < LOOP_UNROLL; ibt++) {
-                    int bt = obt + ibt;
-                    result[ibt] += inp[bt * C + i] * w;
+    for (int mb = 0; mb < M; mb += MR) {
+        int mr = M - mb;
+        if (mr > MR) { mr = MR; }
+        for (int ob = 0; ob < OC; ob += NR) {
+            int nr = OC - ob;
+            if (nr > NR) { nr = NR; }
+
+            if (mr == MR && nr == NR) {
+                float32x4_t acc[MR][NR];
+                for (int i = 0; i < MR; i++) {
+                    for (int j = 0; j < NR; j++) { acc[i][j] = vdupq_n_f32(0.0f); }
                 }
-            }
-            // write back results to main memory
-            for (int ibt = 0; ibt < LOOP_UNROLL; ibt++) {
-                int bt = obt + ibt;
-                out[bt * OC + o] = result[ibt];
+                for (int k = 0; k < k4; k += 4) {
+                    float32x4_t av[MR];
+                    for (int i = 0; i < MR; i++) {
+                        av[i] = vld1q_f32(inp + (size_t)(mb + i) * C + k);
+                    }
+                    float32x4_t wv[NR];
+                    for (int j = 0; j < NR; j++) {
+                        wv[j] = vld1q_f32(weight + (size_t)(ob + j) * C + k);
+                    }
+                    for (int i = 0; i < MR; i++) {
+                        for (int j = 0; j < NR; j++) {
+                            acc[i][j] = vfmaq_f32(acc[i][j], av[i], wv[j]);
+                        }
+                    }
+                }
+                for (int i = 0; i < MR; i++) {
+                    const float* a = inp + (size_t)(mb + i) * C;
+                    float* orow = out + (size_t)(mb + i) * OC;
+                    for (int j = 0; j < NR; j++) {
+                        const float* w = weight + (size_t)(ob + j) * C;
+                        float s = k_hsum4(acc[i][j]);
+                        for (int k = k4; k < C; k++) { s += a[k] * w[k]; }
+                        if (bias != NULL) { s += bias[ob + j]; }
+                        orow[ob + j] = s;
+                    }
+                }
+            } else {
+                // partial tile at the M or OC boundary: scalar dots
+                for (int i = 0; i < mr; i++) {
+                    const float* a = inp + (size_t)(mb + i) * C;
+                    float* orow = out + (size_t)(mb + i) * OC;
+                    for (int j = 0; j < nr; j++) {
+                        const float* w = weight + (size_t)(ob + j) * C;
+                        float s = (bias != NULL) ? bias[ob + j] : 0.0f;
+                        for (int k = 0; k < C; k++) { s += a[k] * w[k]; }
+                        orow[ob + j] = s;
+                    }
+                }
             }
         }
     }
+#endif
 }
 
 void matmul_backward(float* dinp, float* dweight, float* dbias,
                      const float* dout, const float* inp, const float* weight,
                      int B, int T, int C, int OC) {
-    // most of the running time is spent here and in matmul_forward
-    // this backward could be done in a single "round" of loops
-    // but that doesn't afford an efficient parallelization strategy
+    // Backward of matmul_forward:
+    //   dinp[m,k]    += sum_o dout[m,o] * weight[o,k]
+    //   dweight[o,k] += sum_m dout[m,o] * inp[m,k]
+    //   dbias[o]     += sum_m dout[m,o]
+    // with m = b*T+t.
+    //
+    // Both gradient GEMMs are reductions along one dimension with a scalar
+    // broadcast; the NEON paths keep a 16-float (4 vector) tile of the output
+    // gradient in registers across the reduction loop, so the output gradient
+    // is loaded/stored only once per tile instead of once per reduction step.
+    int M = B * T;
 
+#ifndef CPU_HAVE_NEON
     // backward into inp first, parallelize over B,T
     #pragma omp parallel for collapse(2)
     for (int b = 0; b < B; b++) {
@@ -266,6 +371,130 @@ void matmul_backward(float* dinp, float* dweight, float* dbias,
             }
         }
     }
+#else
+    // ---- Kernel B1: gradient into the input activations
+    // dinp[M,K] += dout[M,R] * weight[R,K],  R = OC, K = C.
+    // 4 token rows x 16 K-columns tile; the 4 weight vectors loaded for one
+    // reduction step are reused by all four token-row accumulators.
+    if ((M & 3) == 0 && (C & 15) == 0) {
+        enum { TM = 4, TN = 16 }; // 4 token rows x 16 K columns
+        #pragma omp parallel for
+        for (int mb = 0; mb < M; mb += TM) {
+            for (int kb = 0; kb < C; kb += TN) {
+                float32x4_t acc[TM][4];
+                for (int i = 0; i < TM; i++) {
+                    float* drow_out = dinp + (size_t)(mb + i) * C + kb;
+                    acc[i][0] = vld1q_f32(drow_out + 0);
+                    acc[i][1] = vld1q_f32(drow_out + 4);
+                    acc[i][2] = vld1q_f32(drow_out + 8);
+                    acc[i][3] = vld1q_f32(drow_out + 12);
+                }
+                for (int r = 0; r < OC; r++) {
+                    float32x4_t wv[4];
+                    const float* wr = weight + (size_t)r * C + kb;
+                    wv[0] = vld1q_f32(wr + 0);
+                    wv[1] = vld1q_f32(wr + 4);
+                    wv[2] = vld1q_f32(wr + 8);
+                    wv[3] = vld1q_f32(wr + 12);
+                    for (int i = 0; i < TM; i++) {
+                        float32x4_t dv = vdupq_n_f32(dout[(size_t)(mb + i) * OC + r]);
+                        acc[i][0] = vfmaq_f32(acc[i][0], dv, wv[0]);
+                        acc[i][1] = vfmaq_f32(acc[i][1], dv, wv[1]);
+                        acc[i][2] = vfmaq_f32(acc[i][2], dv, wv[2]);
+                        acc[i][3] = vfmaq_f32(acc[i][3], dv, wv[3]);
+                    }
+                }
+                for (int i = 0; i < TM; i++) {
+                    float* drow_out = dinp + (size_t)(mb + i) * C + kb;
+                    vst1q_f32(drow_out + 0, acc[i][0]);
+                    vst1q_f32(drow_out + 4, acc[i][1]);
+                    vst1q_f32(drow_out + 8, acc[i][2]);
+                    vst1q_f32(drow_out + 12, acc[i][3]);
+                }
+            }
+        }
+    } else {
+        // generic scalar path for unfriendly shapes
+        #pragma omp parallel for
+        for (int m = 0; m < M; m++) {
+            const float* drow = dout + (size_t)m * OC;
+            float* d_i = dinp + (size_t)m * C;
+            for (int k = 0; k < C; k++) {
+                float s = d_i[k];
+                for (int o = 0; o < OC; o++) { s += drow[o] * weight[(size_t)o * C + k]; }
+                d_i[k] = s;
+            }
+        }
+    }
+
+    // ---- bias gradient (separate reduction, same accumulation order as before)
+    if (dbias != NULL) {
+        #pragma omp parallel for
+        for (int o = 0; o < OC; o++) {
+            float s = dbias[o];
+            for (int m = 0; m < M; m++) {
+                s += dout[(size_t)m * OC + o];
+            }
+            dbias[o] = s;
+        }
+    }
+
+    // ---- Kernel B2: gradient into the weights
+    // dweight[O,K] += dout[M,O]^T * inp[M,K],  O = OC, K = C.
+    // 4 output channels x 16 K-columns tile; the 4 input vectors loaded for
+    // one token are reused by all four output-channel accumulators.
+    if ((OC & 3) == 0 && (C & 15) == 0) {
+        enum { NO = 4, TN = 16 }; // 4 output channels x 16 K columns
+        #pragma omp parallel for
+        for (int ob = 0; ob < OC; ob += NO) {
+            for (int kb = 0; kb < C; kb += TN) {
+                float32x4_t acc[NO][4];
+                for (int j = 0; j < NO; j++) {
+                    float* dwrow = dweight + (size_t)(ob + j) * C + kb;
+                    acc[j][0] = vld1q_f32(dwrow + 0);
+                    acc[j][1] = vld1q_f32(dwrow + 4);
+                    acc[j][2] = vld1q_f32(dwrow + 8);
+                    acc[j][3] = vld1q_f32(dwrow + 12);
+                }
+                for (int m = 0; m < M; m++) {
+                    float32x4_t av[4];
+                    const float* ap = inp + (size_t)m * C + kb;
+                    av[0] = vld1q_f32(ap + 0);
+                    av[1] = vld1q_f32(ap + 4);
+                    av[2] = vld1q_f32(ap + 8);
+                    av[3] = vld1q_f32(ap + 12);
+                    for (int j = 0; j < NO; j++) {
+                        float32x4_t dv = vdupq_n_f32(dout[(size_t)m * OC + ob + j]);
+                        acc[j][0] = vfmaq_f32(acc[j][0], dv, av[0]);
+                        acc[j][1] = vfmaq_f32(acc[j][1], dv, av[1]);
+                        acc[j][2] = vfmaq_f32(acc[j][2], dv, av[2]);
+                        acc[j][3] = vfmaq_f32(acc[j][3], dv, av[3]);
+                    }
+                }
+                for (int j = 0; j < NO; j++) {
+                    float* dwrow = dweight + (size_t)(ob + j) * C + kb;
+                    vst1q_f32(dwrow + 0, acc[j][0]);
+                    vst1q_f32(dwrow + 4, acc[j][1]);
+                    vst1q_f32(dwrow + 8, acc[j][2]);
+                    vst1q_f32(dwrow + 12, acc[j][3]);
+                }
+            }
+        }
+    } else {
+        // generic scalar path for unfriendly shapes
+        #pragma omp parallel for
+        for (int o = 0; o < OC; o++) {
+            float* dwrow = dweight + (size_t)o * C;
+            for (int k = 0; k < C; k++) {
+                float s = dwrow[k];
+                for (int m = 0; m < M; m++) {
+                    s += inp[(size_t)m * C + k] * dout[(size_t)m * OC + o];
+                }
+                dwrow[k] = s;
+            }
+        }
+    }
+#endif
 }
 
 void attention_forward(float* out, float* preatt, float* att,
@@ -296,11 +525,7 @@ void attention_forward(float* out, float* preatt, float* att,
                     float* key_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C; // +C because it's key
 
                     // (query_t) dot (key_t2)
-                    float val = 0.0f;
-                    for (int i = 0; i < hs; i++) {
-                        val += query_t[i] * key_t2[i];
-                    }
-                    val *= scale;
+                    float val = k_dot(query_t, key_t2, hs) * scale;
                     if (val > maxval) {
                         maxval = val;
                     }
@@ -334,10 +559,8 @@ void attention_forward(float* out, float* preatt, float* att,
                 for (int i = 0; i < hs; i++) { out_bth[i] = 0.0f; }
                 for (int t2 = 0; t2 <= t; t2++) {
                     float* value_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C*2; // +C*2 because it's value
-                    float att_btht2 = att_bth[t2];
-                    for (int i = 0; i < hs; i++) {
-                        out_bth[i] += att_btht2 * value_t2[i];
-                    }
+                    // out_bth[i] += att_bth[t2] * value_t2[i]
+                    k_axpy(out_bth, value_t2, att_bth[t2], hs);
                 }
             }
         }
@@ -368,36 +591,34 @@ void attention_backward(float* dinp, float* dpreatt, float* datt,
                 for (int t2 = 0; t2 <= t; t2++) {
                     float* value_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C*2; // +C*2 because it's value
                     float* dvalue_t2 = dinp + b * T * C3 + t2 * C3 + h * hs + C*2;
-                    for (int i = 0; i < hs; i++) {
-                        // in the forward pass this was:
-                        // out_bth[i] += att_bth[t2] * value_t2[i];
-                        // so now we have:
-                        datt_bth[t2] += value_t2[i] * dout_bth[i];
-                        dvalue_t2[i] += att_bth[t2] * dout_bth[i];
-                    }
+                    // datt_bth[t2] += dot(value_t2, dout_bth)
+                    datt_bth[t2] += k_dot(value_t2, dout_bth, hs);
+                    // dvalue_t2[i] += att_bth[t2] * dout_bth[i]
+                    k_axpy(dvalue_t2, dout_bth, att_bth[t2], hs);
                 }
 
-                // backward pass 2 & 3, the softmax
-                // note that softmax (like e.g. tanh) doesn't need the input (preatt) to backward
+                // backward through softmax (passes 2 & 3).
+                // The reference expanded the Jacobian as an O(t^2) triple loop per
+                // query row, i.e. O(T^3) overall. The softmax backward has the
+                // closed form  dp = att * (datt - sum_j att[j]*datt[j])  over the
+                // causal prefix, which is O(t); this is the same math.
+                float att_datt_sum = 0.0f;
                 for (int t2 = 0; t2 <= t; t2++) {
-                    for (int t3 = 0; t3 <= t; t3++) {
-                        float indicator = t2 == t3 ? 1.0f : 0.0f;
-                        float local_derivative = att_bth[t2] * (indicator - att_bth[t3]);
-                        dpreatt_bth[t3] += local_derivative * datt_bth[t2];
-                    }
+                    att_datt_sum += att_bth[t2] * datt_bth[t2];
+                }
+                for (int t2 = 0; t2 <= t; t2++) {
+                    dpreatt_bth[t2] = att_bth[t2] * (datt_bth[t2] - att_datt_sum);
                 }
 
                 // backward pass 1, the query @ key matmul
                 for (int t2 = 0; t2 <= t; t2++) {
                     float* key_t2 = inp + b * T * C3 + t2 * C3 + h * hs + C; // +C because it's key
                     float* dkey_t2 = dinp + b * T * C3 + t2 * C3 + h * hs + C; // +C because it's key
-                    for (int i = 0; i < hs; i++) {
-                        // in the forward pass this was:
-                        // preatt_bth[t2] += (query_t[i] * key_t2[i]) * scale;
-                        // so now we have:
-                        dquery_t[i] += key_t2[i] * dpreatt_bth[t2] * scale;
-                        dkey_t2[i] += query_t[i] * dpreatt_bth[t2] * scale;
-                    }
+                    float dp_scaled = dpreatt_bth[t2] * scale;
+                    // dquery_t[i] += key_t2[i] * dp_scaled
+                    k_axpy(dquery_t, key_t2, dp_scaled, hs);
+                    // dkey_t2[i] += query_t[i] * dp_scaled
+                    k_axpy(dkey_t2, query_t, dp_scaled, hs);
                 }
             }
         }
@@ -1013,6 +1234,13 @@ void gpt2_update(GPT2 *model, float learning_rate, float beta1, float beta2, flo
         model->v_memory = (float*)calloc(model->num_parameters, sizeof(float));
     }
 
+    // bias-correction terms depend only on the step t, so compute them once
+    // instead of re-evaluating powf() for every parameter tensor element
+    float bias_correction1 = 1.0f - powf(beta1, t);
+    float bias_correction2 = 1.0f - powf(beta2, t);
+    float lr = learning_rate;
+    float wd = weight_decay;
+
     for (size_t i = 0; i < model->num_parameters; i++) {
         float param = model->params_memory[i];
         float grad = model->grads_memory[i];
@@ -1022,13 +1250,13 @@ void gpt2_update(GPT2 *model, float learning_rate, float beta1, float beta2, flo
         // update the second moment (RMSprop)
         float v = beta2 * model->v_memory[i] + (1.0f - beta2) * grad * grad;
         // bias-correct both moments
-        float m_hat = m / (1.0f - powf(beta1, t));
-        float v_hat = v / (1.0f - powf(beta2, t));
+        float m_hat = m / bias_correction1;
+        float v_hat = v / bias_correction2;
 
         // update
         model->m_memory[i] = m;
         model->v_memory[i] = v;
-        model->params_memory[i] -= learning_rate * (m_hat / (sqrtf(v_hat) + eps) + weight_decay * param);
+        model->params_memory[i] -= lr * (m_hat / (sqrtf(v_hat) + eps) + wd * param);
     }
 }
 
