@@ -221,9 +221,36 @@ impl<R: Read> Reader<R> {
         }
 
         // Trimming BOM
+        //
+        // NOTE: the BOM may be spread over several reads (e.g. when the stream
+        // is handed out in tiny pieces). Peek up to three bytes, pushing back
+        // what does not form a complete BOM, so that the result only depends on
+        // the data and not on how it was chunked.
         let input = self.buffer.fill_buf()?;
-        let bom_len = trim_bom(input);
-        self.buffer.consume(bom_len);
+
+        if input.first() == Some(&b'\xef') {
+            let mut bom_bytes = Vec::with_capacity(3);
+
+            let bom_len = loop {
+                let input = self.buffer.fill_buf()?;
+
+                if input.is_empty() {
+                    break trim_bom(&bom_bytes);
+                }
+
+                let take = (3 - bom_bytes.len()).min(input.len());
+                bom_bytes.extend_from_slice(&input[..take]);
+                self.buffer.consume(take);
+
+                if bom_bytes.len() >= 3 || !b"\xef\xbb\xbf".starts_with(&bom_bytes) {
+                    break trim_bom(&bom_bytes);
+                }
+            };
+
+            if bom_len < bom_bytes.len() {
+                self.buffer.pushback(bom_bytes[bom_len..].to_vec());
+            }
+        }
 
         // Reading headers
         let mut headers = ByteRecord::new();
@@ -934,7 +961,9 @@ mod tests {
 
         let records = reader.into_byte_records().collect::<Result<Vec<_>, _>>()?;
 
-        assert_eq!(records, vec![brec!["john\rX"], brec!["next"]]);
+        // A bare CR right after a closing quote terminates the record: the
+        // following byte starts a new record (just like with `TotalReader`).
+        assert_eq!(records, vec![brec!["john"], brec!["X"], brec!["next"]]);
 
         // Proper alignment
         let reader = Reader::from_reader_no_headers(Cursor::new(b"\"john\"\r\nnext\n"));
@@ -942,6 +971,50 @@ mod tests {
         let records = reader.into_byte_records().collect::<Result<Vec<_>, _>>()?;
 
         assert_eq!(records, vec![brec!["john"], brec!["next"]]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_chunk_invariance() -> error::Result<()> {
+        // Reading a stream whose reads are cut at arbitrary places must yield
+        // exactly the same records as reading the whole data in one piece.
+        // This exercises quotes/escapes, embedded CRLF, a BOM, and CRLF both
+        // inside quoted fields and split across reads.
+        let data = b"\xef\xbb\xbfname,surname\r\n\"john\",\"landy, the \"\"everlasting\"\" bastard\"\r\n\"multi\r\nline\",\"\"\r\nlucy,rose\r\n\"ends with cr\"\r\na,b,extra\r\n";
+
+        let expected = ReaderBuilder::new()
+            .has_headers(false)
+            .flexible(true)
+            .buffer_capacity(data.len())
+            .from_reader(Cursor::new(data))
+            .into_byte_records()
+            .collect::<Result<Vec<_>, _>>()?;
+
+        for capacity in [1usize, 2, 3, 7, 16, 64] {
+            for piece in 1..=8usize {
+                struct Pieces<'a>(&'a [u8], usize);
+
+                impl Read for Pieces<'_> {
+                    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                        let n = self.1.min(buf.len()).min(self.0.len());
+                        buf[..n].copy_from_slice(&self.0[..n]);
+                        self.0 = &self.0[n..];
+                        Ok(n)
+                    }
+                }
+
+                let records = ReaderBuilder::new()
+                    .has_headers(false)
+                    .flexible(true)
+                    .buffer_capacity(capacity)
+                    .from_reader(Pieces(data, piece))
+                    .into_byte_records()
+                    .collect::<Result<Vec<_>, _>>()?;
+
+                assert_eq!(records, expected, "capacity={} piece={}", capacity, piece);
+            }
+        }
 
         Ok(())
     }

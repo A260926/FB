@@ -3,6 +3,11 @@ use std::io::{BufRead, BufReader, Read, Result};
 #[derive(Debug)]
 pub struct BufReaderWithPosition<R> {
     inner: BufReader<R>,
+    // Bytes that were consumed from the underlying reader but that must be
+    // handed back to the parser before what remains in the buffer. Used to make
+    // the BOM detection independent from where the stream is cut. Logically
+    // unread, so they are not counted in `pos` until consumed.
+    prefix: Vec<u8>,
     pos: u64,
 }
 
@@ -10,6 +15,7 @@ impl<R: Read> BufReaderWithPosition<R> {
     pub fn new(reader: R) -> Self {
         Self {
             inner: BufReader::new(reader),
+            prefix: Vec::new(),
             pos: 0,
         }
     }
@@ -17,6 +23,7 @@ impl<R: Read> BufReaderWithPosition<R> {
     pub fn with_capacity(capacity: usize, reader: R) -> Self {
         Self {
             inner: BufReader::with_capacity(capacity, reader),
+            prefix: Vec::new(),
             pos: 0,
         }
     }
@@ -28,13 +35,35 @@ impl<R: Read> BufReaderWithPosition<R> {
 
     #[inline(always)]
     pub fn consume(&mut self, amt: usize) {
-        self.pos += amt as u64;
-        self.inner.consume(amt);
+        if self.prefix.is_empty() {
+            self.pos += amt as u64;
+            self.inner.consume(amt);
+        } else {
+            debug_assert!(amt <= self.prefix.len());
+            self.prefix.drain(..amt);
+            self.pos += amt as u64;
+        }
+    }
+
+    /// Hand bytes back to the reader so that the parser sees them again before
+    /// the rest of the stream.
+    #[inline]
+    pub fn pushback(&mut self, bytes: Vec<u8>) {
+        debug_assert!(self.prefix.is_empty());
+
+        // These bytes were already accounted for when read, but are logically
+        // unread now that they are being pushed back.
+        self.pos -= bytes.len() as u64;
+        self.prefix = bytes;
     }
 
     #[inline(always)]
     pub fn fill_buf(&mut self) -> Result<&[u8]> {
-        self.inner.fill_buf()
+        if !self.prefix.is_empty() {
+            Ok(&self.prefix)
+        } else {
+            self.inner.fill_buf()
+        }
     }
 
     #[inline(always)]
@@ -49,7 +78,11 @@ impl<R: Read> BufReaderWithPosition<R> {
 
     #[inline(always)]
     pub fn buffer(&self) -> &[u8] {
-        self.inner.buffer()
+        if !self.prefix.is_empty() {
+            &self.prefix
+        } else {
+            self.inner.buffer()
+        }
     }
 
     pub fn into_inner(self) -> BufReader<R> {

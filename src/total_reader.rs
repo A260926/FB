@@ -109,6 +109,12 @@ impl<'b> TotalReader<'b> {
 
         if has_data && !self.has_headers {
             self.pos = bom_len;
+            // NOTE: the parser state has been advanced while probing the first
+            // record, so it must be reset before re-reading it from the start.
+            // Otherwise the second pass would inherit leftovers (e.g. a record
+            // that ended with a bare `\r`), making the result depend on that
+            // first probe rather than on the data alone.
+            self.inner.reset();
         }
 
         self.headers = headers;

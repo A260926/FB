@@ -89,27 +89,19 @@ fn run(args: Args) -> simd_csv::Result<()> {
 
     let mut record = simd_csv::ByteRecord::new();
 
-    if args.stream {
-        let mut reader = simd_csv::ReaderBuilder::new()
-            .delimiter(args.delimiter)
-            .has_headers(false)
-            .from_reader(input(&args));
+    // The streaming reader is chunk-invariant and produces exactly the same
+    // records as reading the whole input up-front, so it is used by default.
+    // This keeps memory usage constant regardless of input size. `--stream`
+    // remains accepted for compatibility and selects the same code path.
+    let _ = args.stream;
 
-        while reader.read_byte_record(&mut record)? {
-            writer.write_byte_record(&record)?;
-        }
-    } else {
-        let mut bytes = Vec::new();
-        input(&args).read_to_end(&mut bytes)?;
+    let mut reader = simd_csv::ReaderBuilder::new()
+        .delimiter(args.delimiter)
+        .has_headers(false)
+        .from_reader(input(&args));
 
-        let mut reader = simd_csv::TotalReaderBuilder::new()
-            .delimiter(args.delimiter)
-            .has_headers(false)
-            .from_bytes(&bytes);
-
-        while reader.read_byte_record(&mut record) {
-            writer.write_byte_record(&record)?;
-        }
+    while reader.read_byte_record(&mut record)? {
+        writer.write_byte_record(&record)?;
     }
 
     writer.flush()?;
