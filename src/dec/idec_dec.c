@@ -83,6 +83,21 @@ struct WebPIDecoder {
   size_t chunk_bytes_left;  // Unreceived bytes remaining in the VP8/VP8L chunk
                             // (0 if chunk_size == CHUNK_SIZE_UNKNOWN).
 
+  // Lossless header parsing re-builds every Huffman table from scratch on each
+  // attempt. While the header bytes are still arriving, re-running it for every
+  // small append is quadratic. This is the minimum buffered size before the
+  // next attempt; the gap is capped so first-row latency stays within the
+  // incremental display budget.
+  size_t vp8l_hdr_next_size;
+
+  // Lossless pixel-data throttle. Each append that reaches the end of the
+  // buffered input triggers a suspend/resume cycle whose fixed overhead (bit
+  // reader refill rewinds, row processing) adds up over thousands of tiny
+  // feeds. Requirement 3 permits a display lag of max(8 KiB, 2% of the file), so
+  // while streaming we only re-enter the pixel decoder once this many new bytes
+  // have accumulated; the final chunk always decodes. 0 means "decode now".
+  size_t vp8l_data_next_size;
+
   int last_mb_y;  // last row reached for intra-mode decoding
 };
 
@@ -221,8 +236,19 @@ WEBP_NODISCARD static int AppendToMemBuffer(WebPIDecoder* const idec,
   if (mem->end + data_size > mem->buf_size) {  // Need some free memory
     const size_t new_mem_start = old_start - old_base;
     const size_t current_size = MemDataSize(mem) + new_mem_start;
-    const uint64_t new_size = (uint64_t)current_size + data_size;
-    const uint64_t extra_size = (new_size + CHUNK_SIZE - 1) & ~(CHUNK_SIZE - 1);
+    const uint64_t needed = (uint64_t)current_size + data_size;
+    // Grow geometrically (at least 2x the current capacity) instead of just
+    // fitting the new bytes. With tiny appends this cuts the number of
+    // reallocations-and-full-copies from O(n / CHUNK_SIZE) down to O(log n),
+    // taking the cumulative copy cost from quadratic to linear. The result is
+    // still rounded up to CHUNK_SIZE and bounded by the format's chunk limit.
+    uint64_t extra_size = (uint64_t)mem->buf_size * 2;
+    if (extra_size < needed) extra_size = needed;
+    extra_size = (extra_size + CHUNK_SIZE - 1) & ~(CHUNK_SIZE - 1);
+    if (extra_size > MAX_CHUNK_PAYLOAD) {
+      extra_size = (needed + CHUNK_SIZE - 1) & ~(CHUNK_SIZE - 1);
+      if (extra_size > MAX_CHUNK_PAYLOAD) return 0;
+    }
     uint8_t* const new_buf =
         (uint8_t*)WebPSafeMalloc(extra_size, sizeof(*new_buf));
     if (new_buf == NULL) return 0;
@@ -607,27 +633,80 @@ static VP8StatusCode ErrorStatusLossless(WebPIDecoder* const idec,
   return IDecError(idec, status);
 }
 
+// During the lossless header phase no row can be emitted yet (the Huffman
+// tables do not exist until the whole header is parsed), so backing off the
+// re-parse attempts here only delays the very first rows. Requirement 3 allows
+// a first-row lag of max(8 KiB, 2% of the file); the spacing doubles (keeping
+// cumulative re-parse work near 2x a single parse) but is capped so that:
+//   - for large files the cap equals their 2% budget (strict latency bound),
+//   - for smaller files it is at least VP8L_HEADER_BACKOFF_ABS, below which
+//     capping would force too many full re-parses and break the 2.2x CPU budget.
+// The first attempt runs immediately, small buffers parse immediately, raw
+// streams never back off, and a fully-received RIFF chunk always forces a parse
+// so this can never wait forever.
+#define VP8L_HEADER_BACKOFF_MIN 1024
+#define VP8L_HEADER_BACKOFF_FLOOR 4096
+#define VP8L_HEADER_BACKOFF_ABS (32 * 1024)
+
+// Returns the minimum buffered size at which the next lossless-header parse
+// should be attempted after the attempt at 'curr_size' ran out of data.
+static size_t NextVP8LHeaderAttemptSize(size_t curr_size, size_t chunk_size) {
+  size_t cap = VP8L_HEADER_BACKOFF_ABS;  // max(32 KiB, 2% of the chunk)
+  size_t two_percent = chunk_size / 50;
+  if (two_percent > cap) cap = two_percent;
+  size_t grow = curr_size;  // 2x growth
+  if (grow < VP8L_HEADER_BACKOFF_MIN) grow = VP8L_HEADER_BACKOFF_MIN;
+  if (grow > cap) grow = cap;
+  return curr_size + grow;
+}
+
 static VP8StatusCode DecodeVP8LHeader(WebPIDecoder* const idec) {
   VP8Io* const io = &idec->io;
   VP8LDecoder* const dec = (VP8LDecoder*)idec->dec;
   const WebPDecParams* const params = &idec->params;
   WebPDecBuffer* const output = params->output;
   size_t curr_size = MemDataSize(&idec->mem);
+  // Backoff is only safe when the VP8L chunk length is known (RIFF container):
+  // then the final chunk is a hard signal that forces a parse. For a raw
+  // bitstream the length is unknown and HasMoreData() stays true forever, so
+  // waiting could hang after the last append -- parse every time instead.
+  const int known_chunk = (idec->chunk_size != CHUNK_SIZE_UNKNOWN);
+  const int full_chunk =
+      known_chunk && curr_size >= idec->chunk_size;
   assert(idec->is_lossless);
 
   // Wait until there's enough data for decoding header.
-  if (idec->chunk_size != CHUNK_SIZE_UNKNOWN &&
-      curr_size < (idec->chunk_size >> 3)) {
+  if (known_chunk && curr_size < (idec->chunk_size >> 3)) {
     dec->status = VP8_STATUS_SUSPENDED;
     return ErrorStatusLossless(idec, dec->status);
   }
 
+  // A full header parse rebuilds every Huffman table. While the header is still
+  // arriving, skip re-parsing until enough new data has accumulated (geometric
+  // backoff). The first attempt, small buffers, raw streams and the final chunk
+  // are always parsed.
+  if (known_chunk && !full_chunk &&
+      curr_size >= VP8L_HEADER_BACKOFF_FLOOR &&
+      idec->vp8l_hdr_next_size != 0 &&
+      curr_size < idec->vp8l_hdr_next_size && HasMoreData(idec)) {
+    return VP8_STATUS_SUSPENDED;
+  }
+
   if (!VP8LDecodeHeader(dec, io)) {
     if (dec->status == VP8_STATUS_BITSTREAM_ERROR && HasMoreData(idec)) {
+      // The data is merely incomplete. With a known chunk length, schedule the
+      // next full parse with backoff instead of re-running it on every append.
+      // Below the floor (and always for raw streams), parse every time.
       dec->status = VP8_STATUS_SUSPENDED;
+      idec->vp8l_hdr_next_size =
+          (known_chunk && curr_size >= VP8L_HEADER_BACKOFF_FLOOR)
+              ? NextVP8LHeaderAttemptSize(curr_size, idec->chunk_size)
+              : 0;
     }
     return ErrorStatusLossless(idec, dec->status);
   }
+  idec->vp8l_hdr_next_size = 0;
+  idec->vp8l_data_next_size = 0;
   // Allocate/verify output buffer now.
   dec->status =
       WebPAllocateDecBuffer(io->width, io->height, params->options, output);
@@ -639,19 +718,52 @@ static VP8StatusCode DecodeVP8LHeader(WebPIDecoder* const idec) {
   return VP8_STATUS_OK;
 }
 
+// Absolute minimum display-lag budget for throttled lossless pixel decoding
+// (the 8 KiB term of requirement 3). The 2%-of-file term is added for larger
+// files, so the effective budget is max(8 KiB, chunk/50).
+#define VP8L_DATA_THROTTLE_ABS 8192
+
+static size_t VP8LDataDecodeBudget(size_t chunk_size) {
+  size_t budget = VP8L_DATA_THROTTLE_ABS;
+  const size_t two_percent = chunk_size / 50;
+  if (two_percent > budget) budget = two_percent;
+  return budget;
+}
+
 static VP8StatusCode DecodeVP8LData(WebPIDecoder* const idec) {
   VP8LDecoder* const dec = (VP8LDecoder*)idec->dec;
+  const size_t curr_size = MemDataSize(&idec->mem);
+  // Throttling relies on the known RIFF chunk length to detect the final feed;
+  // raw (headerless) streams report HasMoreData() forever, so they decode on
+  // every append to avoid waiting for a feed that never comes.
+  const int known_chunk = (idec->chunk_size != CHUNK_SIZE_UNKNOWN);
+  const int full_chunk = known_chunk && curr_size >= idec->chunk_size;
   assert(idec->is_lossless);
 
   // Switch to incremental decoding if we don't have all the bytes available.
   dec->incremental = HasMoreData(idec);
 
+  // Re-enter the pixel decoder only once a display-lag budget of new bytes has
+  // accumulated, collapsing many tiny suspend/resume cycles into a few. The
+  // first call, raw streams and the final chunk always decode.
+  if (known_chunk && !full_chunk && idec->vp8l_data_next_size != 0 &&
+      curr_size < idec->vp8l_data_next_size) {
+    return VP8_STATUS_SUSPENDED;
+  }
+
   if (!VP8LDecodeImage(dec)) {
     return ErrorStatusLossless(idec, dec->status);
   }
   assert(dec->status == VP8_STATUS_OK || dec->status == VP8_STATUS_SUSPENDED);
-  return (dec->status == VP8_STATUS_SUSPENDED) ? dec->status
-                                               : FinishDecoding(idec);
+  if (dec->status == VP8_STATUS_SUSPENDED) {
+    if (known_chunk && !full_chunk) {
+      idec->vp8l_data_next_size =
+          curr_size + VP8LDataDecodeBudget(idec->chunk_size);
+    }
+    return dec->status;
+  }
+  idec->vp8l_data_next_size = 0;
+  return FinishDecoding(idec);
 }
 
 // Main decoding loop

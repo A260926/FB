@@ -50,6 +50,7 @@ typedef struct {
   int color_cache_size;
   VP8LColorCache color_cache;
   VP8LColorCache saved_color_cache;  // for incremental
+  VP8LColorCache eos_color_cache;    // exact-resume checkpoint color cache
 
   int huffman_mask;
   int huffman_subsample_bits;
@@ -78,6 +79,18 @@ struct VP8LDecoder {
   int incremental;         // if true, incremental decoding is expected
   VP8LBitReader saved_br;  // note: could be local variables too
   int saved_last_pixel;
+
+  // Exact incremental checkpoint. Unlike the row-based saved_br/saved_last_pixel
+  // pair (which rewinds up to SYNC_EVERY_N_ROWS and re-decodes whole rows), this
+  // checkpoint records the bit-reader state and pixel position of a recent safe
+  // refill point, so decoding resumes within a bounded number of symbols of where
+  // the available input ran out. br_eos_armed says whether a checkpoint exists.
+  int br_eos_armed;       // nonzero once a checkpoint has been taken
+  size_t br_eos_pos;      // VP8LBitReader.pos at the checkpoint
+  int br_eos_bit_pos;     // VP8LBitReader.bit_pos at the checkpoint
+  vp8l_val_t br_eos_val;  // VP8LBitReader.val at the checkpoint
+  int br_eos_pixel;       // absolute image pixel about to be decoded there
+  size_t br_eos_last_pos;  // pos of the previous checkpoint, for spacing them
 
   int width;
   int height;

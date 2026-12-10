@@ -232,10 +232,22 @@ static WEBP_ALWAYS_INLINE int ReadSymbol(
 // was read before reaching block_end, or 0 if block_end or end-of-stream was
 // reached.
 #define BITS_SPECIAL_MARKER 0x100  // something large enough (and a bit-mask)
+
+// Forward declarations: the tight symbol-reading loops (defined below, before
+// the window/checkpoint helpers) arm exact-resume checkpoints at pixel
+// boundaries.
+static WEBP_INLINE int GetAbsoluteOffset(const VP8LDecoder* const dec,
+                                         ptrdiff_t window_offset);
+static WEBP_INLINE void SaveEosCheckpoint(
+    VP8LDecoder* const dec, vp8l_val_t val, int bit_pos,
+    const uint32_t* const data, uint32_t* const src,
+    uint32_t** const last_cached_ptr);
+
 static WEBP_ALWAYS_INLINE int ReadPackedSymbols(
     const HTreeGroup* WEBP_RESTRICT const group,
     const uint32_t* const block_end, VP8LBitReader* WEBP_RESTRICT const br,
-    uint32_t** const src_ptr) {
+    uint32_t** const src_ptr, VP8LDecoder* WEBP_RESTRICT const dec,
+    const uint32_t* const data, uint32_t** const last_cached_ptr) {
   uint32_t* WEBP_RESTRICT src = *src_ptr;
   const HuffmanCode32* WEBP_RESTRICT const packed_table = group->packed_table;
   vp8l_val_t val = br->val;
@@ -243,6 +255,8 @@ static WEBP_ALWAYS_INLINE int ReadPackedSymbols(
   int next_code = 0;
   assert(packed_table != NULL);
   for (;;) {
+    // Pixel boundary: a safe place to resume if the bit reader runs out below.
+    SaveEosCheckpoint(dec, val, bit_pos, data, src, last_cached_ptr);
     const uint32_t index =
         VP8LPrefetchBitsFast(val, bit_pos) & (HUFFMAN_PACKED_TABLE_SIZE - 1);
     const HuffmanCode32 code = packed_table[index];
@@ -1483,9 +1497,93 @@ static void RestoreState(VP8LDecoder* const dec) {
   if (dec->hdr.color_cache_size > 0) {
     VP8LColorCacheCopy(&dec->hdr.saved_color_cache, &dec->hdr.color_cache);
   }
+  // The row-based restore rewinds past any exact-resume checkpoint, so the
+  // latter (and its bit-reader position) is no longer aligned with the decoder.
+  dec->br_eos_armed = 0;
 }
 
 #define SYNC_EVERY_N_ROWS 8  // minimum number of rows between check-points
+
+// Minimum number of freshly consumed input bytes between two exact-resume
+// checkpoints. On resume, at most this many bytes of entropy coding plus one
+// maximum-length backward reference (MAX_LENGTH pixels) are re-decoded. The gap
+// is sized so checkpoints are taken far less often than a color-cache snapshot
+// would otherwise cost, while keeping re-decoded work a small constant.
+#define VP8L_EOS_CHECKPOINT_GAP 32
+
+// Arms an exact-resume checkpoint at a pixel boundary. 'val'/'bit_pos' describe
+// the bit reader at the checkpoint (they may be local variables shadowing the
+// bit reader's fields inside the tight literal loops), 'src' is the pixel about
+// to be decoded and 'last_cached_ptr' tracks the not-yet-inserted color-cache
+// range. The pending color-cache inserts are flushed before snapshotting so the
+// checkpoint cache contains every pixel up to 'src' (the decoder re-creates
+// 'last_cached == src' on entry, hence no pending range may survive a resume).
+static WEBP_INLINE void SaveEosCheckpoint(
+    VP8LDecoder* const dec, vp8l_val_t val, int bit_pos,
+    const uint32_t* const data, uint32_t* const src,
+    uint32_t** const last_cached_ptr) {
+  if (!dec->incremental) return;
+  if (dec->br_eos_armed &&
+      dec->br.pos - dec->br_eos_last_pos < VP8L_EOS_CHECKPOINT_GAP) {
+    return;
+  }
+  dec->br_eos_armed = 1;
+  dec->br_eos_pos = dec->br.pos;
+  dec->br_eos_bit_pos = bit_pos;
+  dec->br_eos_val = val;
+  dec->br_eos_pixel = GetAbsoluteOffset(dec, src - data);
+  dec->br_eos_last_pos = dec->br.pos;
+  if (dec->hdr.color_cache_size > 0) {
+    VP8LColorCacheInsert(&dec->hdr.color_cache, *last_cached_ptr, src);
+    *last_cached_ptr = src;
+    if (dec->hdr.eos_color_cache.colors != NULL) {
+      VP8LColorCacheCopy(&dec->hdr.color_cache,
+                         &dec->hdr.eos_color_cache);
+    }
+  }
+}
+
+// If an exact-resume checkpoint is usable, rewinds the decoder to it (instead
+// of the up-to-SYNC_EVERY_N_ROWS row rewind of RestoreState) and returns 1.
+// Returns 0 when no checkpoint can be used safely, in which case the caller
+// falls back to RestoreState(). DecodeImageData() recomputes its local pixel
+// pointers from dec->last_pixel on entry, so only decoder fields are touched.
+static int RestoreEosCheckpoint(VP8LDecoder* const dec) {
+  VP8LBitReader* const br = &dec->br;
+  const int abs_pixel = dec->br_eos_pixel;
+  int window_offset;
+  if (!dec->incremental || !dec->br_eos_armed) return 0;
+  // The checkpoint's saved val/bit_pos already hold the bits prefetched at that
+  // refill point, so a checkpoint whose byte position equals the current buffer
+  // length is still a valid, fine-grained resume point: decoding replays only
+  // those prefetched bits and suspends again if it needs more. Rejecting it
+  // would force the coarse up-to-8-rows row restore. Only reject if the buffer
+  // somehow shrank before the checkpoint (it never does).
+  if (br->len < dec->br_eos_pos) return 0;
+  // Rows already emitted (through dec->last_row) must never be decoded again.
+  if (abs_pixel < dec->last_row * dec->width) return 0;
+  window_offset = abs_pixel - dec->window_start_row * dec->width;
+  // The sliding window must still hold the checkpoint's pixel and the backward
+  // reference history reachable from it (ShiftWindow keeps both).
+  if (window_offset < 0 ||
+      window_offset > dec->num_window_rows * dec->width) {
+    return 0;
+  }
+
+  br->pos = dec->br_eos_pos;
+  br->bit_pos = dec->br_eos_bit_pos;
+  br->val = dec->br_eos_val;
+  br->eos = 0;
+  dec->last_pixel = abs_pixel;
+  if (dec->hdr.color_cache_size > 0 &&
+      dec->hdr.eos_color_cache.colors != NULL) {
+    VP8LColorCacheCopy(&dec->hdr.eos_color_cache, &dec->hdr.color_cache);
+  }
+  // Keep spacing relative to the restored position.
+  dec->br_eos_last_pos = dec->br_eos_pos;
+  dec->status = VP8_STATUS_SUSPENDED;
+  return 1;
+}
 
 // Decodes the current literal pixel (whose GREEN symbol 'code' <
 // NUM_LITERAL_CODES has already been read) and any subsequent literal pixels in
@@ -1503,6 +1601,10 @@ static WEBP_ALWAYS_INLINE int DecodeLiterals(
   int bit_pos = br->bit_pos;
   int next_code = 0;
   for (;;) {
+    // No checkpoint here: the GREEN symbol of this pixel has already been read
+    // (it is 'code'), so a resume at this bit position would mis-interpret the
+    // red/blue/alpha bits as GREEN. Resume points live before GREEN, in the
+    // outer loop and in ReadPackedSymbols().
     const int red = ReadSymbolFast(htree_group->htrees[RED], val, &bit_pos);
     int blue;
     uint32_t alpha;
@@ -1578,12 +1680,16 @@ WEBP_NODISCARD static int DecodeImageData(VP8LDecoder* WEBP_RESTRICT const dec,
         int code;
         VP8LFillBitWindow(br);
         if (htree_group->packed_table != NULL) {
-          code = ReadPackedSymbols(htree_group, block_end, br, &src);
+          code = ReadPackedSymbols(htree_group, block_end, br, &src, dec, data,
+                                   &last_cached);
           if (code == 0) {
             if (VP8LIsEndOfStream(br)) goto EndOfLoop;
             break;
           }
         } else {
+          // Pixel boundary before reading the GREEN symbol.
+          SaveEosCheckpoint(dec, br->val, br->bit_pos, data, src,
+                            &last_cached);
           code = ReadSymbol(htree_group->htrees[GREEN], br);
           if (code < NUM_LITERAL_CODES) {  // Literal
             if (htree_group->is_trivial_literal) {
@@ -1687,7 +1793,12 @@ EndOfLoop:
   // not matter.
   assert(!dec->incremental || (br->eos && src < src_last) || src >= src_last);
   if (dec->incremental && br->eos && src < src_last) {
-    RestoreState(dec);
+    // Prefer the exact checkpoint and resume within a bounded number of symbols
+    // of where the input ran out. If it is not usable, fall back to the
+    // row-based checkpoint (which re-decodes up to SYNC_EVERY_N_ROWS).
+    if (!RestoreEosCheckpoint(dec)) {
+      RestoreState(dec);
+    }
   } else if ((dec->incremental && src >= src_last) || !br->eos) {
     // Process the remaining rows corresponding to last row-block.
     if (process_func != NULL) {
@@ -1820,6 +1931,7 @@ static void ClearMetadata(VP8LMetadata* const hdr) {
   VP8LHtreeGroupsFree(hdr->htree_groups);
   VP8LColorCacheClear(&hdr->color_cache);
   VP8LColorCacheClear(&hdr->saved_color_cache);
+  VP8LColorCacheClear(&hdr->eos_color_cache);
   InitMetadata(hdr);
 }
 
@@ -2232,6 +2344,19 @@ int VP8LDecodeImage(VP8LDecoder* const dec) {
           goto Err;
         }
       }
+      if (dec->hdr.color_cache_size > 0 &&
+          dec->hdr.eos_color_cache.colors == NULL) {
+        if (!VP8LColorCacheInit(&dec->hdr.eos_color_cache,
+                                dec->hdr.color_cache.hash_bits)) {
+          VP8LSetError(dec, VP8_STATUS_OUT_OF_MEMORY);
+          goto Err;
+        }
+      }
+      // No exact-resume checkpoint exists yet; allow the first one to be taken
+      // as soon as the pixel loop starts.
+      dec->br_eos_armed = 0;
+      dec->br_eos_last_pos = 0;
+      dec->br_eos_pos = 0;
     }
     dec->state = READ_DATA;
   }
