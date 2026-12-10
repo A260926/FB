@@ -2,6 +2,9 @@
 
 #include <mapbox/geojsonvt/types.hpp>
 
+#include <memory>
+#include <utility>
+
 namespace mapbox {
 namespace geojsonvt {
 namespace detail {
@@ -205,6 +208,30 @@ private:
         if (len < 2)
             return slice;
 
+        // Size the result up front instead of growing it from empty: clipped
+        // rings are often much smaller than their source, and the repeated
+        // reallocation otherwise dominates memory churn during tiling.
+        size_t needed = 0;
+        for (size_t i = 0; i < (len - 1); ++i) {
+            const auto& a = ring[i];
+            const auto& b = ring[i + 1];
+            const double ak = get<I>(a);
+            const double bk = get<I>(b);
+
+            if (ak < k1) {
+                if (bk > k1)
+                    needed += 1 + ((bk > k2 || i == (len - 2)) ? 1 : 0);
+            } else if (ak > k2) {
+                if (bk < k2)
+                    needed += 1 + ((bk < k1 || i == (len - 2)) ? 1 : 0);
+            } else {
+                needed += 1 + ((bk < k1 || bk > k2) ? 1 : 0);
+            }
+        }
+
+        if (needed)
+            slice.reserve(needed + 1); // +1 for the closing point
+
         for (size_t i = 0; i < (len - 1); ++i) {
             const auto& a = ring[i];
             const auto& b = ring[i + 1];
@@ -279,7 +306,7 @@ inline vt_features clip(const vt_features& features,
     clipped.reserve(features.size());
 
     for (const auto& feature : features) {
-        const auto& geom = feature.geometry;
+        const auto& geom = *feature.geometry;
         assert(feature.properties);
         const auto& props = feature.properties;
         const auto& id = feature.id;
@@ -294,16 +321,18 @@ inline vt_features clip(const vt_features& features,
             continue;
 
         } else {
-            const auto& clippedGeom = vt_geometry::visit(geom, clipper<I>{ k1, k2, lineMetrics });
+            auto clippedGeom = std::make_shared<const vt_geometry>(
+                vt_geometry::visit(geom, clipper<I>{ k1, k2, lineMetrics }));
 
-            clippedGeom.match(
+            clippedGeom->match(
                 [&](const auto&) {
                     clipped.emplace_back(clippedGeom, props, id);
                 },
                 [&](const vt_multi_line_string& result) {
                     if (lineMetrics) {
                         for (const auto& segment : result) {
-                            clipped.emplace_back(segment, props, id);
+                            clipped.emplace_back(
+                                std::make_shared<const vt_geometry>(vt_geometry{ segment }), props, id);
                         }
                     } else {
                         clipped.emplace_back(clippedGeom, props, id);

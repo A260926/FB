@@ -3,14 +3,21 @@
 #include <mapbox/geojsonvt/clip.hpp>
 #include <mapbox/geojsonvt/types.hpp>
 
+#include <iterator>
+#include <memory>
+
 namespace mapbox {
 namespace geojsonvt {
 namespace detail {
 
 inline void shiftCoords(vt_features& features, double offset) {
     for (auto& feature : features) {
-        mapbox::geometry::for_each_point(feature.geometry,
-                                         [offset](vt_point& point) { point.x += offset; });
+        // Shared source geometries are immutable: copy before shifting so other
+        // features sharing the same geometry are unaffected.
+        auto shifted = std::make_shared<vt_geometry>(*feature.geometry);
+        mapbox::geometry::for_each_point(*shifted,
+                                          [offset](vt_point& point) { point.x += offset; });
+        feature.geometry = std::move(shifted);
         feature.bbox.min.x += offset;
         feature.bbox.max.x += offset;
     }
@@ -31,12 +38,14 @@ inline vt_features wrap(const vt_features& features, double buffer, const bool l
     if (!left.empty()) {
         // merge left into center
         shiftCoords(left, 1.0);
-        merged.insert(merged.begin(), left.begin(), left.end());
+        merged.insert(merged.begin(), std::make_move_iterator(left.begin()),
+                      std::make_move_iterator(left.end()));
     }
     if (!right.empty()) {
         // merge right into center
         shiftCoords(right, -1.0);
-        merged.insert(merged.end(), right.begin(), right.end());
+        merged.insert(merged.end(), std::make_move_iterator(right.begin()),
+                      std::make_move_iterator(right.end()));
     }
     return merged;
 }

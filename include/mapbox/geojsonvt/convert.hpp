@@ -108,9 +108,8 @@ inline vt_features convert(const feature::feature_collection<double>& features,
         if (generateId) {
             featureId = { uint64_t {genId++} };
         }
-        projected.emplace_back(
-            geometry::geometry<double>::visit(feature.geometry, project{ tolerance }),
-            feature.properties, featureId);
+        projected.emplace_back(geometry::geometry<double>::visit(feature.geometry, project{ tolerance }),
+                               feature.properties, featureId);
     }
     return projected;
 }

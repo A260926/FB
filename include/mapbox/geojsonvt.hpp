@@ -104,7 +104,7 @@ public:
         auto converted = detail::convert(features_, (options.tolerance / options.extent) / z2, options.generateId);
         auto features = detail::wrap(converted, double(options.buffer) / options.extent, options.lineMetrics);
 
-        splitTile(features, 0, 0, 0);
+        splitTile(std::move(features), 0, 0, 0);
     }
 
     GeoJSONVT(const geojson& geojson_, const Options& options_ = Options())
@@ -175,7 +175,18 @@ private:
         return parent;
     }
 
-    void splitTile(const detail::vt_features& features,
+    void splitTile(const detail::vt_features& features_,
+                   const uint8_t z,
+                   const uint32_t x,
+                   const uint32_t y,
+                   const uint8_t cz = 0,
+                   const uint32_t cx = 0,
+                   const uint32_t cy = 0) {
+        auto features = features_;
+        splitTile(std::move(features), z, x, y, cz, cx, cy);
+    }
+
+    void splitTile(detail::vt_features&& features,
                    const uint8_t z,
                    const uint32_t x,
                    const uint32_t y,
@@ -210,7 +221,7 @@ private:
         if (cz == 0u) {
             // stop tiling if we reached max zoom, or if the tile is too simple
             if (z == options.indexMaxZoom || tile.tile.num_points <= options.indexMaxPoints) {
-                tile.source_features = features;
+                tile.source_features = std::move(features);
                 return;
             }
 
@@ -221,7 +232,7 @@ private:
 
             // stop tiling if it's our target tile zoom
             if (z == cz) {
-                tile.source_features = features;
+                tile.source_features = std::move(features);
                 return;
             }
 
@@ -229,32 +240,40 @@ private:
             const double m = 1u << (cz - z);
             if (x != static_cast<uint32_t>(std::floor(cx / m)) ||
                 y != static_cast<uint32_t>(std::floor(cy / m))) {
-                tile.source_features = features;
+                tile.source_features = std::move(features);
                 return;
             }
         }
+
+        // The source geometry has already been written into the tile: release
+        // it before recursing so the split does not hold both the parent's
+        // source and the children's clipped geometry at the same time.
+        tile.source_features = {};
 
         const double p = 0.5 * options.buffer / options.extent;
         const auto& min = tile.bbox.min;
         const auto& max = tile.bbox.max;
 
-        const auto left = detail::clip<0>(features, (x - p) / z2, (x + 0.5 + p) / z2, min.x, max.x, options.lineMetrics);
+        // Clip to all four quadrants before recursing. Sizing every child up
+        // front means the parent's clipping intermediates can be released
+        // before the (potentially deep) recursion, which keeps peak memory
+        // proportional to the current tile rather than to its ancestor chain.
+        auto left = detail::clip<0>(features, (x - p) / z2, (x + 0.5 + p) / z2, min.x, max.x, options.lineMetrics);
+        auto right = detail::clip<0>(features, (x + 0.5 - p) / z2, (x + 1 + p) / z2, min.x, max.x, options.lineMetrics);
+        detail::vt_features().swap(features);
 
-        splitTile(detail::clip<1>(left, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2, y * 2, cz, cx, cy);
-        splitTile(detail::clip<1>(left, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2, y * 2 + 1, cz, cx, cy);
+        auto leftTop = detail::clip<1>(left, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics);
+        auto leftBottom = detail::clip<1>(left, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics);
+        detail::vt_features().swap(left);
 
-        const auto right =
-            detail::clip<0>(features, (x + 0.5 - p) / z2, (x + 1 + p) / z2, min.x, max.x, options.lineMetrics);
+        auto rightTop = detail::clip<1>(right, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics);
+        auto rightBottom = detail::clip<1>(right, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics);
+        detail::vt_features().swap(right);
 
-        splitTile(detail::clip<1>(right, (y - p) / z2, (y + 0.5 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2 + 1, y * 2, cz, cx, cy);
-        splitTile(detail::clip<1>(right, (y + 0.5 - p) / z2, (y + 1 + p) / z2, min.y, max.y, options.lineMetrics), z + 1,
-                  x * 2 + 1, y * 2 + 1, cz, cx, cy);
-
-        // if we sliced further down, no need to keep source geometry
-        tile.source_features = {};
+        splitTile(std::move(leftTop), z + 1, x * 2, y * 2, cz, cx, cy);
+        splitTile(std::move(leftBottom), z + 1, x * 2, y * 2 + 1, cz, cx, cy);
+        splitTile(std::move(rightTop), z + 1, x * 2 + 1, y * 2, cz, cx, cy);
+        splitTile(std::move(rightBottom), z + 1, x * 2 + 1, y * 2 + 1, cz, cx, cy);
     }
 };
 
