@@ -69,7 +69,6 @@ struct compressor *comp;
 
 int bytes = 0, swap, file_count = 0, dir_count = 0, sym_count = 0,
 	dev_count = 0, fifo_count = 0, socket_count = 0, hardlnk_count = 0;
-struct hash_table_entry *inode_table_hash[65536], *directory_table_hash[65536];
 int fd;
 unsigned int cached_frag = SQUASHFS_INVALID_FRAG;
 unsigned int block_size;
@@ -799,35 +798,80 @@ failed:
 }
 
 
-static struct hash_table_entry *get_metadata(struct hash_table_entry *hash_table[],
+/*
+ * Bounded cache of decompressed metadata blocks.
+ *
+ * The previous implementation kept every metadata block ever read in
+ * a global 65536-bucket hash table for the whole lifetime of the
+ * process, each entry holding a full 8 Kbyte buffer.  For a large
+ * filesystem listing this grew with the number of metadata blocks
+ * touched (tens of Mbytes for a hundred thousand entry image), and on
+ * a corrupted image it grew until the read finally failed.
+ *
+ * Only a small working set is needed: directory streams are read
+ * sequentially, the entries in one directory header group reference
+ * inodes located in the same inode block, and read_inode() re-reads
+ * the small type-specific header from the same block immediately after
+ * reading the base header.  A small LRU cache therefore preserves the
+ * one-decompression-per-block behaviour of the old cache for the common
+ * case while capping resident metadata memory.
+ */
+#ifndef METADATA_CACHE_SLOTS
+#define METADATA_CACHE_SLOTS	16
+#endif
+
+struct meta_block {
+	long long	start;
+	long long	next_index;
+	int		length;
+	unsigned int	used;
+	char		data[SQUASHFS_METADATA_SIZE] __attribute__((aligned(16)));
+};
+
+struct meta_cache {
+	struct meta_block	blocks[METADATA_CACHE_SLOTS];
+	unsigned int		tick;
+};
+
+static struct meta_cache inode_meta_cache;
+static struct meta_cache directory_meta_cache;
+
+static struct meta_block *meta_cache_get(struct meta_cache *cache,
 							long long start)
 {
-	int res, hash = TABLE_HASH(start);
-	struct hash_table_entry *entry;
-	void *buffer;
-	long long next;
+	struct meta_block *b, *victim = &cache->blocks[0];
+	int i;
 
-	for(entry = hash_table[hash]; entry; entry = entry->next)
-		if(entry->start == start)
-			return entry;
+	for(i = 0; i < METADATA_CACHE_SLOTS; i++) {
+		b = &cache->blocks[i];
 
-	buffer = MALLOC(SQUASHFS_METADATA_SIZE);
-	res = read_block(fd, start, &next, 0, buffer);
-	if(res == 0) {
-		ERROR("get_metadata: failed to read block\n");
-		free(buffer);
-		return NULL;
+		if(b->length > 0 && b->start == start) {
+			b->used = ++cache->tick;
+			return b;
+		}
+
+		/* Prefer an empty slot, otherwise the least recently used */
+		if(victim->length == 0 || b->used < victim->used)
+			victim = b;
 	}
 
-	entry = MALLOC(sizeof(struct hash_table_entry));
-	entry->start = start;
-	entry->length = res;
-	entry->buffer = buffer;
-	entry->next_index = next;
-	entry->next = hash_table[hash];
-	hash_table[hash] = entry;
+	b = victim;
+	b->start = start;
+	b->length = 0;
+	b->next_index = 0;
 
-	return entry;
+	{
+		int res = read_block(fd, start, &b->next_index, 0, b->data);
+
+		if(res == FALSE)
+			return NULL;
+
+		/* read_block() returns the number of decompressed bytes */
+		b->length = res;
+	}
+	b->used = ++cache->tick;
+
+	return b;
 }
 
 /*
@@ -836,28 +880,44 @@ static struct hash_table_entry *get_metadata(struct hash_table_entry *hash_table
  * the block once decompressed).  Data is packed into consecutive blocks,
  * and length bytes may require reading more than one block.
  */
-static int read_metadata(struct hash_table_entry *hash_table[], void *buffer,
-			long long *blk, unsigned int *off, int length)
+static int read_metadata(struct meta_cache *cache, void *buffer,
+		long long *blk, unsigned int *off, int length)
 {
 	int res = length;
-	struct hash_table_entry *entry;
 	long long block = *blk;
 	unsigned int offset = *off;
 
-	while (1) {
-		entry = get_metadata(hash_table, block);
-		if (entry == NULL || offset >= entry->length)
+	while(length > 0) {
+		struct meta_block *entry = meta_cache_get(cache, block);
+
+		if(entry == NULL)
 			return FALSE;
 
-		if((entry->length - offset) < length) {
+		if(offset > (unsigned int) entry->length)
+			return FALSE;
+
+		/*
+		 * The previous read ended exactly at the end of this
+		 * block.  The cursor is still pointing at the exhausted
+		 * block, so continue with the chained next block rather
+		 * than failing with "offset >= length".
+		 */
+		if(offset == (unsigned int) entry->length) {
+			block = entry->next_index;
+			offset = 0;
+			continue;
+		}
+
+		if((entry->length - (int) offset) < length) {
 			int copy = entry->length - offset;
-			memcpy(buffer, entry->buffer + offset, copy);
-			buffer += copy;
+
+			memcpy(buffer, entry->data + offset, copy);
+			buffer = (char *) buffer + copy;
 			length -= copy;
 			block = entry->next_index;
 			offset = 0;
 		} else {
-			memcpy(buffer, entry->buffer + offset, length);
+			memcpy(buffer, entry->data + offset, length);
 			*blk = block;
 			*off = offset + length;
 			break;
@@ -870,13 +930,13 @@ static int read_metadata(struct hash_table_entry *hash_table[], void *buffer,
 
 int read_inode_data(void *buffer, long long *blk, unsigned int *off, int length)
 {
-	return read_metadata(inode_table_hash, buffer, blk, off, length);
+	return read_metadata(&inode_meta_cache, buffer, blk, off, length);
 }
 
 
 int read_directory_data(void *buffer, long long *blk, unsigned int *off, int length)
 {
-	return read_metadata(directory_table_hash, buffer, blk, off, length);
+	return read_metadata(&directory_meta_cache, buffer, blk, off, length);
 }
 
 
@@ -1459,9 +1519,110 @@ failed:
 }
 
 
-static int squashfs_readdir(struct dir *dir, char **name, unsigned int *start_block,
-				unsigned int *offset, unsigned int *type)
+static int squashfs_readdir_stream(struct dir *dir, char **name,
+		unsigned int *start_block, unsigned int *offset, unsigned int *type)
 {
+	struct squashfs_dir_header dirh;
+	struct squashfs_dir_entry dire;
+
+	if(dir->corrupt)
+		return FALSE;
+
+	while(dir->header_entries == 0) {
+		if(dir->bytes_left <= 0)
+			return FALSE; /* clean end of directory */
+
+		if(read_directory_data(&dirh, &dir->stream_blk,
+					&dir->stream_off, sizeof(dirh)) == FALSE)
+			goto corrupt;
+
+		SQUASHFS_INSWAP_DIR_HEADER(&dirh);
+
+		dir->bytes_left -= sizeof(dirh);
+		if(dir->bytes_left < 0)
+			goto corrupt;
+
+		dir->header_entries = dirh.count + 1;
+		dir->ent_start_block = dirh.start_block;
+
+		/* A header group holds at most SQUASHFS_DIR_COUNT entries */
+		if(dir->header_entries > SQUASHFS_DIR_COUNT) {
+			ERROR("File system corrupted: too many entries in "
+				"directory\n");
+			goto corrupt;
+		}
+	}
+
+	if(read_directory_data(&dire, &dir->stream_blk,
+				&dir->stream_off, sizeof(dire)) == FALSE)
+		goto corrupt;
+
+	SQUASHFS_INSWAP_DIR_ENTRY(&dire);
+
+	/* size stores namelen - 1; it must be < SQUASHFS_NAME_LEN */
+	if(dire.size >= SQUASHFS_NAME_LEN) {
+		ERROR("File system corrupted: filename too long\n");
+		goto corrupt;
+	}
+
+	{
+		int nlen = dire.size + 1;
+
+		if(read_directory_data(dir->namebuf, &dir->stream_blk,
+					&dir->stream_off, nlen) == FALSE)
+			goto corrupt;
+
+		dir->namebuf[nlen] = '\0';
+
+		/* check name for invalid characters (i.e /, ., ..) */
+		if(check_name(dir->namebuf, nlen) == FALSE) {
+			ERROR("File system corrupted: invalid characters "
+				"in name\n");
+			goto corrupt;
+		}
+
+		/*
+		 * The directory should be sorted with no duplicates; check
+		 * against the previous entry as the old materialised-list
+		 * check_directory() did for adjacent entries.
+		 */
+		if(dir->prev_valid &&
+				strcmp(dir->prev_name, dir->namebuf) >= 0) {
+			ERROR("File system corrupted: directory has "
+				"duplicate names or is unsorted\n");
+			goto corrupt;
+		}
+
+		strcpy(dir->prev_name, dir->namebuf);
+		dir->prev_valid = TRUE;
+
+		dir->bytes_left -= sizeof(dire) + nlen;
+		if(dir->bytes_left < 0)
+			goto corrupt;
+	}
+
+	dir->header_entries --;
+
+	*name = dir->namebuf;
+	*start_block = dir->ent_start_block;
+	*offset = dire.offset;
+	*type = dire.type;
+
+	return TRUE;
+
+corrupt:
+	dir->corrupt = TRUE;
+	return FALSE;
+}
+
+
+static int squashfs_readdir(struct dir *dir, char **name, unsigned int *start_block,
+					unsigned int *offset, unsigned int *type)
+{
+	if(dir->streaming)
+		return squashfs_readdir_stream(dir, name, start_block,
+						offset, type);
+
 	if(dir->cur_entry == NULL)
 		dir->cur_entry = dir->dirs;
 	else
@@ -1476,6 +1637,13 @@ static int squashfs_readdir(struct dir *dir, char **name, unsigned int *start_bl
 	*type = dir->cur_entry->type;
 
 	return TRUE;
+}
+
+
+/* Returns TRUE if the streaming directory iterator hit corruption */
+int dir_corrupt(struct dir *dir)
+{
+	return dir->streaming && dir->corrupt;
 }
 
 
@@ -2925,6 +3093,11 @@ static int pre_scan(char *parent_name, unsigned int start_block, unsigned int of
 			break;
 	}
 
+	if(dir_corrupt(dir)) {
+		squashfs_closedir(dir);
+		return FALSE;
+	}
+
 	squashfs_closedir(dir);
 
 	return scan_res;
@@ -3099,6 +3272,13 @@ static int dir_scan(char *parent_name, unsigned int start_block, unsigned int of
 			if(no_more_extracts(extract, entryt)) /* end of list */
 				break;
 		}
+	}
+
+	if(dir_corrupt(dir)) {
+		EXIT_UNSQUASH_IGNORE("dir_scan: failed to read directory %s\n",
+			parent_name);
+		squashfs_closedir(dir);
+		return FALSE;
 	}
 
 	if(!lsonly && update)
@@ -4239,6 +4419,9 @@ static int cat_scan(char *path, char *newpath, struct directory_stack *stack)
 		}
 	}
 
+	if(dir_corrupt(dir))
+		traversed = FALSE;
+
 	if(matched == FALSE) {
 		newpath = add_pathname(newpath, target);
 		ERROR("cat: no matches for %s\n", newpath);
@@ -4454,6 +4637,11 @@ static int pseudo_scan1(char *parent_name, unsigned int start_block, unsigned in
 			break;
 	}
 
+	if(dir_corrupt(dir)) {
+		squashfs_closedir(dir);
+		return FALSE;
+	}
+
 	squashfs_closedir(dir);
 
 	return TRUE;
@@ -4524,6 +4712,11 @@ static int pseudo_scan2(char *parent_name, unsigned int start_block, unsigned in
 			if(no_more_extracts(extract, entryt)) /* end of list */
 				break;
 		}
+	}
+
+	if(dir_corrupt(dir)) {
+		squashfs_closedir(dir);
+		return FALSE;
 	}
 
 	squashfs_closedir(dir);

@@ -466,7 +466,6 @@ unsigned char *scan_inode_table(int fd, long long start, long long end,
 		}
 		case SQUASHFS_LDIR_TYPE: {
 			struct squashfs_ldir_inode_header dir_inode;
-			int i;
 
 			/*
 			 * There should always be enough bytes to read an
@@ -484,26 +483,6 @@ unsigned char *scan_inode_table(int fd, long long start, long long end,
 			(*dir_count) ++;
 			cur_ptr += sizeof(struct squashfs_ldir_inode_header);
 
-			/*
-			 * Read and check the directory index for correctness
-			 */
-			for(i = 0; i < dir_inode.i_count; i++) {
-				struct squashfs_dir_index index;
-
-				if(NO_BYTES(sizeof(index)))
-					/* corrupted filesystem */
-					goto corrupted;
-			
-				SQUASHFS_SWAP_DIR_INDEX(cur_ptr, &index);
-
-				cur_ptr += sizeof(index);
-
-				if(NO_BYTES(index.size + 1))
-					/* corrupted filesystem */
-					goto corrupted;
-
-				cur_ptr += index.size + 1;
-			}
 			break;
 		}
 	 	case SQUASHFS_BLKDEV_TYPE:

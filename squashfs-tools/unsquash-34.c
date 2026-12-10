@@ -71,7 +71,7 @@ int inumber_lookup(unsigned int number)
 {
 	int index = INUMBER_INDEX(number - 1);
 	int offset = INUMBER_OFFSET(number - 1);
-	int bit = INUMBER_BIT(number - 1);
+	unsigned int bit = INUMBER_BIT(number - 1);
 
 	if(inumber_table == NULL)
 		create_inumber_table();

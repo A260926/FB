@@ -289,6 +289,7 @@ static struct dir *squashfs_opendir(unsigned int block_start, unsigned int offse
 	*i = read_inode(block_start, offset);
 
 	dir = MALLOC(sizeof(struct dir));
+	dir->streaming = FALSE;
 	dir->dir_count = 0;
 	dir->cur_entry = NULL;
 	dir->mode = (*i)->mode;

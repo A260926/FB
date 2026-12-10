@@ -30,11 +30,75 @@
 #include "alloc.h"
 #include "maths.h"
 
-static struct squashfs_fragment_entry *fragment_table;
 static unsigned int *id_table;
 static squashfs_operations ops;
 static long long block_start;
 static unsigned int block_offset;
+
+/*
+ * Fragment table access is demand-driven and bounded: only the index of
+ * fragment-table metadata blocks is kept (one u64 pointer per 8 Kbyte
+ * of fragment entries), and the fragment entry blocks are decompressed
+ * into a small LRU cache.  The old code materialised the whole
+ * fragments*16 byte table up front, which allowed a corrupted super
+ * block with a huge fragment count to allocate tens of MiB before the
+ * read failed.
+ */
+static long long *fragment_index;
+static int fragment_indexes;
+
+#ifndef FRAGMENT_CACHE_SLOTS
+#define FRAGMENT_CACHE_SLOTS	4
+#endif
+
+struct fragment_block {
+	long long	start;
+	int		length;
+	unsigned int	used;
+	char		data[SQUASHFS_METADATA_SIZE] __attribute__((aligned(16)));
+};
+
+static struct fragment_block frag_block_cache[FRAGMENT_CACHE_SLOTS];
+static unsigned int frag_block_cache_tick;
+
+static struct fragment_block *fragment_block_get(int index)
+{
+	long long start = fragment_index[index];
+	struct fragment_block *b, *victim = &frag_block_cache[0];
+	int i;
+
+	for(i = 0; i < FRAGMENT_CACHE_SLOTS; i++) {
+		b = &frag_block_cache[i];
+
+		if(b->length > 0 && b->start == start) {
+			b->used = ++frag_block_cache_tick;
+			return b;
+		}
+
+		if(victim->length == 0 || b->used < victim->used)
+			victim = b;
+	}
+
+	b = victim;
+	b->start = start;
+	b->length = 0;
+	{
+		long long table_bytes = squashfs_fragment_bytes(sBlk.s.fragments);
+		int expected = (index + 1) != fragment_indexes ?
+					SQUASHFS_METADATA_SIZE :
+					(int) (table_bytes &
+						(SQUASHFS_METADATA_SIZE - 1));
+		int res = read_block(fd, start, NULL, expected, b->data);
+
+		if(res == FALSE)
+			return NULL;
+
+		b->length = res;
+	}
+	b->used = ++frag_block_cache_tick;
+
+	return b;
+}
 
 static void init_block_list(long long start, unsigned int offset)
 {
@@ -68,17 +132,31 @@ static int read_fragment_table(long long *table_start)
 	 */
 	int res;
 	unsigned int i;
-	long long bytes = squashfs_fragment_bytes(sBlk.s.fragments);
-	int indexes = squashfs_fragment_indexes(sBlk.s.fragments);
-	int length = squashfs_fragment_index_bytes(sBlk.s.fragments);
-	long long *fragment_table_index;
+	long long bytes;
+	int indexes, length;
+
+	bytes = squashfs_fragment_bytes(sBlk.s.fragments);
+	indexes = squashfs_fragment_indexes(sBlk.s.fragments);
+	length = squashfs_fragment_index_bytes(sBlk.s.fragments);
+
+	if(indexes <= 0 || length <= 0 || bytes <= 0) {
+		ERROR("read_fragment_table: Bad fragment count in super block\n");
+		return FALSE;
+	}
 
 	/*
 	 * The size of the index table (length bytes) should match the
 	 * table start and end points
 	 */
-	if(length != (*table_start - sBlk.s.fragment_table_start)) {
+	if((long long) length != (*table_start - sBlk.s.fragment_table_start)) {
 		ERROR("read_fragment_table: Bad fragment count in super block\n");
+		return FALSE;
+	}
+
+	/* The index table must lie inside the filesystem image */
+	if(sBlk.s.fragment_table_start < 0 ||
+			sBlk.s.fragment_table_start + length > sBlk.s.bytes_used) {
+		ERROR("read_fragment_table: fragment table index out of range\n");
 		return FALSE;
 	}
 
@@ -86,52 +164,68 @@ static int read_fragment_table(long long *table_start)
 		"from 0x%llx\n", sBlk.s.fragments, indexes,
 		sBlk.s.fragment_table_start);
 
-	fragment_table_index = alloc_index_table(indexes);
-	fragment_table = MALLOC(bytes);
+	fragment_index = MALLOC((size_t) indexes * sizeof(long long));
 	res = read_fs_data(fd, sBlk.s.fragment_table_start, length,
-							fragment_table_index);
+								fragment_index);
 	if(res == FALSE) {
 		ERROR("read_fragment_table: failed to read fragment table "
 			"index\n");
 		return FALSE;
 	}
-	SQUASHFS_INSWAP_FRAGMENT_INDEXES(fragment_table_index, indexes);
+	SQUASHFS_INSWAP_FRAGMENT_INDEXES(fragment_index, indexes);
+	fragment_indexes = indexes;
 
-	for(i = 0; i < indexes; i++) {
-		int expected = (i + 1) != indexes ? SQUASHFS_METADATA_SIZE :
-					bytes & (SQUASHFS_METADATA_SIZE - 1);
-		int length = read_block(fd, fragment_table_index[i], NULL,
-			expected, ((char *) fragment_table) + (i *
-			SQUASHFS_METADATA_SIZE));
-		TRACE("Read fragment table block %d, from 0x%llx, length %d\n",
-			i, fragment_table_index[i], length);
-		if(length == FALSE) {
+	/*
+	 * Validate every fragment-table metadata block by decompressing it
+	 * through the bounded cache.  This keeps the old eager check that
+	 * a corrupted or garbage index fails here, without materialising
+	 * the whole fragment entry table.
+	 */
+	for(i = 0; i < (unsigned int) indexes; i++) {
+		if(fragment_block_get((int) i) == NULL) {
 			ERROR("read_fragment_table: failed to read fragment "
 				"table index\n");
 			return FALSE;
 		}
 	}
 
-	for(i = 0; i < sBlk.s.fragments; i++) 
-		SQUASHFS_INSWAP_FRAGMENT_ENTRY(&fragment_table[i]);
-
-	*table_start = fragment_table_index[0];
+	*table_start = fragment_index[0];
 	return TRUE;
 }
 
 
 static void read_fragment(unsigned int fragment, long long *start_block, int *size)
 {
-	TRACE("read_fragment: reading fragment %d\n", fragment);
+	long long offset;
+	int block_index;
+	unsigned int block_offset;
+	struct fragment_block *b;
+	struct squashfs_fragment_entry fragment_entry;
 
-	struct squashfs_fragment_entry *fragment_entry;
+	TRACE("read_fragment: reading fragment %d\n", fragment);
 
 	if(fragment >= sBlk.s.fragments)
 		EXIT_UNSQUASH("File system corrupted - fragment index in inode too large (fragment: %u)\n", fragment);
 
-	fragment_entry = &fragment_table[fragment];
-	*start_block = fragment_entry->start_block;
-	*size = fragment_entry->size;
+	offset = (long long) fragment * sizeof(struct squashfs_fragment_entry);
+	block_index = (int) (offset / SQUASHFS_METADATA_SIZE);
+	block_offset = (unsigned int) (offset % SQUASHFS_METADATA_SIZE);
+
+	if(block_index >= fragment_indexes)
+		EXIT_UNSQUASH("File system corrupted - fragment table index out of range\n");
+
+	b = fragment_block_get(block_index);
+	if(b == NULL)
+		EXIT_UNSQUASH("File system corrupted - failed to read fragment table\n");
+
+	if(block_offset + sizeof(fragment_entry) > (unsigned int) b->length)
+		EXIT_UNSQUASH("File system corrupted - fragment entry beyond table block\n");
+
+	memcpy(&fragment_entry, b->data + block_offset, sizeof(fragment_entry));
+	SQUASHFS_INSWAP_FRAGMENT_ENTRY(&fragment_entry);
+
+	*start_block = fragment_entry.start_block;
+	*size = fragment_entry.size;
 }
 
 
@@ -350,15 +444,8 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 
 
 static struct dir *squashfs_opendir(unsigned int block_start, unsigned int offset,
-	struct inode **i)
+		struct inode **i)
 {
-	struct squashfs_dir_header dirh;
-	char buffer[sizeof(struct squashfs_dir_entry) + SQUASHFS_NAME_LEN + 1]
-		__attribute__((aligned));
-	struct squashfs_dir_entry *dire = (struct squashfs_dir_entry *) buffer;
-	long long start;
-	int bytes = 0, dir_count, size, res;
-	struct dir_ent *ent, *cur_ent = NULL;
 	struct dir *dir;
 
 	TRACE("squashfs_opendir: inode start block %d, offset %d\n",
@@ -368,104 +455,42 @@ static struct dir *squashfs_opendir(unsigned int block_start, unsigned int offse
 
 	dir = MALLOC(sizeof(struct dir));
 	dir->dir_count = 0;
-	dir->cur_entry = NULL;
 	dir->mode = (*i)->mode;
 	dir->uid = (*i)->uid;
 	dir->guid = (*i)->gid;
-	dir->mtime = (*i)->time;
+	dir->mtime = (unsigned int) (*i)->time;
 	dir->xattr = (*i)->xattr;
 	dir->dirs = NULL;
+	dir->cur_entry = NULL;
 
-	if ((*i)->data == 3)
-		/*
-		 * if the directory is empty, skip the unnecessary
-		 * lookup_entry, this fixes the corner case with
-		 * completely empty filesystems where lookup_entry correctly
-		 * returning -1 is incorrectly treated as an error
-		 */
+	/* Streaming directory iterator state (see squashfs_readdir_stream) */
+	dir->streaming = TRUE;
+	dir->corrupt = FALSE;
+	dir->header_entries = 0;
+	dir->prev_valid = FALSE;
+	dir->ent_start_block = 0;
+	dir->namebuf[0] = '\0';
+	dir->prev_name[0] = '\0';
+
+	if((*i)->data == 3) {
+		/* Empty directory: the listing is zero bytes (file_size = 3) */
+		dir->bytes_left = 0;
+		dir->stream_blk = 0;
+		dir->stream_off = 0;
 		return dir;
-
-	start = ADD_OVERFLOW(sBlk.s.directory_table_start, (*i)->start);
-	offset = (*i)->offset;
-	size = SUB_POS((*i)->data, 3);
-
-	while(bytes < size) {			
-		res = read_directory_data(&dirh, &start, &offset, sizeof(dirh));
-		if(res == FALSE)
-			goto corrupted;
-
-		SQUASHFS_INSWAP_DIR_HEADER(&dirh);
-	
-		dir_count = dirh.count + 1;
-		TRACE("squashfs_opendir: Read directory header @ byte position "
-			"%d, %d directory entries\n", bytes, dir_count);
-		bytes += sizeof(dirh);
-
-		/* dir_count should never be larger than SQUASHFS_DIR_COUNT */
-		if(dir_count > SQUASHFS_DIR_COUNT) {
-			ERROR("File system corrupted: too many entries in directory\n");
-			goto corrupted;
-		}
-
-		while(dir_count--) {
-			res = read_directory_data(dire, &start, &offset, sizeof(*dire));
-			if(res == FALSE)
-				goto corrupted;
-
-			SQUASHFS_INSWAP_DIR_ENTRY(dire);
-
-			bytes += sizeof(*dire);
-
-			/* size should never be SQUASHFS_NAME_LEN or larger */
-			if(dire->size >= SQUASHFS_NAME_LEN) {
-				ERROR("File system corrupted: filename too long\n");
-				goto corrupted;
-			}
-
-			res = read_directory_data(dire->name, &start, &offset,
-								dire->size + 1);
-			if(res == FALSE)
-				goto corrupted;
-
-			dire->name[dire->size + 1] = '\0';
-
-			/* check name for invalid characters (i.e /, ., ..) */
-			if(check_name(dire->name, dire->size + 1) == FALSE) {
-				ERROR("File system corrupted: invalid characters in name\n");
-				goto corrupted;
-			}
-
-			TRACE("squashfs_opendir: directory entry %s, inode "
-				"%d:%d, type %d\n", dire->name,
-				dirh.start_block, dire->offset, dire->type);
-
-			ent = MALLOC(sizeof(struct dir_ent));
-			ent->name = STRDUP(dire->name);
-			ent->start_block = dirh.start_block;
-			ent->offset = dire->offset;
-			ent->type = dire->type;
-			ent->next = NULL;
-			if(cur_ent == NULL)
-				dir->dirs = ent;
-			else
-				cur_ent->next = ent;
-			cur_ent = ent;
-			dir->dir_count ++;
-			bytes += dire->size + 1;
-		}
 	}
 
-	/* check directory for duplicate names and sorting */
-	if(check_directory(dir) == FALSE) {
-		ERROR("File system corrupted: directory has duplicate names or is unsorted\n");
-		goto corrupted;
-	}
+	/*
+	 * The concise ("-llc") listing only needs to know whether the
+	 * directory is empty before its entries are iterated.
+	 */
+	dir->dir_count = 1;
+	dir->stream_blk = ADD_OVERFLOW(sBlk.s.directory_table_start,
+					(*i)->start);
+	dir->stream_off = (unsigned int) (*i)->offset;
+	dir->bytes_left = SUB_POS((*i)->data, 3);
 
 	return dir;
-
-corrupted:
-	squashfs_closedir(dir);
-	return NULL;
 }
 
 
@@ -537,37 +562,49 @@ static int parse_exports_table(long long *table_start)
 	 * Size of SBlk.s.inodes is 2^32 (unsigned int)
 	 * Max indexes is (2^32*8)/8K or 2^22
 	 * Max length is ((2^32*8)/8K)*8 or 2^25
+	 *
+	 * Unsquashfs never uses the export table contents; it only needs
+	 * export_index_table[0], which gives the start of the export blocks
+	 * and hence the end of the previous (fragment) table for the layout
+	 * checks.  Read just that first pointer instead of allocating and
+	 * reading the whole index.
 	 */
-	int res;
-	int indexes = squashfs_lookup_blocks(sBlk.s.inodes);
 	int length = squashfs_lookup_block_bytes(sBlk.s.inodes);
-	long long *export_index_table;
+	long long first;
+
+	if(sBlk.s.inodes == 0 || length <= 0) {
+		ERROR("parse_exports_table: Bad inode count in super block\n");
+		return FALSE;
+	}
 
 	/*
 	 * The size of the index table (length bytes) should match the
 	 * table start and end points
 	 */
-	if(length != (*table_start - sBlk.s.lookup_table_start)) {
+	if((long long) length != (*table_start - sBlk.s.lookup_table_start)) {
 		ERROR("parse_exports_table: Bad inode count in super block\n");
 		return FALSE;
 	}
 
-	export_index_table = alloc_index_table(indexes);
+	if(sBlk.s.lookup_table_start < 0 ||
+			sBlk.s.lookup_table_start + sizeof(first) > sBlk.s.bytes_used) {
+		ERROR("parse_exports_table: export index out of range\n");
+		return FALSE;
+	}
 
-	res = read_fs_data(fd, sBlk.s.lookup_table_start, length,
-							export_index_table);
-	if(res == FALSE) {
+	if(read_fs_data(fd, sBlk.s.lookup_table_start, sizeof(first),
+								&first) == FALSE) {
 		ERROR("parse_exports_table: failed to read export index table\n");
 		return FALSE;
 	}
-	SQUASHFS_INSWAP_LOOKUP_BLOCKS(export_index_table, indexes);
+	SQUASHFS_INSWAP_LONG_LONGS(&first, 1);
 
 	/*
-	 * export_index_table[0] stores the start of the compressed export blocks.
-	 * This by definition is also the end of the previous filesystem
-	 * table - the fragment table.
+	 * first stores the start of the compressed export blocks.  This by
+	 * definition is also the end of the previous filesystem table - the
+	 * fragment table.
 	 */
-	*table_start = export_index_table[0];
+	*table_start = first;
 
 	return TRUE;
 }
@@ -597,7 +634,14 @@ static int read_filesystem_tables()
 			goto corrupted;
 		}
 
-		sBlk.xattr_ids = read_xattrs_from_disk(fd, &sBlk.s, no_xattrs, &table_start);
+		/*
+		 * Listing modes only need the xattr table boundary and count
+		 * validation, not the xattr contents; use the cheap sanity
+		 * path so a corrupted xattr count cannot drive a large
+		 * allocation while listing.
+		 */
+		sBlk.xattr_ids = read_xattrs_from_disk(fd, &sBlk.s,
+					no_xattrs || lsonly || info, &table_start);
 		if(sBlk.xattr_ids == 0)
 			exit(1);
 	} else

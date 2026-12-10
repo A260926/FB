@@ -180,6 +180,23 @@ struct dir {
 	unsigned int	xattr;
 	struct dir_ent	*dirs;
 	struct dir_ent	*cur_entry;
+
+	/*
+	 * Streaming directory iterator used by the SquashFS 4 reader.
+	 * Rather than materialising every directory entry (which would
+	 * require memory proportional to the largest directory), entries
+	 * are parsed one at a time straight from the metadata stream.
+	 */
+	int		streaming;
+	int		corrupt;
+	long long	stream_blk;
+	unsigned int	stream_off;
+	long long	bytes_left;
+	int		header_entries;
+	unsigned int	ent_start_block;
+	char		namebuf[SQUASHFS_NAME_LEN + 1];
+	char		prev_name[SQUASHFS_NAME_LEN + 1];
+	int		prev_valid;
 };
 
 struct file_entry {
@@ -270,7 +287,7 @@ struct directory_stack {
 #define INUMBER_INDEXES(INODES)		((((INODES) - 1) >> 16) + 1)
 #define INUMBER_INDEX(NUMBER)		((NUMBER) >> 16)
 #define INUMBER_OFFSET(NUMBER)		(((NUMBER) & 0xffff) >> 5)
-#define INUMBER_BIT(NUMBER)		(1 << ((NUMBER) & 0x1f))
+#define INUMBER_BIT(NUMBER)		(1u << ((NUMBER) & 0x1f))
 #define INUMBER_BYTES			8192
 
 /* These macros implement a lookup table to track creation of (non-directory)
@@ -293,7 +310,8 @@ struct directory_stack {
 /* globals */
 extern struct super_block sBlk;
 extern int swap;
-extern struct hash_table_entry *directory_table_hash[65536];
+extern int lsonly;
+extern int info;
 extern pthread_mutex_t screen_mutex;
 extern int progress_enabled;
 extern int inode_number;
@@ -310,6 +328,7 @@ extern int time_opt;
 /* unsquashfs.c */
 extern int read_inode_data(void *, long long *, unsigned int *, int);
 extern int read_directory_data(void *, long long *, unsigned int *, int);
+extern int dir_corrupt(struct dir *);
 extern int read_fs_data(int fd, long long, long long, void *);
 extern int read_block(int, long long, long long *, int, void *);
 extern void enable_progress_bar();

@@ -1238,34 +1238,22 @@ squashfs_inode create_inode(struct dir_info *dir_info,
 			TRACE("Block %d, size %d\n", i, block_list[i]);
 	}
 	else if(type == SQUASHFS_LDIR_TYPE) {
-		int i;
-		unsigned char *p;
 		struct squashfs_ldir_inode_header *dir = &inode_header.ldir;
-		struct cached_dir_index *index = dir_in->index;
-		unsigned int i_count = dir_in->i_count;
-		unsigned int i_size = dir_in->i_size;
 
 		if(byte_size >= 1LL << 32)
 			BAD_ERROR("directory greater than 2^32-1 bytes!\n");
 
-		inode = get_inode(sizeof(*dir) + i_size);
+		inode = get_inode(sizeof(*dir));
 		dir->inode_type = SQUASHFS_LDIR_TYPE;
 		dir->nlink = dir_ent->dir->directory_count + 2;
 		dir->file_size = byte_size;
 		dir->offset = offset;
 		dir->start_block = start_block;
-		dir->i_count = i_count;
 		dir->parent_inode = get_parent_no(dir_ent->our_dir);
 		dir->xattr = xattr;
 
 		SQUASHFS_SWAP_LDIR_INODE_HEADER(dir, inode);
-		p = inode + offsetof(struct squashfs_ldir_inode_header, index);
-		for(i = 0; i < i_count; i++) {
-			SQUASHFS_SWAP_DIR_INDEX(&index[i].index, p);
-			p += offsetof(struct squashfs_dir_index, name);
-			memcpy(p, index[i].name, index[i].index.size + 1);
-			p += index[i].index.size + 1;
-		}
+
 		TRACE("Long directory inode, file_size %lld, start_block "
 			"0x%llx, offset 0x%x, nlink %d\n", byte_size,
 			start_block, offset, dir_ent->dir->directory_count + 2);

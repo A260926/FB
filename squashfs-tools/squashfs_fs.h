@@ -325,8 +325,8 @@ struct squashfs_dir_inode_header {
 	unsigned int 		inode_number;
 	unsigned int		start_block;
 	unsigned int		nlink;
-	unsigned short		file_size;
-	unsigned short		offset;
+	unsigned int		file_size;
+	unsigned int		offset;
 	unsigned int		parent_inode;
 };
 
@@ -337,14 +337,12 @@ struct squashfs_ldir_inode_header {
 	unsigned short		guid;
 	unsigned int		mtime;
 	unsigned int 		inode_number;
+	unsigned int		start_block;
 	unsigned int		nlink;
 	unsigned int		file_size;
-	unsigned int		start_block;
+	unsigned int		offset;
 	unsigned int		parent_inode;
-	unsigned short		i_count;
-	unsigned short		offset;
 	unsigned int		xattr;
-	struct squashfs_dir_index	index[0];
 };
 
 union squashfs_inode_header {

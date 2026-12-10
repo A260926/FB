@@ -174,8 +174,8 @@ extern void inswap_le64_num(long long *, int);
 	SWAP_FUNC(32, s, d, inode_number, struct squashfs_dir_inode_header);\
 	SWAP_FUNC(32, s, d, start_block, struct squashfs_dir_inode_header);\
 	SWAP_FUNC(32, s, d, nlink, struct squashfs_dir_inode_header);\
-	SWAP_FUNC(16, s, d, file_size, struct squashfs_dir_inode_header);\
-	SWAP_FUNC(16, s, d, offset, struct squashfs_dir_inode_header);\
+	SWAP_FUNC(32, s, d, file_size, struct squashfs_dir_inode_header);\
+	SWAP_FUNC(32, s, d, offset, struct squashfs_dir_inode_header);\
 	SWAP_FUNC(32, s, d, parent_inode, struct squashfs_dir_inode_header);\
 }
 
@@ -186,12 +186,11 @@ extern void inswap_le64_num(long long *, int);
 	SWAP_FUNC(16, s, d, guid, struct squashfs_ldir_inode_header);\
 	SWAP_FUNC(32, s, d, mtime, struct squashfs_ldir_inode_header);\
 	SWAP_FUNC(32, s, d, inode_number, struct squashfs_ldir_inode_header);\
+	SWAP_FUNC(32, s, d, start_block, struct squashfs_ldir_inode_header);\
 	SWAP_FUNC(32, s, d, nlink, struct squashfs_ldir_inode_header);\
 	SWAP_FUNC(32, s, d, file_size, struct squashfs_ldir_inode_header);\
-	SWAP_FUNC(32, s, d, start_block, struct squashfs_ldir_inode_header);\
+	SWAP_FUNC(32, s, d, offset, struct squashfs_ldir_inode_header);\
 	SWAP_FUNC(32, s, d, parent_inode, struct squashfs_ldir_inode_header);\
-	SWAP_FUNC(16, s, d, i_count, struct squashfs_ldir_inode_header);\
-	SWAP_FUNC(16, s, d, offset, struct squashfs_ldir_inode_header);\
 	SWAP_FUNC(32, s, d, xattr, struct squashfs_ldir_inode_header);\
 }
 
