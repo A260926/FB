@@ -5,18 +5,21 @@ from libc.math cimport fmin
 
 cimport numpy as np
 
-from .basic_euclidean import c_point_to_trajectory
+from .eucl_kernels import pair_directed_hausdorff, pair_hausdorff
 from .basic_geographical import c_point_to_path
 
 #############
 # Euclidean #
 #############
 
-cdef double _e_directed_hausdorff ( np.ndarray[np.float64_t,ndim=2] t1,np.ndarray[np.float64_t,ndim=2] t2):
+def c_e_directed_hausdorff(t1, t2):
     """
     Usage
     -----
     directed hausdorff distance from trajectory t1 to trajectory t2.
+
+    Coordinates may be float64, float32, int32 or int64; they are converted
+    to float64 internally once per trajectory.
 
     Parameters
     ----------
@@ -27,45 +30,17 @@ cdef double _e_directed_hausdorff ( np.ndarray[np.float64_t,ndim=2] t1,np.ndarra
     -------
     dh : float, directed hausdorff from trajectory t1 to trajectory t2
     """
-    cdef double dh
-    cdef int n1,i
-
-    dh=0.0
-    n1 = len(t1)
-    for i from 0 <= i < n1:
-        dh=fmax(c_point_to_trajectory(t1[i,0],t1[i,1],t2),dh)
-    return dh
-
-def c_e_directed_hausdorff ( np.ndarray[np.float64_t,ndim=2] t1,np.ndarray[np.float64_t,ndim=2] t2):
-    """
-    Usage
-    -----
-    directed hausdorff distance from trajectory t1 to trajectory t2.
-
-    Parameters
-    ----------
-    param t1 :  len(t1)x2 numpy_array
-    param t2 :  len(t2)x2 numpy_array
-
-    Returns
-    -------
-    dh : float, directed hausdorff from trajectory t1 to trajectory t2
-    """
-    cdef double dh
-    cdef int n1,i
-
-    dh=0.0
-    n1 = len(t1)
-    for i from 0 <= i < n1:
-        dh=fmax(c_point_to_trajectory(t1[i,0],t1[i,1],t2),dh)
-    return dh
+    return pair_directed_hausdorff(t1, t2)
 
 
-def c_e_hausdorff(np.ndarray[np.float64_t,ndim=2] t1,np.ndarray[np.float64_t,ndim=2] t2):
+def c_e_hausdorff(t1, t2):
     """
     Usage
     -----
     hausdorff distance between trajectories t1 and t2.
+
+    Coordinates may be float64, float32, int32 or int64; they are converted
+    to float64 internally once per trajectory.
 
     Parameters
     ----------
@@ -76,10 +51,7 @@ def c_e_hausdorff(np.ndarray[np.float64_t,ndim=2] t1,np.ndarray[np.float64_t,ndi
     -------
     h : float, hausdorff from trajectories t1 and t2
     """
-    cdef double h
-
-    h=fmax(_e_directed_hausdorff(t1,t2),_e_directed_hausdorff(t2,t1))
-    return h
+    return pair_hausdorff(t1, t2)
 
 
 ################

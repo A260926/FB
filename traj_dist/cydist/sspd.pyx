@@ -5,8 +5,8 @@ STUFF = "Hi"
 
 from libc.math cimport fmin
 
-from .basic_euclidean import c_point_to_trajectory
 from .basic_geographical import c_point_to_path
+from .eucl_kernels import pair_spd, pair_sspd
 cimport numpy as np
 from numpy.math cimport INFINITY
 
@@ -16,12 +16,15 @@ from numpy.math cimport INFINITY
 ## Euclidean ###
 ################
 
-cdef double _e_spd (np.ndarray[np.float64_t,ndim=2] t1, np.ndarray[np.float64_t,ndim=2] t2):
+def c_e_spd(t1, t2):
     """
     Usage
     -----
     The spd-distance of trajectory t2 from trajectory t1
     The spd-distance is the sum of the all the point-to-trajectory distance of points of t1 from trajectory t2
+
+    Coordinates may be float64, float32, int32 or int64; they are converted
+    to float64 internally once per trajectory.
 
     Parameters
     ----------
@@ -33,53 +36,18 @@ cdef double _e_spd (np.ndarray[np.float64_t,ndim=2] t1, np.ndarray[np.float64_t,
     spd : float
            spd-distance of trajectory t2 from trajectory t1
     """
-    cdef int nt,i
-    cdef double spd,px,py
+    return pair_spd(t1, t2)
 
-    nt=len(t1)
-    spd=0
-    for i from 0 <= i < (nt):
-        px=t1[i,0]
-        py=t1[i,1]
-        spd=spd+c_point_to_trajectory(px,py,t2)
-    spd=spd/nt
-    return spd
 
-def c_e_spd (np.ndarray[np.float64_t,ndim=2] t1, np.ndarray[np.float64_t,ndim=2] t2):
-    """
-    Usage
-    -----
-    The spd-distance of trajectory t2 from trajectory t1
-    The spd-distance is the sum of the all the point-to-trajectory distance of points of t1 from trajectory t2
-
-    Parameters
-    ----------
-    param t1 :  len(t1)x2 numpy_array
-    param t2 :  len(t2)x2 numpy_array
-
-    Returns
-    -------
-    spd : float
-           spd-distance of trajectory t2 from trajectory t1
-    """
-    cdef int nt,i
-    cdef double spd,px,py
-
-    nt=len(t1)
-    spd=0
-    for i from 0 <= i < (nt):
-        px=t1[i,0]
-        py=t1[i,1]
-        spd=spd+c_point_to_trajectory(px,py,t2)
-    spd=spd/nt
-    return spd
-
-def c_e_sspd (np.ndarray[np.float64_t,ndim=2] t1, np.ndarray[np.float64_t,ndim=2] t2):
+def c_e_sspd(t1, t2):
     """
     Usage
     -----
     The sspd-distance between trajectories t1 and t2.
     The sspd-distance is the mean of the spd-distance between of t1 from t2 and the spd-distance of t2 from t1.
+
+    Coordinates may be float64, float32, int32 or int64; they are converted
+    to float64 internally once per trajectory.
 
     Parameters
     ----------
@@ -91,9 +59,7 @@ def c_e_sspd (np.ndarray[np.float64_t,ndim=2] t1, np.ndarray[np.float64_t,ndim=2
     sspd : float
             sspd-distance of trajectory t2 from trajectory t1
     """
-    cdef double sspd
-    sspd=(_e_spd(t1,t2) + _e_spd(t2,t1))/2
-    return sspd
+    return pair_sspd(t1, t2)
 
 
 ###################
@@ -117,7 +83,7 @@ cdef double _g_spd(np.ndarray[np.float64_t,ndim=2] t1, np.ndarray[np.float64_t,n
     spd : float
            spd-distance of trajectory t2 from trajectory t1
     """
-    cdef int n1,i,j
+    cdef int n0,n1,i,j
     cdef double dist,dist_j0
     cdef np.ndarray[np.float64_t,ndim=1] lats0,lons0,lats1,lons1
 

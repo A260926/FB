@@ -3,7 +3,8 @@ from Cython.Build import cythonize
 import numpy
 
 _names = ["basic_geographical", "basic_euclidean", "sspd", "dtw", "lcss", "hausdorff",
-          "discret_frechet", "frechet", "segment_distance", "sowd", "erp", "edr"]
+          "discret_frechet", "frechet", "segment_distance", "sowd", "erp", "edr",
+          "eucl_kernels"]
 ext_modules = [Extension("traj_dist.cydist." + n, ["traj_dist/cydist/%s.pyx" % n],
                          include_dirs=[numpy.get_include()]) for n in _names]
 

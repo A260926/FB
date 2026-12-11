@@ -12,6 +12,14 @@ from .cydist.hausdorff import c_e_hausdorff, c_g_hausdorff
 from .cydist.discret_frechet import c_discret_frechet
 from .cydist.frechet import c_frechet
 from .cydist.sowd import c_sowd_grid
+from .cydist.eucl_kernels import (
+    cdist_sspd as _cdist_sspd,
+    cdist_hausdorff as _cdist_hausdorff,
+    cdist_discret_frechet as _cdist_discret_frechet,
+    pdist_sspd as _pdist_sspd,
+    pdist_hausdorff as _pdist_hausdorff,
+    pdist_discret_frechet as _pdist_discret_frechet,
+)
 
 import numpy as np
 
@@ -36,6 +44,16 @@ METRIC_DIC = {"spherical": {"sspd": c_g_sspd,
                             "sowd_grid": c_sowd_grid,
                             "erp": c_e_erp,
                             "edr": c_e_edr}}
+
+# Fused batch kernels: one extension call per full distance matrix, with
+# segment geometry precomputed once per trajectory.  Only the Euclidean
+# SSPD / Hausdorff / discrete Frechet have batch implementations.
+_BATCH_CDIST = {"sspd": _cdist_sspd,
+                "hausdorff": _cdist_hausdorff,
+                "discret_frechet": _cdist_discret_frechet}
+_BATCH_PDIST = {"sspd": _pdist_sspd,
+                "hausdorff": _pdist_hausdorff,
+                "discret_frechet": _pdist_discret_frechet}
 
 
 # #################
@@ -577,13 +595,16 @@ def pdist(traj_list, metric="sspd", type_d="euclidean", converted=None, precisio
                 M[im] = dist(traj_list_i, traj_list_j, eps)
                 im += 1
     else:
-        im = 0
-        for i in range(nb_traj):
-            traj_list_i = traj_list[i]
-            for j in range(i + 1, nb_traj):
-                traj_list_j = traj_list[j]
-                M[im] = dist(traj_list_i, traj_list_j)
-                im += 1
+        if type_d == "euclidean" and metric in _BATCH_PDIST:
+            _BATCH_PDIST[metric](traj_list, M)
+        else:
+            im = 0
+            for i in range(nb_traj):
+                traj_list_i = traj_list[i]
+                for j in range(i + 1, nb_traj):
+                    traj_list_j = traj_list[j]
+                    M[im] = dist(traj_list_i, traj_list_j)
+                    im += 1
     return M
 
 
@@ -737,9 +758,12 @@ def cdist(traj_list_1, traj_list_2, metric="sspd", type_d="euclidean", converted
                 traj_list_2_j = traj_list_2[j]
                 M[i, j] = dist(traj_list_1_i, traj_list_2_j, eps)
     else:
-        for i in range(nb_traj_1):
-            traj_list_1_i = traj_list_1[i]
-            for j in range(nb_traj_2):
-                traj_list_2_j = traj_list_2[j]
-                M[i, j] = dist(traj_list_1_i, traj_list_2_j)
+        if type_d == "euclidean" and metric in _BATCH_CDIST:
+            _BATCH_CDIST[metric](traj_list_1, traj_list_2, M)
+        else:
+            for i in range(nb_traj_1):
+                traj_list_1_i = traj_list_1[i]
+                for j in range(nb_traj_2):
+                    traj_list_2_j = traj_list_2[j]
+                    M[i, j] = dist(traj_list_1_i, traj_list_2_j)
     return M

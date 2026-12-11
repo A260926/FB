@@ -1,25 +1,23 @@
 STUFF = "Hi"
 
-from libc.math cimport fmin
-from libc.math cimport fmax
+#cython: boundscheck=False
+#cython: wraparound=False
 
+from .eucl_kernels import pair_discret_frechet
 
-cimport numpy as np
-import numpy as np
-from numpy.math cimport INFINITY
-
-from .basic_euclidean import c_eucl_dist
-from .basic_geographical import c_great_circle_distance
 
 ###########################
 #### DISCRET FRECHET ######
 ###########################
 
-def c_discret_frechet(np.ndarray[np.float64_t,ndim=2] t0, np.ndarray[np.float64_t,ndim=2] t1):
+def c_discret_frechet(t0, t1):
     """
     Usage
     -----
-    The Dynamic-Time Warping distance between trajectory t0 and t1.
+    The Discrete Frechet distance between trajectory t0 and t1.
+
+    Coordinates may be float64, float32, int32 or int64; they are converted
+    to float64 internally once per trajectory.
 
     Parameters
     ----------
@@ -28,26 +26,7 @@ def c_discret_frechet(np.ndarray[np.float64_t,ndim=2] t0, np.ndarray[np.float64_
 
     Returns
     -------
-    dtw : float
-          The Dynamic-Time Warping distance between trajectory t0 and t1
+    dfr : float
+          The Discrete Frechet distance between trajectory t0 and t1
     """
-    cdef int n0,n1,i,j
-    cdef np.ndarray[np.float64_t,ndim=2] C
-    cdef double x0,y0,x1,y1,dtw
-
-    n0 = len(t0)+1
-    n1 = len(t1)+1
-    C=np.zeros((n0,n1))
-
-    C[1:,0]=INFINITY
-    C[0,1:]=INFINITY
-    for i from 1 <= i < n0:
-        for j from 1 <= j < n1:
-            x0=t0[i-1,0]
-            y0=t0[i-1,1]
-            x1=t1[j-1,0]
-            y1=t1[j-1,1]
-            C[i,j]=fmax(c_eucl_dist(x0,y0,x1,y1),fmin(fmin(C[i,j-1],C[i-1,j-1]),C[i-1,j]))
-    dfr = C[n0-1,n1-1]
-    return dfr
-
+    return pair_discret_frechet(t0, t1)

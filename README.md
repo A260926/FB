@@ -70,6 +70,22 @@ See `traj_dist/example.py` file for a small working exemple.
 Some distance requires extra-parameters.
 See the help function for more information about how to use each distance.
 
+### Coordinate dtypes
+
+The Euclidean `sspd`, `hausdorff` and `discret_frechet` metrics accept
+`float64`, `float32`, `int32` and `int64` `nx2` arrays directly (as well as
+non-C-contiguous arrays). Each trajectory is converted to float64 at most
+once per call, so no per-pair conversion is needed.
+
+### Batched comparisons
+
+For those three Euclidean metrics, `cdist` and `pdist` run a single fused
+Cython kernel per distance matrix instead of one extension call per pair.
+Segment geometry is precomputed once per trajectory and reused across the
+whole matrix, and the discrete Frechet dynamic program uses two rolling rows
+(O(n) transient memory instead of an O(n*m) matrix). The public function
+signatures, return types and output shapes are unchanged.
+
 ## Performance
 
 The time required to compute pairwise distance between 100 trajectories (4950 distances), composed from 3 to 20 points (`data/benchmark.csv`) :
