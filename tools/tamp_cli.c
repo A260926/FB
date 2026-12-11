@@ -31,6 +31,24 @@ static int write_all(const unsigned char *buf, size_t n) {
     return 0;
 }
 
+/* Final-integrity check once EOF is reached.
+ *
+ * A complete tamp stream ends on a token boundary; the compressor pads the
+ * final partial byte with zero bits, so a finished decode leaves the bit
+ * buffer empty apart from zero padding and has no suspended token. Nonzero
+ * residual bits, a half-decoded extended token, or a suspended match copy
+ * mean the input was truncated mid-token and must be rejected. A header-only
+ * stream (no data tokens) naturally passes and decodes to zero bytes. */
+static int stream_decoded_fully(const TampDecompressor *d) {
+#if TAMP_EXTENDED_DECOMPRESS
+    if (d->token_state != 0) return 0;
+#endif
+    if (d->skip_bytes != 0) return 0;
+    uint8_t bit_pos = d->bit_buffer_pos;
+    uint32_t residual = bit_pos ? (d->bit_buffer >> (32 - bit_pos)) : 0;
+    return residual == 0;
+}
+
 static int do_compress(int argc, char **argv) {
     TampConf conf = {0};
     conf.window = 10;
@@ -114,7 +132,16 @@ static int do_decompress(void) {
             fprintf(stderr, "tamp_cli: corrupt stream (code %d)\n", (int)res);
             return 1;
         }
-        if (res == TAMP_INPUT_EXHAUSTED && avail == 0 && eof) break;
+        if (res == TAMP_INPUT_EXHAUSTED && avail == 0 && eof) {
+            /* EOF with the decoder waiting for more bits: only a clean finish
+             * (zero padding, no suspended token) is acceptable; anything else
+             * is a truncated stream, even though partial output was written. */
+            if (!stream_decoded_fully(&d)) {
+                fprintf(stderr, "tamp_cli: corrupt stream (truncated input)\n");
+                return 1;
+            }
+            break;
+        }
         if (res == TAMP_INPUT_EXHAUSTED && consumed == 0 && written == 0 && avail != 0) {
             fprintf(stderr, "tamp_cli: decoder made no progress\n");
             return 1;

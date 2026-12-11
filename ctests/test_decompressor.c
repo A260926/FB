@@ -342,3 +342,128 @@ void test_decompressor_callback_abort_reports_progress(void) {
     TEST_ASSERT_EQUAL(sizeof(original), out_pos);
     TEST_ASSERT_EQUAL_MEMORY(original, output, sizeof(original));
 }
+
+/* Regression: the classic-match bounds check used the Huffman symbol alone,
+ * before adding min_pattern_size, so a reference spanning the end of an
+ * exact-sized window by those 2-3 bytes passed validation and the output copy
+ * read past the window (ASan heap-buffer-overflow). The check must use the
+ * full on-wire match length. Both min_pattern_size values (2 and 3) are
+ * exercised. */
+void test_decompressor_match_bounds_use_full_length(void) {
+    unsigned char output[64];
+    size_t written;
+    tamp_res res;
+
+    /* window=8, literal=8 -> min_pattern_size 2; symbol 0 encodes a 2-byte match.
+     * Header 0x18; token bits: is_literal=0, symbol-0 code "0", then 8-bit offset. */
+    {
+        unsigned char window_buffer[1 << 8];
+        TampDecompressor d;
+        TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, NULL, window_buffer, 8));
+
+        /* offset 255: 255 + 2 = 257 > 256 -> out of bounds. */
+        const unsigned char over[] = {0x18, 0x3F, 0xC0};
+        res = tamp_decompressor_decompress(&d, output, sizeof(output), &written, over, sizeof(over), NULL);
+        TEST_ASSERT_EQUAL(TAMP_OOB, res);
+
+        /* offset 254: 254 + 2 = 256 == window -> in bounds, must not flag OOB. */
+        TampDecompressor d2;
+        unsigned char window_buffer_2[1 << 8];
+        TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d2, NULL, window_buffer_2, 8));
+        const unsigned char in_bounds[] = {0x18, 0x3F, 0x80};
+        res = tamp_decompressor_decompress(&d2, output, sizeof(output), &written, in_bounds, sizeof(in_bounds), NULL);
+        TEST_ASSERT_GREATER_OR_EQUAL(TAMP_OK, res);
+    }
+
+    /* window=12, literal=5 -> min_pattern_size 3; symbol 0 encodes a 3-byte match.
+     * Header 0x80; offset 4094 (0xFFE): 4094 + 3 = 4097 > 4096. The old
+     * symbol-only check saw 4094 <= 4096 and let the copy over-read. */
+    {
+        unsigned char window_buffer[1 << 12];
+        TampDecompressor d;
+        TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, NULL, window_buffer, 12));
+        const unsigned char over[] = {0x80, 0x3F, 0xF8};
+        res = tamp_decompressor_decompress(&d, output, sizeof(output), &written, over, sizeof(over), NULL);
+        TEST_ASSERT_EQUAL(TAMP_OOB, res);
+    }
+}
+
+/* A header with no data tokens is a valid empty stream: it decodes to zero
+ * bytes and leaves the decoder in a clean, resumable state. */
+void test_decompressor_header_only_stream(void) {
+    unsigned char window_buffer[1 << 10];
+    TampDecompressor d;
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, NULL, window_buffer, 10));
+
+    const unsigned char header_only[] = {0x58}; /* window=10, literal=8, no extended, one-byte header */
+    unsigned char output[16];
+    size_t written = 0xDEAD;
+    tamp_res res =
+        tamp_decompressor_decompress(&d, output, sizeof(output), &written, header_only, sizeof(header_only), NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, res);
+    TEST_ASSERT_EQUAL(0, written);
+    TEST_ASSERT_EQUAL(0, d.bit_buffer_pos);
+#if TAMP_EXTENDED_DECOMPRESS
+    TEST_ASSERT_EQUAL(0, d.token_state);
+#endif
+    TEST_ASSERT_EQUAL(0, d.skip_bytes);
+}
+
+/* The EOF integrity rule used by the CLI relies on a decoder invariant:
+ * a complete stream ends on a token boundary with only zero padding left,
+ * while a stream cut mid-token leaves nonzero residual bits or a suspended
+ * token. This test pins both sides of that invariant at the library level. */
+void test_decompressor_truncation_visible_in_residual_state(void) {
+    unsigned char compressor_window[1 << 10];
+    TampCompressor compressor;
+    TampConf conf = {.window = 10, .literal = 8, .extended = 0};
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_compressor_init(&compressor, &conf, compressor_window));
+
+    const unsigned char message[] = "the quick brown fox jumps over the lazy dog 0123456789";
+    const size_t message_len = sizeof(message) - 1;
+    unsigned char packed[256];
+    size_t packed_len = 0, consumed = 0;
+    TEST_ASSERT_EQUAL(
+        TAMP_OK, tamp_compressor_compress_and_flush(&compressor, packed, sizeof(packed), &packed_len, message,
+                                                    message_len, &consumed, false));
+    TEST_ASSERT_EQUAL(message_len, consumed);
+
+    /* Full stream: clean finish, zero residual padding, nothing suspended. */
+    unsigned char decode_window[1 << 10];
+    TampDecompressor d;
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, NULL, decode_window, 10));
+    unsigned char output[256];
+    size_t written = 0;
+    tamp_res res = tamp_decompressor_decompress(&d, output, sizeof(output), &written, packed, packed_len, NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, res);
+    TEST_ASSERT_EQUAL(message_len, written);
+    TEST_ASSERT_EQUAL_MEMORY(message, output, message_len);
+    uint32_t residual = d.bit_buffer_pos ? (d.bit_buffer >> (32 - d.bit_buffer_pos)) : 0;
+    TEST_ASSERT_EQUAL(0, residual);
+    TEST_ASSERT_EQUAL(0, d.skip_bytes);
+#if TAMP_EXTENDED_DECOMPRESS
+    TEST_ASSERT_EQUAL(0, d.token_state);
+#endif
+
+    /* At least one mid-stream cut must leave a detectable (nonzero residual or
+     * suspended) state, which the CLI rejects as a truncated stream. */
+    int detectable_cut = 0;
+    for (size_t cut = 2; cut < packed_len; cut++) {
+        unsigned char cut_window[1 << 10];
+        TampDecompressor dc;
+        TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&dc, NULL, cut_window, 10));
+        unsigned char cut_output[256];
+        size_t cut_written = 0;
+        tamp_decompressor_decompress(&dc, cut_output, sizeof(cut_output), &cut_written, packed, cut, NULL);
+        uint32_t cut_residual = dc.bit_buffer_pos ? (dc.bit_buffer >> (32 - dc.bit_buffer_pos)) : 0;
+        int suspended = dc.skip_bytes != 0;
+#if TAMP_EXTENDED_DECOMPRESS
+        suspended = suspended || dc.token_state != 0;
+#endif
+        if (cut_residual != 0 || suspended) {
+            detectable_cut = 1;
+            break;
+        }
+    }
+    TEST_ASSERT_TRUE(detectable_cut);
+}

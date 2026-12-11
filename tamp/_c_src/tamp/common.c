@@ -74,10 +74,12 @@ void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t wind
                       uint16_t window_mask) {
     const uint32_t window_size = (uint32_t)window_mask + 1u;
     uint32_t wp = *window_pos;
-    *window_pos = (uint16_t)((wp + match_size) % window_size);
+    *window_pos = (uint16_t)((wp + match_size) & window_mask);
     /* Calculate distance from source to destination in circular buffer.
-     * src_to_dst = (dst - src) & mask gives the forward distance. */
-    const uint32_t src_to_dst = (wp + window_size - window_offset) % window_size;
+     * src_to_dst = (dst - src) & mask gives the forward distance.
+     * window_size is always a power of two, so masking is identical to modulo
+     * but avoids a division on cores without a divide instruction. */
+    const uint32_t src_to_dst = (wp + window_size - window_offset) & window_mask;
 
     /* Critical overlap case: destination is AHEAD of source and they overlap.
      * When dst > src by less than match_size, a forward copy corrupts data because
@@ -93,12 +95,12 @@ void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t wind
          * This ensures we read all overlapping source bytes before they're overwritten.
          * Destination wraps via mask; source doesn't need wrapping (pre-validated bounds). */
         for (uint32_t i = match_size; i-- > 0;) {
-            window[(wp + i) % window_size] = src[i];
+            window[(wp + i) & window_mask] = src[i];
         }
     } else {
         for (uint32_t i = 0; i < match_size; i++) {
             window[wp] = src[i];
-            wp = (wp + 1) % window_size;
+            wp = (wp + 1) & window_mask;
         }
     }
 }

@@ -19,6 +19,9 @@ int main(void) {
     // Decompressor tests
     RUN_TEST(test_decompressor_byte_by_byte);
     RUN_TEST(test_decompressor_malicious_oob);
+    RUN_TEST(test_decompressor_match_bounds_use_full_length);
+    RUN_TEST(test_decompressor_header_only_stream);
+    RUN_TEST(test_decompressor_truncation_visible_in_residual_state);
     RUN_TEST(test_decompress_cb_callback_receives_input_consumed);
     RUN_TEST(test_decompressor_repeated_flush_resets_once);
     RUN_TEST(test_decompressor_callback_abort_reports_progress);

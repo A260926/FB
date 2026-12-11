@@ -35,6 +35,23 @@
 
 #define FLUSH 14
 
+/* Match-size Huffman decode table, expanded from the code description in
+ * common.c (same contents tamp_build_huffman_table() produces). Kept as a
+ * file-local constant so the hot entry point does not rebuild 128 bytes on
+ * the stack on every call; tamp_build_huffman_table() stays exported for
+ * ABI compatibility. Indexed by the 7 bits after a leading "1"; the upper
+ * nibble is the code length in bits, the lower nibble is the symbol. */
+TAMP_STATIC_CONST uint8_t huffman_table_static[128] = {
+    0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32,
+    0x55, 0x55, 0x55, 0x55, 0x7a, 0x7b, 0x68, 0x68, 0x56, 0x56, 0x56, 0x56, 0x5d, 0x5d, 0x5d, 0x5d,
+    0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x69, 0x69, 0x7c, 0x7e, 0x57, 0x57, 0x57, 0x57,
+    0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+};
+
 #if TAMP_EXTENDED_DECOMPRESS
 /* Token state for extended decode suspend/resume (2 bits).
  * TOKEN_RLE and TOKEN_EXT_MATCH_FRESH are arranged so that:
@@ -53,15 +70,13 @@
  * Modifies bit_buffer and bit_buffer_pos in place. Caller is responsible
  * for committing to decompressor state if needed.
  *
- * @param huffman_table 128-entry lookup table from tamp_build_huffman_table()
  * @param bit_buffer Pointer to bit buffer (modified in place)
  * @param bit_buffer_pos Pointer to bit position (modified in place)
  * @param trailing_bits Number of trailing bits to read (0, 3, or 4)
  * @param result Output: (huffman << trailing_bits) + trailing (max 239 for trailing_bits=4)
  * @return TAMP_OK on success, TAMP_INPUT_EXHAUSTED if more bits needed
  */
-static tamp_res decode_huffman(const uint8_t* huffman_table, uint32_t* bit_buffer, uint8_t* bit_buffer_pos,
-                               uint8_t trailing_bits, uint8_t* result) {
+static tamp_res decode_huffman(uint32_t* bit_buffer, uint8_t* bit_buffer_pos, uint8_t trailing_bits, uint8_t* result) {
     /* Need at least 1 bit for huffman, plus trailing bits */
     if (TAMP_UNLIKELY(*bit_buffer_pos < 1 + trailing_bits)) return TAMP_INPUT_EXHAUSTED;
 
@@ -75,7 +90,7 @@ static tamp_res decode_huffman(const uint8_t* huffman_table, uint32_t* bit_buffe
     } else {
         /* All other symbols: use 128-entry table indexed by next 7 bits */
         *bit_buffer <<= 1;
-        uint8_t code = huffman_table[*bit_buffer >> (32 - 7)];
+        uint8_t code = huffman_table_static[*bit_buffer >> (32 - 7)];
         uint8_t bit_len = code >> 4;
         if (TAMP_UNLIKELY(*bit_buffer_pos < bit_len + trailing_bits)) return TAMP_INPUT_EXHAUSTED;
         *bit_buffer <<= bit_len;
@@ -104,8 +119,7 @@ static tamp_res decode_huffman(const uint8_t* huffman_table, uint32_t* bit_buffe
  * RLE format: huffman(count_high) + trailing_bits(count_low)
  * rle_count = (count_high << 4) + count_low + 2
  */
-static tamp_res decode_rle(TampDecompressor* d, const uint8_t* huffman_table, unsigned char** output,
-                           const unsigned char* output_end) {
+static tamp_res decode_rle(TampDecompressor* d, unsigned char** output, const unsigned char* output_end) {
     uint8_t rle_count; /* max 241: (14 << 4) + 15 + 2 */
     uint8_t skip = d->skip_bytes;
 
@@ -117,7 +131,7 @@ static tamp_res decode_rle(TampDecompressor* d, const uint8_t* huffman_table, un
         uint32_t bit_buffer = d->bit_buffer;
         uint8_t bit_buffer_pos = d->bit_buffer_pos;
         uint8_t raw;
-        tamp_res res = decode_huffman(huffman_table, &bit_buffer, &bit_buffer_pos, TAMP_LEADING_RLE_BITS, &raw);
+        tamp_res res = decode_huffman(&bit_buffer, &bit_buffer_pos, TAMP_LEADING_RLE_BITS, &raw);
         if (res != TAMP_OK) return res;
         d->bit_buffer = bit_buffer;
         d->bit_buffer_pos = bit_buffer_pos;
@@ -179,8 +193,7 @@ static tamp_res decode_rle(TampDecompressor* d, const uint8_t* huffman_table, un
  * - TOKEN_EXT_MATCH: have match_size, need window_offset
  * - Output-full resume (skip > 0): have both match_size and window_offset
  */
-static tamp_res decode_extended_match(TampDecompressor* d, const uint8_t* huffman_table, unsigned char** output,
-                                      const unsigned char* output_end) {
+static tamp_res decode_extended_match(TampDecompressor* d, unsigned char** output, const unsigned char* output_end) {
     const uint8_t conf_window = d->conf_window;
     uint16_t window_offset;
     uint8_t match_size; /* max 134: (14<<3)+7 + 3 + 12 */
@@ -203,7 +216,7 @@ static tamp_res decode_extended_match(TampDecompressor* d, const uint8_t* huffma
         uint32_t bit_buffer = d->bit_buffer;
         uint8_t bit_buffer_pos = d->bit_buffer_pos;
         uint8_t raw;
-        tamp_res res = decode_huffman(huffman_table, &bit_buffer, &bit_buffer_pos, TAMP_LEADING_EXTENDED_MATCH_BITS, &raw);
+        tamp_res res = decode_huffman(&bit_buffer, &bit_buffer_pos, TAMP_LEADING_EXTENDED_MATCH_BITS, &raw);
         if (res != TAMP_OK) return res;
         match_size = raw + d->min_pattern_size + 12;
 
@@ -363,8 +376,10 @@ tamp_res tamp_decompressor_init(TampDecompressor* decompressor, const TampConf* 
 /**
  * @brief Refill bit buffer from input stream.
  *
- * Moves at most one byte per call so the work done between two progress
- * callbacks stays bounded; the buffer is kept topped up across tokens.
+ * Top the 32-bit buffer up with as many whole input bytes as currently fit,
+ * so a single refill covers several tokens. The previous one-byte-per-call
+ * version dominated packet-at-a-time decompression, where every input byte
+ * otherwise paid for a full decode-loop iteration.
  *
  * NOTE: NOINLINE saves ~192 bytes on armv6m but causes ~10% decompression
  * speed regression. Keep this inlined for performance.
@@ -373,7 +388,7 @@ static inline void refill_bit_buffer(TampDecompressor* d, const unsigned char** 
     uint32_t bit_buffer = d->bit_buffer;
     uint32_t bit_buffer_pos = d->bit_buffer_pos;
     const unsigned char* in = *input;
-    if (in != input_end && bit_buffer_pos <= 24) {
+    while (in != input_end && bit_buffer_pos <= 24) {
         bit_buffer_pos += 8;
         bit_buffer |= (uint32_t)(*in++) << (32 - bit_buffer_pos);
     }
@@ -436,10 +451,6 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
 
     const uint16_t window_mask = (1 << conf_window) - 1;
 
-    /* Expanded on the stack from the compact code description in common.c so the
-     * 128-byte lookup table does not have to live in .rodata on flash-constrained parts. */
-    uint8_t huffman_table[128];
-    tamp_build_huffman_table(huffman_table);
 #if TAMP_EXTENDED_DECOMPRESS
     const bool extended_enabled = decompressor->conf_extended;
 #endif
@@ -458,9 +469,9 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
         if (TAMP_UNLIKELY(decompressor->token_state)) {
         extended_dispatch:
             if (decompressor->token_state == TOKEN_RLE) {
-                res = decode_rle(decompressor, huffman_table, &output, output_end);
+                res = decode_rle(decompressor, &output, output_end);
             } else {
-                res = decode_extended_match(decompressor, huffman_table, &output, output_end);
+                res = decode_extended_match(decompressor, &output, output_end);
             }
             if (res == TAMP_INPUT_EXHAUSTED) {
                 uint8_t old_bit_pos = decompressor->bit_buffer_pos;
@@ -522,7 +533,7 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
             bit_buffer_pos--;
 
             uint8_t match_size_u8;
-            if (decode_huffman(huffman_table, &bit_buffer, &bit_buffer_pos, 0, &match_size_u8) != TAMP_OK) {
+            if (decode_huffman(&bit_buffer, &bit_buffer_pos, 0, &match_size_u8) != TAMP_OK) {
                 res = TAMP_INPUT_EXHAUSTED;
                 goto done;
             }
@@ -565,13 +576,16 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
             // exceed window bounds. Malicious compressed data could craft out-of-bounds
             // references to read past the window buffer, potentially leaking memory.
             // Cast to uint32_t prevents signed integer overflow.
+            // Use the full on-wire match length (huffman symbol + min_pattern_size):
+            // checking the symbol alone under-counts by 2-3 bytes and lets the copy
+            // below read past the end of an exact-sized window.
             const uint32_t window_size = (1u << conf_window);
+            match_size += min_pattern_size;
             if (TAMP_UNLIKELY((uint32_t)window_offset >= window_size ||
                               (uint32_t)window_offset + (uint32_t)match_size > window_size)) {
                 res = TAMP_OOB;
                 goto done;
             }
-            match_size += min_pattern_size;
 
             // Apply skip_bytes
             match_size_skip = match_size - decompressor->skip_bytes;
