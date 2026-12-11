@@ -1,0 +1,5 @@
+# github.com/0xrawsec/golang-utils v1.3.0
+## explicit; go 1.12
+github.com/0xrawsec/golang-utils/datastructs
+github.com/0xrawsec/golang-utils/encoding
+github.com/0xrawsec/golang-utils/log
