@@ -1,0 +1,1370 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 10:44:36 2026
+
+refined drying wall, metres / days
+
+User time consumed by solution step 1: 0.008 [s]
+
+
+User time consumed by solution step 2: 0.016 [s]
+
+
+User time consumed by solution step 3: 0.016 [s]
+
+
+User time consumed by solution step 4: 0.015 [s]
+
+
+User time consumed by solution step 5: 0.016 [s]
+
+
+User time consumed by solution step 6: 0.015 [s]
+
+
+User time consumed by solution step 7: 0.012 [s]
+
+
+User time consumed by solution step 8: 0.015 [s]
+
+
+User time consumed by solution step 9: 0.012 [s]
+
+
+User time consumed by solution step 10: 0.012 [s]
+
+
+User time consumed by solution step 11: 0.012 [s]
+
+
+User time consumed by solution step 12: 0.012 [s]
+
+
+User time consumed by solution step 13: 0.012 [s]
+
+
+User time consumed by solution step 14: 0.012 [s]
+
+
+User time consumed by solution step 15: 0.012 [s]
+
+
+User time consumed by solution step 16: 0.012 [s]
+
+
+User time consumed by solution step 17: 0.012 [s]
+
+
+User time consumed by solution step 18: 0.012 [s]
+
+
+User time consumed by solution step 19: 0.012 [s]
+
+
+User time consumed by solution step 20: 0.013 [s]
+
+
+User time consumed by solution step 21: 0.012 [s]
+
+
+User time consumed by solution step 22: 0.012 [s]
+
+
+User time consumed by solution step 23: 0.012 [s]
+
+
+User time consumed by solution step 24: 0.012 [s]
+
+
+User time consumed by solution step 25: 0.012 [s]
+
+
+User time consumed by solution step 26: 0.012 [s]
+
+
+User time consumed by solution step 27: 0.012 [s]
+
+
+User time consumed by solution step 28: 0.012 [s]
+
+
+User time consumed by solution step 29: 0.012 [s]
+
+
+User time consumed by solution step 30: 0.012 [s]
+
+
+User time consumed by solution step 31: 0.012 [s]
+
+
+User time consumed by solution step 32: 0.012 [s]
+
+
+User time consumed by solution step 33: 0.012 [s]
+
+
+User time consumed by solution step 34: 0.012 [s]
+
+
+User time consumed by solution step 35: 0.012 [s]
+
+
+User time consumed by solution step 36: 0.012 [s]
+
+
+User time consumed by solution step 37: 0.012 [s]
+
+
+User time consumed by solution step 38: 0.012 [s]
+
+
+User time consumed by solution step 39: 0.012 [s]
+
+
+User time consumed by solution step 40: 0.012 [s]
+
+
+User time consumed by solution step 41: 0.012 [s]
+
+
+User time consumed by solution step 42: 0.012 [s]
+
+
+User time consumed by solution step 43: 0.012 [s]
+
+
+User time consumed by solution step 44: 0.012 [s]
+
+
+User time consumed by solution step 45: 0.012 [s]
+
+
+User time consumed by solution step 46: 0.012 [s]
+
+
+User time consumed by solution step 47: 0.012 [s]
+
+
+User time consumed by solution step 48: 0.012 [s]
+
+
+User time consumed by solution step 49: 0.012 [s]
+
+
+User time consumed by solution step 50: 0.012 [s]
+
+
+User time consumed by solution step 51: 0.012 [s]
+
+
+User time consumed by solution step 52: 0.008 [s]
+
+
+User time consumed by solution step 53: 0.008 [s]
+
+
+User time consumed by solution step 54: 0.008 [s]
+
+
+User time consumed by solution step 55: 0.008 [s]
+
+
+User time consumed by solution step 56: 0.008 [s]
+
+
+User time consumed by solution step 57: 0.008 [s]
+
+
+User time consumed by solution step 58: 0.008 [s]
+
+
+User time consumed by solution step 59: 0.008 [s]
+
+
+User time consumed by solution step 60: 0.008 [s]
+
+
+User time consumed by solution step 61: 0.008 [s]
+
+
+User time consumed by solution step 62: 0.008 [s]
+
+
+User time consumed by solution step 63: 0.008 [s]
+
+
+User time consumed by solution step 64: 0.008 [s]
+
+
+User time consumed by solution step 65: 0.008 [s]
+
+
+User time consumed by solution step 66: 0.008 [s]
+
+
+User time consumed by solution step 67: 0.008 [s]
+
+
+User time consumed by solution step 68: 0.008 [s]
+
+
+User time consumed by solution step 69: 0.008 [s]
+
+
+User time consumed by solution step 70: 0.008 [s]
+
+
+User time consumed by solution step 71: 0.008 [s]
+
+
+User time consumed by solution step 72: 0.008 [s]
+
+
+User time consumed by solution step 73: 0.008 [s]
+
+
+User time consumed by solution step 74: 0.008 [s]
+
+
+User time consumed by solution step 75: 0.008 [s]
+
+
+User time consumed by solution step 76: 0.008 [s]
+
+
+User time consumed by solution step 77: 0.008 [s]
+
+
+User time consumed by solution step 78: 0.008 [s]
+
+
+User time consumed by solution step 79: 0.008 [s]
+
+
+User time consumed by solution step 80: 0.008 [s]
+
+
+User time consumed by solution step 81: 0.008 [s]
+
+
+User time consumed by solution step 82: 0.008 [s]
+
+
+User time consumed by solution step 83: 0.008 [s]
+
+
+User time consumed by solution step 84: 0.008 [s]
+
+
+User time consumed by solution step 85: 0.008 [s]
+
+
+User time consumed by solution step 86: 0.008 [s]
+
+
+User time consumed by solution step 87: 0.008 [s]
+
+
+User time consumed by solution step 88: 0.008 [s]
+
+
+User time consumed by solution step 89: 0.008 [s]
+
+
+User time consumed by solution step 90: 0.008 [s]
+
+
+User time consumed by solution step 91: 0.008 [s]
+
+
+User time consumed by solution step 92: 0.008 [s]
+
+
+User time consumed by solution step 93: 0.008 [s]
+
+
+User time consumed by solution step 94: 0.008 [s]
+
+
+User time consumed by solution step 95: 0.008 [s]
+
+
+User time consumed by solution step 96: 0.008 [s]
+
+
+User time consumed by solution step 97: 0.008 [s]
+
+
+User time consumed by solution step 98: 0.008 [s]
+
+
+User time consumed by solution step 99: 0.008 [s]
+
+
+User time consumed by solution step 100: 0.008 [s]
+
+
+User time consumed by solution step 101: 0.008 [s]
+
+
+User time consumed by solution step 102: 0.008 [s]
+
+
+User time consumed by solution step 103: 0.008 [s]
+
+
+User time consumed by solution step 104: 0.008 [s]
+
+
+User time consumed by solution step 105: 0.008 [s]
+
+
+User time consumed by solution step 106: 0.008 [s]
+
+
+User time consumed by solution step 107: 0.008 [s]
+
+
+User time consumed by solution step 108: 0.008 [s]
+
+
+User time consumed by solution step 109: 0.008 [s]
+
+
+User time consumed by solution step 110: 0.008 [s]
+
+
+User time consumed by solution step 111: 0.008 [s]
+
+
+User time consumed by solution step 112: 0.008 [s]
+
+
+User time consumed by solution step 113: 0.008 [s]
+
+
+User time consumed by solution step 114: 0.008 [s]
+
+
+User time consumed by solution step 115: 0.008 [s]
+
+
+User time consumed by solution step 116: 0.008 [s]
+
+
+User time consumed by solution step 117: 0.008 [s]
+
+
+User time consumed by solution step 118: 0.008 [s]
+
+
+User time consumed by solution step 119: 0.008 [s]
+
+
+==============================================================
+Output for time 6.00000000e+01 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 14  d  9.55965054e-01
+Node           2 (       2):
+  dof 14  d  9.55961334e-01
+Node           3 (       3):
+  dof 14  d  9.55950171e-01
+Node           4 (       4):
+  dof 14  d  9.55931568e-01
+Node           5 (       5):
+  dof 14  d  9.55905523e-01
+Node           6 (       6):
+  dof 14  d  9.55872038e-01
+Node           7 (       7):
+  dof 14  d  9.55831112e-01
+Node           8 (       8):
+  dof 14  d  9.55782746e-01
+Node           9 (       9):
+  dof 14  d  9.55726940e-01
+Node          10 (      10):
+  dof 14  d  9.55663695e-01
+Node          11 (      11):
+  dof 14  d  9.55593012e-01
+Node          12 (      12):
+  dof 14  d  9.55514891e-01
+Node          13 (      13):
+  dof 14  d  9.55429333e-01
+Node          14 (      14):
+  dof 14  d  9.55336339e-01
+Node          15 (      15):
+  dof 14  d  9.55235911e-01
+Node          16 (      16):
+  dof 14  d  9.55128048e-01
+Node          17 (      17):
+  dof 14  d  9.55012752e-01
+Node          18 (      18):
+  dof 14  d  9.54890025e-01
+Node          19 (      19):
+  dof 14  d  9.54759868e-01
+Node          20 (      20):
+  dof 14  d  9.54622282e-01
+Node          21 (      21):
+  dof 14  d  9.54477268e-01
+Node          22 (      22):
+  dof 14  d  9.54324828e-01
+Node          23 (      23):
+  dof 14  d  9.54164965e-01
+Node          24 (      24):
+  dof 14  d  9.53997679e-01
+Node          25 (      25):
+  dof 14  d  9.53822972e-01
+Node          26 (      26):
+  dof 14  d  9.53640847e-01
+Node          27 (      27):
+  dof 14  d  9.53451305e-01
+Node          28 (      28):
+  dof 14  d  9.53254349e-01
+Node          29 (      29):
+  dof 14  d  9.53049981e-01
+Node          30 (      30):
+  dof 14  d  9.52838204e-01
+Node          31 (      31):
+  dof 14  d  9.52619019e-01
+Node          32 (      32):
+  dof 14  d  9.52392429e-01
+Node          33 (      33):
+  dof 14  d  9.52158438e-01
+Node          34 (      34):
+  dof 14  d  9.51917048e-01
+Node          35 (      35):
+  dof 14  d  9.51668261e-01
+Node          36 (      36):
+  dof 14  d  9.51412082e-01
+Node          37 (      37):
+  dof 14  d  9.51148512e-01
+Node          38 (      38):
+  dof 14  d  9.50877557e-01
+Node          39 (      39):
+  dof 14  d  9.50599218e-01
+Node          40 (      40):
+  dof 14  d  9.50313499e-01
+Node          41 (      41):
+  dof 14  d  9.50020405e-01
+Node          42 (      42):
+  dof 14  d  9.49719939e-01
+Node          43 (      43):
+  dof 14  d  9.49412106e-01
+Node          44 (      44):
+  dof 14  d  9.49096908e-01
+Node          45 (      45):
+  dof 14  d  9.48774351e-01
+Node          46 (      46):
+  dof 14  d  9.48444440e-01
+Node          47 (      47):
+  dof 14  d  9.48107178e-01
+Node          48 (      48):
+  dof 14  d  9.47762570e-01
+Node          49 (      49):
+  dof 14  d  9.47410622e-01
+Node          50 (      50):
+  dof 14  d  9.47051338e-01
+Node          51 (      51):
+  dof 14  d  9.46684725e-01
+Node          52 (      52):
+  dof 14  d  9.46310786e-01
+Node          53 (      53):
+  dof 14  d  9.45929529e-01
+Node          54 (      54):
+  dof 14  d  9.45540958e-01
+Node          55 (      55):
+  dof 14  d  9.45145080e-01
+Node          56 (      56):
+  dof 14  d  9.44741900e-01
+Node          57 (      57):
+  dof 14  d  9.44331426e-01
+Node          58 (      58):
+  dof 14  d  9.43913664e-01
+Node          59 (      59):
+  dof 14  d  9.43488621e-01
+Node          60 (      60):
+  dof 14  d  9.43056303e-01
+Node          61 (      61):
+  dof 14  d  9.42616718e-01
+Node          62 (      62):
+  dof 14  d  9.42169873e-01
+Node          63 (      63):
+  dof 14  d  9.41715776e-01
+Node          64 (      64):
+  dof 14  d  9.41254435e-01
+Node          65 (      65):
+  dof 14  d  9.40785858e-01
+Node          66 (      66):
+  dof 14  d  9.40310052e-01
+Node          67 (      67):
+  dof 14  d  9.39827028e-01
+Node          68 (      68):
+  dof 14  d  9.39336792e-01
+Node          69 (      69):
+  dof 14  d  9.38839355e-01
+Node          70 (      70):
+  dof 14  d  9.38334726e-01
+Node          71 (      71):
+  dof 14  d  9.37822914e-01
+Node          72 (      72):
+  dof 14  d  9.37303929e-01
+Node          73 (      73):
+  dof 14  d  9.36777781e-01
+Node          74 (      74):
+  dof 14  d  9.36244480e-01
+Node          75 (      75):
+  dof 14  d  9.35704037e-01
+Node          76 (      76):
+  dof 14  d  9.35156463e-01
+Node          77 (      77):
+  dof 14  d  9.34601769e-01
+Node          78 (      78):
+  dof 14  d  9.34039966e-01
+Node          79 (      79):
+  dof 14  d  9.33471065e-01
+Node          80 (      80):
+  dof 14  d  9.32895080e-01
+Node          81 (      81):
+  dof 14  d  9.32312021e-01
+Node          82 (      82):
+  dof 14  d  9.31721902e-01
+Node          83 (      83):
+  dof 14  d  9.31124736e-01
+Node          84 (      84):
+  dof 14  d  9.30520535e-01
+Node          85 (      85):
+  dof 14  d  9.29909313e-01
+Node          86 (      86):
+  dof 14  d  9.29291085e-01
+Node          87 (      87):
+  dof 14  d  9.28665863e-01
+Node          88 (      88):
+  dof 14  d  9.28033663e-01
+Node          89 (      89):
+  dof 14  d  9.27394499e-01
+Node          90 (      90):
+  dof 14  d  9.26748386e-01
+Node          91 (      91):
+  dof 14  d  9.26095340e-01
+Node          92 (      92):
+  dof 14  d  9.25435377e-01
+Node          93 (      93):
+  dof 14  d  9.24768512e-01
+Node          94 (      94):
+  dof 14  d  9.24094762e-01
+Node          95 (      95):
+  dof 14  d  9.23414144e-01
+Node          96 (      96):
+  dof 14  d  9.22726675e-01
+Node          97 (      97):
+  dof 14  d  9.22032373e-01
+Node          98 (      98):
+  dof 14  d  9.21331255e-01
+Node          99 (      99):
+  dof 14  d  9.20623340e-01
+Node         100 (     100):
+  dof 14  d  9.19908646e-01
+Node         101 (     101):
+  dof 14  d  9.19187193e-01
+Node         102 (     102):
+  dof 14  d  9.18458999e-01
+Node         103 (     103):
+  dof 14  d  9.17724084e-01
+Node         104 (     104):
+  dof 14  d  9.16982470e-01
+Node         105 (     105):
+  dof 14  d  9.16234175e-01
+Node         106 (     106):
+  dof 14  d  9.15479221e-01
+Node         107 (     107):
+  dof 14  d  9.14717630e-01
+Node         108 (     108):
+  dof 14  d  9.13949422e-01
+Node         109 (     109):
+  dof 14  d  9.13174621e-01
+Node         110 (     110):
+  dof 14  d  9.12393249e-01
+Node         111 (     111):
+  dof 14  d  9.11605328e-01
+Node         112 (     112):
+  dof 14  d  9.10810881e-01
+Node         113 (     113):
+  dof 14  d  9.10009934e-01
+Node         114 (     114):
+  dof 14  d  9.09202509e-01
+Node         115 (     115):
+  dof 14  d  9.08388632e-01
+Node         116 (     116):
+  dof 14  d  9.07568327e-01
+Node         117 (     117):
+  dof 14  d  9.06741620e-01
+Node         118 (     118):
+  dof 14  d  9.05908536e-01
+Node         119 (     119):
+  dof 14  d  9.05069102e-01
+Node         120 (     120):
+  dof 14  d  9.04223344e-01
+Node         121 (     121):
+  dof 14  d  9.03371290e-01
+Node         122 (     122):
+  dof 14  d  9.02512967e-01
+Node         123 (     123):
+  dof 14  d  9.01648403e-01
+Node         124 (     124):
+  dof 14  d  9.00777626e-01
+Node         125 (     125):
+  dof 14  d  8.99900666e-01
+Node         126 (     126):
+  dof 14  d  8.99017550e-01
+Node         127 (     127):
+  dof 14  d  8.98128310e-01
+Node         128 (     128):
+  dof 14  d  8.97232974e-01
+Node         129 (     129):
+  dof 14  d  8.96331574e-01
+Node         130 (     130):
+  dof 14  d  8.95424141e-01
+Node         131 (     131):
+  dof 14  d  8.94510705e-01
+Node         132 (     132):
+  dof 14  d  8.93591298e-01
+Node         133 (     133):
+  dof 14  d  8.92665952e-01
+Node         134 (     134):
+  dof 14  d  8.91734701e-01
+Node         135 (     135):
+  dof 14  d  8.90797576e-01
+Node         136 (     136):
+  dof 14  d  8.89854611e-01
+Node         137 (     137):
+  dof 14  d  8.88905839e-01
+Node         138 (     138):
+  dof 14  d  8.87951295e-01
+Node         139 (     139):
+  dof 14  d  8.86991013e-01
+Node         140 (     140):
+  dof 14  d  8.86025028e-01
+Node         141 (     141):
+  dof 14  d  8.85053374e-01
+Node         142 (     142):
+  dof 14  d  8.84076086e-01
+Node         143 (     143):
+  dof 14  d  8.83093201e-01
+Node         144 (     144):
+  dof 14  d  8.82104754e-01
+Node         145 (     145):
+  dof 14  d  8.81110780e-01
+Node         146 (     146):
+  dof 14  d  8.80111317e-01
+Node         147 (     147):
+  dof 14  d  8.79106401e-01
+Node         148 (     148):
+  dof 14  d  8.78096067e-01
+Node         149 (     149):
+  dof 14  d  8.77080354e-01
+Node         150 (     150):
+  dof 14  d  8.76059296e-01
+Node         151 (     151):
+  dof 14  d  8.75032931e-01
+Node         152 (     152):
+  dof 14  d  8.74001296e-01
+Node         153 (     153):
+  dof 14  d  8.72964427e-01
+Node         154 (     154):
+  dof 14  d  8.71922360e-01
+Node         155 (     155):
+  dof 14  d  8.70875131e-01
+Node         156 (     156):
+  dof 14  d  8.69822776e-01
+Node         157 (     157):
+  dof 14  d  8.68765330e-01
+Node         158 (     158):
+  dof 14  d  8.67702827e-01
+Node         159 (     159):
+  dof 14  d  8.66635303e-01
+Node         160 (     160):
+  dof 14  d  8.65562789e-01
+Node         161 (     161):
+  dof 14  d  8.64485319e-01
+Node         162 (     162):
+  dof 14  d  8.63402923e-01
+Node         163 (     163):
+  dof 14  d  8.62315632e-01
+Node         164 (     164):
+  dof 14  d  8.61223474e-01
+Node         165 (     165):
+  dof 14  d  8.60126477e-01
+Node         166 (     166):
+  dof 14  d  8.59024665e-01
+Node         167 (     167):
+  dof 14  d  8.57918061e-01
+Node         168 (     168):
+  dof 14  d  8.56806686e-01
+Node         169 (     169):
+  dof 14  d  8.55690559e-01
+Node         170 (     170):
+  dof 14  d  8.54569693e-01
+Node         171 (     171):
+  dof 14  d  8.53444102e-01
+Node         172 (     172):
+  dof 14  d  8.52313792e-01
+Node         173 (     173):
+  dof 14  d  8.51178768e-01
+Node         174 (     174):
+  dof 14  d  8.50039028e-01
+Node         175 (     175):
+  dof 14  d  8.48894566e-01
+Node         176 (     176):
+  dof 14  d  8.47745370e-01
+Node         177 (     177):
+  dof 14  d  8.46591422e-01
+Node         178 (     178):
+  dof 14  d  8.45432697e-01
+Node         179 (     179):
+  dof 14  d  8.44269159e-01
+Node         180 (     180):
+  dof 14  d  8.43100768e-01
+Node         181 (     181):
+  dof 14  d  8.41927470e-01
+Node         182 (     182):
+  dof 14  d  8.40749203e-01
+Node         183 (     183):
+  dof 14  d  8.39565892e-01
+Node         184 (     184):
+  dof 14  d  8.38377448e-01
+Node         185 (     185):
+  dof 14  d  8.37183769e-01
+Node         186 (     186):
+  dof 14  d  8.35984735e-01
+Node         187 (     187):
+  dof 14  d  8.34780209e-01
+Node         188 (     188):
+  dof 14  d  8.33570035e-01
+Node         189 (     189):
+  dof 14  d  8.32354033e-01
+Node         190 (     190):
+  dof 14  d  8.31132000e-01
+Node         191 (     191):
+  dof 14  d  8.29903705e-01
+Node         192 (     192):
+  dof 14  d  8.28668888e-01
+Node         193 (     193):
+  dof 14  d  8.27427255e-01
+Node         194 (     194):
+  dof 14  d  8.26178476e-01
+Node         195 (     195):
+  dof 14  d  8.24922178e-01
+Node         196 (     196):
+  dof 14  d  8.23657945e-01
+Node         197 (     197):
+  dof 14  d  8.22385307e-01
+Node         198 (     198):
+  dof 14  d  8.21103739e-01
+Node         199 (     199):
+  dof 14  d  8.19812650e-01
+Node         200 (     200):
+  dof 14  d  8.18511379e-01
+Node         201 (     201):
+  dof 14  d  8.17199183e-01
+Node         202 (     202):
+  dof 14  d  8.15875230e-01
+Node         203 (     203):
+  dof 14  d  8.14538582e-01
+Node         204 (     204):
+  dof 14  d  8.13188187e-01
+Node         205 (     205):
+  dof 14  d  8.11822857e-01
+Node         206 (     206):
+  dof 14  d  8.10441255e-01
+Node         207 (     207):
+  dof 14  d  8.09041868e-01
+Node         208 (     208):
+  dof 14  d  8.07622981e-01
+Node         209 (     209):
+  dof 14  d  8.06182649e-01
+Node         210 (     210):
+  dof 14  d  8.04718651e-01
+Node         211 (     211):
+  dof 14  d  8.03228453e-01
+Node         212 (     212):
+  dof 14  d  8.01709145e-01
+Node         213 (     213):
+  dof 14  d  8.00157370e-01
+Node         214 (     214):
+  dof 14  d  7.98569245e-01
+Node         215 (     215):
+  dof 14  d  7.96940243e-01
+Node         216 (     216):
+  dof 14  d  7.95265061e-01
+Node         217 (     217):
+  dof 14  d  7.93537439e-01
+Node         218 (     218):
+  dof 14  d  7.91749936e-01
+Node         219 (     219):
+  dof 14  d  7.89893622e-01
+Node         220 (     220):
+  dof 14  d  7.87957677e-01
+Node         221 (     221):
+  dof 14  d  7.85928845e-01
+Node         222 (     222):
+  dof 14  d  7.83790678e-01
+Node         223 (     223):
+  dof 14  d  7.81522467e-01
+Node         224 (     224):
+  dof 14  d  7.79097709e-01
+Node         225 (     225):
+  dof 14  d  7.76481829e-01
+Node         226 (     226):
+  dof 14  d  7.73628726e-01
+Node         227 (     227):
+  dof 14  d  7.70475335e-01
+Node         228 (     228):
+  dof 14  d  7.66932791e-01
+Node         229 (     229):
+  dof 14  d  7.62871488e-01
+Node         230 (     230):
+  dof 14  d  7.58094871e-01
+Node         231 (     231):
+  dof 14  d  7.52292066e-01
+Node         232 (     232):
+  dof 14  d  7.44952902e-01
+Node         233 (     233):
+  dof 14  d  7.35235812e-01
+Node         234 (     234):
+  dof 14  d  7.21898319e-01
+Node         235 (     235):
+  dof 14  d  7.03825955e-01
+Node         236 (     236):
+  dof 14  d  6.81398128e-01
+Node         237 (     237):
+  dof 14  d  6.56389015e-01
+Node         238 (     238):
+  dof 14  d  6.30249380e-01
+Node         239 (     239):
+  dof 14  d  6.03653206e-01
+Node         240 (     240):
+  dof 14  d  5.76866089e-01
+Node         241 (     241):
+  dof 14  d  5.50000000e-01
+Node         242 (     242):
+  dof 14  d  9.55965054e-01
+Node         243 (     243):
+  dof 14  d  9.55961334e-01
+Node         244 (     244):
+  dof 14  d  9.55950171e-01
+Node         245 (     245):
+  dof 14  d  9.55931568e-01
+Node         246 (     246):
+  dof 14  d  9.55905523e-01
+Node         247 (     247):
+  dof 14  d  9.55872038e-01
+Node         248 (     248):
+  dof 14  d  9.55831112e-01
+Node         249 (     249):
+  dof 14  d  9.55782746e-01
+Node         250 (     250):
+  dof 14  d  9.55726940e-01
+Node         251 (     251):
+  dof 14  d  9.55663695e-01
+Node         252 (     252):
+  dof 14  d  9.55593012e-01
+Node         253 (     253):
+  dof 14  d  9.55514891e-01
+Node         254 (     254):
+  dof 14  d  9.55429333e-01
+Node         255 (     255):
+  dof 14  d  9.55336339e-01
+Node         256 (     256):
+  dof 14  d  9.55235911e-01
+Node         257 (     257):
+  dof 14  d  9.55128048e-01
+Node         258 (     258):
+  dof 14  d  9.55012752e-01
+Node         259 (     259):
+  dof 14  d  9.54890025e-01
+Node         260 (     260):
+  dof 14  d  9.54759868e-01
+Node         261 (     261):
+  dof 14  d  9.54622282e-01
+Node         262 (     262):
+  dof 14  d  9.54477268e-01
+Node         263 (     263):
+  dof 14  d  9.54324828e-01
+Node         264 (     264):
+  dof 14  d  9.54164965e-01
+Node         265 (     265):
+  dof 14  d  9.53997679e-01
+Node         266 (     266):
+  dof 14  d  9.53822972e-01
+Node         267 (     267):
+  dof 14  d  9.53640847e-01
+Node         268 (     268):
+  dof 14  d  9.53451305e-01
+Node         269 (     269):
+  dof 14  d  9.53254349e-01
+Node         270 (     270):
+  dof 14  d  9.53049981e-01
+Node         271 (     271):
+  dof 14  d  9.52838204e-01
+Node         272 (     272):
+  dof 14  d  9.52619019e-01
+Node         273 (     273):
+  dof 14  d  9.52392429e-01
+Node         274 (     274):
+  dof 14  d  9.52158438e-01
+Node         275 (     275):
+  dof 14  d  9.51917048e-01
+Node         276 (     276):
+  dof 14  d  9.51668261e-01
+Node         277 (     277):
+  dof 14  d  9.51412082e-01
+Node         278 (     278):
+  dof 14  d  9.51148512e-01
+Node         279 (     279):
+  dof 14  d  9.50877557e-01
+Node         280 (     280):
+  dof 14  d  9.50599218e-01
+Node         281 (     281):
+  dof 14  d  9.50313499e-01
+Node         282 (     282):
+  dof 14  d  9.50020405e-01
+Node         283 (     283):
+  dof 14  d  9.49719939e-01
+Node         284 (     284):
+  dof 14  d  9.49412106e-01
+Node         285 (     285):
+  dof 14  d  9.49096908e-01
+Node         286 (     286):
+  dof 14  d  9.48774351e-01
+Node         287 (     287):
+  dof 14  d  9.48444440e-01
+Node         288 (     288):
+  dof 14  d  9.48107178e-01
+Node         289 (     289):
+  dof 14  d  9.47762570e-01
+Node         290 (     290):
+  dof 14  d  9.47410622e-01
+Node         291 (     291):
+  dof 14  d  9.47051338e-01
+Node         292 (     292):
+  dof 14  d  9.46684725e-01
+Node         293 (     293):
+  dof 14  d  9.46310786e-01
+Node         294 (     294):
+  dof 14  d  9.45929529e-01
+Node         295 (     295):
+  dof 14  d  9.45540958e-01
+Node         296 (     296):
+  dof 14  d  9.45145080e-01
+Node         297 (     297):
+  dof 14  d  9.44741900e-01
+Node         298 (     298):
+  dof 14  d  9.44331426e-01
+Node         299 (     299):
+  dof 14  d  9.43913664e-01
+Node         300 (     300):
+  dof 14  d  9.43488621e-01
+Node         301 (     301):
+  dof 14  d  9.43056303e-01
+Node         302 (     302):
+  dof 14  d  9.42616718e-01
+Node         303 (     303):
+  dof 14  d  9.42169873e-01
+Node         304 (     304):
+  dof 14  d  9.41715776e-01
+Node         305 (     305):
+  dof 14  d  9.41254435e-01
+Node         306 (     306):
+  dof 14  d  9.40785858e-01
+Node         307 (     307):
+  dof 14  d  9.40310052e-01
+Node         308 (     308):
+  dof 14  d  9.39827028e-01
+Node         309 (     309):
+  dof 14  d  9.39336792e-01
+Node         310 (     310):
+  dof 14  d  9.38839355e-01
+Node         311 (     311):
+  dof 14  d  9.38334726e-01
+Node         312 (     312):
+  dof 14  d  9.37822914e-01
+Node         313 (     313):
+  dof 14  d  9.37303929e-01
+Node         314 (     314):
+  dof 14  d  9.36777781e-01
+Node         315 (     315):
+  dof 14  d  9.36244480e-01
+Node         316 (     316):
+  dof 14  d  9.35704037e-01
+Node         317 (     317):
+  dof 14  d  9.35156463e-01
+Node         318 (     318):
+  dof 14  d  9.34601769e-01
+Node         319 (     319):
+  dof 14  d  9.34039966e-01
+Node         320 (     320):
+  dof 14  d  9.33471065e-01
+Node         321 (     321):
+  dof 14  d  9.32895080e-01
+Node         322 (     322):
+  dof 14  d  9.32312021e-01
+Node         323 (     323):
+  dof 14  d  9.31721902e-01
+Node         324 (     324):
+  dof 14  d  9.31124736e-01
+Node         325 (     325):
+  dof 14  d  9.30520535e-01
+Node         326 (     326):
+  dof 14  d  9.29909313e-01
+Node         327 (     327):
+  dof 14  d  9.29291085e-01
+Node         328 (     328):
+  dof 14  d  9.28665863e-01
+Node         329 (     329):
+  dof 14  d  9.28033663e-01
+Node         330 (     330):
+  dof 14  d  9.27394499e-01
+Node         331 (     331):
+  dof 14  d  9.26748386e-01
+Node         332 (     332):
+  dof 14  d  9.26095340e-01
+Node         333 (     333):
+  dof 14  d  9.25435377e-01
+Node         334 (     334):
+  dof 14  d  9.24768512e-01
+Node         335 (     335):
+  dof 14  d  9.24094762e-01
+Node         336 (     336):
+  dof 14  d  9.23414144e-01
+Node         337 (     337):
+  dof 14  d  9.22726675e-01
+Node         338 (     338):
+  dof 14  d  9.22032373e-01
+Node         339 (     339):
+  dof 14  d  9.21331255e-01
+Node         340 (     340):
+  dof 14  d  9.20623340e-01
+Node         341 (     341):
+  dof 14  d  9.19908646e-01
+Node         342 (     342):
+  dof 14  d  9.19187193e-01
+Node         343 (     343):
+  dof 14  d  9.18458999e-01
+Node         344 (     344):
+  dof 14  d  9.17724084e-01
+Node         345 (     345):
+  dof 14  d  9.16982470e-01
+Node         346 (     346):
+  dof 14  d  9.16234175e-01
+Node         347 (     347):
+  dof 14  d  9.15479221e-01
+Node         348 (     348):
+  dof 14  d  9.14717630e-01
+Node         349 (     349):
+  dof 14  d  9.13949422e-01
+Node         350 (     350):
+  dof 14  d  9.13174621e-01
+Node         351 (     351):
+  dof 14  d  9.12393249e-01
+Node         352 (     352):
+  dof 14  d  9.11605328e-01
+Node         353 (     353):
+  dof 14  d  9.10810881e-01
+Node         354 (     354):
+  dof 14  d  9.10009934e-01
+Node         355 (     355):
+  dof 14  d  9.09202509e-01
+Node         356 (     356):
+  dof 14  d  9.08388632e-01
+Node         357 (     357):
+  dof 14  d  9.07568327e-01
+Node         358 (     358):
+  dof 14  d  9.06741620e-01
+Node         359 (     359):
+  dof 14  d  9.05908536e-01
+Node         360 (     360):
+  dof 14  d  9.05069102e-01
+Node         361 (     361):
+  dof 14  d  9.04223344e-01
+Node         362 (     362):
+  dof 14  d  9.03371290e-01
+Node         363 (     363):
+  dof 14  d  9.02512967e-01
+Node         364 (     364):
+  dof 14  d  9.01648403e-01
+Node         365 (     365):
+  dof 14  d  9.00777626e-01
+Node         366 (     366):
+  dof 14  d  8.99900666e-01
+Node         367 (     367):
+  dof 14  d  8.99017550e-01
+Node         368 (     368):
+  dof 14  d  8.98128310e-01
+Node         369 (     369):
+  dof 14  d  8.97232974e-01
+Node         370 (     370):
+  dof 14  d  8.96331574e-01
+Node         371 (     371):
+  dof 14  d  8.95424141e-01
+Node         372 (     372):
+  dof 14  d  8.94510705e-01
+Node         373 (     373):
+  dof 14  d  8.93591298e-01
+Node         374 (     374):
+  dof 14  d  8.92665952e-01
+Node         375 (     375):
+  dof 14  d  8.91734701e-01
+Node         376 (     376):
+  dof 14  d  8.90797576e-01
+Node         377 (     377):
+  dof 14  d  8.89854611e-01
+Node         378 (     378):
+  dof 14  d  8.88905839e-01
+Node         379 (     379):
+  dof 14  d  8.87951295e-01
+Node         380 (     380):
+  dof 14  d  8.86991013e-01
+Node         381 (     381):
+  dof 14  d  8.86025028e-01
+Node         382 (     382):
+  dof 14  d  8.85053374e-01
+Node         383 (     383):
+  dof 14  d  8.84076086e-01
+Node         384 (     384):
+  dof 14  d  8.83093201e-01
+Node         385 (     385):
+  dof 14  d  8.82104754e-01
+Node         386 (     386):
+  dof 14  d  8.81110780e-01
+Node         387 (     387):
+  dof 14  d  8.80111317e-01
+Node         388 (     388):
+  dof 14  d  8.79106401e-01
+Node         389 (     389):
+  dof 14  d  8.78096067e-01
+Node         390 (     390):
+  dof 14  d  8.77080354e-01
+Node         391 (     391):
+  dof 14  d  8.76059296e-01
+Node         392 (     392):
+  dof 14  d  8.75032931e-01
+Node         393 (     393):
+  dof 14  d  8.74001296e-01
+Node         394 (     394):
+  dof 14  d  8.72964427e-01
+Node         395 (     395):
+  dof 14  d  8.71922360e-01
+Node         396 (     396):
+  dof 14  d  8.70875131e-01
+Node         397 (     397):
+  dof 14  d  8.69822776e-01
+Node         398 (     398):
+  dof 14  d  8.68765330e-01
+Node         399 (     399):
+  dof 14  d  8.67702827e-01
+Node         400 (     400):
+  dof 14  d  8.66635303e-01
+Node         401 (     401):
+  dof 14  d  8.65562789e-01
+Node         402 (     402):
+  dof 14  d  8.64485319e-01
+Node         403 (     403):
+  dof 14  d  8.63402923e-01
+Node         404 (     404):
+  dof 14  d  8.62315632e-01
+Node         405 (     405):
+  dof 14  d  8.61223474e-01
+Node         406 (     406):
+  dof 14  d  8.60126477e-01
+Node         407 (     407):
+  dof 14  d  8.59024665e-01
+Node         408 (     408):
+  dof 14  d  8.57918061e-01
+Node         409 (     409):
+  dof 14  d  8.56806686e-01
+Node         410 (     410):
+  dof 14  d  8.55690559e-01
+Node         411 (     411):
+  dof 14  d  8.54569693e-01
+Node         412 (     412):
+  dof 14  d  8.53444102e-01
+Node         413 (     413):
+  dof 14  d  8.52313792e-01
+Node         414 (     414):
+  dof 14  d  8.51178768e-01
+Node         415 (     415):
+  dof 14  d  8.50039028e-01
+Node         416 (     416):
+  dof 14  d  8.48894566e-01
+Node         417 (     417):
+  dof 14  d  8.47745370e-01
+Node         418 (     418):
+  dof 14  d  8.46591422e-01
+Node         419 (     419):
+  dof 14  d  8.45432697e-01
+Node         420 (     420):
+  dof 14  d  8.44269159e-01
+Node         421 (     421):
+  dof 14  d  8.43100768e-01
+Node         422 (     422):
+  dof 14  d  8.41927470e-01
+Node         423 (     423):
+  dof 14  d  8.40749203e-01
+Node         424 (     424):
+  dof 14  d  8.39565892e-01
+Node         425 (     425):
+  dof 14  d  8.38377448e-01
+Node         426 (     426):
+  dof 14  d  8.37183769e-01
+Node         427 (     427):
+  dof 14  d  8.35984735e-01
+Node         428 (     428):
+  dof 14  d  8.34780209e-01
+Node         429 (     429):
+  dof 14  d  8.33570035e-01
+Node         430 (     430):
+  dof 14  d  8.32354033e-01
+Node         431 (     431):
+  dof 14  d  8.31132000e-01
+Node         432 (     432):
+  dof 14  d  8.29903705e-01
+Node         433 (     433):
+  dof 14  d  8.28668888e-01
+Node         434 (     434):
+  dof 14  d  8.27427255e-01
+Node         435 (     435):
+  dof 14  d  8.26178476e-01
+Node         436 (     436):
+  dof 14  d  8.24922178e-01
+Node         437 (     437):
+  dof 14  d  8.23657945e-01
+Node         438 (     438):
+  dof 14  d  8.22385307e-01
+Node         439 (     439):
+  dof 14  d  8.21103739e-01
+Node         440 (     440):
+  dof 14  d  8.19812650e-01
+Node         441 (     441):
+  dof 14  d  8.18511379e-01
+Node         442 (     442):
+  dof 14  d  8.17199183e-01
+Node         443 (     443):
+  dof 14  d  8.15875230e-01
+Node         444 (     444):
+  dof 14  d  8.14538582e-01
+Node         445 (     445):
+  dof 14  d  8.13188187e-01
+Node         446 (     446):
+  dof 14  d  8.11822857e-01
+Node         447 (     447):
+  dof 14  d  8.10441255e-01
+Node         448 (     448):
+  dof 14  d  8.09041868e-01
+Node         449 (     449):
+  dof 14  d  8.07622981e-01
+Node         450 (     450):
+  dof 14  d  8.06182649e-01
+Node         451 (     451):
+  dof 14  d  8.04718651e-01
+Node         452 (     452):
+  dof 14  d  8.03228453e-01
+Node         453 (     453):
+  dof 14  d  8.01709145e-01
+Node         454 (     454):
+  dof 14  d  8.00157370e-01
+Node         455 (     455):
+  dof 14  d  7.98569245e-01
+Node         456 (     456):
+  dof 14  d  7.96940243e-01
+Node         457 (     457):
+  dof 14  d  7.95265061e-01
+Node         458 (     458):
+  dof 14  d  7.93537439e-01
+Node         459 (     459):
+  dof 14  d  7.91749936e-01
+Node         460 (     460):
+  dof 14  d  7.89893622e-01
+Node         461 (     461):
+  dof 14  d  7.87957677e-01
+Node         462 (     462):
+  dof 14  d  7.85928845e-01
+Node         463 (     463):
+  dof 14  d  7.83790678e-01
+Node         464 (     464):
+  dof 14  d  7.81522467e-01
+Node         465 (     465):
+  dof 14  d  7.79097709e-01
+Node         466 (     466):
+  dof 14  d  7.76481829e-01
+Node         467 (     467):
+  dof 14  d  7.73628726e-01
+Node         468 (     468):
+  dof 14  d  7.70475335e-01
+Node         469 (     469):
+  dof 14  d  7.66932791e-01
+Node         470 (     470):
+  dof 14  d  7.62871488e-01
+Node         471 (     471):
+  dof 14  d  7.58094871e-01
+Node         472 (     472):
+  dof 14  d  7.52292066e-01
+Node         473 (     473):
+  dof 14  d  7.44952902e-01
+Node         474 (     474):
+  dof 14  d  7.35235812e-01
+Node         475 (     475):
+  dof 14  d  7.21898319e-01
+Node         476 (     476):
+  dof 14  d  7.03825955e-01
+Node         477 (     477):
+  dof 14  d  6.81398128e-01
+Node         478 (     478):
+  dof 14  d  6.56389015e-01
+Node         479 (     479):
+  dof 14  d  6.30249380e-01
+Node         480 (     480):
+  dof 14  d  6.03653206e-01
+Node         481 (     481):
+  dof 14  d  5.76866089e-01
+Node         482 (     482):
+  dof 14  d  5.50000000e-01
+
+
+
+
+Element output:
+---------------
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node      241 iDof 14 reaction -5.3924e-10    [bc-id: 1]
+	Node      482 iDof 14 reaction -5.3924e-10    [bc-id: 1]
+
+User time consumed by solution step 120: 0.008 [s]
+
+
+Finishing analysis on: Fri Dec 11 10:44:37 2026
+
+Real time consumed: 000h:00m:01s
+User time consumed: 000h:00m:01s
+
+

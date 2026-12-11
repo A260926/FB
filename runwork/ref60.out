@@ -1,0 +1,380 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 10:44:23 2026
+
+refined drying wall, metres / days
+
+User time consumed by solution step 1: 0.001 [s]
+
+
+User time consumed by solution step 2: 0.002 [s]
+
+
+User time consumed by solution step 3: 0.002 [s]
+
+
+User time consumed by solution step 4: 0.001 [s]
+
+
+User time consumed by solution step 5: 0.001 [s]
+
+
+User time consumed by solution step 6: 0.001 [s]
+
+
+User time consumed by solution step 7: 0.001 [s]
+
+
+User time consumed by solution step 8: 0.001 [s]
+
+
+User time consumed by solution step 9: 0.001 [s]
+
+
+User time consumed by solution step 10: 0.001 [s]
+
+
+User time consumed by solution step 11: 0.001 [s]
+
+
+User time consumed by solution step 12: 0.001 [s]
+
+
+User time consumed by solution step 13: 0.001 [s]
+
+
+User time consumed by solution step 14: 0.001 [s]
+
+
+User time consumed by solution step 15: 0.001 [s]
+
+
+User time consumed by solution step 16: 0.001 [s]
+
+
+User time consumed by solution step 17: 0.001 [s]
+
+
+User time consumed by solution step 18: 0.001 [s]
+
+
+User time consumed by solution step 19: 0.001 [s]
+
+
+User time consumed by solution step 20: 0.001 [s]
+
+
+User time consumed by solution step 21: 0.001 [s]
+
+
+User time consumed by solution step 22: 0.001 [s]
+
+
+User time consumed by solution step 23: 0.001 [s]
+
+
+User time consumed by solution step 24: 0.001 [s]
+
+
+User time consumed by solution step 25: 0.001 [s]
+
+
+User time consumed by solution step 26: 0.001 [s]
+
+
+User time consumed by solution step 27: 0.001 [s]
+
+
+User time consumed by solution step 28: 0.001 [s]
+
+
+User time consumed by solution step 29: 0.001 [s]
+
+
+==============================================================
+Output for time 6.00000000e+01 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 14  d  9.56020006e-01
+Node           2 (       2):
+  dof 14  d  9.55960494e-01
+Node           3 (       3):
+  dof 14  d  9.55781966e-01
+Node           4 (       4):
+  dof 14  d  9.55484452e-01
+Node           5 (       5):
+  dof 14  d  9.55068001e-01
+Node           6 (       6):
+  dof 14  d  9.54532682e-01
+Node           7 (       7):
+  dof 14  d  9.53878587e-01
+Node           8 (       8):
+  dof 14  d  9.53105831e-01
+Node           9 (       9):
+  dof 14  d  9.52214556e-01
+Node          10 (      10):
+  dof 14  d  9.51204931e-01
+Node          11 (      11):
+  dof 14  d  9.50077155e-01
+Node          12 (      12):
+  dof 14  d  9.48831462e-01
+Node          13 (      13):
+  dof 14  d  9.47468121e-01
+Node          14 (      14):
+  dof 14  d  9.45987442e-01
+Node          15 (      15):
+  dof 14  d  9.44389778e-01
+Node          16 (      16):
+  dof 14  d  9.42675530e-01
+Node          17 (      17):
+  dof 14  d  9.40845149e-01
+Node          18 (      18):
+  dof 14  d  9.38899144e-01
+Node          19 (      19):
+  dof 14  d  9.36838082e-01
+Node          20 (      20):
+  dof 14  d  9.34662594e-01
+Node          21 (      21):
+  dof 14  d  9.32373380e-01
+Node          22 (      22):
+  dof 14  d  9.29971212e-01
+Node          23 (      23):
+  dof 14  d  9.27456941e-01
+Node          24 (      24):
+  dof 14  d  9.24831499e-01
+Node          25 (      25):
+  dof 14  d  9.22095901e-01
+Node          26 (      26):
+  dof 14  d  9.19251255e-01
+Node          27 (      27):
+  dof 14  d  9.16298761e-01
+Node          28 (      28):
+  dof 14  d  9.13239718e-01
+Node          29 (      29):
+  dof 14  d  9.10075525e-01
+Node          30 (      30):
+  dof 14  d  9.06807683e-01
+Node          31 (      31):
+  dof 14  d  9.03437804e-01
+Node          32 (      32):
+  dof 14  d  8.99967602e-01
+Node          33 (      33):
+  dof 14  d  8.96398905e-01
+Node          34 (      34):
+  dof 14  d  8.92733641e-01
+Node          35 (      35):
+  dof 14  d  8.88973844e-01
+Node          36 (      36):
+  dof 14  d  8.85121641e-01
+Node          37 (      37):
+  dof 14  d  8.81179250e-01
+Node          38 (      38):
+  dof 14  d  8.77148962e-01
+Node          39 (      39):
+  dof 14  d  8.73033121e-01
+Node          40 (      40):
+  dof 14  d  8.68834084e-01
+Node          41 (      41):
+  dof 14  d  8.64554146e-01
+Node          42 (      42):
+  dof 14  d  8.60195409e-01
+Node          43 (      43):
+  dof 14  d  8.55759578e-01
+Node          44 (      44):
+  dof 14  d  8.51247698e-01
+Node          45 (      45):
+  dof 14  d  8.46659861e-01
+Node          46 (      46):
+  dof 14  d  8.41994917e-01
+Node          47 (      47):
+  dof 14  d  8.37250121e-01
+Node          48 (      48):
+  dof 14  d  8.32420320e-01
+Node          49 (      49):
+  dof 14  d  8.27495899e-01
+Node          50 (      50):
+  dof 14  d  8.22458575e-01
+Node          51 (      51):
+  dof 14  d  8.17275311e-01
+Node          52 (      52):
+  dof 14  d  8.11893053e-01
+Node          53 (      53):
+  dof 14  d  8.06237413e-01
+Node          54 (      54):
+  dof 14  d  8.00207361e-01
+Node          55 (      55):
+  dof 14  d  7.93627851e-01
+Node          56 (      56):
+  dof 14  d  7.86092028e-01
+Node          57 (      57):
+  dof 14  d  7.76630814e-01
+Node          58 (      58):
+  dof 14  d  7.62827449e-01
+Node          59 (      59):
+  dof 14  d  7.35872257e-01
+Node          60 (      60):
+  dof 14  d  6.56215317e-01
+Node          61 (      61):
+  dof 14  d  5.50000000e-01
+Node          62 (      62):
+  dof 14  d  9.56020006e-01
+Node          63 (      63):
+  dof 14  d  9.55960494e-01
+Node          64 (      64):
+  dof 14  d  9.55781966e-01
+Node          65 (      65):
+  dof 14  d  9.55484452e-01
+Node          66 (      66):
+  dof 14  d  9.55068001e-01
+Node          67 (      67):
+  dof 14  d  9.54532682e-01
+Node          68 (      68):
+  dof 14  d  9.53878587e-01
+Node          69 (      69):
+  dof 14  d  9.53105831e-01
+Node          70 (      70):
+  dof 14  d  9.52214556e-01
+Node          71 (      71):
+  dof 14  d  9.51204931e-01
+Node          72 (      72):
+  dof 14  d  9.50077155e-01
+Node          73 (      73):
+  dof 14  d  9.48831462e-01
+Node          74 (      74):
+  dof 14  d  9.47468121e-01
+Node          75 (      75):
+  dof 14  d  9.45987442e-01
+Node          76 (      76):
+  dof 14  d  9.44389778e-01
+Node          77 (      77):
+  dof 14  d  9.42675530e-01
+Node          78 (      78):
+  dof 14  d  9.40845149e-01
+Node          79 (      79):
+  dof 14  d  9.38899144e-01
+Node          80 (      80):
+  dof 14  d  9.36838082e-01
+Node          81 (      81):
+  dof 14  d  9.34662594e-01
+Node          82 (      82):
+  dof 14  d  9.32373380e-01
+Node          83 (      83):
+  dof 14  d  9.29971212e-01
+Node          84 (      84):
+  dof 14  d  9.27456941e-01
+Node          85 (      85):
+  dof 14  d  9.24831499e-01
+Node          86 (      86):
+  dof 14  d  9.22095901e-01
+Node          87 (      87):
+  dof 14  d  9.19251255e-01
+Node          88 (      88):
+  dof 14  d  9.16298761e-01
+Node          89 (      89):
+  dof 14  d  9.13239718e-01
+Node          90 (      90):
+  dof 14  d  9.10075525e-01
+Node          91 (      91):
+  dof 14  d  9.06807683e-01
+Node          92 (      92):
+  dof 14  d  9.03437804e-01
+Node          93 (      93):
+  dof 14  d  8.99967602e-01
+Node          94 (      94):
+  dof 14  d  8.96398905e-01
+Node          95 (      95):
+  dof 14  d  8.92733641e-01
+Node          96 (      96):
+  dof 14  d  8.88973844e-01
+Node          97 (      97):
+  dof 14  d  8.85121641e-01
+Node          98 (      98):
+  dof 14  d  8.81179250e-01
+Node          99 (      99):
+  dof 14  d  8.77148962e-01
+Node         100 (     100):
+  dof 14  d  8.73033121e-01
+Node         101 (     101):
+  dof 14  d  8.68834084e-01
+Node         102 (     102):
+  dof 14  d  8.64554146e-01
+Node         103 (     103):
+  dof 14  d  8.60195409e-01
+Node         104 (     104):
+  dof 14  d  8.55759578e-01
+Node         105 (     105):
+  dof 14  d  8.51247698e-01
+Node         106 (     106):
+  dof 14  d  8.46659861e-01
+Node         107 (     107):
+  dof 14  d  8.41994917e-01
+Node         108 (     108):
+  dof 14  d  8.37250121e-01
+Node         109 (     109):
+  dof 14  d  8.32420320e-01
+Node         110 (     110):
+  dof 14  d  8.27495899e-01
+Node         111 (     111):
+  dof 14  d  8.22458575e-01
+Node         112 (     112):
+  dof 14  d  8.17275311e-01
+Node         113 (     113):
+  dof 14  d  8.11893053e-01
+Node         114 (     114):
+  dof 14  d  8.06237413e-01
+Node         115 (     115):
+  dof 14  d  8.00207361e-01
+Node         116 (     116):
+  dof 14  d  7.93627851e-01
+Node         117 (     117):
+  dof 14  d  7.86092028e-01
+Node         118 (     118):
+  dof 14  d  7.76630814e-01
+Node         119 (     119):
+  dof 14  d  7.62827449e-01
+Node         120 (     120):
+  dof 14  d  7.35872257e-01
+Node         121 (     121):
+  dof 14  d  6.56215317e-01
+Node         122 (     122):
+  dof 14  d  5.50000000e-01
+
+
+
+
+Element output:
+---------------
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node       61 iDof 14 reaction -5.4096e-10    [bc-id: 1]
+	Node      122 iDof 14 reaction -5.4096e-10    [bc-id: 1]
+
+User time consumed by solution step 30: 0.001 [s]
+
+
+Finishing analysis on: Fri Dec 11 10:44:23 2026
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+
+

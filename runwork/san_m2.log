@@ -1,0 +1,73 @@
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+OOFEM Error exception: dimension mismatch, matrix rows = 2, array size = 3
+In beTProductOf (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/floatarray.C:738)
+_______________________________________________________
+stack trace:
+  1   oofem                               0x00000001006bc438 _Z17exception_handlerv + 860
+  2   libc++abi.dylib                     0x000000018a2252b0 _ZSt11__terminatePFvvE + 16
+  3   libc++abi.dylib                     0x000000018a2277bc __cxa_get_exception_ptr + 0
+  4   libc++abi.dylib                     0x000000018a21418c __cxa_get_globals + 0
+  5   oofem                               0x0000000101212280 _ZN5oofem10FloatArray12beTProductOfERKNS_11FloatMatrixERKS0_ + 592
+  6   oofem                               0x00000001018559c4 _ZN5oofem16TransportElement28computeConductivitySubMatrixERNS_11FloatMatrixEiNS_15MatResponseModeEPNS_8TimeStepE + 6144
+  7   oofem                               0x000000010184f4bc _ZN5oofem16TransportElement25computeConductivityMatrixERNS_11FloatMatrixENS_15MatResponseModeEPNS_8TimeStepE + 1368
+  8   oofem                               0x000000010184c7b8 _ZN5oofem16TransportElement24giveCharacteristicMatrixERNS_11FloatMatrixENS_8CharTypeEPNS_8TimeStepE + 676
+  9   oofem                               0x00000001009af938 _ZNK5oofem25EffectiveTangentAssembler17matrixFromElementERNS_11FloatMatrixERNS_7ElementEPNS_8TimeStepE + 808
+  10  oofem                               0x0000000101253954 _ZN5oofem10EngngModel8assembleERNS_10SparseMtrxEPNS_8TimeStepERKNS_15MatrixAssemblerERKNS_22UnknownNumberingSchemeEPNS_6DomainE + 1864
+  11  oofem                               0x00000001018419a4 _ZN5oofem25TransientTransportProblem15updateComponentEPNS_8TimeStepENS_13NumericalCmpnEPNS_6DomainE + 5884
+  12  oofem                               0x0000000100f1b254 _ZN5oofem8NRSolver5solveERNS_10SparseMtrxERNS_10FloatArrayEPS3_S4_S4_S4_RKS3_RdNS_23SparseNonLinearSystemNM26referenceLoadInputModeTypeERiPNS_8TimeStepE + 3532
+  13  oofem                               0x000000010183e36c _ZN5oofem25TransientTransportProblem15solveYourselfAtEPNS_8TimeStepE + 4976
+  14  oofem                               0x0000000101248d18 _ZN5oofem10EngngModel13solveYourselfEv + 4896
+  15  oofem                               0x00000001006c0bd8 main + 16940
+  16  dyld                                0x0000000189e9be80 start + 6688
+libc++abi: terminate_handler unexpectedly returned
+____________________________________________________
+  ____  ____  __________  ___ 
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, / 
+Copyright (C) 1994-2026 Borek Patzak /__/
+____________________________________________________
+Job: /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/runwork/wall_m_day.in
+OctreeLocalizer: init
+Spatial localizer init done
+
+Solving [step number     1, time 4.000000e+00]
+Applying initial conditions
+Skylineu info: neq is 60, nwk is 1976
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+Total 1 error(s) and 8 warning(s) reported

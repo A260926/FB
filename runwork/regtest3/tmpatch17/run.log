@@ -1,0 +1,243 @@
+____________________________________________________
+  ____  ____  __________  ___ 
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, / 
+Copyright (C) 1994-2026 Borek Patzak /__/
+____________________________________________________
+Job: tmpatch17.in
+OctreeLocalizer: init
+Spatial localizer init done
+
+Solving [step number     1, time 2.400000e+04]
+Applying initial conditions
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.000e+00
+NRSolver: 1      T_f:  7.702e-02
+NRSolver: 2      T_f:  8.031e-03
+NRSolver: 3      T_f:  7.969e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 1: 0.00s
+
+Solving [step number     2, time 4.800000e+04]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  6.660e-01
+NRSolver: 1      T_f:  3.910e-02
+NRSolver: 2      T_f:  4.059e-03
+NRSolver: 3      T_f:  4.131e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 2: 0.00s
+
+Solving [step number     3, time 7.200000e+04]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  5.518e-01
+NRSolver: 1      T_f:  2.762e-02
+NRSolver: 2      T_f:  2.879e-03
+NRSolver: 3      T_f:  2.964e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 3: 0.00s
+
+Solving [step number     4, time 9.600000e+04]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  4.468e-01
+NRSolver: 1      T_f:  2.196e-02
+NRSolver: 2      T_f:  2.298e-03
+NRSolver: 3      T_f:  2.384e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 4: 0.00s
+
+Solving [step number     5, time 1.200000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  3.539e-01
+NRSolver: 1      T_f:  1.763e-02
+NRSolver: 2      T_f:  1.851e-03
+NRSolver: 3      T_f:  1.933e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 5: 0.00s
+
+Solving [step number     6, time 1.440000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  2.774e-01
+NRSolver: 1      T_f:  1.404e-02
+NRSolver: 2      T_f:  1.479e-03
+NRSolver: 3      T_f:  1.551e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 6: 0.00s
+
+Solving [step number     7, time 1.680000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  2.167e-01
+NRSolver: 1      T_f:  1.111e-02
+NRSolver: 2      T_f:  1.173e-03
+NRSolver: 3      T_f:  1.235e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 7: 0.00s
+
+Solving [step number     8, time 1.920000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.694e-01
+NRSolver: 1      T_f:  8.764e-03
+NRSolver: 2      T_f:  9.275e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 8: 0.00s
+
+Solving [step number     9, time 2.160000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.326e-01
+NRSolver: 1      T_f:  6.973e-03
+NRSolver: 2      T_f:  7.394e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 9: 0.00s
+
+Solving [step number    10, time 2.400000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.042e-01
+NRSolver: 1      T_f:  5.517e-03
+NRSolver: 2      T_f:  5.858e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 10: 0.00s
+
+Solving [step number    11, time 2.640000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  8.206e-02
+NRSolver: 1      T_f:  4.364e-03
+NRSolver: 2      T_f:  4.640e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 11: 0.00s
+
+Solving [step number    12, time 2.880000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  6.477e-02
+NRSolver: 1      T_f:  3.455e-03
+NRSolver: 2      T_f:  3.677e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 12: 0.00s
+
+Solving [step number    13, time 3.120000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  5.122e-02
+NRSolver: 1      T_f:  2.738e-03
+NRSolver: 2      T_f:  2.916e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 13: 0.00s
+
+Solving [step number    14, time 3.360000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  4.056e-02
+NRSolver: 1      T_f:  2.172e-03
+NRSolver: 2      T_f:  2.315e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 14: 0.00s
+
+Solving [step number    15, time 3.600000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  3.217e-02
+NRSolver: 1      T_f:  1.725e-03
+NRSolver: 2      T_f:  1.840e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 15: 0.00s
+
+Solving [step number    16, time 3.840000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  2.553e-02
+NRSolver: 1      T_f:  1.371e-03
+NRSolver: 2      T_f:  1.462e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 16: 0.00s
+
+Solving [step number    17, time 4.080000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  2.029e-02
+NRSolver: 1      T_f:  1.090e-03
+NRSolver: 2      T_f:  1.163e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 17: 0.00s
+
+Solving [step number    18, time 4.320000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.613e-02
+NRSolver: 1      T_f:  8.672e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 18: 0.00s
+
+Solving [step number    19, time 4.560000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.284e-02
+NRSolver: 1      T_f:  6.302e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 19: 0.00s
+
+Solving [step number    20, time 4.800000e+05]
+Assembling external forces
+Solving for 4 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.012e-02
+NRSolver: 1      T_f:  4.908e-04
+Checking rules...
+EngngModel info: user time consumed by solution step 20: 0.00s
+
+
+ANALYSIS FINISHED
+
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+Total 0 error(s) and 0 warning(s) reported

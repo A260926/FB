@@ -1,0 +1,1461 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 11:40:38 2026
+
+Test of hydrating concrete material, two linear triangluar element with two heat sources, transient nonlinear solver, isothermal conditions, affinity hydration model with ordinary and slag cement
+
+==============================================================
+Output for time 7.20000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 3.600000e+03 EquivalentTime 0.000000e+00 DoH 0.000000 HeatPower 0.000000 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 3.600000e+03 EquivalentTime 0.000000e+00 DoH 0.000000 HeatPower 0.000000 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction  8.4932e-17    [bc-id: 1]
+	Node        2 iDof 10 reaction -8.4932e-17    [bc-id: 1]
+	Node        3 iDof 10 reaction -2.0384e-16    [bc-id: 1]
+	Node        4 iDof 10 reaction  6.2850e-16    [bc-id: 1]
+	Node        5 iDof 10 reaction -4.2466e-16    [bc-id: 1]
+
+User time consumed by solution step 1: 0.000 [s]
+
+
+==============================================================
+Output for time 1.44000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.080000e+04 EquivalentTime 7.200000e+03 DoH 0.000072 HeatPower 2.027372 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.080000e+04 EquivalentTime 7.200000e+03 DoH 0.000072 HeatPower 2.027372 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -6.0821e-02    [bc-id: 1]
+	Node        2 iDof 10 reaction -6.0821e-02    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.2164e-01    [bc-id: 1]
+	Node        4 iDof 10 reaction -6.0821e-02    [bc-id: 1]
+	Node        5 iDof 10 reaction -6.0821e-02    [bc-id: 1]
+
+User time consumed by solution step 2: 0.000 [s]
+
+
+==============================================================
+Output for time 2.16000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.800000e+04 EquivalentTime 1.440000e+04 DoH 0.000686 HeatPower 17.364890 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.800000e+04 EquivalentTime 1.440000e+04 DoH 0.000686 HeatPower 17.364890 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -5.2095e-01    [bc-id: 1]
+	Node        2 iDof 10 reaction -5.2095e-01    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.0419e+00    [bc-id: 1]
+	Node        4 iDof 10 reaction -5.2095e-01    [bc-id: 1]
+	Node        5 iDof 10 reaction -5.2095e-01    [bc-id: 1]
+
+User time consumed by solution step 3: 0.000 [s]
+
+
+==============================================================
+Output for time 2.88000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 2.520000e+04 EquivalentTime 2.160000e+04 DoH 0.005691 HeatPower 141.538899 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 2.520000e+04 EquivalentTime 2.160000e+04 DoH 0.005691 HeatPower 141.538899 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -4.2462e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -4.2462e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -8.4923e+00    [bc-id: 1]
+	Node        4 iDof 10 reaction -4.2462e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -4.2462e+00    [bc-id: 1]
+
+User time consumed by solution step 4: 0.000 [s]
+
+
+==============================================================
+Output for time 3.60000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 3.240000e+04 EquivalentTime 2.880000e+04 DoH 0.035424 HeatPower 840.781806 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 3.240000e+04 EquivalentTime 2.880000e+04 DoH 0.035424 HeatPower 840.781806 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.5223e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -2.5223e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -5.0447e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -2.5223e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -2.5223e+01    [bc-id: 1]
+
+User time consumed by solution step 5: 0.000 [s]
+
+
+==============================================================
+Output for time 4.32000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 3.600000e+04 DoH 0.107180 HeatPower 2029.110403 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 3.600000e+04 DoH 0.107180 HeatPower 2029.110403 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -6.0873e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -6.0873e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.2175e+02    [bc-id: 1]
+	Node        4 iDof 10 reaction -6.0873e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -6.0873e+01    [bc-id: 1]
+
+User time consumed by solution step 6: 0.000 [s]
+
+
+==============================================================
+Output for time 5.04000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 4.320000e+04 DoH 0.179836 HeatPower 2054.535879 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 4.320000e+04 DoH 0.179836 HeatPower 2054.535879 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -6.1636e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -6.1636e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.2327e+02    [bc-id: 1]
+	Node        4 iDof 10 reaction -6.1636e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -6.1636e+01    [bc-id: 1]
+
+User time consumed by solution step 7: 0.000 [s]
+
+
+==============================================================
+Output for time 5.76000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 5.040000e+04 DoH 0.234953 HeatPower 1558.593101 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 5.040000e+04 DoH 0.239883 HeatPower 1697.996474 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -4.6758e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -4.6758e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -9.7698e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -5.0940e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -5.0940e+01    [bc-id: 1]
+
+User time consumed by solution step 8: 0.000 [s]
+
+
+==============================================================
+Output for time 6.48000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 5.760000e+04 DoH 0.276349 HeatPower 1170.578152 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 5.760000e+04 DoH 0.298558 HeatPower 1659.199768 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -3.5117e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -3.5117e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -8.4893e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -4.9776e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -4.9776e+01    [bc-id: 1]
+
+User time consumed by solution step 9: 0.000 [s]
+
+
+==============================================================
+Output for time 7.20000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 6.480000e+04 DoH 0.308632 HeatPower 912.897394 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 6.480000e+04 DoH 0.349547 HeatPower 1441.870334 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.7387e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -2.7387e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -7.0643e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -4.3256e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -4.3256e+01    [bc-id: 1]
+
+User time consumed by solution step 10: 0.000 [s]
+
+
+==============================================================
+Output for time 7.92000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 7.560000e+04 EquivalentTime 7.200000e+04 DoH 0.334748 HeatPower 738.502093 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 7.560000e+04 EquivalentTime 7.200000e+04 DoH 0.391663 HeatPower 1190.932649 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.2155e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -2.2155e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -5.7883e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -3.5728e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -3.5728e+01    [bc-id: 1]
+
+User time consumed by solution step 11: 0.000 [s]
+
+
+==============================================================
+Output for time 8.64000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 8.280000e+04 EquivalentTime 7.920000e+04 DoH 0.356508 HeatPower 615.326769 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 8.280000e+04 EquivalentTime 7.920000e+04 DoH 0.426280 HeatPower 978.888135 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.8460e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -1.8460e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -4.7826e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -2.9367e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -2.9367e+01    [bc-id: 1]
+
+User time consumed by solution step 12: 0.000 [s]
+
+
+==============================================================
+Output for time 9.36000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 9.000000e+04 EquivalentTime 8.640000e+04 DoH 0.375065 HeatPower 524.738322 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 9.000000e+04 EquivalentTime 8.640000e+04 DoH 0.455060 HeatPower 813.850529 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.5742e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -1.5742e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -4.0158e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -2.4416e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -2.4416e+01    [bc-id: 1]
+
+User time consumed by solution step 13: 0.000 [s]
+
+
+==============================================================
+Output for time 1.00800000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 9.720000e+04 EquivalentTime 9.360000e+04 DoH 0.391183 HeatPower 455.795042 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 9.720000e+04 EquivalentTime 9.360000e+04 DoH 0.479363 HeatPower 687.215668 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.3674e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -1.3674e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -3.4290e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -2.0616e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -2.0616e+01    [bc-id: 1]
+
+User time consumed by solution step 14: 0.000 [s]
+
+
+==============================================================
+Output for time 1.08000000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.044000e+05 EquivalentTime 1.008000e+05 DoH 0.405393 HeatPower 401.815137 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.044000e+05 EquivalentTime 1.008000e+05 DoH 0.500200 HeatPower 589.232225 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.2054e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -1.2054e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -2.9731e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -1.7677e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -1.7677e+01    [bc-id: 1]
+
+User time consumed by solution step 15: 0.000 [s]
+
+
+==============================================================
+Output for time 1.15200000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.116000e+05 EquivalentTime 1.080000e+05 DoH 0.418072 HeatPower 358.544285 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.116000e+05 EquivalentTime 1.080000e+05 DoH 0.518315 HeatPower 512.237425 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.0756e+01    [bc-id: 1]
+	Node        2 iDof 10 reaction -1.0756e+01    [bc-id: 1]
+	Node        3 iDof 10 reaction -2.6123e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -1.5367e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -1.5367e+01    [bc-id: 1]
+
+User time consumed by solution step 16: 0.000 [s]
+
+
+==============================================================
+Output for time 1.22400000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.188000e+05 EquivalentTime 1.152000e+05 DoH 0.429500 HeatPower 323.167998 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.188000e+05 EquivalentTime 1.152000e+05 DoH 0.534253 HeatPower 450.705310 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -9.6950e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -9.6950e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -2.3216e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -1.3521e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -1.3521e+01    [bc-id: 1]
+
+User time consumed by solution step 17: 0.000 [s]
+
+
+==============================================================
+Output for time 1.29600000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.260000e+05 EquivalentTime 1.224000e+05 DoH 0.439889 HeatPower 293.760432 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.260000e+05 EquivalentTime 1.224000e+05 DoH 0.548424 HeatPower 400.725461 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -8.8128e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -8.8128e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -2.0835e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -1.2022e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -1.2022e+01    [bc-id: 1]
+
+User time consumed by solution step 18: 0.000 [s]
+
+
+==============================================================
+Output for time 1.36800000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.332000e+05 EquivalentTime 1.296000e+05 DoH 0.449400 HeatPower 268.964501 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.332000e+05 EquivalentTime 1.296000e+05 DoH 0.561138 HeatPower 359.519572 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -8.0689e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -8.0689e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.8855e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -1.0786e+01    [bc-id: 1]
+	Node        5 iDof 10 reaction -1.0786e+01    [bc-id: 1]
+
+User time consumed by solution step 19: 0.000 [s]
+
+
+==============================================================
+Output for time 1.44000000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.404000e+05 EquivalentTime 1.368000e+05 DoH 0.458163 HeatPower 247.799110 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.404000e+05 EquivalentTime 1.368000e+05 DoH 0.572634 HeatPower 325.088705 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -7.4340e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -7.4340e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.7187e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -9.7527e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -9.7527e+00    [bc-id: 1]
+
+User time consumed by solution step 20: 0.000 [s]
+
+
+==============================================================
+Output for time 1.51200000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.476000e+05 EquivalentTime 1.440000e+05 DoH 0.466281 HeatPower 229.538934 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.476000e+05 EquivalentTime 1.440000e+05 DoH 0.583101 HeatPower 295.972122 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -6.8862e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -6.8862e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.5765e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -8.8792e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -8.8792e+00    [bc-id: 1]
+
+User time consumed by solution step 21: 0.000 [s]
+
+
+==============================================================
+Output for time 1.58400000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.548000e+05 EquivalentTime 1.512000e+05 DoH 0.473836 HeatPower 213.637094 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.548000e+05 EquivalentTime 1.512000e+05 DoH 0.592687 HeatPower 271.085007 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -6.4091e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -6.4091e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.4542e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -8.1326e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -8.1326e+00    [bc-id: 1]
+
+User time consumed by solution step 22: 0.000 [s]
+
+
+==============================================================
+Output for time 1.65600000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.620000e+05 EquivalentTime 1.584000e+05 DoH 0.480897 HeatPower 199.674027 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.620000e+05 EquivalentTime 1.584000e+05 DoH 0.601514 HeatPower 249.608978 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -5.9902e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -5.9902e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.3478e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -7.4883e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -7.4883e+00    [bc-id: 1]
+
+User time consumed by solution step 23: 0.000 [s]
+
+
+==============================================================
+Output for time 1.72800000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.692000e+05 EquivalentTime 1.656000e+05 DoH 0.487521 HeatPower 187.322840 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.692000e+05 EquivalentTime 1.656000e+05 DoH 0.609680 HeatPower 230.917435 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -5.6197e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -5.6197e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.2547e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -6.9275e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -6.9275e+00    [bc-id: 1]
+
+User time consumed by solution step 24: 0.000 [s]
+
+
+==============================================================
+Output for time 1.80000000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.764000e+05 EquivalentTime 1.728000e+05 DoH 0.493757 HeatPower 176.325300 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.764000e+05 EquivalentTime 1.728000e+05 DoH 0.617267 HeatPower 214.523960 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -5.2898e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -5.2898e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.1725e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -6.4357e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -6.4357e+00    [bc-id: 1]
+
+User time consumed by solution step 25: 0.000 [s]
+
+
+==============================================================
+Output for time 1.87200000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.836000e+05 EquivalentTime 1.800000e+05 DoH 0.499644 HeatPower 166.474871 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.836000e+05 EquivalentTime 1.800000e+05 DoH 0.624341 HeatPower 200.046118 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -4.9942e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -4.9942e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.0996e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -6.0014e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -6.0014e+00    [bc-id: 1]
+
+User time consumed by solution step 26: 0.000 [s]
+
+
+==============================================================
+Output for time 1.94400000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.908000e+05 EquivalentTime 1.872000e+05 DoH 0.505217 HeatPower 157.604503 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.908000e+05 EquivalentTime 1.872000e+05 DoH 0.630960 HeatPower 187.179687 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -4.7281e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -4.7281e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -1.0344e+01    [bc-id: 1]
+	Node        4 iDof 10 reaction -5.6154e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -5.6154e+00    [bc-id: 1]
+
+User time consumed by solution step 27: 0.000 [s]
+
+
+==============================================================
+Output for time 2.01600000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.980000e+05 EquivalentTime 1.944000e+05 DoH 0.510507 HeatPower 149.577705 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 1.980000e+05 EquivalentTime 1.944000e+05 DoH 0.637173 HeatPower 175.680038 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -4.4873e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -4.4873e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -9.7577e+00    [bc-id: 1]
+	Node        4 iDof 10 reaction -5.2704e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -5.2704e+00    [bc-id: 1]
+
+User time consumed by solution step 28: 0.000 [s]
+
+
+==============================================================
+Output for time 2.08800000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 2.052000e+05 EquivalentTime 2.016000e+05 DoH 0.515538 HeatPower 142.281921 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 2.052000e+05 EquivalentTime 2.016000e+05 DoH 0.643020 HeatPower 165.348504 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -4.2685e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -4.2685e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -9.2289e+00    [bc-id: 1]
+	Node        4 iDof 10 reaction -4.9605e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -4.9605e+00    [bc-id: 1]
+
+User time consumed by solution step 29: 0.000 [s]
+
+
+==============================================================
+Output for time 2.16000000e+05 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  2.50000000e+01
+Node           5 (       5):
+  dof 10  d  2.50000000e+01
+Node           6 (       6):
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 2.124000e+05 EquivalentTime 2.088000e+05 DoH 0.520334 HeatPower 135.623544 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 2.2649e-15 -0.0000e+00
+   status {EvaluatingTime 2.124000e+05 EquivalentTime 2.088000e+05 DoH 0.648538 HeatPower 156.022261 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -4.0687e+00    [bc-id: 1]
+	Node        2 iDof 10 reaction -4.0687e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction -8.7494e+00    [bc-id: 1]
+	Node        4 iDof 10 reaction -4.6807e+00    [bc-id: 1]
+	Node        5 iDof 10 reaction -4.6807e+00    [bc-id: 1]
+
+User time consumed by solution step 30: 0.000 [s]
+
+
+Finishing analysis on: Fri Dec 11 11:40:38 2026
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+
+

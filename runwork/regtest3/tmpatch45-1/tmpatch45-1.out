@@ -1,0 +1,361 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 11:40:38 2026
+
+Test of tr1ht element with a constant heat source, adiabatic
+
+==============================================================
+Output for time 3.60000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.86000000e+01
+Node           2 (       2):
+  dof 10  d  2.86000000e+01
+Node           3 (       3):
+  dof 10  d  2.86000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.6800e+01   flow -1.5691e-15 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 1: 0.000 [s]
+
+
+==============================================================
+Output for time 7.20000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  3.22000000e+01
+Node           2 (       2):
+  dof 10  d  3.22000000e+01
+Node           3 (       3):
+  dof 10  d  3.22000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 3.0400e+01   flow 4.6185e-15 3.5527e-15 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 2: 0.000 [s]
+
+
+==============================================================
+Output for time 1.08000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  3.58000000e+01
+Node           2 (       2):
+  dof 10  d  3.58000000e+01
+Node           3 (       3):
+  dof 10  d  3.58000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 3.4000e+01   flow 1.4803e-16 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 3: 0.000 [s]
+
+
+==============================================================
+Output for time 1.44000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  3.94000000e+01
+Node           2 (       2):
+  dof 10  d  3.94000000e+01
+Node           3 (       3):
+  dof 10  d  3.94000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 3.7600e+01   flow -6.6909e-15 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 4: 0.000 [s]
+
+
+==============================================================
+Output for time 1.80000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  4.30000000e+01
+Node           2 (       2):
+  dof 10  d  4.30000000e+01
+Node           3 (       3):
+  dof 10  d  4.30000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 4.1200e+01   flow -7.6087e-15 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 5: 0.000 [s]
+
+
+==============================================================
+Output for time 2.16000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  4.66000000e+01
+Node           2 (       2):
+  dof 10  d  4.66000000e+01
+Node           3 (       3):
+  dof 10  d  4.66000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 4.4800e+01   flow -4.9738e-15 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 6: 0.000 [s]
+
+
+==============================================================
+Output for time 2.52000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.02000000e+01
+Node           2 (       2):
+  dof 10  d  5.02000000e+01
+Node           3 (       3):
+  dof 10  d  5.02000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 4.8400e+01   flow -2.3389e-15 7.1054e-15 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 7: 0.000 [s]
+
+
+==============================================================
+Output for time 2.88000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.38000000e+01
+Node           2 (       2):
+  dof 10  d  5.38000000e+01
+Node           3 (       3):
+  dof 10  d  5.38000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 5.2000e+01   flow -5.6251e-15 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 8: 0.000 [s]
+
+
+==============================================================
+Output for time 3.24000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.74000000e+01
+Node           2 (       2):
+  dof 10  d  5.74000000e+01
+Node           3 (       3):
+  dof 10  d  5.74000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 5.5600e+01   flow -2.9902e-15 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 9: 0.000 [s]
+
+
+==============================================================
+Output for time 3.60000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  6.10000000e+01
+Node           2 (       2):
+  dof 10  d  6.10000000e+01
+Node           3 (       3):
+  dof 10  d  6.10000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 5.9200e+01   flow -3.5527e-16 -0.0000e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 10: 0.000 [s]
+
+
+Finishing analysis on: Fri Dec 11 11:40:38 2026
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+
+

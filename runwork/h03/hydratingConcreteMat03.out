@@ -1,0 +1,91 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 10:59:14 2026
+
+Test of hydrating concrete material, linear triangluar element with a heat source, transient nonlinear solver, adiabatic conditions, exponential model
+
+==============================================================
+Output for time 3.60000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 1.800000e+03 EquivalentTime 0.000000e+00 DoH 0.000000 HeatPower 0.000000 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 1: 0.000 [s]
+
+
+==============================================================
+Output for time 7.20000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.50000000e+01
+Node           2 (       2):
+  dof 10  d  2.50000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5000e+01   flow 1.1324e-15 -0.0000e+00 -0.0000e+00
+   status {EvaluatingTime 5.400000e+03 EquivalentTime 0.000000e+00 DoH 0.000000 HeatPower 0.000000 [W/m3 of concrete] Temperature 25.000000 conductivity 1.700000  capacity 870.000000  density 2458.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 2: 0.000 [s]
+
+
+Finishing analysis on: Fri Dec 11 10:59:14 2026
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+
+

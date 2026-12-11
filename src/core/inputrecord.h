@@ -117,6 +117,8 @@ public:
 
     InputRecord() {}
     InputRecord(DataReader* reader_);
+    /// Assigns the data reader that owns this record.
+    void setReader(DataReader* reader_) { reader = reader_; }
     /// Destructor
     virtual ~InputRecord() = default;
 

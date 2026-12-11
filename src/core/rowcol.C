@@ -134,6 +134,9 @@ double RowColumn :: dot(const FloatArray &b, char c, int first, int last) const
 {
     double answer = 0.;
     int i = last - first + 1;
+    if ( i <= 0 ) { // empty dot-product range: avoid pointer arithmetic on (possibly null) empty storage
+        return answer;
+    }
 
     const double *p1;
     if ( c == 'R' ) {

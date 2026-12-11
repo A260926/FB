@@ -1,0 +1,556 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 10:16:35 2026
+
+Simulates continuous casting of concrete with changing boundary conditions.
+
+==============================================================
+Output for time 7.20000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.52403356e+01
+Node           2 (       2):
+  dof 10  d  2.52403356e+01
+Node           3 (       3):
+  dof 10  d  2.51799741e+01
+Node           4 (       4):
+  dof 10  d  2.51799741e+01
+Node           5 (       5):
+  dof 10  d  1.00000000e+01
+Node           6 (       6):
+  dof 10  d  1.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5096e+01   flow 1.2072e-01 7.2495e-15 -0.0000e+00
+   status {EvaluatingTime 3.600000e+03 EquivalentTime 7.236034e+03 DoH 0.003014 HeatPower 61.853167 [W/m3 of concrete] Temperature 25.096365 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 2.5096e+01   flow 1.2072e-01 -1.5488e-14 -0.0000e+00
+   status {EvaluatingTime 3.600000e+03 EquivalentTime 7.236034e+03 DoH 0.003014 HeatPower 61.853167 [W/m3 of concrete] Temperature 25.096365 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 2.5114e+01   flow 1.2072e-01 5.7110e-15 -0.0000e+00
+   status {EvaluatingTime 3.600000e+03 EquivalentTime 7.242567e+03 DoH 0.003020 HeatPower 61.960857 [W/m3 of concrete] Temperature 25.113790 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 2.5114e+01   flow 1.2072e-01 5.7110e-15 -0.0000e+00
+   status {EvaluatingTime 3.600000e+03 EquivalentTime 7.242567e+03 DoH 0.003020 HeatPower 61.960857 [W/m3 of concrete] Temperature 25.113790 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+is not active in current time step
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        5 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+	Node        6 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+
+User time consumed by solution step 1: 0.000 [s]
+
+
+==============================================================
+Output for time 1.44000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  2.63154331e+01
+Node           2 (       2):
+  dof 10  d  2.63154331e+01
+Node           3 (       3):
+  dof 10  d  2.58988120e+01
+Node           4 (       4):
+  dof 10  d  2.58988120e+01
+Node           5 (       5):
+  dof 10  d  1.00000000e+01
+Node           6 (       6):
+  dof 10  d  1.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.5590e+01   flow 9.5397e-01 2.4846e-14 -0.0000e+00
+   status {EvaluatingTime 1.080000e+04 EquivalentTime 1.465905e+04 DoH 0.016084 HeatPower 268.180500 [W/m3 of concrete] Temperature 25.589792 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 2.5590e+01   flow 9.5397e-01 2.4846e-14 -0.0000e+00
+   status {EvaluatingTime 1.080000e+04 EquivalentTime 1.465905e+04 DoH 0.016084 HeatPower 268.180500 [W/m3 of concrete] Temperature 25.589792 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 2.5727e+01   flow 9.5397e-01 3.4524e-14 -0.0000e+00
+   status {EvaluatingTime 1.080000e+04 EquivalentTime 1.471850e+04 DoH 0.016272 HeatPower 271.922467 [W/m3 of concrete] Temperature 25.727485 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 2.5727e+01   flow 9.5397e-01 3.4524e-14 -0.0000e+00
+   status {EvaluatingTime 1.080000e+04 EquivalentTime 1.471850e+04 DoH 0.016272 HeatPower 271.922467 [W/m3 of concrete] Temperature 25.727485 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+is not active in current time step
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        5 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+	Node        6 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+
+User time consumed by solution step 2: 0.000 [s]
+
+
+==============================================================
+Output for time 2.16000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  3.00783474e+01
+Node           2 (       2):
+  dof 10  d  3.00783474e+01
+Node           3 (       3):
+  dof 10  d  2.81974742e+01
+Node           4 (       4):
+  dof 10  d  2.81974742e+01
+Node           5 (       5):
+  dof 10  d  1.00000000e+01
+Node           6 (       6):
+  dof 10  d  1.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 2.7291e+01   flow 4.5950e+00 -1.7416e-14 -0.0000e+00
+   status {EvaluatingTime 1.800000e+04 EquivalentTime 2.275931e+04 DoH 0.059774 HeatPower 896.460887 [W/m3 of concrete] Temperature 27.290902 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 2.7291e+01   flow 4.5950e+00 -1.7416e-14 -0.0000e+00
+   status {EvaluatingTime 1.800000e+04 EquivalentTime 2.275931e+04 DoH 0.059774 HeatPower 896.460887 [W/m3 of concrete] Temperature 27.290902 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 2.7954e+01   flow 4.5950e+00 6.4279e-16 -0.0000e+00
+   status {EvaluatingTime 1.800000e+04 EquivalentTime 2.309701e+04 DoH 0.062349 HeatPower 945.453576 [W/m3 of concrete] Temperature 27.954131 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 2.7954e+01   flow 4.5950e+00 6.4279e-16 -0.0000e+00
+   status {EvaluatingTime 1.800000e+04 EquivalentTime 2.309701e+04 DoH 0.062349 HeatPower 945.453576 [W/m3 of concrete] Temperature 27.954131 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+is not active in current time step
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        5 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+	Node        6 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+
+User time consumed by solution step 3: 0.000 [s]
+
+
+==============================================================
+Output for time 2.88000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  3.76220336e+01
+Node           2 (       2):
+  dof 10  d  3.76220336e+01
+Node           3 (       3):
+  dof 10  d  3.20402521e+01
+Node           4 (       4):
+  dof 10  d  3.20402521e+01
+Node           5 (       5):
+  dof 10  d  1.00000000e+01
+Node           6 (       6):
+  dof 10  d  1.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 3.0907e+01   flow 1.4925e+01 2.2490e-14 -0.0000e+00
+   status {EvaluatingTime 2.520000e+04 EquivalentTime 3.248012e+04 DoH 0.141814 HeatPower 1683.368340 [W/m3 of concrete] Temperature 30.907385 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 3.0907e+01   flow 1.4925e+01 -2.2985e-14 -0.0000e+00
+   status {EvaluatingTime 2.520000e+04 EquivalentTime 3.248012e+04 DoH 0.141814 HeatPower 1683.368340 [W/m3 of concrete] Temperature 30.907385 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 3.3062e+01   flow 1.4925e+01 1.4245e-14 -0.0000e+00
+   status {EvaluatingTime 2.520000e+04 EquivalentTime 3.391120e+04 DoH 0.153588 HeatPower 1872.112967 [W/m3 of concrete] Temperature 33.061668 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 3.3062e+01   flow 1.4925e+01 1.4245e-14 -0.0000e+00
+   status {EvaluatingTime 2.520000e+04 EquivalentTime 3.391120e+04 DoH 0.153588 HeatPower 1872.112967 [W/m3 of concrete] Temperature 33.061668 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+is not active in current time step
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        5 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+	Node        6 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+
+User time consumed by solution step 4: 0.000 [s]
+
+
+==============================================================
+Output for time 3.60000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  4.58745121e+01
+Node           2 (       2):
+  dof 10  d  4.58745121e+01
+Node           3 (       3):
+  dof 10  d  3.51748093e+01
+Node           4 (       4):
+  dof 10  d  3.51748093e+01
+Node           5 (       5):
+  dof 10  d  1.00000000e+01
+Node           6 (       6):
+  dof 10  d  1.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 3.5328e+01   flow 3.2563e+01 2.2376e-14 -0.0000e+00
+   status {EvaluatingTime 3.240000e+04 EquivalentTime 4.455804e+04 DoH 0.228279 HeatPower 1774.158068 [W/m3 of concrete] Temperature 35.327872 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 3.5328e+01   flow 3.2563e+01 -2.3099e-14 -0.0000e+00
+   status {EvaluatingTime 3.240000e+04 EquivalentTime 4.455804e+04 DoH 0.228279 HeatPower 1774.158068 [W/m3 of concrete] Temperature 35.327872 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 4.0028e+01   flow 3.2563e+01 -8.5229e-15 -0.0000e+00
+   status {EvaluatingTime 3.240000e+04 EquivalentTime 4.902332e+04 DoH 0.253157 HeatPower 2043.033120 [W/m3 of concrete] Temperature 40.027932 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 4.0028e+01   flow 3.2563e+01 -8.5229e-15 -0.0000e+00
+   status {EvaluatingTime 3.240000e+04 EquivalentTime 4.902332e+04 DoH 0.253157 HeatPower 2043.033120 [W/m3 of concrete] Temperature 40.027932 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+is not active in current time step
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        5 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+	Node        6 iDof 10 reaction  0.0000e+00    [bc-id: 3]
+
+User time consumed by solution step 5: 0.000 [s]
+
+
+==============================================================
+Output for time 4.32000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.29452392e+01
+Node           2 (       2):
+  dof 10  d  5.29452392e+01
+Node           3 (       3):
+  dof 10  d  3.53949573e+01
+Node           4 (       4):
+  dof 10  d  3.53949573e+01
+Node           5 (       5):
+  dof 10  d  1.71165789e+01
+Node           6 (       6):
+  dof 10  d  1.71165789e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 3.8270e+01   flow 5.6500e+01 -2.2363e-14 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 5.846593e+04 DoH 0.296369 HeatPower 1397.117539 [W/m3 of concrete] Temperature 38.269845 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 3.8270e+01   flow 5.6500e+01 -2.2363e-14 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 5.846593e+04 DoH 0.296369 HeatPower 1397.117539 [W/m3 of concrete] Temperature 38.269845 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 4.6425e+01   flow 5.6500e+01 1.2997e-14 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 6.930949e+04 DoH 0.334763 HeatPower 1674.455549 [W/m3 of concrete] Temperature 46.424914 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 4.6425e+01   flow 5.6500e+01 1.2997e-14 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 6.930949e+04 DoH 0.334763 HeatPower 1674.455549 [W/m3 of concrete] Temperature 46.424914 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+  GP  1.1  :  state 1.8150e+01   flow 8.6906e+01 6.7762e-15 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 5.006466e+03 DoH 0.001576 HeatPower 32.339996 [W/m3 of concrete] Temperature 18.149659 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 1.8150e+01   flow 8.6906e+01 -5.7595e-15 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 5.006466e+03 DoH 0.001576 HeatPower 32.339996 [W/m3 of concrete] Temperature 18.149659 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 3.0694e+01   flow 8.6906e+01 1.1595e-14 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 9.617697e+03 DoH 0.005462 HeatPower 112.069434 [W/m3 of concrete] Temperature 30.693514 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 3.0694e+01   flow 8.6906e+01 -3.3880e-14 -0.0000e+00
+   status {EvaluatingTime 3.960000e+04 EquivalentTime 9.617697e+03 DoH 0.005462 HeatPower 112.069434 [W/m3 of concrete] Temperature 30.693514 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 6: 0.000 [s]
+
+
+==============================================================
+Output for time 5.04000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.61737992e+01
+Node           2 (       2):
+  dof 10  d  5.61737992e+01
+Node           3 (       3):
+  dof 10  d  3.82687138e+01
+Node           4 (       4):
+  dof 10  d  3.82687138e+01
+Node           5 (       5):
+  dof 10  d  2.13780410e+01
+Node           6 (       6):
+  dof 10  d  2.13780410e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 4.0578e+01   flow 7.0911e+01 -5.6761e-15 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 7.397297e+04 DoH 0.348640 HeatPower 1072.539663 [W/m3 of concrete] Temperature 40.578136 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 4.0578e+01   flow 7.0911e+01 -5.6761e-15 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 7.397297e+04 DoH 0.348640 HeatPower 1072.539663 [W/m3 of concrete] Temperature 40.578136 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 5.0813e+01   flow 7.0911e+01 -1.9108e-14 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 9.396994e+04 DoH 0.396198 HeatPower 1260.573912 [W/m3 of concrete] Temperature 50.813219 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 5.0813e+01   flow 7.0911e+01 -1.9108e-14 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 9.396994e+04 DoH 0.396198 HeatPower 1260.573912 [W/m3 of concrete] Temperature 50.813219 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.2963e+01   flow 7.0338e+01 -4.1789e-15 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 1.148057e+04 DoH 0.008330 HeatPower 138.579644 [W/m3 of concrete] Temperature 22.963357 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 2.2963e+01   flow 7.0338e+01 -5.8956e-15 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 1.148057e+04 DoH 0.008330 HeatPower 138.579644 [W/m3 of concrete] Temperature 22.963357 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 3.3116e+01   flow 7.0338e+01 -8.2588e-15 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 2.046067e+04 DoH 0.043661 HeatPower 783.798570 [W/m3 of concrete] Temperature 33.115788 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 3.3116e+01   flow 7.0338e+01 -8.2588e-15 -0.0000e+00
+   status {EvaluatingTime 4.680000e+04 EquivalentTime 2.046067e+04 DoH 0.043661 HeatPower 783.798570 [W/m3 of concrete] Temperature 33.115788 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 7: 0.000 [s]
+
+
+==============================================================
+Output for time 5.76000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.64483772e+01
+Node           2 (       2):
+  dof 10  d  5.64483772e+01
+Node           3 (       3):
+  dof 10  d  4.45638399e+01
+Node           4 (       4):
+  dof 10  d  4.45638399e+01
+Node           5 (       5):
+  dof 10  d  2.58998264e+01
+Node           6 (       6):
+  dof 10  d  2.58998264e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 4.4564e+01   flow 5.9579e+01 9.9079e-15 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 9.261659e+04 DoH 0.393455 HeatPower 919.546839 [W/m3 of concrete] Temperature 44.563921 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 4.4564e+01   flow 5.9579e+01 9.9079e-15 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 9.261659e+04 DoH 0.393455 HeatPower 919.546839 [W/m3 of concrete] Temperature 44.563921 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 5.3163e+01   flow 5.9579e+01 1.3272e-14 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 1.212899e+05 DoH 0.441864 HeatPower 937.015865 [W/m3 of concrete] Temperature 53.163444 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 5.3163e+01   flow 5.9579e+01 1.3272e-14 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 1.212899e+05 DoH 0.441864 HeatPower 937.015865 [W/m3 of concrete] Temperature 53.163444 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+  GP  1.1  :  state 2.7396e+01   flow 7.1109e+01 -1.1290e-14 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 1.962427e+04 DoH 0.038464 HeatPower 618.324072 [W/m3 of concrete] Temperature 27.395728 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 2.7396e+01   flow 7.1109e+01 -1.4636e-14 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 1.962427e+04 DoH 0.038464 HeatPower 618.324072 [W/m3 of concrete] Temperature 27.395728 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 3.7659e+01   flow 7.1109e+01 8.6251e-15 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 3.397036e+04 DoH 0.154080 HeatPower 2265.666445 [W/m3 of concrete] Temperature 37.659482 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 3.7659e+01   flow 7.1109e+01 8.6251e-15 -0.0000e+00
+   status {EvaluatingTime 5.400000e+04 EquivalentTime 3.397036e+04 DoH 0.154080 HeatPower 2265.666445 [W/m3 of concrete] Temperature 37.659482 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 8: 0.000 [s]
+
+
+==============================================================
+Output for time 6.48000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.65987294e+01
+Node           2 (       2):
+  dof 10  d  5.65987294e+01
+Node           3 (       3):
+  dof 10  d  5.03250602e+01
+Node           4 (       4):
+  dof 10  d  5.03250602e+01
+Node           5 (       5):
+  dof 10  d  3.33446108e+01
+Node           6 (       6):
+  dof 10  d  3.33446108e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 4.9363e+01   flow 3.6316e+01 -2.7608e-14 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 1.157497e+05 DoH 0.433837 HeatPower 828.593355 [W/m3 of concrete] Temperature 49.363090 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 4.9363e+01   flow 3.6316e+01 -2.7608e-14 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 1.157497e+05 DoH 0.433837 HeatPower 828.593355 [W/m3 of concrete] Temperature 49.363090 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 5.4605e+01   flow 3.6316e+01 -5.1229e-14 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 1.503598e+05 DoH 0.477042 HeatPower 721.807925 [W/m3 of concrete] Temperature 54.604913 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 5.4605e+01   flow 3.6316e+01 -5.1229e-14 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 1.503598e+05 DoH 0.477042 HeatPower 721.807925 [W/m3 of concrete] Temperature 54.604913 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+  GP  1.1  :  state 3.3388e+01   flow 7.1289e+01 -1.5107e-14 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 3.061332e+04 DoH 0.125972 HeatPower 1795.544757 [W/m3 of concrete] Temperature 33.388499 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 3.3388e+01   flow 7.1289e+01 -9.2254e-15 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 3.061332e+04 DoH 0.125972 HeatPower 1795.544757 [W/m3 of concrete] Temperature 33.388499 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 4.3678e+01   flow 7.1289e+01 2.5542e-15 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 5.187335e+04 DoH 0.267416 HeatPower 2325.533480 [W/m3 of concrete] Temperature 43.678169 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 4.3678e+01   flow 7.1289e+01 2.5542e-15 -0.0000e+00
+   status {EvaluatingTime 6.120000e+04 EquivalentTime 5.187335e+04 DoH 0.267416 HeatPower 2325.533480 [W/m3 of concrete] Temperature 43.678169 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 9: 0.000 [s]
+
+
+==============================================================
+Output for time 7.20000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  5.72302290e+01
+Node           2 (       2):
+  dof 10  d  5.72302290e+01
+Node           3 (       3):
+  dof 10  d  5.47637705e+01
+Node           4 (       4):
+  dof 10  d  5.47637705e+01
+Node           5 (       5):
+  dof 10  d  3.96247063e+01
+Node           6 (       6):
+  dof 10  d  3.96247063e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 5.3468e+01   flow 1.7480e+01 1.6886e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 1.434315e+05 DoH 0.469543 HeatPower 732.639490 [W/m3 of concrete] Temperature 53.467918 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 5.3468e+01   flow 1.7480e+01 1.6886e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 1.434315e+05 DoH 0.469543 HeatPower 732.639490 [W/m3 of concrete] Temperature 53.467918 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 5.5991e+01   flow 1.7480e+01 1.8520e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 1.812024e+05 DoH 0.505586 HeatPower 585.697505 [W/m3 of concrete] Temperature 55.990976 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 5.5991e+01   flow 1.7480e+01 1.8520e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 1.812024e+05 DoH 0.505586 HeatPower 585.697505 [W/m3 of concrete] Temperature 55.990976 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+element 2 (       2) :
+  GP  1.1  :  state 3.9878e+01   flow 6.4239e+01 -4.0608e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 4.561968e+04 DoH 0.234494 HeatPower 2226.758472 [W/m3 of concrete] Temperature 39.878485 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.2  :  state 3.9878e+01   flow 6.4239e+01 -3.6538e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 4.561968e+04 DoH 0.234494 HeatPower 2226.758472 [W/m3 of concrete] Temperature 39.878485 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.3  :  state 4.9151e+01   flow 6.4239e+01 -1.7917e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 7.478960e+04 DoH 0.350944 HeatPower 1713.884904 [W/m3 of concrete] Temperature 49.150589 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+  GP  1.4  :  state 4.9151e+01   flow 6.4239e+01 -6.3392e-14 -0.0000e+00
+   status {EvaluatingTime 6.840000e+04 EquivalentTime 7.478960e+04 DoH 0.350944 HeatPower 1713.884904 [W/m3 of concrete] Temperature 49.150589 conductivity 1.600000  capacity 870.000000  density 2305.000000}
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+
+User time consumed by solution step 10: 0.000 [s]
+
+
+Finishing analysis on: Fri Dec 11 10:16:35 2026
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+
+

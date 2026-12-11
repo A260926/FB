@@ -1,0 +1,61 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 11:40:38 2026
+
+Patch test of linear triangle elements, steady-state solution, no heat source
+
+==============================================================
+Output for time 1.00000000e+00 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.60000000e+01
+Node           3 (       3):
+  dof 10  d  2.50000000e+01
+Node           4 (       4):
+  dof 10  d  1.00000000e+01
+Node           5 (       5):
+  dof 10  d  1.60000000e+01
+Node           6 (       6):
+  dof 10  d  2.50000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.2000e+01   flow -1.5000e+01 -0.0000e+00 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 1.4000e+01   flow -1.5000e+01 -0.0000e+00 -0.0000e+00
+element 3 (       3) :
+  GP  1.1  :  state 1.9000e+01   flow -1.5000e+01 -0.0000e+00 -0.0000e+00
+element 4 (       4) :
+  GP  1.1  :  state 2.2000e+01   flow -1.5000e+01 -0.0000e+00 -0.0000e+00
+
+
+
+User time consumed by solution step 1: 0.000 [s]
+
+
+Finishing analysis on: Fri Dec 11 11:40:38 2026
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+
+

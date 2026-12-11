@@ -74,6 +74,8 @@ public:
 
     /// evaluates permeability according to Bazant - Najjar function for diffusivity
     double givePermeability(GaussPoint *gp, TimeStep *tStep) const override;
+    /// evaluates d(permeability)/d(humidity), the geometric part of the Newton tangent
+    double givePermeabilityDerivative(GaussPoint *gp, TimeStep *tStep) const override;
     /// evaluates slope of the sorption isotherm
     double giveMoistureCapacity(GaussPoint *gp, TimeStep *tStep) const override;
 

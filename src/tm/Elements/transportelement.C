@@ -369,6 +369,38 @@ TransportElement :: computeConductivitySubMatrix(FloatMatrix &answer, int iri, M
     }
 
     answer.symmetrized();
+
+    // Geometric part of the true Newton tangent for a nonlinear single-field (moisture) material.
+    // With flux q = -C(u) grad(u), dq/du contains the extra term -C'(u) grad(u) N, so the
+    // conductivity tangent gains  K_geo = integral B^T (C'(u) grad(u)) N dV, which is generally
+    // unsymmetric. It can only be assembled into a matrix format that stores both triangles.
+    if ( emode == Mass1TransferEM &&
+         isSparseMtrxTypeAsymmetric( domain->giveEngngModel()->giveSparseMtrxType() ) ) {
+        TransportMaterial *mat = static_cast< TransportMaterial * >( this->giveMaterial() );
+        FloatArray n, grad, btg;
+        FloatMatrix bg;
+        for ( auto &gp: *integrationRulesArray [ iri ] ) {
+            double dCdu = mat->givePermeabilityDerivative(gp, tStep);
+            if ( dCdu == 0. ) {
+                continue;
+            }
+
+            auto ms = static_cast< TransportMaterialStatus * >( mat->giveStatus(gp) );
+            const auto &tempGrad = ms->giveTempGradient();
+
+            this->computeGradientMatrixAt(bg, gp->giveNaturalCoordinates()); // (nsd x nnodes)
+            int nsd = bg.giveNumberOfRows();
+            grad.resize(nsd);
+            for ( int i = 1; i <= nsd; i++ ) {
+                grad.at(i) = tempGrad [ i - 1 ];
+            }
+
+            btg.beTProductOf(bg, grad); // B^T grad(u), one entry per element node
+            this->computeNAt(n, gp->giveNaturalCoordinates());
+            double dV = this->computeVolumeAround(gp);
+            answer.plusDyadUnsym(btg, n, dCdu * dV);
+        }
+    }
 }
 
 void

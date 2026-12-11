@@ -236,6 +236,14 @@ public:
                                           GaussPoint *gp,
                                           TimeStep *tStep) const override;
 
+    /**
+     * Derivative of the isotropic conductivity/permeability with respect to the scalar primary
+     * field, dC/du (e.g. d(permeability)/d(humidity)). It supplies the geometric, generally
+     * unsymmetric part of the true Newton tangent. Zero (the default) means the material is
+     * linear in the field and its secant conductivity already is the exact tangent.
+     */
+    virtual double givePermeabilityDerivative(GaussPoint *gp, TimeStep *tStep) const { return 0.; }
+
     virtual FloatMatrixF<3,3> computeTangent3D(MatResponseMode mode, GaussPoint *gp, TimeStep *tStep) const = 0;
     FloatMatrixF<2,2> computeTangent2D(MatResponseMode mode, GaussPoint *gp, TimeStep *tStep) const;
     FloatMatrixF<1,1> computeTangent1D(MatResponseMode mode, GaussPoint *gp, TimeStep *tStep) const;

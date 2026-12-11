@@ -75,6 +75,7 @@ public:
 
     void solveYourselfAt(TimeStep *tStep) override;
     void updateComponent(TimeStep *tStep, NumericalCmpn cmpn, Domain *d) override;
+    SparseMtrxType giveSparseMtrxType() const override { return sparseMtrxType; }
     void updateSolution(FloatArray &solutionVector, TimeStep *tStep, Domain *d) override;
     void updateInternalRHS(FloatArray &answer, TimeStep *tStep, Domain *d, FloatArray *eNorm) override;
     void updateMatrix(SparseMtrx &mat, TimeStep *tStep, Domain *d) override;

@@ -59,7 +59,6 @@
 #include <limits>
 
 namespace oofem {
-#define nrsolver_ERROR_NORM_SMALL_NUM 1.e-6
 #define NRSOLVER_MAX_REL_ERROR_BOUND 1.e20
 #define NRSOLVER_MAX_RESTARTS 4
 #define NRSOLVER_RESET_STEP_REDUCE 0.25
@@ -805,10 +804,13 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
                 if ( dg_forceScale.find(dg) != dg_forceScale.end() ) {
                     forceErr = sqrt( dg_forceErr.at(dg) / ( dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg) +
                                                             idsInUse.at(dg) * dg_forceScale [ dg ] * dg_forceScale [ dg ] ) );
-                } else if ( ( dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg) ) >= nrsolver_ERROR_NORM_SMALL_NUM ) {
+                } else if ( ( dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg) ) > 0.0 ) {
+                    // The relative norm is dimensionless and invariant to the choice of physical units
+                    // (numerator and reference carry the same scaling). Only fall back to an absolute
+                    // norm when there is literally nothing to normalize against.
                     forceErr = sqrt( dg_forceErr.at(dg) / ( dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg) ) );
                 } else {
-                    forceErr = current_force_err_abs; // Fallback to absolute error if denominator is too small
+                    forceErr = current_force_err_abs; // Fallback to absolute error if denominator is zero
                     zeroFNorm = true;
                 }
 
@@ -841,11 +843,11 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
 
             if ( rtold.at(1) > 0.0 || atold.at(1) > 0.0 ) {
                 current_disp_err_abs = sqrt( dg_dispErr.at(dg) );
-                // compute displacement error
-                if ( dg_totalDisp.at(dg) >  nrsolver_ERROR_NORM_SMALL_NUM ) {
+                // compute displacement error (dimensionless ratio)
+                if ( dg_totalDisp.at(dg) > 0.0 ) {
                     dispErr = sqrt( dg_dispErr.at(dg) / dg_totalDisp.at(dg) );
                 } else {
-                    dispErr = current_disp_err_abs; // Fallback to absolute error if denominator is too small
+                    dispErr = current_disp_err_abs; // Fallback to absolute error if denominator is zero
                 }
                 if ( std::isnan( dispErr ) || dispErr  > rtold.at(1) * NRSOLVER_MAX_REL_ERROR_BOUND ) {
                     errorOutOfRange = true;
@@ -896,8 +898,9 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
 
         bool converged_force = false;
         if ( rtolf.at(1) > 0.0 || atolf.at(1) > 0.0 ) {
-            // we compute a relative error norm
-            if ( ( RRT + internalForcesEBENorm.at(1) ) > nrsolver_ERROR_NORM_SMALL_NUM ) {
+            // we compute a relative error norm; it is dimensionless and unit-invariant as long as
+            // there is a nonzero reference to normalize against
+            if ( ( RRT + internalForcesEBENorm.at(1) ) > 0.0 ) {
                 forceErr = sqrt( forceErr / ( RRT + internalForcesEBENorm.at(1) ) );
             } else {
                 forceErr = forceErr_abs;   // absolute norm as last resort
@@ -925,8 +928,8 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
         if ( rtold.at(1) > 0.0 ) {
             bool converged_disp = false;
             // compute displacement error
-            // err is relative displacement change
-            if ( dXX > nrsolver_ERROR_NORM_SMALL_NUM ) {
+            // err is relative displacement change (dimensionless, unit-invariant)
+            if ( dXX > 0.0 ) {
                 dispErr = sqrt(dXdX / dXX);
             } else {
                 dispErr = dispErr_abs;

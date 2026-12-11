@@ -1,0 +1,157 @@
+____________________________________________________
+  ____  ____  __________  ___ 
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, / 
+Copyright (C) 1994-2026 Borek Patzak /__/
+____________________________________________________
+Job: bazantnajjar.in
+OctreeLocalizer: init
+Spatial localizer init done
+
+Solving [step number     1, time 1.000000e-02]
+Applying initial conditions
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  7.071e-01
+NRSolver: 1      C_1:  1.551e-02
+NRSolver: 2      C_1:  2.827e-04
+NRSolver: 3      C_1:  5.171e-06
+NRSolver: 4      C_1:  9.458e-08
+Checking rules...
+EngngModel info: user time consumed by solution step 1: 0.00s
+
+Solving [step number     2, time 1.000000e-01]
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  5.713e-01
+NRSolver: 1      C_1:  4.315e-01
+NRSolver: 2      C_1:  1.093e-01
+NRSolver: 3      C_1:  4.858e-02
+NRSolver: 4      C_1:  1.772e-02
+NRSolver: 5      C_1:  6.956e-03
+NRSolver: 6      C_1:  2.655e-03
+NRSolver: 7      C_1:  1.024e-03
+NRSolver: 8      C_1:  3.934e-04
+NRSolver: 9      C_1:  1.514e-04
+NRSolver: 10     C_1:  5.820e-05
+NRSolver: 11     C_1:  2.238e-05
+NRSolver: 12     C_1:  8.609e-06
+NRSolver: 13     C_1:  3.311e-06
+NRSolver: 14     C_1:  1.273e-06
+NRSolver: 15     C_1:  4.897e-07
+Checking rules...
+EngngModel info: user time consumed by solution step 2: 0.00s
+
+Solving [step number     3, time 5.000000e-01]
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  2.922e-01
+NRSolver: 1      C_1:  7.976e-02
+NRSolver: 2      C_1:  1.058e-02
+NRSolver: 3      C_1:  2.709e-03
+NRSolver: 4      C_1:  7.383e-04
+NRSolver: 5      C_1:  1.980e-04
+NRSolver: 6      C_1:  5.357e-05
+NRSolver: 7      C_1:  1.448e-05
+NRSolver: 8      C_1:  3.913e-06
+NRSolver: 9      C_1:  1.057e-06
+NRSolver: 10     C_1:  2.858e-07
+Checking rules...
+EngngModel info: user time consumed by solution step 3: 0.00s
+
+Solving [step number     4, time 1.000000e+00]
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  3.382e-01
+NRSolver: 1      C_1:  9.696e-02
+NRSolver: 2      C_1:  2.348e-02
+NRSolver: 3      C_1:  4.398e-03
+NRSolver: 4      C_1:  7.407e-04
+NRSolver: 5      C_1:  1.139e-04
+NRSolver: 6      C_1:  1.646e-05
+NRSolver: 7      C_1:  2.009e-06
+NRSolver: 8      C_1:  2.752e-07
+Checking rules...
+EngngModel info: user time consumed by solution step 4: 0.00s
+
+Solving [step number     5, time 2.000000e+00]
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  2.233e-01
+NRSolver: 1      C_1:  1.095e-01
+NRSolver: 2      C_1:  2.089e-02
+NRSolver: 3      C_1:  4.316e-03
+NRSolver: 4      C_1:  1.016e-03
+NRSolver: 5      C_1:  2.347e-04
+NRSolver: 6      C_1:  5.011e-05
+NRSolver: 7      C_1:  1.081e-05
+NRSolver: 8      C_1:  2.532e-06
+NRSolver: 9      C_1:  6.342e-07
+Checking rules...
+EngngModel info: user time consumed by solution step 5: 0.00s
+
+Solving [step number     6, time 4.000000e+00]
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  2.253e-01
+NRSolver: 1      C_1:  8.049e-02
+NRSolver: 2      C_1:  1.546e-02
+NRSolver: 3      C_1:  3.858e-03
+NRSolver: 4      C_1:  9.554e-04
+NRSolver: 5      C_1:  2.406e-04
+NRSolver: 6      C_1:  6.025e-05
+NRSolver: 7      C_1:  1.473e-05
+NRSolver: 8      C_1:  3.555e-06
+NRSolver: 9      C_1:  8.620e-07
+Checking rules...
+EngngModel info: user time consumed by solution step 6: 0.00s
+
+Solving [step number     7, time 6.000000e+00]
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  1.824e-01
+NRSolver: 1      C_1:  4.015e-02
+NRSolver: 2      C_1:  4.616e-03
+NRSolver: 3      C_1:  5.413e-04
+NRSolver: 4      C_1:  7.038e-05
+NRSolver: 5      C_1:  8.542e-06
+NRSolver: 6      C_1:  9.181e-07
+Checking rules...
+EngngModel info: user time consumed by solution step 7: 0.00s
+
+Solving [step number     8, time 8.000000e+00]
+Assembling external forces
+Solving for 20 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  1.725e-01
+NRSolver: 1      C_1:  1.634e-02
+NRSolver: 2      C_1:  1.016e-03
+NRSolver: 3      C_1:  7.824e-05
+NRSolver: 4      C_1:  6.659e-06
+NRSolver: 5      C_1:  5.771e-07
+Checking rules...
+EngngModel info: user time consumed by solution step 8: 0.00s
+
+
+ANALYSIS FINISHED
+
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+Total 0 error(s) and 0 warning(s) reported

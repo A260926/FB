@@ -1,0 +1,1613 @@
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/engngm.C:314:36: runtime error: member call on null pointer of type 'oofem::DataReader'
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/engngm.C:314:36 
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/datareader.C:57:38: runtime error: member call on null pointer of type 'oofem::DataReader *'
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/datareader.C:57:38 
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/datareader.C:60:26: runtime error: reference binding to null pointer of type 'oofem::DataReader'
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/datareader.C:60:26 
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/datareader.C:107:9: runtime error: reference binding to null pointer of type 'DataReader'
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/datareader.C:107:9 
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/timestepcontroller.C:57:41: runtime error: member call on null pointer of type 'oofem::DataReader'
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/timestepcontroller.C:57:41 
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:140:25: runtime error: applying non-zero offset 8 to null pointer
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:140:25 
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:140:33: runtime error: applying non-zero offset to non-null pointer 0x000000000008 produced null pointer
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:140:33 
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:146:40: runtime error: applying non-zero offset 8 to null pointer
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:146:40 
+/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:146:47: runtime error: applying non-zero offset to non-null pointer 0x000000000008 produced null pointer
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/rowcol.C:146:47 
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 4.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 8.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 12.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 16.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 20.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 24.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 28.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 32.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 36.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 40.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+____________________________________________________
+  ____  ____  __________  ___ 
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, / 
+Copyright (C) 1994-2026 Borek Patzak /__/
+____________________________________________________
+Job: /Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/runwork/wall_m_day.in
+OctreeLocalizer: init
+Spatial localizer init done
+
+Solving [step number     1, time 4.000000e+00]
+Applying initial conditions
+Skylineu info: neq is 60, nwk is 1976
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *1.506e-08
+NRSolver: 1      C_1: *7.529e-10
+EngngModel info: user time consumed by solution step 1: 0.01s
+
+Solving [step number     2, time 8.000000e+00]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *3.537e-09
+NRSolver: 1      C_1: *2.345e-09
+EngngModel info: user time consumed by solution step 2: 0.01s
+
+Solving [step number     3, time 1.200000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *8.284e-09
+NRSolver: 1      C_1: *2.883e-09
+EngngModel info: user time consumed by solution step 3: 0.01s
+
+Solving [step number     4, time 1.600000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *2.085e-09
+NRSolver: 1      C_1: *2.029e-09
+EngngModel info: user time consumed by solution step 4: 0.01s
+
+Solving [step number     5, time 2.000000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *3.963e-09
+NRSolver: 1      C_1: *1.455e-09
+EngngModel info: user time consumed by solution step 5: 0.01s
+
+Solving [step number     6, time 2.400000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *3.503e-09
+NRSolver: 1      C_1: *1.836e-10
+EngngModel info: user time consumed by solution step 6: 0.01s
+
+Solving [step number     7, time 2.800000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *3.398e-09
+NRSolver: 1      C_1: *1.393e-10
+EngngModel info: user time consumed by solution step 7: 0.01s
+
+Solving [step number     8, time 3.200000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *3.238e-09
+NRSolver: 1      C_1: *1.435e-10
+EngngModel info: user time consumed by solution step 8: 0.01s
+
+Solving [step number     9, time 3.600000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *2.943e-09
+NRSolver: 1      C_1: *1.047e-10
+EngngModel info: user time consumed by solution step 9: 0.01s
+
+Solving [step number    10, time 4.000000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *2.503e-09
+NRSolver: 1      C_1: *1.019e-10
+EngngModel info: user time consumed by solution step 10: 0.01s
+
+Solving [step number    11, time 4.400000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+------------------------_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 44.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 48.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 52.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 56.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+_______________________________________________________
+Warning:computational time 60.000000 is out of given time, using closest value
+In PiecewiseLinFunction::evaluateAtTime, number: 1 (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/piecewiselinfunction.C:81)
+_______________________________________________________
+----------------------------------------------------
+NRSolver: 0      C_1: *2.231e-09
+NRSolver: 1      C_1: *8.449e-11
+EngngModel info: user time consumed by solution step 11: 0.01s
+
+Solving [step number    12, time 4.800000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *1.886e-09
+NRSolver: 1      C_1: *9.723e-11
+EngngModel info: user time consumed by solution step 12: 0.01s
+
+Solving [step number    13, time 5.200000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *1.629e-09
+NRSolver: 1      C_1: *6.702e-11
+EngngModel info: user time consumed by solution step 13: 0.01s
+
+Solving [step number    14, time 5.600000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *1.387e-09
+NRSolver: 1      C_1: *8.974e-11
+EngngModel info: user time consumed by solution step 14: 0.01s
+
+Solving [step number    15, time 6.000000e+01]
+Assembling external forces
+Solving for 60 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1: *1.166e-09
+NRSolver: 1      C_1: *5.462e-11
+EngngModel info: user time consumed by solution step 15: 0.01s
+
+
+ANALYSIS FINISHED
+
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+Total 0 error(s) and 360 warning(s) reported

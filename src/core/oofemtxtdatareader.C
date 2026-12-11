@@ -103,6 +103,7 @@ OOFEMTXTDataReader :: giveNextInputRecord(InputRecordType typeId)
     if ( this->it == this->recordList.end() ) {
         OOFEM_ERROR("Out of input records, file contents must be missing");
     }
+    (*(this->it))->setReader(this);
     (*(this->it))->setInputRecordType(typeId);
     return *(this->it++);
 }

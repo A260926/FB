@@ -1,0 +1,122 @@
+____________________________________________________
+  ____  ____  __________  ___ 
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, / 
+Copyright (C) 1994-2026 Borek Patzak /__/
+____________________________________________________
+Job: nlisomoisture01.in
+OctreeLocalizer: init
+Spatial localizer init done
+
+Solving [step number     1, time 1.000000e-02]
+Applying initial conditions
+Assembling external forces
+Solving for 28 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  7.071e-01
+NRSolver: 1      C_1:  1.450e-02
+NRSolver: 2      C_1:  9.075e-04
+NRSolver: 3      C_1:  6.574e-05
+NRSolver: 4      C_1:  4.978e-06
+Checking rules...
+EngngModel info: user time consumed by solution step 1: 0.00s
+
+Solving [step number     2, time 1.000000e-01]
+Assembling external forces
+Solving for 28 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  6.845e-01
+NRSolver: 1      C_1:  1.213e-01
+NRSolver: 2      C_1:  4.991e-02
+NRSolver: 3      C_1:  2.484e-02
+NRSolver: 4      C_1:  1.352e-02
+NRSolver: 5      C_1:  7.674e-03
+NRSolver: 6      C_1:  4.441e-03
+NRSolver: 7      C_1:  2.594e-03
+NRSolver: 8      C_1:  1.522e-03
+NRSolver: 9      C_1:  8.953e-04
+NRSolver: 10     C_1:  5.274e-04
+NRSolver: 11     C_1:  3.109e-04
+NRSolver: 12     C_1:  1.834e-04
+NRSolver: 13     C_1:  1.082e-04
+NRSolver: 14     C_1:  6.382e-05
+NRSolver: 15     C_1:  3.766e-05
+NRSolver: 16     C_1:  2.222e-05
+NRSolver: 17     C_1:  1.311e-05
+NRSolver: 18     C_1:  7.738e-06
+Checking rules...
+EngngModel info: user time consumed by solution step 2: 0.00s
+
+Solving [step number     3, time 2.000000e-01]
+Assembling external forces
+Solving for 28 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  5.417e-01
+NRSolver: 1      C_1:  1.092e-01
+NRSolver: 2      C_1:  3.775e-02
+NRSolver: 3      C_1:  1.574e-02
+NRSolver: 4      C_1:  7.336e-03
+NRSolver: 5      C_1:  3.586e-03
+NRSolver: 6      C_1:  1.788e-03
+NRSolver: 7      C_1:  9.003e-04
+NRSolver: 8      C_1:  4.554e-04
+NRSolver: 9      C_1:  2.310e-04
+NRSolver: 10     C_1:  1.173e-04
+NRSolver: 11     C_1:  5.966e-05
+NRSolver: 12     C_1:  3.035e-05
+NRSolver: 13     C_1:  1.544e-05
+NRSolver: 14     C_1:  7.859e-06
+Checking rules...
+EngngModel info: user time consumed by solution step 3: 0.00s
+
+Solving [step number     4, time 3.000000e-01]
+Assembling external forces
+Solving for 28 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  4.859e-01
+NRSolver: 1      C_1:  1.057e-01
+NRSolver: 2      C_1:  2.902e-02
+NRSolver: 3      C_1:  1.119e-02
+NRSolver: 4      C_1:  4.644e-03
+NRSolver: 5      C_1:  2.028e-03
+NRSolver: 6      C_1:  9.038e-04
+NRSolver: 7      C_1:  4.074e-04
+NRSolver: 8      C_1:  1.847e-04
+NRSolver: 9      C_1:  8.396e-05
+NRSolver: 10     C_1:  3.824e-05
+NRSolver: 11     C_1:  1.743e-05
+NRSolver: 12     C_1:  7.946e-06
+Checking rules...
+EngngModel info: user time consumed by solution step 4: 0.00s
+
+Solving [step number     5, time 4.000000e-01]
+Assembling external forces
+Solving for 28 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      C_1:  4.560e-01
+NRSolver: 1      C_1:  8.247e-02
+NRSolver: 2      C_1:  1.966e-02
+NRSolver: 3      C_1:  6.570e-03
+NRSolver: 4      C_1:  2.283e-03
+NRSolver: 5      C_1:  8.097e-04
+NRSolver: 6      C_1:  2.900e-04
+NRSolver: 7      C_1:  1.045e-04
+NRSolver: 8      C_1:  3.773e-05
+NRSolver: 9      C_1:  1.365e-05
+NRSolver: 10     C_1:  4.944e-06
+Checking rules...
+EngngModel info: user time consumed by solution step 5: 0.00s
+
+
+ANALYSIS FINISHED
+
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+Total 0 error(s) and 0 warning(s) reported

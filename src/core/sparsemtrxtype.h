@@ -52,5 +52,15 @@ enum SparseMtrxType {
     SMT_DSS_sym_LL,    ///< Richard Vondracek's sparse direct solver.
     SMT_DSS_unsym_LU   ///< Richard Vondracek's sparse direct solver.
 };
+
+/// True for storage formats that can hold a genuinely unsymmetric matrix.
+inline bool isSparseMtrxTypeAsymmetric(SparseMtrxType t)
+{
+    return t == SMT_SkylineU ||
+           t == SMT_CompCol ||
+           t == SMT_DynCompCol ||
+           t == SMT_DynCompRow ||
+           t == SMT_DSS_unsym_LU;
+}
 } // end namespace oofem
 #endif // sparsematrixtype_h

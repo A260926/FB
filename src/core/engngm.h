@@ -60,6 +60,7 @@
 #include "initmodulemanager.h"
 #include "monitormanager.h"
 #include "timestepcontroller.h"
+#include "sparsemtrxtype.h"
 
 #ifdef __MPM_MODULE
 #include "../mpm/mpm.h"
@@ -1269,6 +1270,13 @@ public:
     void initParallel();
     /// Returns reference to itself -> required by communicator.h
     EngngModel *giveEngngModel() { return this; }
+    /**
+     * Storage type of the assembled characteristic matrix. Elements that produce an unsymmetric
+     * tangent (e.g. the geometric part of a nonlinear transport Jacobian) use this to decide
+     * whether the full unsymmetric matrix can be assembled or only its symmetric part.
+     * Defaults to symmetric skyline for models that do not declare their own storage.
+     */
+    virtual SparseMtrxType giveSparseMtrxType() const { return SMT_Skyline; }
     virtual bool isElementActivated( int elemNum ) { return true; }
     virtual bool isElementActivated( Element *e ) { return true; }
     /// Returns the time step controller

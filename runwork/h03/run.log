@@ -1,0 +1,125 @@
+_______________________________________________________
+Warning:Convergence Exception Reason: Maximum number of iterations reached without convergence
+In TransientTransportProblem::solveYourself (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/engngm.C:640)
+_______________________________________________________
+_______________________________________________________
+Warning:Convergence Exception Reason: Maximum number of iterations reached without convergence
+In TransientTransportProblem::solveYourself (/Volumes/UserFBWorkspace/questions/FS95C2B50C4D46U70598R121161B08EEE0/attempts/20261210T233431910981Z/repo/src/core/engngm.C:640)
+_______________________________________________________
+____________________________________________________
+  ____  ____  __________  ___ 
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, / 
+Copyright (C) 1994-2026 Borek Patzak /__/
+____________________________________________________
+Job: t.in
+OctreeLocalizer: init
+Spatial localizer init done
+
+Solving [step number     1, time 3.600000e+03]
+Applying initial conditions
+Assembling external forces
+Solving for 3 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.000e+00
+NRSolver: 1      T_f:  1.000e+00
+NRSolver: 2      T_f:  1.000e+00
+NRSolver: 3      T_f:  1.000e+00
+NRSolver: 4      T_f:  1.000e+00
+NRSolver: 5      T_f:  1.000e+00
+NRSolver: 6      T_f:  1.000e+00
+NRSolver: 7      T_f:  1.000e+00
+NRSolver: 8      T_f:  1.000e+00
+NRSolver: 9      T_f:  1.000e+00
+NRSolver: 10     T_f:  1.000e+00
+NRSolver: 11     T_f:  1.000e+00
+NRSolver: 12     T_f:  1.000e+00
+NRSolver: 13     T_f:  1.000e+00
+NRSolver: 14     T_f:  1.000e+00
+NRSolver: 15     T_f:  1.000e+00
+NRSolver: 16     T_f:  1.000e+00
+NRSolver: 17     T_f:  1.000e+00
+NRSolver: 18     T_f:  1.000e+00
+NRSolver: 19     T_f:  1.000e+00
+NRSolver: 20     T_f:  1.000e+00
+NRSolver: 21     T_f:  1.000e+00
+NRSolver: 22     T_f:  1.000e+00
+NRSolver: 23     T_f:  1.000e+00
+NRSolver: 24     T_f:  1.000e+00
+NRSolver: 25     T_f:  1.000e+00
+NRSolver: 26     T_f:  1.000e+00
+NRSolver: 27     T_f:  1.000e+00
+NRSolver: 28     T_f:  1.000e+00
+NRSolver: 29     T_f:  1.000e+00
+NRSolver: 30     T_f:  1.000e+00
+NRSolver: 31     T_f:  1.000e+00
+NRSolver: 32     T_f:  1.000e+00
+NRSolver: 33     T_f:  1.000e+00
+NRSolver: 34     T_f:  1.000e+00
+NRSolver: 35     T_f:  1.000e+00
+NRSolver: 36     T_f:  1.000e+00
+NRSolver: 37     T_f:  1.000e+00
+NRSolver: 38     T_f:  1.000e+00
+NRSolver: 39     T_f:  1.000e+00
+NRSolver: 40     T_f:  1.000e+00
+Checking rules...
+EngngModel info: user time consumed by solution step 1: 0.00s
+
+Solving [step number     2, time 7.200000e+03]
+Assembling external forces
+Solving for 3 unknowns...
+NRSolver: Iteration ForceError
+----------------------------------------------------------------------------
+NRSolver: 0      T_f:  1.000e+00
+NRSolver: 1      T_f:  1.000e+00
+NRSolver: 2      T_f:  1.000e+00
+NRSolver: 3      T_f:  1.000e+00
+NRSolver: 4      T_f:  1.000e+00
+NRSolver: 5      T_f:  1.000e+00
+NRSolver: 6      T_f:  1.000e+00
+NRSolver: 7      T_f:  1.000e+00
+NRSolver: 8      T_f:  1.000e+00
+NRSolver: 9      T_f:  1.000e+00
+NRSolver: 10     T_f:  1.000e+00
+NRSolver: 11     T_f:  1.000e+00
+NRSolver: 12     T_f:  1.000e+00
+NRSolver: 13     T_f:  1.000e+00
+NRSolver: 14     T_f:  1.000e+00
+NRSolver: 15     T_f:  1.000e+00
+NRSolver: 16     T_f:  1.000e+00
+NRSolver: 17     T_f:  1.000e+00
+NRSolver: 18     T_f:  1.000e+00
+NRSolver: 19     T_f:  1.000e+00
+NRSolver: 20     T_f:  1.000e+00
+NRSolver: 21     T_f:  1.000e+00
+NRSolver: 22     T_f:  1.000e+00
+NRSolver: 23     T_f:  1.000e+00
+NRSolver: 24     T_f:  1.000e+00
+NRSolver: 25     T_f:  1.000e+00
+NRSolver: 26     T_f:  1.000e+00
+NRSolver: 27     T_f:  1.000e+00
+NRSolver: 28     T_f:  1.000e+00
+NRSolver: 29     T_f:  1.000e+00
+NRSolver: 30     T_f:  1.000e+00
+NRSolver: 31     T_f:  1.000e+00
+NRSolver: 32     T_f:  1.000e+00
+NRSolver: 33     T_f:  1.000e+00
+NRSolver: 34     T_f:  1.000e+00
+NRSolver: 35     T_f:  1.000e+00
+NRSolver: 36     T_f:  1.000e+00
+NRSolver: 37     T_f:  1.000e+00
+NRSolver: 38     T_f:  1.000e+00
+NRSolver: 39     T_f:  1.000e+00
+NRSolver: 40     T_f:  1.000e+00
+Checking rules...
+EngngModel info: user time consumed by solution step 2: 0.00s
+
+
+ANALYSIS FINISHED
+
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+Total 0 error(s) and 2 warning(s) reported

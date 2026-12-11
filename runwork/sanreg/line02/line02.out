@@ -1,0 +1,781 @@
+############################################################## www.oofem.org ###
+  ____  ____  __________  ___
+ / __ \/ __ \/ __/ __/  |/  /___  _______
+/ /_/ / /_/ / _// _// /|_/ // _ \/ __/ _ \
+\____/\____/_/ /___/_/  /_(_)___/_/  \_, /  OOFEM ver. 3.0.0
+                                    /___/   Copyright (C) 1994-2026 Borek Patzak
+################################################################################
+Git URL:unknown,
+    branch:unknown, hash:unknown
+
+
+Starting analysis on: Fri Dec 11 11:43:42 2026
+
+Line1_ht element in nonstationary problem
+
+==============================================================
+Output for time 3.60000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  9.75000000e+00
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 7.4375e+00   flow -0.0000e+00 -9.7500e+00 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 1.4938e+01   flow -0.0000e+00 -6.7500e+00 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.4625e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  1.0125e+00    [bc-id: 2]
+
+User time consumed by solution step 1: 0.001 [s]
+
+
+==============================================================
+Output for time 7.20000000e+03 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.13000000e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.0262e+01   flow -0.0000e+00 -1.0500e+00 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.5262e+01   flow -0.0000e+00 -1.9650e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.5750e-01    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.9475e+00    [bc-id: 2]
+
+User time consumed by solution step 2: 0.000 [s]
+
+
+==============================================================
+Output for time 1.08000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.25400000e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.0960e+01   flow -0.0000e+00 -3.8400e+00 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.5960e+01   flow -0.0000e+00 -1.8720e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -5.7600e-01    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.8080e+00    [bc-id: 2]
+
+User time consumed by solution step 3: 0.000 [s]
+
+
+==============================================================
+Output for time 1.44000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.35320000e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.1518e+01   flow -0.0000e+00 -6.0720e+00 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.6518e+01   flow -0.0000e+00 -1.7976e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -9.1080e-01    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.6964e+00    [bc-id: 2]
+
+User time consumed by solution step 4: 0.000 [s]
+
+
+==============================================================
+Output for time 1.80000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.43256000e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.1964e+01   flow -0.0000e+00 -7.8576e+00 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.6964e+01   flow -0.0000e+00 -1.7381e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.1786e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.6071e+00    [bc-id: 2]
+
+User time consumed by solution step 5: 0.000 [s]
+
+
+==============================================================
+Output for time 2.16000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.49604800e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.2322e+01   flow -0.0000e+00 -9.2861e+00 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.7322e+01   flow -0.0000e+00 -1.6905e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.3929e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.5357e+00    [bc-id: 2]
+
+User time consumed by solution step 6: 0.000 [s]
+
+
+==============================================================
+Output for time 2.52000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.54683840e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.2607e+01   flow -0.0000e+00 -1.0429e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.7607e+01   flow -0.0000e+00 -1.6524e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.5643e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.4786e+00    [bc-id: 2]
+
+User time consumed by solution step 7: 0.000 [s]
+
+
+==============================================================
+Output for time 2.88000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.58747072e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.2836e+01   flow -0.0000e+00 -1.1343e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.7836e+01   flow -0.0000e+00 -1.6219e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.7015e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.4328e+00    [bc-id: 2]
+
+User time consumed by solution step 8: 0.000 [s]
+
+
+==============================================================
+Output for time 3.24000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.61997658e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3019e+01   flow -0.0000e+00 -1.2074e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8019e+01   flow -0.0000e+00 -1.5975e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.8112e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.3963e+00    [bc-id: 2]
+
+User time consumed by solution step 9: 0.000 [s]
+
+
+==============================================================
+Output for time 3.60000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.64598126e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3165e+01   flow -0.0000e+00 -1.2660e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8165e+01   flow -0.0000e+00 -1.5780e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.8989e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.3670e+00    [bc-id: 2]
+
+User time consumed by solution step 10: 0.000 [s]
+
+
+==============================================================
+Output for time 3.96000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.66678501e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3282e+01   flow -0.0000e+00 -1.3128e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8282e+01   flow -0.0000e+00 -1.5624e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -1.9691e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.3436e+00    [bc-id: 2]
+
+User time consumed by solution step 11: 0.000 [s]
+
+
+==============================================================
+Output for time 4.32000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.68342801e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3376e+01   flow -0.0000e+00 -1.3502e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8376e+01   flow -0.0000e+00 -1.5499e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.0253e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.3249e+00    [bc-id: 2]
+
+User time consumed by solution step 12: 0.000 [s]
+
+
+==============================================================
+Output for time 4.68000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.69674241e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3450e+01   flow -0.0000e+00 -1.3802e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8450e+01   flow -0.0000e+00 -1.5399e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.0703e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.3099e+00    [bc-id: 2]
+
+User time consumed by solution step 13: 0.000 [s]
+
+
+==============================================================
+Output for time 5.04000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.70739392e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3510e+01   flow -0.0000e+00 -1.4041e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8510e+01   flow -0.0000e+00 -1.5320e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.1062e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.2979e+00    [bc-id: 2]
+
+User time consumed by solution step 14: 0.000 [s]
+
+
+==============================================================
+Output for time 5.40000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.71591514e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3558e+01   flow -0.0000e+00 -1.4233e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8558e+01   flow -0.0000e+00 -1.5256e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.1350e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.2883e+00    [bc-id: 2]
+
+User time consumed by solution step 15: 0.000 [s]
+
+
+==============================================================
+Output for time 5.76000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.72273211e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3597e+01   flow -0.0000e+00 -1.4386e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8597e+01   flow -0.0000e+00 -1.5205e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.1580e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.2807e+00    [bc-id: 2]
+
+User time consumed by solution step 16: 0.000 [s]
+
+
+==============================================================
+Output for time 6.12000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.72818569e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3627e+01   flow -0.0000e+00 -1.4509e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8627e+01   flow -0.0000e+00 -1.5164e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.1764e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.2745e+00    [bc-id: 2]
+
+User time consumed by solution step 17: 0.000 [s]
+
+
+==============================================================
+Output for time 6.48000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.73254855e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3652e+01   flow -0.0000e+00 -1.4607e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8652e+01   flow -0.0000e+00 -1.5131e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.1911e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.2696e+00    [bc-id: 2]
+
+User time consumed by solution step 18: 0.000 [s]
+
+
+==============================================================
+Output for time 6.84000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.73603884e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3671e+01   flow -0.0000e+00 -1.4686e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8671e+01   flow -0.0000e+00 -1.5105e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.2029e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.2657e+00    [bc-id: 2]
+
+User time consumed by solution step 19: 0.000 [s]
+
+
+==============================================================
+Output for time 7.20000000e+04 
+==============================================================
+Output for domain   1
+
+
+DofManager output:
+------------------
+Node           1 (       1):
+  dof 10  d  1.00000000e+01
+Node           2 (       2):
+  dof 10  d  1.73883107e+01
+Node           3 (       3):
+  dof 10  d  4.00000000e+01
+
+
+
+
+Element output:
+---------------
+element 1 (       1) :
+  GP  1.1  :  state 1.3687e+01   flow -0.0000e+00 -1.4749e+01 -0.0000e+00
+element 2 (       2) :
+  GP  1.1  :  state 2.8687e+01   flow -0.0000e+00 -1.5084e+01 -0.0000e+00
+
+
+
+
+	R E A C T I O N S  O U T P U T:
+	_______________________________
+
+
+	Node        1 iDof 10 reaction -2.2123e+00    [bc-id: 1]
+	Node        3 iDof 10 reaction  2.2626e+00    [bc-id: 2]
+
+User time consumed by solution step 20: 0.000 [s]
+
+
+Finishing analysis on: Fri Dec 11 11:43:42 2026
+
+Real time consumed: 000h:00m:00s
+User time consumed: 000h:00m:00s
+
+
