@@ -64,201 +64,144 @@ func Check(err error) {
 	}
 }
 
+// decodeValue decodes the value TLV of a varbind. data is the complete TLV
+// (tag, length and content). On success retVal receives the type and the
+// value with the same Go dynamic types the historical decoder produced.
+// Malformed or out-of-range encodings return an error; callers must fail the
+// whole packet rather than keep a zero-valued varbind.
 func (x *GoSNMP) decodeValue(data []byte, retVal *variable) error {
 	if len(data) == 0 {
 		return ErrZeroByteBuffer
 	}
 
-	switch Asn1BER(data[0]) {
-	case Integer, Uinteger32:
-		// 0x02. signed
-		x.Logger.Printf("decodeValue: type is %s", Asn1BER(data[0]).String())
-		length, cursor, err := parseLength(data)
+	tag := Asn1BER(data[0])
+	length, cursor, err := parseLength(data)
+	if err != nil {
+		return err
+	}
+	// parseLength reports the total TLV size including the tag; make sure
+	// the declared TLV actually fits the bytes we were given and that the
+	// content window is well-formed before slicing it.
+	if length > len(data) || cursor > length {
+		return fmt.Errorf("truncated %s value TLV: declared total length %d, available %d bytes", tag, length, len(data))
+	}
+	content := data[cursor:length]
+
+	switch tag {
+	case Integer:
+		// 0x02. Signed BER integer; decoded into a platform int exactly as
+		// before (parseInt enforces the int width).
+		ret, err := parseInt(content)
 		if err != nil {
-			return err
+			return fmt.Errorf("decode Integer: %w", err)
 		}
-		// check for truncated packets
-		if length > len(data) {
-			return fmt.Errorf("bytes: % x err: truncated (data %d length %d)", data, len(data), length)
+		retVal.Type = Integer
+		retVal.Value = ret
+	case Uinteger32:
+		// 0x47. Unsigned 32-bit; the historical decoder round-tripped the
+		// signed parse through uint32, so the stored Go type stays uint32.
+		ret, err := parseUint32(content)
+		if err != nil {
+			return fmt.Errorf("decode Uinteger32: %w", err)
 		}
-
-		var ret int
-		if ret, err = parseInt(data[cursor:length]); err != nil {
-			x.Logger.Printf("%v:", err)
-			return fmt.Errorf("bytes: % x err: %w", data, err)
-		}
-		retVal.Type = Asn1BER(data[0])
-		switch Asn1BER(data[0]) {
-		case Uinteger32:
-			retVal.Value = uint32(ret) //nolint:gosec
-		default:
-			retVal.Value = ret
-		}
-
+		retVal.Type = Uinteger32
+		retVal.Value = ret
 	case OctetString:
-		// 0x04
-		x.Logger.Print("decodeValue: type is OctetString")
-		length, cursor, err := parseLength(data)
-		if err != nil {
-			return err
-		}
-		// check for truncated packet and throw an error
-		if length > len(data) {
-			return fmt.Errorf("bytes: % x err: truncated (data %d length %d)", data, len(data), length)
-		}
-
+		// 0x04. The returned slice aliases data, matching the old behavior.
 		retVal.Type = OctetString
-		retVal.Value = data[cursor:length]
+		retVal.Value = content
 	case Null:
 		// 0x05
-		x.Logger.Print("decodeValue: type is Null")
 		retVal.Type = Null
 		retVal.Value = nil
 	case ObjectIdentifier:
 		// 0x06
-		x.Logger.Print("decodeValue: type is ObjectIdentifier")
-		rawOid, _, err := parseRawField(x.Logger, data, "OID")
+		oid, err := parseObjectIdentifier(content)
 		if err != nil {
 			return fmt.Errorf("error parsing OID Value: %w", err)
-		}
-		oid, ok := rawOid.(string)
-		if !ok {
-			return fmt.Errorf("unable to type assert rawOid |%v| to string", rawOid)
 		}
 		retVal.Type = ObjectIdentifier
 		retVal.Value = oid
 	case IPAddress:
 		// 0x40
-		x.Logger.Print("decodeValue: type is IPAddress")
 		retVal.Type = IPAddress
-		length, cursor, err := parseLength(data)
-		if err != nil {
-			return err
-		}
-		// length includes header bytes, ipLen is just the address bytes
-		ipLen := length - cursor
-		switch ipLen {
+		// content is just the address bytes; the historical code derived the
+		// same length as length-cursor.
+		switch len(content) {
 		case 0: // real life, buggy devices returning bad data
 			retVal.Value = nil
 			return nil
 		case 4: // IPv4
-			if len(data) < cursor+4 {
-				return fmt.Errorf("not enough data for ipv4 address: %x", data)
+			if len(content) < 4 {
+				return fmt.Errorf("not enough data for ipv4 address: %x", content)
 			}
-			retVal.Value = net.IP(data[cursor : cursor+4]).String()
+			retVal.Value = net.IP(content[0:4]).String()
 		case 16: // IPv6
-			if len(data) < cursor+16 {
-				return fmt.Errorf("not enough data for ipv6 address: %x", data)
+			if len(content) < 16 {
+				return fmt.Errorf("not enough data for ipv6 address: %x", content)
 			}
 			d := make(net.IP, 16)
-			copy(d, data[cursor:cursor+16])
+			copy(d, content[0:16])
 			retVal.Value = d.String()
 		default:
-			return fmt.Errorf("got ipaddress len %d, expected 4 or 16", ipLen)
+			return fmt.Errorf("got ipaddress len %d, expected 4 or 16", len(content))
 		}
 	case Counter32:
-		// 0x41. unsigned
-		x.Logger.Print("decodeValue: type is Counter32")
-		length, cursor, err := parseLength(data)
+		// 0x41. Unsigned 32-bit; the stored Go type remains uint (the
+		// historical parseUint result type).
+		ret, err := parseUint(content)
 		if err != nil {
-			return err
-		}
-		if length > len(data) {
-			return fmt.Errorf("not enough data for Counter32 %x (data %d length %d)", data, len(data), length)
-		}
-
-		ret, err := parseUint(data[cursor:length])
-		if err != nil {
-			x.Logger.Printf("decodeValue: err is %v", err)
-			break
+			return fmt.Errorf("decode Counter32: %w", err)
 		}
 		retVal.Type = Counter32
 		retVal.Value = ret
 	case Gauge32:
-		// 0x42. unsigned
-		x.Logger.Print("decodeValue: type is Gauge32")
-		length, cursor, err := parseLength(data)
+		// 0x42. Unsigned 32-bit; stored as uint like before.
+		ret, err := parseUint(content)
 		if err != nil {
-			return err
-		}
-		if length > len(data) {
-			return fmt.Errorf("not enough data for Gauge32 %x (data %d length %d)", data, len(data), length)
-		}
-
-		ret, err := parseUint(data[cursor:length])
-		if err != nil {
-			x.Logger.Printf("decodeValue: err is %v", err)
-			break
+			return fmt.Errorf("decode Gauge32: %w", err)
 		}
 		retVal.Type = Gauge32
 		retVal.Value = ret
 	case TimeTicks:
-		// 0x43
-		x.Logger.Print("decodeValue: type is TimeTicks")
-		length, cursor, err := parseLength(data)
+		// 0x43. Unsigned 32-bit; the historical parseUint32 result is uint32.
+		ret, err := parseUint32(content)
 		if err != nil {
-			return err
-		}
-		if length > len(data) {
-			return fmt.Errorf("not enough data for TimeTicks %x (data %d length %d)", data, len(data), length)
-		}
-
-		ret, err := parseUint32(data[cursor:length])
-		if err != nil {
-			x.Logger.Printf("decodeValue: err is %v", err)
-			break
+			return fmt.Errorf("decode TimeTicks: %w", err)
 		}
 		retVal.Type = TimeTicks
 		retVal.Value = ret
 	case Opaque:
 		// 0x44
-		x.Logger.Print("decodeValue: type is Opaque")
-		length, cursor, err := parseLength(data)
-		if err != nil {
-			return err
-		}
-		if length > len(data) {
-			return fmt.Errorf("not enough data for Opaque %x (data %d length %d)", data, len(data), length)
-		}
-		return parseOpaque(x.Logger, data[cursor:length], retVal)
+		return parseOpaque(x.Logger, content, retVal)
 	case Counter64:
-		// 0x46
-		x.Logger.Print("decodeValue: type is Counter64")
-		length, cursor, err := parseLength(data)
+		// 0x46. Unsigned 64-bit; stored as uint64.
+		ret, err := parseUint64Content(content)
 		if err != nil {
-			return err
-		}
-		if length > len(data) {
-			return fmt.Errorf("not enough data for Counter64 %x (data %d length %d)", data, len(data), length)
-		}
-		ret, err := parseUint64(data[cursor:length])
-		if err != nil {
-			x.Logger.Printf("decodeValue: err is %v", err)
-			break
+			return fmt.Errorf("decode Counter64: %w", err)
 		}
 		retVal.Type = Counter64
 		retVal.Value = ret
 	case NoSuchObject:
 		// 0x80
-		x.Logger.Print("decodeValue: type is NoSuchObject")
 		retVal.Type = NoSuchObject
 		retVal.Value = nil
 	case NoSuchInstance:
 		// 0x81
-		x.Logger.Print("decodeValue: type is NoSuchInstance")
 		retVal.Type = NoSuchInstance
 		retVal.Value = nil
 	case EndOfMibView:
-		// 0x82
-		x.Logger.Print("decodeValue: type is EndOfMibView")
+		// 0x82 (also the zero value of Asn1BER/UnknownType)
 		retVal.Type = EndOfMibView
 		retVal.Value = nil
 	default:
-		x.Logger.Printf("decodeValue: type %x isn't implemented", data[0])
+		// Unimplemented/unknown tag: keep the historical lenient mapping so
+		// callers still receive an UnknownType varbind; structural and length
+		// validation above has already rejected malformed TLV framing.
+		x.Logger.Printf("decodeValue: type %x isn't implemented", tag)
 		retVal.Type = UnknownType
 		retVal.Value = nil
 	}
-	x.Logger.Printf("decodeValue: value is %#v", retVal.Value)
 	return nil
 }
 
@@ -635,8 +578,16 @@ func parseInt(bytes []byte) (int, error) {
 	return int(ret64), nil
 }
 
+// maxInt is the largest value representable by the platform int type (which
+// is 32-bit on 386 and 64-bit on amd64/arm64).
+const maxInt = int(^uint(0) >> 1)
+
 // parseLength parses and calculates an snmp packet length
-// and returns an error when invalid data is detected
+// and returns an error when invalid data is detected.
+//
+// The returned length is the TLV's total encoded size (tag octet + length
+// octets + content octets) and cursor is the offset of the first content
+// octet relative to the start of data, so the content is data[cursor:length].
 //
 // http://luca.ntop.org/Teaching/Appunti/asn1.html
 //
@@ -651,78 +602,175 @@ func parseLength(bytes []byte) (int, int, error) {
 	var cursor, length int
 	switch {
 	case len(bytes) < 2:
-		// handle null octet strings ie "0x04 0x00"
+		// Handle a lone tag (and the empty slice): the only available byte
+		// is treated as both the header and the total TLV length, matching
+		// the historical behavior relied on by callers and tests.
 		cursor = len(bytes)
 		length = len(bytes)
 	case int(bytes[1]) <= 127:
-		length = int(bytes[1])
-		length += 2
-		cursor += 2
+		length = int(bytes[1]) + 2 // tag + one length octet
+		cursor = 2
 	case bytes[1] == 0x80:
-		// Indefinite length encoding (0x80) is prohibited in SNMP per RFC 3417 Section 8:
-		// "When encoding the length field, only the definite form is used;
-		// use of the indefinite form encoding is prohibited."
-		return 0, 0, fmt.Errorf("indefinite length encoding (0x80) is not permitted in SNMP")
+		// Indefinite length encoding (0x80) is prohibited in SNMP per RFC 3417
+		// Section 8: "When encoding the length field, only the definite form is
+		// used; use of the indefinite form encoding is prohibited."
+		return 0, 0, fmt.Errorf("%w: indefinite length encoding (0x80) is not permitted in SNMP", ErrInvalidPacketLength)
 	default:
 		numOctets := int(bytes[1]) & 127
-		for i := range numOctets {
-			length <<= 8
-			if len(bytes) < 2+i+1 {
-				// Invalid data detected, return an error
-				return 0, 0, ErrInvalidPacketLength
-			}
-			length += int(bytes[2+i])
-			if length < 0 {
-				// Invalid length due to overflow, return an error
-				return 0, 0, ErrInvalidPacketLength
-			}
+		if len(bytes) < 2+numOctets {
+			// The declared long-form length octets are missing.
+			return 0, 0, ErrInvalidPacketLength
 		}
-		length += 2 + numOctets
-		cursor += 2 + numOctets
+		// Accumulate in uint64 with explicit overflow detection instead of
+		// shifting a signed int. A wrapping accumulation could turn an
+		// absurd length field into a small positive number, after which the
+		// TLV would be silently accepted as empty, a tiny integer or a short
+		// OID.
+		var content uint64
+		for i := range numOctets {
+			b := uint64(bytes[2+i])
+			if content > (math.MaxUint64-b)/256 {
+				return 0, 0, ErrInvalidPacketLength
+			}
+			content = content*256 + b
+		}
+		header := 2 + numOctets
+		total := content + uint64(header)
+		if total > uint64(maxInt) {
+			return 0, 0, ErrInvalidPacketLength
+		}
+		length = int(total)
+		cursor = header
 	}
 	if length < 0 {
-		// Invalid data detected, return an error
+		// Invalid data detected, return an error.
 		return 0, 0, ErrInvalidPacketLength
 	}
 	return length, cursor, nil
 }
 
-// parseObjectIdentifier parses an OBJECT IDENTIFIER from the given bytes and
-// returns it. An object identifier is a sequence of variable length integers
-// that are assigned in a hierarchy.
-func parseObjectIdentifier(src []byte) (string, error) {
+// readIntegerTLV decodes a complete INTEGER TLV at data[0]. It returns the
+// signed integer value and the TLV's total encoded length (used to advance
+// the parse cursor). It is the allocation-light counterpart of the Integer
+// branch of parseRawField for the fixed header fields.
+func readIntegerTLV(data []byte) (int, int, error) {
+	if len(data) < 2 {
+		return 0, 0, ErrInvalidPacketLength
+	}
+	total, header, err := parseLength(data)
+	if err != nil {
+		return 0, 0, err
+	}
+	if total > len(data) || header > total {
+		return 0, 0, fmt.Errorf("truncated INTEGER TLV (total %d, available %d)", total, len(data))
+	}
+	if Asn1BER(data[0]) != Integer {
+		return 0, 0, fmt.Errorf("expected INTEGER tag 0x%02x, got 0x%02x", Integer, data[0])
+	}
+	v, err := parseInt(data[header:total])
+	if err != nil {
+		return 0, 0, err
+	}
+	return v, total, nil
+}
+
+// readOctetStringTLV decodes a complete OCTET STRING TLV at data[0] and
+// returns its content as a string (a copy, as the historical parser did)
+// together with the TLV's total encoded length.
+func readOctetStringTLV(data []byte) (string, int, error) {
+	if len(data) < 2 {
+		return "", 0, ErrInvalidPacketLength
+	}
+	total, header, err := parseLength(data)
+	if err != nil {
+		return "", 0, err
+	}
+	if total > len(data) || header > total {
+		return "", 0, fmt.Errorf("truncated OCTET STRING TLV (total %d, available %d)", total, len(data))
+	}
+	if Asn1BER(data[0]) != OctetString {
+		return "", 0, fmt.Errorf("expected OCTET STRING tag 0x%02x, got 0x%02x", OctetString, data[0])
+	}
+	return string(data[header:total]), total, nil
+}
+
+// readRequestIDTLV decodes the request-id INTEGER TLV at data[0] and returns
+// its value as uint32 plus the TLV's total encoded length. The request-id
+// field is uint32 in SnmpPacket, so the BER content must name a value in the
+// uint32 range (the single leading 0x00 padding octet used for values with
+// the high bit set is accepted); over-wide encodings fail with
+// ErrIntegerTooLarge.
+func readRequestIDTLV(data []byte) (uint32, int, error) {
+	if len(data) < 2 {
+		return 0, 0, ErrInvalidPacketLength
+	}
+	total, header, err := parseLength(data)
+	if err != nil {
+		return 0, 0, err
+	}
+	if total > len(data) || header > total {
+		return 0, 0, fmt.Errorf("truncated request-id TLV (total %d, available %d)", total, len(data))
+	}
+	if Asn1BER(data[0]) != Integer {
+		return 0, 0, fmt.Errorf("expected INTEGER tag 0x%02x, got 0x%02x", Integer, data[0])
+	}
+	id, err := parseUint32Content(data[header:total])
+	if err != nil {
+		return 0, 0, err
+	}
+	return id, total, nil
+}
+
+// appendObjectIdentifierText appends the dotted-decimal representation of a
+// BER OBJECT IDENTIFIER content octet string (src) to dst. It is the
+// allocation-free core of parseObjectIdentifier: callers supply a buffer and
+// own the returned slice.
+func appendObjectIdentifierText(dst []byte, src []byte) ([]byte, error) {
 	if len(src) == 0 {
 		// net-snmp decodes a zero-length encoded OID as ".0.0"
-		return ".0.0", nil
+		return append(dst, '.', '0', '.', '0'), nil
 	}
-
-	// Worst-case: first byte expands to 5 chars (".2.39"), rest to 4 chars (".127")
-	out := make([]byte, 0, len(src)*4+1)
 
 	// First sub-identifier encodes arc1 and arc2 as (arc1*40 + arc2);
 	// arc1 is 0, 1, or 2, with arc2 <= 39 when arc1 < 2.
 	// Remaining arcs are encoded individually.
 	v, offset, err := parseBase128Uint32(src, 0)
 	if err != nil {
-		return "", err
+		return dst, err
 	}
-	out = append(out, '.')
+	dst = append(dst, '.')
 	if v < 80 {
-		out = strconv.AppendUint(out, uint64(v/40), 10)
-		out = append(out, '.')
-		out = strconv.AppendUint(out, uint64(v%40), 10)
+		dst = strconv.AppendUint(dst, uint64(v/40), 10)
+		dst = append(dst, '.')
+		dst = strconv.AppendUint(dst, uint64(v%40), 10)
 	} else {
-		out = append(out, '2', '.')
-		out = strconv.AppendUint(out, uint64(v-80), 10)
+		dst = append(dst, '2', '.')
+		dst = strconv.AppendUint(dst, uint64(v-80), 10)
 	}
 
 	for offset < len(src) {
-		out = append(out, '.')
+		dst = append(dst, '.')
 		v, offset, err = parseBase128Uint32(src, offset)
 		if err != nil {
-			return "", err
+			return dst, err
 		}
-		out = strconv.AppendUint(out, uint64(v), 10)
+		dst = strconv.AppendUint(dst, uint64(v), 10)
+	}
+	return dst, nil
+}
+
+// parseObjectIdentifier parses an OBJECT IDENTIFIER from the given bytes and
+// returns it. An object identifier is a sequence of variable length integers
+// that are assigned in a hierarchy.
+func parseObjectIdentifier(src []byte) (string, error) {
+	// Wire OIDs are short (typically under a few dozen characters), so decode
+	// into a stack-backed buffer: the only heap allocation on the common path
+	// is the returned string. OIDs longer than the buffer transparently fall
+	// back to a growable heap slice.
+	var stackBuf [192]byte
+	out, err := appendObjectIdentifierText(stackBuf[:0], src)
+	if err != nil {
+		return "", err
 	}
 	return string(out), nil
 }
@@ -803,9 +851,12 @@ func parseRawField(logger Logger, data []byte, msg string) (any, int, error) {
 		if cursor > length {
 			return nil, 0, fmt.Errorf("invalid cursor position for TimeTicks %x (data %d length %d cursor %d)", data, len(data), length, cursor)
 		}
+		// The v1 trap timestamp is a TimeTicks (uint32) field; parseUint now
+		// enforces the 32-bit range and returns the historical uint type for
+		// the SnmpTrap.Timestamp field.
 		ret, err := parseUint(data[cursor:length])
 		if err != nil {
-			return nil, 0, fmt.Errorf("error in parseUint: %w", err)
+			return nil, 0, fmt.Errorf("error parsing TimeTicks: %w", err)
 		}
 		return ret, length, nil
 	}
@@ -828,27 +879,83 @@ func parseUint64(bytes []byte) (uint64, error) {
 	return ret, nil
 }
 
-// parseUint32 treats the given bytes as a big-endian, signed integer and returns
-// the result.
+// parseUint32 treats the given bytes as a big-endian unsigned 32-bit SNMP
+// integer and returns the result. Encodings whose value or length exceed
+// the uint32 range fail with ErrIntegerTooLarge (see parseUint32Content).
 func parseUint32(bytes []byte) (uint32, error) {
-	ret, err := parseUint(bytes)
-	if err != nil {
-		return 0, err
-	}
-	return uint32(ret), nil //nolint:gosec
+	return parseUint32Content(bytes)
 }
 
-// parseUint treats the given bytes as a big-endian, signed integer and returns
-// the result.
+// parseUint treats the given bytes as a big-endian unsigned 32-bit SNMP
+// integer and returns the result as a platform uint. The historical decoder
+// used this for Counter32 and Gauge32, whose Go value type is uint; the
+// range check is now strict instead of truncating on 64-bit platforms.
 func parseUint(bytes []byte) (uint, error) {
-	ret64, err := parseUint64(bytes)
+	ret, err := parseUint32Content(bytes)
 	if err != nil {
 		return 0, err
 	}
-	if ret64 != uint64(uint(ret64)) {
+	return uint(ret), nil
+}
+
+// parseUint32Content decodes the content octets of a 32-bit unsigned SNMP
+// integer type (Counter32, Gauge32, TimeTicks, Uinteger32, and the
+// request-id field, which is stored as uint32).
+//
+// These types hold a value in [0, 2^32-1]. BER carries the value as a
+// two's-complement integer and adds a single leading 0x00 padding octet when
+// the value's most significant bit is set, so a legal encoding has at most
+// five content octets and a five-octet encoding must begin with 0x00.
+// Anything wider - a long run of leading zero octets or a five-octet value
+// whose first octet is non-zero - names a value outside the type's range and
+// is reported as ErrIntegerTooLarge.
+func parseUint32Content(content []byte) (uint32, error) {
+	n := len(content)
+	switch {
+	case n == 0:
+		// X.690 8.3.1: the contents octets of an integer encoding consist
+		// of one or more octets.
+		return 0, ErrZeroLenInteger
+	case n > 5:
+		return 0, ErrIntegerTooLarge
+	case n == 5 && content[0] != 0x00:
+		// Five significant octets cannot fit in a uint32.
 		return 0, ErrIntegerTooLarge
 	}
-	return uint(ret64), nil
+	start := 0
+	if n == 5 {
+		// Skip the BER positive-sign padding octet.
+		start = 1
+	}
+	var ret uint32
+	for _, b := range content[start:] {
+		ret = ret<<8 | uint32(b)
+	}
+	return ret, nil
+}
+
+// parseUint64Content is the 64-bit counterpart of parseUint32Content for
+// Counter64: a legal encoding has at most nine content octets, and the
+// nine-octet form must start with the single 0x00 padding octet.
+func parseUint64Content(content []byte) (uint64, error) {
+	n := len(content)
+	switch {
+	case n == 0:
+		return 0, ErrZeroLenInteger
+	case n > 9:
+		return 0, ErrIntegerTooLarge
+	case n == 9 && content[0] != 0x00:
+		return 0, ErrIntegerTooLarge
+	}
+	start := 0
+	if n == 9 {
+		start = 1
+	}
+	var ret uint64
+	for _, b := range content[start:] {
+		ret = ret<<8 | uint64(b)
+	}
+	return ret, nil
 }
 
 func parseFloat32(bytes []byte) (float32, error) {

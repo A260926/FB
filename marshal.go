@@ -157,6 +157,15 @@ func NewLogger(logger LoggerInterface) Logger {
 	}
 }
 
+// enabled reports whether a concrete logger is attached. Hot decoding paths
+// guard their Printf calls with it: a variadic Printf call packs its arguments
+// into a heap slice at the call site even when the Logger discards them, so
+// invoking it with no logger attached is measurable at tens of thousands of
+// packets per second.
+func (l Logger) enabled() bool {
+	return l.logger != nil
+}
+
 func (packet *SnmpPacket) SafeString() string {
 	sp := ""
 	if packet.SecurityParameters != nil {
@@ -952,8 +961,6 @@ func (x *GoSNMP) unmarshalVersionFromHeader(packet []byte, response *SnmpPacket)
 		return 0, 0, fmt.Errorf("cannot unmarshal response into nil packet reference")
 	}
 
-	response.Variables = make([]SnmpPDU, 0, 5)
-
 	// Start parsing the packet
 	cursor := 0
 
@@ -969,10 +976,12 @@ func (x *GoSNMP) unmarshalVersionFromHeader(packet []byte, response *SnmpPacket)
 	if len(packet) != length {
 		return 0, 0, fmt.Errorf("error verifying packet sanity: Got %d Expected: %d", len(packet), length)
 	}
-	x.Logger.Printf("Packet sanity verified, we got all the bytes (%d)", length)
+	if x.Logger.enabled() {
+		x.Logger.Printf("Packet sanity verified, we got all the bytes (%d)", length)
+	}
 
 	// Parse SNMP Version
-	rawVersion, count, err := parseRawField(x.Logger, packet[cursor:], "version")
+	version, count, err := readIntegerTLV(packet[cursor:])
 	if err != nil {
 		return 0, 0, fmt.Errorf("error parsing SNMP packet version: %w", err)
 	}
@@ -982,11 +991,10 @@ func (x *GoSNMP) unmarshalVersionFromHeader(packet []byte, response *SnmpPacket)
 		return 0, 0, fmt.Errorf("error parsing SNMP packet, packet length %d cursor %d", len(packet), cursor)
 	}
 
-	if version, ok := rawVersion.(int); ok {
+	if x.Logger.enabled() {
 		x.Logger.Printf("Parsed version %d", version)
-		return SnmpVersion(version), cursor, nil //nolint:gosec
 	}
-	return 0, cursor, err
+	return SnmpVersion(version), cursor, nil //nolint:gosec
 }
 
 func (x *GoSNMP) unmarshalHeader(packet []byte, response *SnmpPacket) (int, error) {
@@ -1005,7 +1013,7 @@ func (x *GoSNMP) unmarshalHeader(packet []byte, response *SnmpPacket) (int, erro
 		x.Logger.Printf("UnmarshalV3Header done. [with SecurityParameters]. Header Size %d. Last 4 Bytes=[%v]", cursor-oldcursor, packet[cursor-4:cursor])
 	} else {
 		// Parse community
-		rawCommunity, count, err := parseRawField(x.Logger, packet[cursor:], "community")
+		community, count, err := readOctetStringTLV(packet[cursor:])
 		if err != nil {
 			return 0, fmt.Errorf("error parsing community string: %w", err)
 		}
@@ -1014,8 +1022,8 @@ func (x *GoSNMP) unmarshalHeader(packet []byte, response *SnmpPacket) (int, erro
 			return 0, fmt.Errorf("error parsing SNMP packet, packet length %d cursor %d", len(packet), cursor)
 		}
 
-		if community, ok := rawCommunity.(string); ok {
-			response.Community = community
+		response.Community = community
+		if x.Logger.enabled() {
 			x.Logger.Printf("Parsed community %s", community)
 		}
 	}
@@ -1035,7 +1043,9 @@ func (x *GoSNMP) unmarshalPayload(packet []byte, cursor int, response *SnmpPacke
 
 	// Parse SNMP packet type
 	requestType := PDUType(packet[cursor])
-	x.Logger.Printf("UnmarshalPayload Meet PDUType %#x. Offset %v", requestType, cursor)
+	if x.Logger.enabled() {
+		x.Logger.Printf("UnmarshalPayload Meet PDUType %#x. Offset %v", requestType, cursor)
+	}
 	switch requestType {
 	// known, supported types
 	case GetResponse, GetNextRequest, GetBulkRequest, Report, SNMPv2Trap, GetRequest, SetRequest, InformRequest:
@@ -1067,10 +1077,14 @@ func (x *GoSNMP) unmarshalResponse(packet []byte, response *SnmpPacket) error {
 	if len(packet) != getResponseLength {
 		return fmt.Errorf("error verifying Response sanity: Got %d Expected: %d", len(packet), getResponseLength)
 	}
-	x.Logger.Printf("getResponseLength: %d", getResponseLength)
+	if x.Logger.enabled() {
+		x.Logger.Printf("getResponseLength: %d", getResponseLength)
+	}
 
-	// Parse Request-ID
-	rawRequestID, count, err := parseRawField(x.Logger, packet[cursor:], "request id")
+	// Parse Request-ID. It is an INTEGER on the wire but the packet stores it
+	// as uint32; enforce the 32-bit range so an over-wide or wrapped encoding
+	// fails the whole packet with ErrIntegerTooLarge instead of truncating.
+	requestID, count, err := readRequestIDTLV(packet[cursor:])
 	if err != nil {
 		return fmt.Errorf("error parsing SNMP packet request ID: %w", err)
 	}
@@ -1078,15 +1092,14 @@ func (x *GoSNMP) unmarshalResponse(packet []byte, response *SnmpPacket) error {
 	if cursor < 0 || cursor > len(packet) {
 		return fmt.Errorf("error parsing SNMP packet, packet length %d cursor %d", len(packet), cursor)
 	}
-
-	if requestid, ok := rawRequestID.(int); ok {
-		response.RequestID = uint32(requestid) //nolint:gosec
+	response.RequestID = requestID
+	if x.Logger.enabled() {
 		x.Logger.Printf("requestID: %d", response.RequestID)
 	}
 
 	if response.PDUType == GetBulkRequest {
 		// Parse Non Repeaters
-		rawNonRepeaters, count, err := parseRawField(x.Logger, packet[cursor:], "non repeaters")
+		nonRepeaters, count, err := readIntegerTLV(packet[cursor:])
 		if err != nil {
 			return fmt.Errorf("error parsing SNMP packet non repeaters: %w", err)
 		}
@@ -1094,13 +1107,10 @@ func (x *GoSNMP) unmarshalResponse(packet []byte, response *SnmpPacket) error {
 		if cursor < 0 || cursor > len(packet) {
 			return fmt.Errorf("error parsing SNMP packet, packet length %d cursor %d", len(packet), cursor)
 		}
-
-		if nonRepeaters, ok := rawNonRepeaters.(int); ok {
-			response.NonRepeaters = uint8(nonRepeaters) //nolint:gosec
-		}
+		response.NonRepeaters = uint8(nonRepeaters) //nolint:gosec
 
 		// Parse Max Repetitions
-		rawMaxRepetitions, count, err := parseRawField(x.Logger, packet[cursor:], "max repetitions")
+		maxRepetitions, count, err := readIntegerTLV(packet[cursor:])
 		if err != nil {
 			return fmt.Errorf("error parsing SNMP packet max repetitions: %w", err)
 		}
@@ -1108,13 +1118,10 @@ func (x *GoSNMP) unmarshalResponse(packet []byte, response *SnmpPacket) error {
 		if cursor < 0 || cursor > len(packet) {
 			return fmt.Errorf("error parsing SNMP packet, packet length %d cursor %d", len(packet), cursor)
 		}
-
-		if maxRepetitions, ok := rawMaxRepetitions.(int); ok {
-			response.MaxRepetitions = uint32(maxRepetitions & 0x7FFFFFFF)
-		}
+		response.MaxRepetitions = uint32(maxRepetitions & 0x7FFFFFFF)
 	} else {
 		// Parse Error-Status
-		rawError, count, err := parseRawField(x.Logger, packet[cursor:], "error-status")
+		errorStatus, count, err := readIntegerTLV(packet[cursor:])
 		if err != nil {
 			return fmt.Errorf("error parsing SNMP packet error: %w", err)
 		}
@@ -1122,14 +1129,13 @@ func (x *GoSNMP) unmarshalResponse(packet []byte, response *SnmpPacket) error {
 		if cursor < 0 || cursor > len(packet) {
 			return fmt.Errorf("error parsing SNMP packet, packet length %d cursor %d", len(packet), cursor)
 		}
-
-		if errorStatus, ok := rawError.(int); ok {
-			response.Error = SNMPError(errorStatus)                //nolint:gosec
+		response.Error = SNMPError(errorStatus) //nolint:gosec
+		if x.Logger.enabled() {
 			x.Logger.Printf("errorStatus: %d", uint8(errorStatus)) //nolint:gosec
 		}
 
 		// Parse Error-Index
-		rawErrorIndex, count, err := parseRawField(x.Logger, packet[cursor:], "error index")
+		errorIndex, count, err := readIntegerTLV(packet[cursor:])
 		if err != nil {
 			return fmt.Errorf("error parsing SNMP packet error index: %w", err)
 		}
@@ -1137,10 +1143,9 @@ func (x *GoSNMP) unmarshalResponse(packet []byte, response *SnmpPacket) error {
 		if cursor < 0 || cursor > len(packet) {
 			return fmt.Errorf("error parsing SNMP packet, packet length %d cursor %d", len(packet), cursor)
 		}
-
-		if errorindex, ok := rawErrorIndex.(int); ok {
-			response.ErrorIndex = uint8(errorindex)               //nolint:gosec
-			x.Logger.Printf("error-index: %d", uint8(errorindex)) //nolint:gosec
+		response.ErrorIndex = uint8(errorIndex) //nolint:gosec
+		if x.Logger.enabled() {
+			x.Logger.Printf("error-index: %d", uint8(errorIndex)) //nolint:gosec
 		}
 	}
 
@@ -1251,54 +1256,84 @@ func (x *GoSNMP) unmarshalVBL(packet []byte, response *SnmpPacket) error {
 		return fmt.Errorf("expected a sequence when unmarshalling a VBL, got %x", packet[cursor])
 	}
 
-	vblLength, cursor, err := parseLength(packet)
+	vblLength, headerLen, err := parseLength(packet)
 	if err != nil {
 		return err
 	}
 	if vblLength == 0 || vblLength > len(packet) {
-		return fmt.Errorf("truncated packet when unmarshalling a VBL, packet length %d cursor %d", len(packet), cursor)
+		return fmt.Errorf("truncated packet when unmarshalling a VBL, packet length %d cursor %d", len(packet), headerLen)
 	}
 
 	if len(packet) != vblLength {
 		return fmt.Errorf("error verifying: packet length %d vbl length %d", len(packet), vblLength)
 	}
-	x.Logger.Printf("vblLength: %d", vblLength)
+	if x.Logger.enabled() {
+		x.Logger.Printf("vblLength: %d", vblLength)
+	}
 
-	// check for an empty response
-	if vblLength == 2 && packet[1] == 0x00 {
+	// check for an empty response: the short-form empty SEQUENCE "30 00".
+	if vblLength == 2 && headerLen == 2 && packet[1] == 0x00 {
 		return nil
 	}
 
+	// Size the Variables backing array from the VBL content so a normal
+	// GetBulk response (dozens of varbinds) grows the slice at most once.
+	// The divisor is the average encoded varbind size on real captures; the
+	// append path still grows correctly for denser or larger lists, and the
+	// cap keeps the initial allocation bounded for adversarial inputs.
+	if response.Variables == nil {
+		contentLen := vblLength - headerLen
+		capHint := contentLen / 20
+		if capHint < 1 {
+			capHint = 1
+		}
+		if capHint > 256 {
+			capHint = 256
+		}
+		response.Variables = make([]SnmpPDU, 0, capHint)
+	}
+
 	// Loop & parse Varbinds
+	cursor = headerLen
 	for cursor < vblLength {
 		if packet[cursor] != 0x30 {
 			return fmt.Errorf("expected a sequence when unmarshalling a VB, got %x", packet[cursor])
 		}
 
-		vbLength, cursorInc, err := parseLength(packet[cursor:])
+		vbLength, vbHeader, err := parseLength(packet[cursor:])
 		if err != nil {
 			return err
 		}
 		vbEnd := cursor + vbLength
-		if vbEnd > vblLength {
+		if vbLength < vbHeader || vbEnd > vblLength {
 			return fmt.Errorf("varbind SEQUENCE length exceeds remaining VBL (vbEnd %d, vblLength %d)", vbEnd, vblLength)
 		}
-		cursor += cursorInc
+		vbContentStart := cursor + vbHeader
+		vbContent := packet[vbContentStart:vbEnd]
+		if len(vbContent) == 0 {
+			return fmt.Errorf("error parsing OID Value: empty varbind SEQUENCE")
+		}
 
-		// Parse OID
-		rawOid, oidLength, err := parseRawField(x.Logger, packet[cursor:vbEnd], "OID")
+		// Parse the OID TLV that begins the varbind. Parsing it directly
+		// (instead of through parseRawField's any return) keeps the hot path
+		// allocation-light.
+		oidTotal, oidHeader, err := parseLength(vbContent)
 		if err != nil {
 			return fmt.Errorf("error parsing OID Value: %w", err)
 		}
-		cursor += oidLength
-
-		oid, ok := rawOid.(string)
-		if !ok {
-			return fmt.Errorf("unable to type assert rawOid |%v| to string", rawOid)
+		if oidTotal > len(vbContent) || oidHeader > oidTotal {
+			return fmt.Errorf("error parsing OID Value: truncated OID TLV (total %d, available %d)", oidTotal, len(vbContent))
 		}
-		x.Logger.Printf("OID: %s", oid)
+		if vbContent[0] != byte(ObjectIdentifier) {
+			return fmt.Errorf("error parsing OID Value: expected OID tag 0x%02x, got 0x%02x", ObjectIdentifier, vbContent[0])
+		}
+		oid, err := parseObjectIdentifier(vbContent[oidHeader:oidTotal])
+		if err != nil {
+			return fmt.Errorf("error parsing OID Value: %w", err)
+		}
 
-		valueSlice := packet[cursor:vbEnd]
+		// The value TLV is whatever remains of the varbind after the OID.
+		valueSlice := vbContent[oidTotal:]
 		valueLength, valueCursor, err := parseLength(valueSlice)
 		if err != nil {
 			return fmt.Errorf("error parsing value TLV in varbind: %w", err)
@@ -1315,7 +1350,9 @@ func (x *GoSNMP) unmarshalVBL(packet []byte, response *SnmpPacket) error {
 			Asn1BER(valueSlice[0]) == OctetString:
 			// Some MikroTik responses overdeclare OctetString lengths by one byte.
 			// The enclosing varbind provides the content boundary for this case.
-			x.Logger.Printf("OctetString in varbind %s declares one byte beyond its SEQUENCE; using %d available content bytes", oid, len(valueSlice)-valueCursor)
+			if x.Logger.enabled() {
+				x.Logger.Printf("OctetString in varbind %s declares one byte beyond its SEQUENCE; using %d available content bytes", oid, len(valueSlice)-valueCursor)
+			}
 			decodedVal = variable{Type: OctetString, Value: valueSlice[valueCursor:]}
 		default:
 			return fmt.Errorf("value TLV length mismatch in varbind (TLV %d, remaining %d)", valueLength, len(valueSlice))

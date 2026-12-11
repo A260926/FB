@@ -487,6 +487,15 @@ func (t *TrapListener) debugTrapHandler(s *SnmpPacket, u *net.UDPAddr) {
 
 // UnmarshalTrap unpacks the SNMP Trap.
 func (x *GoSNMP) UnmarshalTrap(trap []byte, useResponseSecurityParameters bool) (result *SnmpPacket, err error) {
+	// Trap packets are untrusted input parsed on the listener's hot path;
+	// never let a malformed packet panic the listener goroutine.
+	defer func() {
+		if r := recover(); r != nil {
+			result = nil
+			err = fmt.Errorf("panic while decoding SNMP trap: %v", r)
+		}
+	}()
+
 	// Get only the version from the header of the trap
 	version, _, err := x.unmarshalVersionFromHeader(trap, new(SnmpPacket))
 	if err != nil {

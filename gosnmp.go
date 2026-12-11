@@ -585,10 +585,18 @@ func (x *GoSNMP) SnmpEncodePacket(pdutype PDUType, pdus []SnmpPDU, nonRepeaters 
 // SnmpDecodePacket exposes SNMP packet parsing to external callers.
 // This is useful for processing traffic from other sources and
 // building test harnesses.
-func (x *GoSNMP) SnmpDecodePacket(resp []byte) (*SnmpPacket, error) {
-	var err error
+func (x *GoSNMP) SnmpDecodePacket(resp []byte) (result *SnmpPacket, err error) {
+	// Decoders parse untrusted network input; a bounds bug must surface as a
+	// decode error rather than panic and take down the collector. The parsing
+	// paths themselves are bounds-checked, so this is only a last resort.
+	defer func() {
+		if r := recover(); r != nil {
+			result = nil
+			err = fmt.Errorf("panic while decoding SNMP packet: %v", r)
+		}
+	}()
 
-	result := &SnmpPacket{}
+	result = &SnmpPacket{}
 
 	err = x.validateParameters()
 	if err != nil {
