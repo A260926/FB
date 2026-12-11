@@ -5,6 +5,8 @@
 #ifndef STORAGE_LEVELDB_DB_SNAPSHOT_H_
 #define STORAGE_LEVELDB_DB_SNAPSHOT_H_
 
+#include <vector>
+
 #include "db/dbformat.h"
 #include "leveldb/db.h"
 
@@ -51,6 +53,14 @@ class SnapshotList {
   SnapshotImpl* newest() const {
     assert(!empty());
     return head_.prev_;
+  }
+
+  // Appends the sequence numbers of all live snapshots, oldest first.
+  void ListSequenceNumbers(std::vector<SequenceNumber>* out) const {
+    out->clear();
+    for (const SnapshotImpl* s = head_.next_; s != &head_; s = s->next_) {
+      out->push_back(s->sequence_number_);
+    }
   }
 
   // Creates a SnapshotImpl and appends it to the end of the list.

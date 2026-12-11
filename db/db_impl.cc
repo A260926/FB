@@ -76,6 +76,14 @@ struct DBImpl::CompactionState {
   // we can drop all entries for the same key with sequence numbers < S.
   SequenceNumber smallest_snapshot;
 
+  // Sequence numbers of every view that may still be read: the live
+  // snapshots plus LastSequence (which stands in for readers that use no
+  // snapshot).  Sorted in increasing order.  An entry with sequence S only
+  // has to be retained if some view "s" satisfies S <= s < (sequence of the
+  // next newer entry for the same user key); otherwise every view resolves
+  // to a newer entry and S is dead weight.
+  std::vector<SequenceNumber> open_views;
+
   std::vector<Output> outputs;
 
   // State kept for output being generated
@@ -907,6 +915,9 @@ Status DBImpl::DoCompactionWork(CompactionState* compact) {
   assert(versions_->NumLevelFiles(compact->compaction->level()) > 0);
   assert(compact->builder == nullptr);
   assert(compact->outfile == nullptr);
+  compact->open_views.clear();
+  snapshots_.ListSequenceNumbers(&compact->open_views);
+  compact->open_views.push_back(versions_->LastSequence());
   if (snapshots_.empty()) {
     compact->smallest_snapshot = versions_->LastSequence();
   } else {
@@ -964,10 +975,26 @@ Status DBImpl::DoCompactionWork(CompactionState* compact) {
         last_sequence_for_key = kMaxSequenceNumber;
       }
 
-      if (last_sequence_for_key <= compact->smallest_snapshot) {
-        // Hidden by an newer entry for same user key
+      // An entry is only needed if some view (a live snapshot or the
+      // latest state) resolves to it, i.e. its sequence number s satisfies
+      // s <= view < (sequence number of the next newer entry for this key).
+      // Using the exact set of view sequence numbers -- instead of just the
+      // oldest snapshot -- lets us discard intermediate versions that no
+      // snapshot can ever read.
+      bool needed = false;
+      if (!compact->open_views.empty()) {
+        std::vector<SequenceNumber>::const_iterator view = std::lower_bound(
+            compact->open_views.begin(), compact->open_views.end(),
+            ikey.sequence);
+        needed = (view == compact->open_views.end())
+                     ? true  // Defensive: never drop the newest entry.
+                     : (*view < last_sequence_for_key);
+      }
+      if (!needed) {
+        // No view can ever observe this entry.
         drop = true;  // (A)
       } else if (ikey.type == kTypeDeletion &&
+                 ikey.sequence <= compact->smallest_snapshot &&
                  compact->compaction->IsBaseLevelForKey(ikey.user_key)) {
         // For this user key:
         // (1) there is no data in higher levels
