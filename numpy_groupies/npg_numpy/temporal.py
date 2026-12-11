@@ -17,6 +17,7 @@ import numpy.typing as npt
 from numpy_groupies.exact import exact_integer_group_mean
 from numpy_groupies.npg_numpy.ops.order import temporal_median, temporal_quantile
 from numpy_groupies.npg_numpy.ops.reductions import all_op, any_op
+from numpy_groupies.sparse import labels_are_sparse, sparse_exact_integer_mean
 from numpy_groupies.registry import function_names
 from numpy_groupies.temporal import NAT_TICK, build_temporal_op
 from numpy_groupies.typing import AFillValue, AResult, AValue, RavelOrder
@@ -56,6 +57,13 @@ def _tick_mean(
         # the NaT tick is the smallest one - left out, or the sums count it
         good = ticks != NAT_TICK
         ticks, group_idx = ticks[good], group_idx[good]
+    if labels_are_sparse(group_idx, size):
+        # sparse labels fold onto dense codes, so the limb sums run over the
+        # present groups alone and the full-size allocation is the answer
+        return cast(
+            "AResult",
+            sparse_exact_integer_mean(group_idx, ticks, size, int(fill_value), np.dtype(np.int64)),
+        )
     return cast(
         "AResult",
         exact_integer_group_mean(group_idx, ticks, size, int(fill_value), np.dtype(np.int64)),

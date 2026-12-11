@@ -27,6 +27,7 @@ from numpy_groupies.fills import (
 )
 from numpy_groupies.functions import answers_position, fixed_result_types
 from numpy_groupies.registry import function_names, missing_impl_error
+from numpy_groupies.sparse import labels_are_sparse, sparse_exact_integer_mean
 from numpy_groupies.typing import AFillValue, AResult, AValue, RavelOrder
 from numpy_groupies.validation import check_scalar_input
 
@@ -715,10 +716,18 @@ def _mean_result(ctx: _Context) -> _TickAnswer:
         # the missing answer of a float is the nan - the tick of the NaT is the
         # missing answer of a tick, and as a float it is a number like another
         float_fill = np.nan if _is_missing_answer(ctx.fill_value) else fill_tick
-        computed = cast(
-            "npt.NDArray[Any]",
-            exact_integer_group_mean(mean_idx, mean_ticks, ctx.size, float_fill, ctx.user_dtype),
-        )
+        if labels_are_sparse(mean_idx, ctx.size):
+            # fold the labels first, so the limb sums run over the present
+            # groups alone and the only full-size array is the answer
+            computed = cast(
+                "npt.NDArray[Any]",
+                sparse_exact_integer_mean(mean_idx, mean_ticks, ctx.size, float_fill, ctx.user_dtype),
+            )
+        else:
+            computed = cast(
+                "npt.NDArray[Any]",
+                exact_integer_group_mean(mean_idx, mean_ticks, ctx.size, float_fill, ctx.user_dtype),
+            )
         if nat_groups_for_float is not None:
             computed = cast("npt.NDArray[Any]", np.asarray(computed))
             computed[nat_groups_for_float] = np.nan
