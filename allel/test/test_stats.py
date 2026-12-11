@@ -11,6 +11,7 @@ import allel
 from allel.test.tools import assert_array_equal as aeq, assert_array_almost_equal
 from allel.util import ignore_invalid, mask_inaccessible
 from allel import GenotypeArray, HaplotypeArray, SortedIndex, AlleleCountsArray
+from allel.stats.fst import _fst_site_sums, _weir_cockerham_fst_site_sums
 
 
 class TestAccessibilityMasking(unittest.TestCase):
@@ -930,3 +931,142 @@ class TestRunsOfHomozygosity(unittest.TestCase):
         roh, fraction = allel.roh_mhmm(gv, pos, contig_size=100)
         assert roh.shape[0] == 0
         assert fraction == fraction_expected
+
+
+def _simulate_panel(seed, n_variants, sizes, max_allele=1, miss=0.03):
+    rng = np.random.default_rng(seed)
+    n_samples = sum(sizes)
+    p0 = rng.beta(0.6, 0.6, size=n_variants)
+    g = np.empty((n_variants, n_samples, 2), dtype='i1')
+    offset = 0
+    for k, size in enumerate(sizes):
+        pk = p0 if k == 0 else np.clip(
+            p0 + rng.normal(0, 0.15, n_variants), 0, 1)
+        freq = np.repeat(pk[:, None], size, 1)
+        block = (rng.random((n_variants, size, 2)) <
+                 freq[:, :, None]).astype('i1')
+        g[:, offset:offset + size, :] = block
+        offset += size
+    g[rng.random(g.shape[:2]) < miss] = -1
+    edges = np.cumsum([0] + list(sizes))
+    subpops = [list(range(edges[i], edges[i + 1]))
+               for i in range(len(sizes))]
+    return GenotypeArray(g), subpops
+
+
+class TestWeirCockerhamFstFixes(unittest.TestCase):
+
+    def test_per_variant_components_unchanged(self):
+        # the documented worked example must keep its exact values
+        g = GenotypeArray([
+            [[0, 0], [0, 0], [1, 1], [1, 1]],
+            [[0, 1], [0, 1], [0, 1], [0, 1]],
+            [[0, 0], [0, 0], [0, 0], [0, 0]],
+            [[0, 1], [1, 2], [1, 1], [2, 2]],
+            [[0, 0], [1, 1], [0, 1], [-1, -1]],
+        ])
+        subpops = [[0, 1], [2, 3]]
+        a, b, c = allel.weir_cockerham_fst(g, subpops)
+        assert_array_almost_equal(a, [
+            [0.5, 0.5, 0.], [0., 0., 0.], [0., 0., 0.],
+            [0., -0.125, -0.125], [-0.375, -0.375, 0.]])
+        assert_array_almost_equal(b, [
+            [0., 0., 0.], [-0.25, -0.25, 0.], [0., 0., 0.],
+            [0., 0.125, 0.25], [0.41666667, 0.41666667, 0.]])
+        assert_array_almost_equal(c, [
+            [0., 0., 0.], [0.5, 0.5, 0.], [0., 0., 0.],
+            [0.125, 0.25, 0.125], [0.16666667, 0.16666667, 0.]])
+
+    def test_overall_equals_single_window_two_cohorts_low_coverage(self):
+        g, subpops = _simulate_panel(42, 2000, [40, 40])
+        # a stretch where most samples are untyped
+        g.values[600:900][np.random.default_rng(1).random(
+            (300, g.shape[1], 2)) < 0.96] = -1
+
+        fst, se, vb, vj = allel.average_weir_cockerham_fst(
+            g, subpops, blen=500)
+        window = allel.moving_weir_cockerham_fst(
+            g, subpops, size=len(g))
+
+        # same variants through either exit must give the same number
+        self.assertEqual(window.shape, (1,))
+        assert fst == approx(window[0])
+        assert np.isfinite(fst)
+        assert np.isfinite(se)
+        assert np.all(np.isfinite(vb))
+        assert np.all(np.isfinite(vj))
+
+        # windowed path over one explicit window must agree too
+        pos = np.arange(1, len(g) + 1)
+        wfst, windows, counts = allel.windowed_weir_cockerham_fst(
+            pos, g, subpops, windows=np.array([[pos[0], pos[-1]]]))
+        assert wfst[0] == approx(fst)
+
+    def test_three_cohorts_low_coverage_no_nan(self):
+        g, subpops = _simulate_panel(7, 1500, [20, 25, 18])
+        # extremely sparse stretch, including rows with a single call
+        sparse = np.random.default_rng(3).random(
+            (300, g.shape[1])) < 0.985
+        block = g.values[200:500]
+        block[sparse] = -1
+        g.values[200:500] = block
+        g.values[300] = -1
+        g.values[300, 0] = [0, 1]
+
+        fst, se, vb, vj = allel.average_weir_cockerham_fst(
+            g, subpops, blen=300)
+        assert np.isfinite(fst)
+        assert np.isfinite(se)
+        assert np.all(np.isfinite(vb))
+        assert np.all(np.isfinite(vj))
+
+        window = allel.moving_weir_cockerham_fst(
+            g, subpops, size=len(g))
+        assert window[0] == approx(fst)
+
+    def test_site_sums_route_is_consistent_with_components(self):
+        g, subpops = _simulate_panel(11, 500, [15, 15])
+        g.values[100:150][np.random.default_rng(5).random(
+            (50, g.shape[1], 2)) < 0.9] = -1
+
+        a, b, c = allel.weir_cockerham_fst(g, subpops)
+        num, den = _fst_site_sums(a, b, c)
+        num2, den2 = _weir_cockerham_fst_site_sums(g, subpops)
+        assert_array_almost_equal(num, num2)
+        assert_array_almost_equal(den, den2)
+
+        # the aggregate estimate equals the ratio of the site sums
+        fst, _, _, _ = allel.average_weir_cockerham_fst(g, subpops, blen=100)
+        assert fst == approx(np.nansum(num) / np.nansum(den))
+
+    def test_single_multiallelic_site_does_not_change_other_sites(self):
+        g, subpops = _simulate_panel(99, 1000, [25, 25])
+        # introduce one highly multiallelic site
+        rng = np.random.default_rng(4)
+        g.values[333] = np.where(
+            rng.random(g.shape[1:]) < 0.5,
+            rng.integers(0, 40, size=g.shape[1:]),
+            g.values[333])
+
+        a, b, c = allel.weir_cockerham_fst(g, subpops)
+        # max allele index drives output width but other sites keep their
+        # biallelic values in the first two columns and zeros/NaN beyond
+        self.assertEqual(a.shape, (1000, 40))
+        other = np.arange(1000) != 333
+
+        def zero_or_nan(x):
+            return np.all((x == 0.) | np.isnan(x))
+
+        assert zero_or_nan(a[other, 2:])
+        assert zero_or_nan(b[other, 2:])
+        assert zero_or_nan(c[other, 2:])
+
+        # results stay finite and both exits still agree
+        fst, se, vb, vj = allel.average_weir_cockerham_fst(
+            g, subpops, blen=250)
+        assert np.isfinite(fst) and np.isfinite(se)
+        assert np.all(np.isfinite(vb)) and np.all(np.isfinite(vj))
+        window = allel.moving_weir_cockerham_fst(
+            g, subpops, size=len(g))
+        assert window[0] == approx(fst)
+

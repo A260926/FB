@@ -132,6 +132,49 @@ def weir_cockerham_fst(g, subpops, max_allele=None, blen=None):
     return a, b, c
 
 
+def _weir_cockerham_fst_site_sums(g, subpops, max_allele=None, blen=None):
+    """Stream the per-variant Weir-Cockerham components in chunks and return
+    only the per-variant numerator and denominator sums.
+
+    The aggregate estimators only need these two 1-dimensional arrays, so
+    streaming keeps peak memory proportional to the chunk size rather than to
+    (n_variants x n_alleles); in particular a single highly multiallelic
+    variant no longer inflates memory for the whole panel.
+
+    Returns
+    -------
+    num : ndarray, float, shape (n_variants,)
+    den : ndarray, float, shape (n_variants,)
+
+    """
+
+    # check inputs
+    if not hasattr(g, 'shape') or not hasattr(g, 'ndim'):
+        g = GenotypeArray(g, copy=False)
+    if g.ndim != 3:
+        raise ValueError('g must have three dimensions')
+    if g.shape[2] != 2:
+        raise NotImplementedError('only diploid genotypes are supported')
+
+    # determine highest allele index
+    if max_allele is None:
+        max_allele = g.max()
+
+    # compute in chunks; cap per-chunk (variant x allele) bins at ~16k so a
+    # single highly multiallelic variant cannot inflate the working arrays
+    blen = get_blen_array(g, blen)
+    n_variants = g.shape[0]
+    blen = max(1, min(blen, 2 ** 14 // max(1, max_allele + 1)))
+    num = np.zeros(n_variants, dtype='f8')
+    den = np.zeros(n_variants, dtype='f8')
+    for i in range(0, n_variants, blen):
+        j = min(n_variants, i + blen)
+        ab, bb, cb = _weir_cockerham_fst(g[i:j], subpops, max_allele)
+        num[i:j], den[i:j] = _fst_site_sums(ab, bb, cb)
+
+    return num, den
+
+
 # noinspection PyPep8Naming
 def _weir_cockerham_fst(g, subpops, max_allele):
 
@@ -139,17 +182,48 @@ def _weir_cockerham_fst(g, subpops, max_allele):
     g = GenotypeArray(g, copy=False)
     n_variants, n_samples, ploidy = g.shape
     n_alleles = max_allele + 1
+    n_bins = n_variants * n_alleles
 
     # number of populations sampled
     r = len(subpops)
     n_populations = r
     debug('r: %r', r)
 
-    # count alleles within each subpopulation
-    ac = [g.count_alleles(subpop=s, max_allele=max_allele) for s in subpops]
+    # restrict to the samples in the subpopulations of interest (a single
+    # advanced index avoids copying the whole genotype array more than once)
+    sample_idx = np.fromiter(itertools.chain(*subpops), dtype=np.int64,
+                             count=sum(map(len, subpops)))
+    x = g.values[:, sample_idx, :]
+    n_used = len(sample_idx)
+    assert x.shape == (n_variants, n_used, ploidy)
 
-    # stack allele counts from each sub-population into a single array
-    ac = np.dstack(ac)
+    # locate called genotypes
+    called = np.all(x >= 0, axis=2)
+    assert called.shape == (n_variants, n_used)
+    allele1 = x[:, :, 0]
+    allele2 = x[:, :, 1]
+
+    # reusable per-variant offset of the first allele bin
+    row_base = (np.arange(n_variants, dtype=np.int32)[:, np.newaxis] *
+                n_alleles)
+
+    # count alleles within each subpopulation. A small number of bincount
+    # calls replaces one count_alleles() call per population and, crucially,
+    # does not grow with the number of alleles.
+    ac = np.empty((n_variants, n_alleles, n_populations), dtype=np.int32)
+    offset = 0
+    for k, s in enumerate(subpops):
+        n_sub = len(s)
+        xs = x[:, offset:offset + n_sub, :]
+        cs = called[:, offset:offset + n_sub]
+        offset += n_sub
+        # bin n_bins acts as scratch for missing calls and alleles above
+        # max_allele, which count_alleles() ignores
+        bins = row_base[:, np.newaxis, :] + xs
+        bins[(~cs)[:, :, np.newaxis] | (xs > max_allele)] = n_bins
+        counts = np.bincount(bins.ravel(), minlength=n_bins + 1)[:n_bins]
+        ac[:, :, k] = counts.reshape(n_variants, n_alleles)
+        del bins
     assert ac.shape == (n_variants, n_alleles, n_populations)
     debug('ac: %s, %r', ac.shape, ac)
 
@@ -176,72 +250,158 @@ def _weir_cockerham_fst(g, subpops, max_allele):
 
     # compute the term n sub C incorporating the coefficient of variation in
     # sample sizes
-    n_C = (n_total - (np.sum(n**2, axis=1) / n_total)) / (r - 1)
+    n_C = np.divide(
+        n_total - np.divide(np.sum(n ** 2, axis=1), n_total,
+                            out=np.zeros(n_variants, dtype='f8'),
+                            where=n_total > 0),
+        r - 1
+    )
     assert n_C.shape == (n_variants,)
     debug('n_C: %s, %r', n_C.shape, n_C)
 
-    # compute allele frequencies within each population
-    p = ac / an[:, np.newaxis, :]
+    # compute allele frequencies within each population (guarding against
+    # populations with no called samples at a variant)
+    p = np.divide(ac, an[:, np.newaxis, :],
+                  out=np.zeros((n_variants, n_alleles, n_populations),
+                               dtype='f8'),
+                  where=an[:, np.newaxis, :] > 0)
     assert p.shape == (n_variants, n_alleles, n_populations)
     debug('p: %s, %r', p.shape, p)
+
+    # variants where at least one population was untyped, or where fewer than
+    # two individuals were called in total, have no defined between-population
+    # components; flag them so every aggregation route treats them identically
+    invalid = (an == 0).any(axis=1) | (n_total == 0) | (n_bar <= 1)
 
     # compute the average sample frequency of each allele
     ac_total = np.sum(ac, axis=2)
     an_total = np.sum(an, axis=1)
-    p_bar = ac_total / an_total[:, np.newaxis]
+    p_bar = np.divide(ac_total, an_total[:, np.newaxis],
+                      out=np.zeros((n_variants, n_alleles), dtype='f8'),
+                      where=an_total[:, np.newaxis] > 0)
     assert p_bar.shape == (n_variants, n_alleles)
     debug('p_bar: %s, %r', p_bar.shape, p_bar)
-
-    # add in some extra dimensions to enable broadcasting
-    n_bar = n_bar[:, np.newaxis]
-    n_C = n_C[:, np.newaxis]
-    n = n[:, np.newaxis, :]
-    p_bar = p_bar[:, :, np.newaxis]
+    del ac, an, ac_total, an_total
 
     # compute the sample variance of allele frequencies over populations
-    s_squared = (
-        np.sum(n * ((p - p_bar) ** 2),
-               axis=2) /
-        (n_bar * (r - 1))
+    n_f = n.astype('f8')
+    n_bar2 = n_bar[:, np.newaxis]
+    s_squared = np.divide(
+        np.sum(n_f[:, np.newaxis, :] *
+               ((p - p_bar[:, :, np.newaxis]) ** 2),
+               axis=2),
+        n_bar2 * (r - 1),
+        out=np.zeros((n_variants, n_alleles), dtype='f8'),
+        where=n_bar2 * (r - 1) > 0
     )
     assert s_squared.shape == (n_variants, n_alleles)
     debug('s_squared: %s, %r', s_squared.shape, s_squared)
+    del p, n, n_f
 
-    # remove extra dimensions for correct broadcasting
-    p_bar = p_bar[:, :, 0]
-
-    # compute the average heterozygosity over all populations
-    # N.B., take only samples in subpops of interest
-    gs = g.take(list(itertools.chain(*subpops)), axis=1)
-    h_bar = [gs.count_het(allele=allele, axis=1) / n_total
-             for allele in range(n_alleles)]
-    h_bar = np.column_stack(h_bar)
+    # compute the average heterozygosity over all populations in a single
+    # pass over the genotype data, irrespective of the number of alleles:
+    # each heterozygous call contributes one count for each distinct allele.
+    # Only heterozygous positions are materialised, so the temporaries stay
+    # much smaller than the full genotype grid.
+    het = called & (allele1 != allele2)
+    assert het.shape == (n_variants, n_used)
+    het_rows = np.repeat(np.arange(n_variants, dtype=np.int32),
+                         het.sum(axis=1))
+    h_counts = np.zeros(n_bins, dtype=np.int64)
+    a1v = allele1[het]
+    keep1 = a1v <= max_allele
+    h_counts += np.bincount(het_rows[keep1] * n_alleles + a1v[keep1],
+                            minlength=n_bins)
+    a2v = allele2[het]
+    keep2 = a2v <= max_allele
+    h_counts += np.bincount(het_rows[keep2] * n_alleles + a2v[keep2],
+                            minlength=n_bins)
+    del het, het_rows, a1v, a2v, keep1, keep2, x
+    h_counts = h_counts.reshape(n_variants, n_alleles)
+    h_bar = np.divide(h_counts, n_total[:, np.newaxis],
+                      out=np.zeros((n_variants, n_alleles), dtype='f8'),
+                      where=n_total[:, np.newaxis] > 0)
     assert h_bar.shape == (n_variants, n_alleles)
     debug('h_bar: %s, %r', h_bar.shape, h_bar)
+    del h_counts
 
     # now comes the tricky bit...
 
+    # guard the divisions that would otherwise produce inf/NaN for variants
+    # with too few called individuals
+    inv_n_bar_minus_one = np.divide(
+        1., n_bar - 1,
+        out=np.zeros(n_variants, dtype='f8'),
+        where=n_bar > 1
+    )[:, np.newaxis]
+    n_C_safe = np.divide(
+        n_bar, n_C,
+        out=np.zeros(n_variants, dtype='f8'),
+        where=n_C > 0
+    )[:, np.newaxis]
+    n_bar_minus_one_safe = np.divide(
+        n_bar, n_bar - 1,
+        out=np.zeros(n_variants, dtype='f8'),
+        where=n_bar > 1
+    )[:, np.newaxis]
+
     # component of variance between populations
-    a = ((n_bar / n_C) *
+    a = (n_C_safe *
          (s_squared -
-          ((1 / (n_bar - 1)) *
+          (inv_n_bar_minus_one *
            ((p_bar * (1 - p_bar)) -
             ((r - 1) * s_squared / r) -
             (h_bar / 4)))))
     assert a.shape == (n_variants, n_alleles)
 
     # component of variance between individuals within populations
-    b = ((n_bar / (n_bar - 1)) *
+    h_over_nbar = np.divide(
+        h_bar, 4 * n_bar2,
+        out=np.zeros((n_variants, n_alleles), dtype='f8'),
+        where=n_bar2 > 0
+    )
+    b = (n_bar_minus_one_safe *
          ((p_bar * (1 - p_bar)) -
           ((r - 1) * s_squared / r) -
-          (((2 * n_bar) - 1) * h_bar / (4 * n_bar))))
+          ((2 * n_bar2 - 1) * h_over_nbar)))
     assert b.shape == (n_variants, n_alleles)
 
     # component of variance between gametes within individuals
     c = h_bar / 2
     assert c.shape == (n_variants, n_alleles)
 
+    # mark the variants flagged above as having no defined between-population
+    # components so every aggregation route treats them identically
+    a[invalid] = np.nan
+    b[invalid] = np.nan
+
     return a, b, c
+
+
+def _fst_site_sums(a, b, c):
+    """Sum the per-variant variance components over alleles, ignoring
+    variant/allele combinations where any component is undefined (NaN).
+
+    Aggregating Fst from these site-level numerator and denominator sums
+    ensures the block-jackknife, moving-window and whole-panel routes all
+    give the same answer for the same set of variants.
+
+    Parameters
+    ----------
+    a, b, c : array_like, float, shape (n_variants, n_alleles)
+
+    Returns
+    -------
+    num : ndarray, float, shape (n_variants,)
+    den : ndarray, float, shape (n_variants,)
+
+    """
+
+    finite = np.isfinite(a) & np.isfinite(b) & np.isfinite(c)
+    num = np.where(finite, a, 0.).sum(axis=1)
+    den = num + np.where(finite, b, 0.).sum(axis=1) \
+        + np.where(finite, c, 0.).sum(axis=1)
+    return num, den
 
 
 def hudson_fst(ac1, ac2, fill=np.nan):
@@ -401,15 +561,17 @@ def windowed_weir_cockerham_fst(pos, g, subpops, size=None, start=None,
 
     """
 
-    # compute values per-variant
-    a, b, c = weir_cockerham_fst(g, subpops, max_allele=max_allele)
+    # compute per-variant numerator and denominator sums directly, keeping
+    # peak memory independent of the highest allele index in the panel
+    num, den = _weir_cockerham_fst_site_sums(g, subpops,
+                                             max_allele=max_allele)
 
     # define the statistic to compute within each window
-    def average_fst(wa, wb, wc):
-        return np.nansum(wa) / (np.nansum(wa) + np.nansum(wb) + np.nansum(wc))
+    def average_fst(wn, wd):
+        return np.nansum(wn) / np.nansum(wd)
 
     # calculate average Fst in windows
-    fst, windows, counts = windowed_statistic(pos, values=(a, b, c),
+    fst, windows, counts = windowed_statistic(pos, values=(num, den),
                                               statistic=average_fst,
                                               size=size, start=start,
                                               stop=stop, step=step,
@@ -564,17 +726,19 @@ def moving_weir_cockerham_fst(g, subpops, size, start=0, stop=None, step=None,
 
     """
 
-    # calculate per-variant values
-    a, b, c = weir_cockerham_fst(g, subpops, max_allele=max_allele)
+    # compute per-variant numerator and denominator sums directly, keeping
+    # peak memory independent of the highest allele index in the panel
+    num, den = _weir_cockerham_fst_site_sums(g, subpops,
+                                             max_allele=max_allele)
 
     # compute the numerator and denominator in moving windows
-    num = moving_statistic(a, statistic=np.nansum, size=size, start=start,
-                           stop=stop, step=step)
-    den = moving_statistic(a + b + c, statistic=np.nansum, size=size,
-                           start=start, stop=stop, step=step)
+    num_bsum = moving_statistic(num, statistic=np.nansum, size=size,
+                                start=start, stop=stop, step=step)
+    den_bsum = moving_statistic(den, statistic=np.nansum, size=size,
+                                start=start, stop=stop, step=step)
 
     #  calculate fst in each window
-    fst = num / den
+    fst = num_bsum / den_bsum
 
     return fst
 
@@ -690,18 +854,19 @@ def average_weir_cockerham_fst(g, subpops, blen, max_allele=None):
 
     """
 
-    # calculate per-variant values
-    a, b, c = weir_cockerham_fst(g, subpops, max_allele=max_allele)
+    # compute per-variant numerator and denominator sums directly, streaming
+    # in blocks of `blen` so peak memory is independent of the highest allele
+    # index in the panel and the overall estimate, block values and jackknife
+    # all aggregate the same well-defined variant/allele components
+    num, den = _weir_cockerham_fst_site_sums(g, subpops, max_allele=max_allele,
+                                             blen=blen)
 
     # calculate overall estimate
-    a_sum = np.nansum(a)
-    b_sum = np.nansum(b)
-    c_sum = np.nansum(c)
-    fst = a_sum / (a_sum + b_sum + c_sum)
+    fst = np.nansum(num) / np.nansum(den)
 
     # compute the numerator and denominator within each block
-    num_bsum = moving_statistic(a, statistic=np.nansum, size=blen)
-    den_bsum = moving_statistic(a + b + c, statistic=np.nansum, size=blen)
+    num_bsum = moving_statistic(num, statistic=np.nansum, size=blen)
+    den_bsum = moving_statistic(den, statistic=np.nansum, size=blen)
 
     # calculate the statistic values in each block
     vb = num_bsum / den_bsum
