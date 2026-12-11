@@ -1034,3 +1034,130 @@ def sphericity(data, dv=None, within=None, subject=None, method="mauchly", alpha
 
     SpherResults = namedtuple("SpherResults", ["spher", "W", "chi2", "dof", "pval"])
     return SpherResults(spher, W, chi_sq, int(ddof), pval)
+
+
+def _gg_mauchly_from_cov(S, n, alpha=0.05):
+    """Greenhouse-Geisser epsilon and Mauchly test from a sample covariance.
+
+    Internal helper shared by the repeated-measures ANOVA routines. ``S`` is
+    the unbiased sample covariance matrix (ddof=1) of the wide-format
+    repeated measures and ``n`` the number of subjects (rows). The Mauchly
+    statistic is computed on the double-centered covariance, using the same
+    chi-square approximation as ``car::mauchlyTest`` in R.
+    """
+    k = S.shape[0]
+    d = k - 1
+    if k <= 2:
+        return 1.0, SpherResults(True, np.nan, np.nan, 1, 1.0)
+
+    # Greenhouse-Geisser epsilon (sums-of-squares formulation, see epsilon())
+    mean_var = np.diag(S).mean()
+    S_mean = S.mean()
+    ss_mat = np.sum(S**2)
+    ss_rows = np.sum(S.mean(axis=1) ** 2)
+    num = (k * (mean_var - S_mean)) ** 2
+    den = (k - 1) * (ss_mat - 2 * k * ss_rows + k**2 * S_mean**2)
+    eps = np.min([num / den, 1.0])
+
+    # Mauchly's test on the population (double-centered) covariance
+    S_pop = S - S.mean(0)[:, None] - S.mean(1)[None, :] + S.mean()
+    eig = np.linalg.eigvalsh(S_pop)[1:]
+    tol = np.finfo(float).eps * eig.max() * d
+    eig = eig[eig > tol]
+    logW = np.sum(np.log(eig)) - d * np.log(eig.sum() / d)
+    W = np.exp(logW)
+
+    ddof = d * (d + 1) / 2 - 1
+    ddof = 1 if ddof == 0 else ddof
+    f = 1 - (2 * d**2 + d + 2) / (6 * d * (n - 1))
+    w2 = (
+        (d + 2)
+        * (d - 1)
+        * (d - 2)
+        * (2 * d**3 + 6 * d**2 + 3 * k + 2)
+        / (288 * ((n - 1) * d * f) ** 2)
+    )
+    chi_sq = -(n - 1) * f * logW
+    p1 = scipy.stats.chi2.sf(chi_sq, ddof)
+    p2 = scipy.stats.chi2.sf(chi_sq, ddof + 4)
+    pval = p1 + w2 * (p2 - p1)
+
+    spher = bool(pval > alpha)
+    return eps, SpherResults(spher, W, chi_sq, int(ddof), pval)
+
+
+def splitplot_sphericity(Y, groups, alpha=0.05):
+    """GG epsilon and Mauchly test for a mixed (split-plot) design.
+
+    Internal helper used by :py:func:`pingouin.mixed_anova`. ``Y`` is the
+    wide-format ``n x k`` repeated-measures matrix (one row per subject, one
+    column per within-subject level) and ``groups`` the between-subject group
+    label of each row.
+
+    Both the Greenhouse-Geisser epsilon and Mauchly's W are computed from the
+    *within-subject residual* covariance
+
+    .. math::
+
+        E = Y' (I - H_G) Y / (n - g)
+
+    where :math:`H_G` projects on the between-subject group means and
+    :math:`g` is the number of groups. This is the residual SSCP that R
+    (``car::Anova`` / ``afex``) and SPSS use for the within-subject tests; the
+    pooled one-way covariance is biased because it also contains the
+    group-by-time interaction. Because the residual is double-centered before
+    the eigenvalues are taken, each row is centered on its subject mean
+    first, which leaves the result unchanged in exact arithmetic but keeps it
+    numerically stable when subjects have large baseline offsets.
+    """
+    Y = np.asarray(Y, dtype=float)
+    n, k = Y.shape
+    groups = np.asarray(groups)
+    if k <= 2:
+        return 1.0, SpherResults(True, np.nan, np.nan, 1, 1.0)
+
+    # Remove the subject-specific baseline (annihilated by double centering)
+    Yc = Y - Y.mean(axis=1, keepdims=True)
+    # Residualize the between-subject group means: R = (I - H_G) Yc
+    _, inv = np.unique(groups, return_inverse=True)
+    n_groups = int(inv.max()) + 1
+    # Per-column bincount is faster than np.add.at on long tables.
+    group_sums = np.column_stack(
+        [np.bincount(inv, weights=Yc[:, j], minlength=n_groups) for j in range(k)]
+    )
+    group_n = np.bincount(inv, minlength=n_groups).astype(float)
+    R = Yc - group_sums[inv] / group_n[inv, None]
+    n_res = n - n_groups
+    E = R.T @ R / n_res
+
+    d = k - 1
+    E_pop = E - E.mean(0)[:, None] - E.mean(1)[None, :] + E.mean()
+    eig = np.linalg.eigvalsh(E_pop)[1:]
+    tol = np.finfo(float).eps * eig.max() * d
+    eig = eig[eig > tol]
+
+    # Greenhouse-Geisser epsilon of the within-subject residual. The same
+    # factor applies to the within factor and to the interaction term.
+    eig_sum = eig.sum()
+    eps = np.min([eig_sum**2 / (d * np.sum(eig**2)), 1.0])
+
+    # Mauchly's test with the car::mauchlyTest chi-square approximation
+    logW = np.sum(np.log(eig)) - d * np.log(eig_sum / d)
+    W = np.exp(logW)
+    ddof = d * (d + 1) / 2 - 1
+    ddof = 1 if ddof == 0 else ddof
+    f = 1 - (2 * d**2 + d + 2) / (6 * d * n_res)
+    w2 = (
+        (d + 2)
+        * (d - 1)
+        * (d - 2)
+        * (2 * d**3 + 6 * d**2 + 3 * k + 2)
+        / (288 * (n_res * d * f) ** 2)
+    )
+    chi_sq = -n_res * f * logW
+    p1 = scipy.stats.chi2.sf(chi_sq, ddof)
+    p2 = scipy.stats.chi2.sf(chi_sq, ddof + 4)
+    pval = p1 + w2 * (p2 - p1)
+
+    spher = bool(pval > alpha)
+    return eps, SpherResults(spher, W, chi_sq, int(ddof), pval)

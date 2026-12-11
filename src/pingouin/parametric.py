@@ -8,7 +8,7 @@ import pandas_flavor as pf
 from scipy.stats import f
 
 from .bayesian import bayesfactor_ttest
-from .distribution import epsilon, sphericity
+from .distribution import _gg_mauchly_from_cov, epsilon, splitplot_sphericity
 from .utils import _check_dataframe, _flatten_list, _postprocess_dataframe, remove_na
 
 __all__ = ["ttest", "rm_anova", "anova", "welch_anova", "mixed_anova", "ancova"]
@@ -326,6 +326,69 @@ def ttest(x, y, paired=False, alternative="two-sided", correction="auto", r=0.70
     return _postprocess_dataframe(stats)
 
 
+def _long_to_wide(data, dv, subject, within, between=None):
+    """Reshape a long-format repeated-measures table to a wide NumPy matrix.
+
+    Internal, vectorized replacement for the
+    ``pivot_table(...) -> dropna() -> to_numpy()`` chain: it avoids building
+    the intermediate wide and long DataFrames, which dominates the runtime on
+    the hundred-thousand-row tables processed by the reporting pipeline.
+
+    Returns ``(Y, group_codes)`` where ``Y`` has one row per complete-case
+    subject and one column per level of the within factor. Duplicate
+    subject x within cells are averaged, and subjects with any missing cell
+    are removed (strict listwise deletion). When ``between`` is provided,
+    ``group_codes`` gives the between-group code of each retained subject and
+    a :py:class:`ValueError` is raised if a subject belongs to more than one
+    between-group level.
+    """
+    subj_codes, _ = pd.factorize(data[subject])
+    within_codes, _ = pd.factorize(data[within])
+    assert not (subj_codes < 0).any(), "Cannot have missing values in `%s`." % subject
+    assert not (within_codes < 0).any(), "Cannot have missing values in `%s`." % within
+    n_subj = int(subj_codes.max()) + 1
+    n_within = int(within_codes.max()) + 1
+    values = data[dv].to_numpy(dtype=float)
+
+    # Aggregate the (subject, within) cells with bincount, which is markedly
+    # faster than np.add.at on the long tables of the reporting pipeline.
+    # NaN observations are skipped when averaging, matching pivot_table's
+    # default mean aggregation; a cell with no valid observation is missing.
+    valid = ~np.isnan(values)
+    flat_idx = subj_codes * n_within + within_codes
+    cell_sum = np.bincount(
+        flat_idx, weights=np.where(valid, values, 0.0), minlength=n_subj * n_within
+    ).reshape(n_subj, n_within)
+    cell_count = np.bincount(flat_idx, weights=valid, minlength=n_subj * n_within).reshape(
+        n_subj, n_within
+    )
+    has_cell = cell_count > 0
+    Y = cell_sum / np.where(has_cell, cell_count, 1)
+    Y[~has_cell] = np.nan
+    complete = ~np.isnan(Y).any(axis=1)
+    Y = Y[complete]
+
+    if between is None:
+        return Y, None
+
+    group_codes, _ = pd.factorize(data[between])
+    # Every subject must map to a single between-group level. A zero variance
+    # of the group codes within each subject is an exact all-equal test.
+    subj_count = np.bincount(subj_codes, minlength=n_subj)
+    grp_sum = np.bincount(subj_codes, weights=group_codes, minlength=n_subj)
+    grp_sq = np.bincount(subj_codes, weights=group_codes**2, minlength=n_subj)
+    if np.any(grp_sq * subj_count != grp_sum**2):
+        raise ValueError(
+            "Subject IDs cannot overlap between groups: each "
+            "group in `%s` must have a unique set of "
+            "subject IDs, e.g. group1 = [1, 2, 3, ..., 10] "
+            "and group2 = [11, 12, 13, ..., 20]" % between
+        )
+    # All rows of a subject carry the same group code, so the mean is exact.
+    subject_group = np.rint(grp_sum / subj_count).astype(np.int64)
+    return Y, subject_group[complete]
+
+
 @pf.register_dataframe_method
 def rm_anova(
     data=None, dv=None, within=None, subject=None, correction="auto", detailed=False, effsize="ng2"
@@ -537,33 +600,35 @@ def rm_anova(
     assert not data[within].isnull().any(), "Cannot have missing values in `within`."
     assert not data[subject].isnull().any(), "Cannot have missing values in `subject`."
 
-    # Pivot and melt the table. This has several effects:
-    # 1) Force missing values to be explicit (a NaN cell is created)
-    # 2) Automatic collapsing to the mean if multiple within factors are present
-    # 3) If using dropna, remove rows with missing values (listwise deletion).
-    # The latter is the same behavior as JASP (= strict complete-case analysis).
-    data_piv = data.pivot_table(index=subject, columns=within, values=dv, observed=True)
-    data_piv = data_piv.dropna()
-    data = data_piv.melt(ignore_index=False, value_name=dv).reset_index()
+    # Reshape to wide format with vectorized NumPy operations. This has the
+    # same effects as the former pivot_table / dropna / melt chain:
+    # 1) Force missing cells to be explicit (a NaN cell is created)
+    # 2) Collapse duplicated subject x within cells to their mean
+    # 3) Remove subjects with missing cells (strict listwise deletion,
+    #    the same behavior as JASP).
+    Y_raw, _ = _long_to_wide(data, dv, subject, within)
 
-    # Groupby
-    # I think that observed=True is actually not needed here since we have already used
-    # `observed=True` in pivot_table.
-    grp_with = data.groupby(within, observed=True, group_keys=False)[dv]
-    rm = list(data[within].unique())
-    n_rm = len(rm)
-    n_obs = int(grp_with.count().max())
-    grandmean = data[dv].mean(numeric_only=True)
+    # All the one-way calculations are done on the wide-format matrix with
+    # vectorized NumPy operations (a single covariance).
+    # The within-subject partition uses subject-centered data: subject
+    # baselines are annihilated by every within-subject contrast, so this
+    # leaves all statistics unchanged in exact arithmetic while keeping the
+    # calculations stable when subjects have very large offsets.
+    Y = Y_raw - Y_raw.mean(axis=1, keepdims=True)
+    n_obs, n_rm = Y.shape
+    grandmean = Y_raw.mean()
+    cond_means = Y.mean(axis=0)
+    subj_means = Y_raw.mean(axis=1)
 
     # Calculate sums of squares
-    ss_with = ((grp_with.mean(numeric_only=True) - grandmean) ** 2 * grp_with.count()).sum()
-    ss_resall = grp_with.apply(lambda x: (x - x.mean()) ** 2).sum()
-    # sstotal = sstime + ss_resall =  sstime + (sssubj + sserror)
-    # ss_total = ((data[dv] - grandmean)**2).sum()
-    # We can further divide the residuals into a within and between component:
-    grp_subj = data.groupby(subject, observed=True)[dv]
-    ss_resbetw = n_rm * np.sum((grp_subj.mean(numeric_only=True) - grandmean) ** 2)
-    ss_reswith = ss_resall - ss_resbetw
+    ss_with = n_obs * np.sum(cond_means**2)
+    # Within-subject error (stable, computed on the centered matrix)
+    ss_reswith = np.sum((Y - cond_means) ** 2)
+    # Between-subject component: only this term needs the raw data because it
+    # is the variance of the subject baselines.
+    ss_resbetw = n_rm * np.sum((subj_means - grandmean) ** 2)
+    # sstotal = sstime + ss_resall = sstime + (sssubj + sserror)
+    ss_resall = ss_reswith + ss_resbetw
 
     # Calculate degrees of freedom
     ddof1 = n_rm - 1
@@ -584,17 +649,17 @@ def rm_anova(
         # (Generalized) eta-squared, ng2 == n2
         ef = ss_with / (ss_with + ss_resall)
 
-    # Compute sphericity using Mauchly test, on the wide-format dataframe
     # Sphericity assumption only applies if there are more than 2 levels
-    if correction == "auto" or (correction is True and n_rm >= 3):
-        spher, W_spher, _, _, p_spher = sphericity(data_piv, alpha=0.05)
+    do_correction = correction == "auto" or (correction is True and n_rm >= 3)
+
+    # Single covariance matrix shared by the epsilon and Mauchly calculations
+    eps, spher_results = _gg_mauchly_from_cov(np.cov(Y, rowvar=False, ddof=1), n_obs)
+    if do_correction:
+        W_spher, p_spher, spher = spher_results.W, spher_results.pval, spher_results.spher
         if correction == "auto":
-            correction = True if not spher else False
+            correction = not spher
     else:
         correction = False
-
-    # Compute epsilon adjustement factor
-    eps = epsilon(data_piv, correction="gg")
 
     # If required, apply Greenhouse-Geisser correction for sphericity
     if correction:
@@ -1396,7 +1461,8 @@ def mixed_anova(
     between : string
         Name of column containing the between factor.
     correction : string or boolean
-        If True, return Greenhouse-Geisser corrected p-value.
+        If True, return the Greenhouse-Geisser corrected p-values of both
+        within-subject rows (the within factor and the interaction).
         If `'auto'` (default), compute Mauchly's test of sphericity to
         determine whether the p-values needs to be corrected.
     effsize : str
@@ -1440,6 +1506,15 @@ def mixed_anova(
         a type II ANOVA will be computed. Note however that SPSS, JAMOVI and JASP by default
         return a type III ANOVA, which may lead to slightly different results.
 
+    The Greenhouse-Geisser epsilon and the Mauchly test are computed on the
+    within-subject residual SSCP, i.e. after removing the between-subject
+    group means, exactly as in R ``afex``/``car::Anova`` and SPSS. The same
+    epsilon factor then corrects the degrees of freedom of both the
+    within-subject factor and the interaction term. This makes the epsilon
+    independent of the between-group mean profiles: separating the group
+    trajectories over time does not inflate the apparent violation of
+    sphericity.
+
     Examples
     --------
     For more examples, please refer to the `Jupyter notebooks
@@ -1453,7 +1528,7 @@ def mixed_anova(
     >>> aov.round(3)
             Source     SS  DF1  DF2     MS      F  p_unc    np2    eps
     0        Group  5.460    1   58  5.460  5.052  0.028  0.080    NaN
-    1         Time  7.628    2  116  3.814  4.027  0.020  0.065  0.999
+    1         Time  7.628    2  116  3.814  4.027  0.020  0.065  0.998
     2  Interaction  5.167    2  116  2.584  2.728  0.070  0.045    NaN
 
     Same but reporting a generalized eta-squared effect size. Notice how we
@@ -1465,7 +1540,7 @@ def mixed_anova(
     ... ).round(3)
             Source     SS  DF1  DF2     MS      F  p_unc    ng2    eps
     0        Group  5.460    1   58  5.460  5.052  0.028  0.031    NaN
-    1         Time  7.628    2  116  3.814  4.027  0.020  0.042  0.999
+    1         Time  7.628    2  116  3.814  4.027  0.020  0.042  0.998
     2  Interaction  5.167    2  116  2.584  2.728  0.070  0.029    NaN
     """
     assert effsize in ["n2", "np2", "ng2"], "effsize must be n2, np2 or ng2."
@@ -1484,57 +1559,67 @@ def mixed_anova(
     data = _check_dataframe(
         dv=dv, within=within, between=between, data=data, subject=subject, effects="interaction"
     )
+    assert not data[within].isnull().any(), "Cannot have missing values in `within`."
+    assert not data[subject].isnull().any(), "Cannot have missing values in `subject`."
+    assert not data[between].isnull().any(), "Cannot have missing values in `between`."
 
-    # Pivot and melt the table. This has several effects:
-    # 1) Force missing values to be explicit (a NaN cell is created)
-    # 2) Automatic collapsing to the mean if multiple within factors are present
-    # 3) If using dropna, remove rows with missing values (listwise deletion).
-    # The latter is the same behavior as JASP (= strict complete-case analysis).
-    data_piv = data.pivot_table(index=[subject, between], columns=within, values=dv, observed=True)
-    data_piv = data_piv.dropna()
-    data = data_piv.melt(ignore_index=False, value_name=dv).reset_index()
+    # Reshape to wide format with vectorized NumPy operations. Besides the
+    # listwise deletion and duplicate-cell averaging (see _long_to_wide), the
+    # helper enforces that no subject ID is shared by two between groups.
+    Y, group_codes = _long_to_wide(data, dv, subject, within, between=between)
+    # Compact the group codes: listwise deletion may have removed every subject
+    # of one of the original between-group levels.
+    group_codes, _ = pd.factorize(group_codes)
+    n_obs, n_rm = Y.shape
+    n_groups = int(group_codes.max()) + 1
+    group_n = np.bincount(group_codes, minlength=n_groups).astype(float)
 
-    # Check that subject IDs do not overlap between groups: the subject ID
-    # should have a unique range / set of values for each between-subject
-    # group e.g. group1= 1 --> 20 and group2 = 21 --> 40.
-    if not (data.groupby([subject, within], observed=True)[between].nunique() == 1).all():
-        raise ValueError(
-            "Subject IDs cannot overlap between groups: each "
-            "group in `%s` must have a unique set of "
-            "subject IDs, e.g. group1 = [1, 2, 3, ..., 10] "
-            "and group2 = [11, 12, 13, ..., 20]" % between
-        )
-
+    # ------------------------------------------------------------------
     # SUMS OF SQUARES
-    grandmean = data[dv].mean(numeric_only=True)
-    ss_total = ((data[dv] - grandmean) ** 2).sum()
-    # Extract main effects of within and between factors
-    aov_with = rm_anova(
-        dv=dv, within=within, subject=subject, data=data, correction=correction, detailed=True
+    # ------------------------------------------------------------------
+    # Between-subject partition on the raw data (subject-specific baselines
+    # are part of the between-subject variance).
+    grandmean = Y.mean()
+    ss_total = np.sum((Y - grandmean) ** 2)
+    # Per-column bincount is faster than np.add.at on long tables.
+    group_sums = np.column_stack(
+        [np.bincount(group_codes, weights=Y[:, j], minlength=n_groups) for j in range(n_rm)]
     )
-    aov_betw = anova(dv=dv, between=between, data=data, detailed=True)
-    ss_betw = aov_betw.at[0, "SS"]
-    ss_with = aov_with.at[0, "SS"]
-    # Extract residuals and interactions
-    grp = data.groupby([between, within], observed=True, group_keys=False)[dv]
-    # ssresall = residuals within + residuals between
-    ss_resall = grp.apply(lambda x: (x - x.mean()) ** 2).sum()
-    # Interaction
-    ss_inter = ss_total - (ss_resall + ss_with + ss_betw)
-    ss_reswith = aov_with.at[1, "SS"] - ss_inter
+    group_means = group_sums / group_n[:, None]
+    ss_betw = n_rm * np.sum(group_n * (group_means.mean(axis=1) - grandmean) ** 2)
+    # ssresall = residuals within + residuals between (raw data, used by ng2)
+    ss_resall = np.sum((Y - group_means[group_codes]) ** 2)
+
+    # Within-subject partition on subject-centered data. Centering removes
+    # each subject's baseline, which the within-subject contrasts annihilate
+    # anyway, but keeps the calculations numerically stable when subjects
+    # have very large (e.g. raw counter) offsets.
+    Yc = Y - Y.mean(axis=1, keepdims=True)
+    cond_means = Yc.mean(axis=0)
+    ss_with = n_obs * np.sum(cond_means**2)
+    # One-way repeated-measures residual = interaction + within error
+    ss_pooled_res = np.sum((Yc - cond_means) ** 2)
+    group_sums_c = np.column_stack(
+        [np.bincount(group_codes, weights=Yc[:, j], minlength=n_groups) for j in range(n_rm)]
+    )
+    group_means_c = group_sums_c / group_n[:, None]
+    ss_reswith_cells = np.sum((Yc - group_means_c[group_codes]) ** 2)
+    ss_betw_centered = n_rm * np.sum(group_n * group_means_c.mean(axis=1) ** 2)
+    ss_tot_centered = np.sum(Yc**2)
+    ss_inter = ss_tot_centered - ss_reswith_cells - ss_with - ss_betw_centered
+    ss_reswith = ss_pooled_res - ss_inter
     ss_resbetw = ss_total - (ss_with + ss_betw + ss_reswith + ss_inter)
 
     # DEGREES OF FREEDOM
-    n_obs = data.groupby(within, observed=True)[dv].count().max()
-    df_with = aov_with.at[0, "DF"]
-    df_betw = aov_betw.at[0, "DF"]
-    df_resbetw = n_obs - data.groupby(between, observed=True)[dv].count().count()
+    df_with = n_rm - 1
+    df_betw = n_groups - 1
+    df_resbetw = n_obs - n_groups
     df_reswith = df_with * df_resbetw
-    df_inter = aov_with.at[0, "DF"] * aov_betw.at[0, "DF"]
+    df_inter = df_with * df_betw
 
     # MEAN SQUARES
-    ms_betw = aov_betw.at[0, "MS"]
-    ms_with = aov_with.at[0, "MS"]
+    ms_betw = ss_betw / df_betw
+    ms_with = ss_with / df_with
     ms_resbetw = ss_resbetw / df_resbetw
     ms_reswith = ss_reswith / df_reswith
     ms_inter = ss_inter / df_inter
@@ -1562,34 +1647,60 @@ def mixed_anova(
         ef_inter = ss_inter / (ss_inter + ss_resall)
     else:
         # Partial eta-squared (default)
-        # ef_betw = f_betw * df_betw / (f_betw * df_betw + df_resbetw)
-        # ef_with = f_with * df_with / (f_with * df_with + df_reswith)
         ef_betw = ss_betw / (ss_betw + ss_resbetw)
         ef_with = ss_with / (ss_with + ss_reswith)
         ef_inter = ss_inter / (ss_inter + ss_reswith)
 
-    # Stats table
-    aov = pd.concat([aov_betw.drop(1), aov_with.drop(1)], axis=0, sort=False, ignore_index=True)
-    # Update values
-    aov.rename(columns={"DF": "DF1"}, inplace=True)
-    aov.at[0, "F"], aov.at[1, "F"] = f_betw, f_with
-    aov.at[0, "p_unc"], aov.at[1, "p_unc"] = p_betw, p_with
-    aov.at[0, effsize], aov.at[1, effsize] = ef_betw, ef_with
-    aov_inter = pd.DataFrame(
-        {
-            "Source": "Interaction",
-            "SS": ss_inter,
-            "DF1": df_inter,
-            "MS": ms_inter,
-            "F": f_inter,
-            "p_unc": p_inter,
-            effsize: ef_inter,
-        },
-        index=[2],
+    # ------------------------------------------------------------------
+    # SPHERICITY
+    # The epsilon and Mauchly test are computed on the within-subject
+    # residual SSCP (the same matrix as R afex/car and SPSS), not on the
+    # pooled one-way covariance: the latter also contains the group-by-time
+    # interaction and therefore biases the epsilon downwards.
+    # ------------------------------------------------------------------
+    eps, spher_results = splitplot_sphericity(Y, group_codes)
+    apply_correction = (correction is True and n_rm >= 3) or (
+        correction == "auto" and not spher_results.spher
     )
-    aov = pd.concat([aov, aov_inter], axis=0, sort=False, ignore_index=True)
-    aov["DF2"] = [df_resbetw, df_reswith, df_reswith]
-    aov["eps"] = [np.nan, aov_with.at[0, "eps"], np.nan]
+
+    # Greenhouse-Geisser corrected p-values. The same epsilon corrects the
+    # within-subject factor and the interaction; the between-subject row is
+    # unaffected.
+    if apply_correction:
+        corr_df_with, corr_df_reswith = (
+            np.maximum(d * eps, 1.0) for d in (df_with, df_reswith)
+        )
+        corr_df_inter = np.maximum(df_inter * eps, 1.0)
+        p_with_gg = f(corr_df_with, corr_df_reswith).sf(f_with)
+        p_inter_gg = f(corr_df_inter, corr_df_reswith).sf(f_inter)
+        p_gg = [np.nan, p_with_gg, p_inter_gg]
+        spher_col = [np.nan, spher_results.spher, np.nan]
+        w_spher = [np.nan, spher_results.W, np.nan]
+        p_spher = [np.nan, spher_results.pval, np.nan]
+    else:
+        p_gg = [np.nan, np.nan, np.nan]
+        spher_col = [np.nan, np.nan, np.nan]
+        w_spher = [np.nan, np.nan, np.nan]
+        p_spher = [np.nan, np.nan, np.nan]
+
+    # Stats table
+    aov = pd.DataFrame(
+        {
+            "Source": [between, within, "Interaction"],
+            "SS": [ss_betw, ss_with, ss_inter],
+            "DF1": [df_betw, df_with, df_inter],
+            "DF2": [df_resbetw, df_reswith, df_reswith],
+            "MS": [ms_betw, ms_with, ms_inter],
+            "F": [f_betw, f_with, f_inter],
+            "p_unc": [p_betw, p_with, p_inter],
+            "p_GG_corr": p_gg,
+            effsize: [ef_betw, ef_with, ef_inter],
+            "eps": [np.nan, eps, np.nan],
+            "sphericity": spher_col,
+            "W_spher": w_spher,
+            "p_spher": p_spher,
+        }
+    )
     col_order = [
         "Source",
         "SS",

@@ -321,7 +321,7 @@ The `pingouin.normality` function works with lists, arrays, or pandas DataFrame 
   Source          SS    DF1    DF2     MS      F    p_unc    np2      eps
   ===========  =====  =====  =====  =====  =====  =======  =====  =======
   Group        5.460      1     58  5.460  5.052    0.028  0.080      nan
-  Time         7.628      2    116  3.814  4.027    0.020  0.065    0.999
+  Time         7.628      2    116  3.814  4.027    0.020  0.065    0.998
   Interaction  5.167      2    116  2.584  2.728    0.070  0.045      nan
   ===========  =====  =====  =====  =====  =====  =======  =====  =======
 
