@@ -1,0 +1,84 @@
+[project]
+name = "cchardet"
+authors = [{ name = "PyYoshi", email = "myoshi321go@gmail.com" }]
+urls.Homepage = 'https://github.com/PyYoshi/cChardet'
+description = 'cChardet is high speed universal character encoding detector.'
+readme = { file = 'README.md', content-type = 'text/markdown' }
+license = "MPL-1.1 OR GPL-2.0-or-later OR LGPL-2.1-or-later"
+license-files = ["COPYING"]
+classifiers = [
+    'Programming Language :: Cython',
+    'Programming Language :: Python',
+    'Topic :: Software Development :: Libraries',
+    'Programming Language :: Python :: 3',
+    'Programming Language :: Python :: 3.11',
+    'Programming Language :: Python :: 3.12',
+    'Programming Language :: Python :: 3.13',
+    'Programming Language :: Python :: 3.14',
+    'Programming Language :: Python :: 3.15',
+]
+requires-python = ">=3.11"
+dynamic = ["version"]
+
+[build-system]
+requires = ["setuptools>=77", "Cython>=3.2.9,<3.4"]
+build-backend = "setuptools.build_meta"
+
+[project.scripts]
+cchardetect = "cchardet.cli.cchardetect:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "cchardet.__version__" }
+
+[dependency-groups]
+dev = [
+    "build>=1.6.1",
+    "chardet>=7.7.0",
+    "charset-normalizer>=3.5.2",
+    "cython>=3.3.1,<3.4",
+    "mypy>=2.4.1",
+    "pyperf>=2.11.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.5",
+    "setuptools>=84.2.1",
+    "twine>=7.0.0",
+]
+
+[tool.uv]
+required-version = ">=0.9.26"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/cchardet", "tests/test_typing.py"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+# Dump every thread's stack if a test hangs, for example on a lock regression.
+faulthandler_timeout = 300
+
+[tool.setuptools.package-data]
+cchardet = ["*.pyi", "py.typed"]
+
+[tool.ruff]
+exclude = ["src/ext"]
+line-length = 100
+target-version = "py311"
+lint.select = ["E", "F", "I", "N"]
+format.quote-style = "double"
+format.indent-style = "space"
+
+[tool.cibuildwheel]
+build = "cp311-* cp312-* cp313-* cp314-* cp314t-* cp315-* cp315t-*"
+archs = "auto"
+test-command = "python tools/wheel_smoke.py"
+test-sources = ["tools/wheel_smoke.py"]
+
+[[tool.cibuildwheel.overrides]]
+select = "*-musllinux_* *-manylinux_riscv64"
+test-requires = ["pytest>=9.2.0", "chardet>=7.7.0"]
+test-sources = ["pyproject.toml", "tools/wheel_smoke.py", "tests", "benchmarks", "src/ext/uchardet/test"]
+test-command = "python tools/wheel_smoke.py && python -m pytest -p no:cacheprovider tests"
+
+[tool.cibuildwheel.macos]
+archs = ["x86_64", "arm64"]
