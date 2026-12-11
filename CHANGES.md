@@ -1,6 +1,25 @@
 
 ### Changes
 
+unreleased
+
+- Fluctuating Cahn-Hilliard (free_energy symmetric_noise) between flat
+  neutral no-flux walls: correct the wall-plane fluctuation-dissipation
+  balance. The conserved noise on the two wall-adjacent fluid planes now
+  uses a reduced tangential amplitude, restoring the wall-plane
+  <phi^2> to the exact discrete Gaussian equilibrium of the 27-point
+  operator (the uncorrected scheme over-shot it). The wall-normal noise
+  component, bulk sites, and all wall-free cases are unchanged. No input
+  keywords change.
+
+- Performance for the same flat-wall fluctuating case: add a restricted
+  27-point gradient stencil (gradient_3d_27pt_wall) that gives
+  bit-identical grad/delsq to the general solid stencil while avoiding
+  its per-link map and wetting bookkeeping, and retain the per-site
+  random flux field for the solver lifetime instead of allocating and
+  freeing it every step. Periodic and wall/no-noise results are
+  bit-for-bit unchanged.
+
 version 0.24.0
 
 - There is a major update to colloid i/o. While one should still be

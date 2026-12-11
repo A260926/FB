@@ -280,6 +280,38 @@ static int ludwig_rt(ludwig_t * ludwig) {
 		   &ludwig->lb->model);
   colloids_init_ewald_rt(pe, rt, cs, ludwig->collinfo, &ludwig->ewald);
 
+  /* Register the flat-wall normal direction with the fluctuating CH
+   * solver so its wall noise correction can be applied.  Require a
+   * single non-periodic direction whose boundary planes contain only
+   * boundary sites (no colloids or other solid geometry); anything
+   * more complicated leaves wall_axis = -1 (no correction). */
+
+  if (ludwig->pch && ludwig->pch->info.noise && ludwig->map) {
+    int periodic[3] = {0};
+    int nwall = 0;
+    int axis = -1;
+    int flat_only = 1;
+    int nsite = 0;
+    cs_periodic(cs, periodic);
+    for (int ia = 0; ia < 3; ia++) {
+      if (periodic[ia] == 0) {
+	nwall += 1;
+	axis = ia;
+      }
+    }
+    cs_nsites(cs, &nsite);
+    for (int index = 0; index < nsite && flat_only; index++) {
+      int status = (int) ludwig->map->status[
+	addr_rank0(ludwig->map->nsite, index)];
+      if (status != MAP_FLUID && status != MAP_BOUNDARY) {
+	flat_only = 0;
+      }
+    }
+    if (nwall == 1 && wall_present(ludwig->wall) && flat_only) {
+      phi_ch_wall_axis_set(ludwig->pch, axis);
+    }
+  }
+
   bbl_create(pe, ludwig->cs, ludwig->lb, &ludwig->bbl);
   bbl_active_set(ludwig->bbl, ludwig->collinfo);
   {

@@ -1,0 +1,32 @@
+##############################################################################
+#
+#  Long fluctuating Cahn-Hilliard (Gaussian model) between two flat
+#  neutral walls, for reduced-variance calibration.
+#
+##############################################################################
+
+N_cycles 24000
+size 16_16_32
+grid 1_1_1
+hydrodynamics no
+
+free_energy symmetric_noise
+symmetric_a 0.01
+symmetric_b 0.0
+symmetric_kappa 0.04
+phi0 0.0
+phi_initialisation uniform
+mobility 0.1
+temperature 0.0001
+
+fd_gradient_calculation 3d_27pt_solid
+colloid_init no_colloids
+
+boundary_walls 0_0_1
+periodicity 1_1_0
+
+freq_statistics 4000
+phi_io_freq 200
+default_io_format ascii
+config_at_end no
+random_seed 8361235

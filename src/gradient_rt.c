@@ -104,6 +104,20 @@ int gradient_rt_init(pe_t * pe, rt_t * rt, const char * fieldname,
       field_grad_dab_set(grad, grad_3d_27pt_solid_dab);
       assert(map);
       grad_3d_27pt_solid_map_set(map);
+
+      /* A single set of flat, neutral, axis-aligned walls admits a
+       * restricted stencil giving identical results with much less
+       * per-site work. Retain the general solid routine otherwise. */
+      if (fieldname[0] == 'p' && fieldname[1] == 'h' && fieldname[2] == 'i'
+	  && fieldname[3] == '\0') {
+	fe_symm_t * fe_symm = NULL;
+	int wall_valid = 0;
+	grad_3d_27pt_solid_fe_get(&fe_symm);
+	if (fe_symm) {
+	  grad_3d_27pt_wall_fe_set(fe_symm, map, &wall_valid);
+	  if (wall_valid) f2 = grad_3d_27pt_wall_d2;
+	}
+      }
     }
     else if (strcmp(keyvalue, "2d_ternary_solid") == 0) {
       pe_info(pe, "2d_ternary_solid\n");

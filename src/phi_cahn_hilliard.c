@@ -69,6 +69,14 @@ struct ch_kernel_s {
   double gradmu_ex[3];  /* External chemical potential gradient */
 };
 
+/* Wall correction for the conserved noise.  At a fluid plane next to a
+ * flat no-flux wall, nine of the 27 stencil links are dead, so the
+ * tangential fluctuating degrees of freedom are over-represented unless
+ * reduced.  Calibrated against the exact discrete Gaussian equilibrium
+ * of the 27-point operator (restores the wall-plane <phi^2> to the
+ * theoretical value); the wall-normal component is unchanged. */
+#define PHI_CH_WALL_TANGENTIAL_NOISE 0.86
+
 /* Utility container for corrections to order parameter conservation */
 
 typedef struct phi_correct_s phi_correct_t;
@@ -101,12 +109,15 @@ __global__ static void phi_ch_dif_flux_kernel(kernel_3d_t k3d,
 					      double mobility);
 
 __host__ int phi_ch_var_flux_driver(field_t * var, noise_t * noise,
-				    double mobility, double kt);
+				    double mobility, double kt,
+				    int wall_axis);
 __global__ static void phi_ch_var_flux_kernel(kernel_3d_t k3d,
 					      field_t * var,
 					      noise_t * noise,
-					      double mktvar);
-__host__ int phi_ch_var_flux_acc_driver(phi_ch_t * pch, const field_t * var);
+					      double mktvar,
+					      int waxis,
+					      int nx, int ny, int nz);
+__host__ int phi_ch_var_flux_acc_driver(phi_ch_t * pch);
 
 __global__ static void phi_ch_var_flux_acc_kernel(kernel_3d_t k3d,
 						  const field_t * var,
@@ -145,6 +156,7 @@ __host__ int phi_ch_create(pe_t * pe, cs_t * cs, lees_edw_t * le,
   obj->cs = cs;
   obj->le = le;
   obj->info = *options;
+  obj->wall_axis = -1;
   advflux_le_create(pe, cs, le, 1, &obj->flux);
 
   if (obj->info.conserve) {
@@ -152,10 +164,41 @@ __host__ int phi_ch_create(pe_t * pe, cs_t * cs, lees_edw_t * le,
     field_create(pe, cs, NULL, "compensated sum", &opts, &obj->csum);
   }
 
+  /* The fluctuating fluxes require a per-site random field with a
+   * one-point halo (see phi_ch_var_flux_driver).  Allocate once and
+   * reuse each step rather than recreating the field every step. */
+
+  if (obj->info.noise) {
+    field_options_t opts = field_options_ndata_nhalo(3, 3);
+    field_create(pe, cs, le, "pch-var", &opts, &obj->var);
+    assert(obj->var);
+  }
+
   pe_retain(pe);
   lees_edw_retain(le);
 
   *pch = obj;
+
+  return 0;
+}
+
+/*****************************************************************************
+ *
+ *  phi_ch_wall_axis_set
+ *
+ *  Record the direction normal to a single set of flat no-flux walls.
+ *  Pass axis = -1 when there are no walls (the default).  Used to apply
+ *  the wall correction to the fluctuating fluxes; called once after the
+ *  map and wall geometry have been committed.
+ *
+ *****************************************************************************/
+
+__host__ int phi_ch_wall_axis_set(phi_ch_t * pch, int axis) {
+
+  assert(pch);
+  assert(axis >= -1 && axis < 3);
+
+  pch->wall_axis = axis;
 
   return 0;
 }
@@ -174,6 +217,7 @@ __host__ int phi_ch_free(phi_ch_t * pch) {
   pe_free(pch->pe);
 
   if (pch->csum) field_free(pch->csum);
+  if (pch->var) field_free(pch->var);
   advflux_free(pch->flux);
   free(pch);
 
@@ -241,26 +285,20 @@ int phi_cahn_hilliard(phi_ch_t * pch, fe_t * fe, field_t * phi,
   else {
     /* Bring the mobility and temperature in here, as physics_t is slated
      * for removal; the information is part of the Cahn Hilliard parameters. */
-    /* We also have a temporary field for random fluxes computed per site
-     * which should really be made permanent if performance is a
-     * consideration. */
+    /* The per-site random flux field is retained for the lifetime of the
+     * solver to avoid recreating (and reallocating) it every step. */
     physics_t * phys = NULL;
     double mobility = 0.0;
     double kt = 0.0;
-    field_options_t opts = field_options_ndata_nhalo(3, 3);
-    field_t * var = NULL;
 
     physics_ref(&phys);
     physics_mobility(phys, &mobility);
     physics_kt(phys, &kt);
 
-    field_create(pch->pe, pch->cs, pch->le, "pch-var", &opts, &var);
-
     phi_ch_dif_flux_driver(pch, fe, mobility);
-    phi_ch_var_flux_driver(var, noise, mobility, kt);
-    phi_ch_var_flux_acc_driver(pch, var);
-
-    field_free(var);
+    phi_ch_var_flux_driver(pch->var, noise, mobility, kt,
+			   phi_ch_wall_axis(pch));
+    phi_ch_var_flux_acc_driver(pch);
   }
 
   /* External chemical potential gradient (could switch out if zero) */
@@ -1537,7 +1575,8 @@ __global__ static void phi_ch_dif_flux_kernel(kernel_3d_t k3d,
 __host__ int phi_ch_var_flux_driver(field_t * var,
 				    noise_t * noise,
 				    double mobility,
-				    double kt) {
+				    double kt,
+				    int wall_axis) {
   int nlocal[3] = {0};
 
   cs_nlocal(var->cs, nlocal);
@@ -1554,7 +1593,8 @@ __host__ int phi_ch_var_flux_driver(field_t * var,
     kernel_3d_launch_param(k3d.kiterations, &nblk, &ntpb);
 
     tdpLaunchKernel(phi_ch_var_flux_kernel, nblk, ntpb, 0, 0,
-		    k3d, var->target, noise->target, mktvar);
+		    k3d, var->target, noise->target, mktvar,
+		    wall_axis, nlocal[X], nlocal[Y], nlocal[Z]);
 
     tdpAssert(tdpPeekAtLastError());
     tdpAssert(tdpDeviceSynchronize());
@@ -1575,7 +1615,9 @@ __host__ int phi_ch_var_flux_driver(field_t * var,
 __global__ static void phi_ch_var_flux_kernel(kernel_3d_t k3d,
 					      field_t * var,
 					      noise_t * noise,
-					      double mktvar) {
+					      double mktvar,
+					      int waxis,
+					      int nx, int ny, int nz) {
   int kindex = 0;
 
   for_simt_parallel(kindex, k3d.kiterations, 1) {
@@ -1589,9 +1631,19 @@ __global__ static void phi_ch_var_flux_kernel(kernel_3d_t k3d,
     double reap[3] = {0};
     noise_reap_n(noise, index0, 3, reap);
 
-    var->data[addr_rank1(var->nsites, 3, index0, X)] = mktvar*reap[X];
-    var->data[addr_rank1(var->nsites, 3, index0, Y)] = mktvar*reap[Y];
-    var->data[addr_rank1(var->nsites, 3, index0, Z)] = mktvar*reap[Z];
+    double scl[3] = {1.0, 1.0, 1.0};
+    if (waxis >= 0) {
+      int cc[3] = {ic, jc, kc};
+      int nl[3] = {nx, ny, nz};
+      if (cc[waxis] == 1 || cc[waxis] == nl[waxis]) {
+	scl[(waxis + 1) % 3] = PHI_CH_WALL_TANGENTIAL_NOISE;
+	scl[(waxis + 2) % 3] = PHI_CH_WALL_TANGENTIAL_NOISE;
+      }
+    }
+
+    var->data[addr_rank1(var->nsites, 3, index0, X)] = mktvar*scl[X]*reap[X];
+    var->data[addr_rank1(var->nsites, 3, index0, Y)] = mktvar*scl[Y]*reap[Y];
+    var->data[addr_rank1(var->nsites, 3, index0, Z)] = mktvar*scl[Z]*reap[Z];
   }
 
   return;
@@ -1607,7 +1659,7 @@ __global__ static void phi_ch_var_flux_kernel(kernel_3d_t k3d,
  *
  *****************************************************************************/
 
-__host__ int phi_ch_var_flux_acc_driver(phi_ch_t * pch, const field_t * var) {
+__host__ int phi_ch_var_flux_acc_driver(phi_ch_t * pch) {
 
   int nlocal[3] = {0};
 
@@ -1622,7 +1674,7 @@ __host__ int phi_ch_var_flux_acc_driver(phi_ch_t * pch, const field_t * var) {
     kernel_3d_launch_param(k3d.kiterations, &nblk, &ntpb);
 
     tdpLaunchKernel(phi_ch_var_flux_acc_kernel, nblk, ntpb, 0, 0,
-		    k3d, var->target, pch->flux->target);
+		    k3d, pch->var->target, pch->flux->target);
 
     tdpAssert(tdpPeekAtLastError());
     tdpAssert(tdpDeviceSynchronize());

@@ -1,0 +1,31 @@
+##############################################################################
+#
+#  Fluctuating CH with flat walls normal to X (geometry-independence check).
+#
+##############################################################################
+
+N_cycles 16000
+size 16_16_32
+grid 1_1_1
+hydrodynamics no
+
+free_energy symmetric_noise
+symmetric_a 0.01
+symmetric_b 0.0
+symmetric_kappa 0.04
+phi0 0.0
+phi_initialisation uniform
+mobility 0.1
+temperature 0.0001
+
+fd_gradient_calculation 3d_27pt_solid
+colloid_init no_colloids
+
+boundary_walls 1_0_0
+periodicity 0_1_1
+
+freq_statistics 4000
+phi_io_freq 200
+default_io_format ascii
+config_at_end no
+random_seed 8361235
