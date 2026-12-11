@@ -16,11 +16,11 @@ use symphonia_core::codecs::audio::well_known::{
     CODEC_ID_PCM_F64BE, CODEC_ID_PCM_F64LE,
 };
 use symphonia_core::codecs::audio::{AudioCodecId, AudioCodecParameters};
-use symphonia_core::errors::{Result, decode_error};
+use symphonia_core::errors::{Error, Result, decode_error};
 use symphonia_core::formats::prelude::*;
-use symphonia_core::io::{MediaSourceStream, ReadBytes};
+use symphonia_core::io::{MediaSourceStream, ReadBytes, ScopedStream};
 
-use log::{debug, info};
+use log::info;
 
 pub enum ByteOrder {
     LittleEndian,
@@ -50,8 +50,21 @@ impl ParseChunkTag for NullChunks {
 /// `parse_tag` on T is called to return an object capable of parsing/reading that chunk or `None`.
 /// This makes reading the actual chunk data lazy in that the  chunk is not read until the object is
 /// consumed.
+///
+/// # Recovery from malformed containers
+///
+/// Both the length declared in a chunk header and the length of the parent chunk are untrusted
+/// inputs. A child chunk may claim more bytes than actually remain in its parent, or than remain
+/// in the underlying source (e.g. an upload truncated mid-transfer). Rather than rejecting the whole
+/// file in either case, every chunk's effective length is clamped down to the number of bytes that
+/// can really be read, and parsing continues. A chunk whose 8-byte header is itself truncated ends
+/// the scan cleanly instead of surfacing an I/O error.
 pub struct ChunksReader<T: ParseChunkTag> {
+    /// The declared length of the parent chunk, if known.
     len: Option<u64>,
+    /// The physical length of the underlying source, if known. Used to clamp child chunks to the
+    /// bytes that can actually be read.
+    source_len: Option<u64>,
     byte_order: ByteOrder,
     consumed: u64,
     phantom: PhantomData<T>,
@@ -59,7 +72,69 @@ pub struct ChunksReader<T: ParseChunkTag> {
 
 impl<T: ParseChunkTag> ChunksReader<T> {
     pub fn new(len: Option<u32>, byte_order: ByteOrder) -> Self {
-        ChunksReader { len: len.map(u64::from), byte_order, consumed: 0, phantom: PhantomData }
+        ChunksReader {
+            len: len.map(u64::from),
+            source_len: None,
+            byte_order,
+            consumed: 0,
+            phantom: PhantomData,
+        }
+    }
+
+    /// Provide the physical length of the underlying source so child chunk lengths can be clamped
+    /// to the bytes actually available. A length of `None` means the source length is unknown (for
+    /// example, an unseekable stream), in which case only the parent-declared length is used.
+    pub fn with_source_len(mut self, source_len: Option<u64>) -> Self {
+        self.source_len = source_len;
+        self
+    }
+
+    /// The physical length of the underlying source provided via
+    /// [`ChunksReader::with_source_len`], if any.
+    pub fn source_len(&self) -> Option<u64> {
+        self.source_len
+    }
+
+    /// Read the 8-byte chunk header (tag and length). A truncated header at the end of the
+    /// available data is reported as `Ok(None)` so that a partially-uploaded file still scans the
+    /// chunks that fully arrived.
+    fn read_header<B: ReadBytes>(&self, reader: &mut B) -> Result<Option<([u8; 4], u32)>> {
+        let tag = match reader.read_quad_bytes() {
+            Ok(tag) => tag,
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(e) => return Err(Error::IoError(e)),
+        };
+
+        let chunk_len = match self.byte_order {
+            ByteOrder::LittleEndian => reader.read_u32(),
+            ByteOrder::BigEndian => reader.read_be_u32(),
+        };
+
+        match chunk_len {
+            Ok(chunk_len) => Ok(Some((tag, chunk_len))),
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(e) => Err(Error::IoError(e)),
+        }
+    }
+
+    /// Clamp a chunk's declared body length to the number of bytes that can really be read given
+    /// the parent boundary and the physical end of the source.
+    fn effective_len<B: ReadBytes>(&self, reader: &B, declared: u64) -> u64 {
+        let mut effective = declared;
+
+        if let Some(parent_len) = self.len {
+            // The parent boundary. `consumed` already accounts for the header just read.
+            let parent_remaining = parent_len.saturating_sub(self.consumed);
+            effective = effective.min(parent_remaining);
+        }
+
+        if let Some(source_len) = self.source_len {
+            // The physical source boundary. Never underflow if the reader is somehow past the end.
+            let source_remaining = source_len.saturating_sub(reader.pos());
+            effective = effective.min(source_remaining);
+        }
+
+        effective
     }
 
     pub fn next<B: ReadBytes>(&mut self, reader: &mut B) -> Result<Option<T>> {
@@ -72,10 +147,14 @@ impl<T: ParseChunkTag> ChunksReader<T> {
                 }
             }
 
-            // Align to the next 2-byte boundary if not currently aligned.
+            // Align to the next 2-byte boundary if not currently aligned. A missing pad byte at the
+            // end of the available data ends the scan cleanly.
             if self.consumed & 0x1 == 1 {
-                reader.read_u8()?;
-                self.consumed += 1;
+                match reader.read_u8() {
+                    Ok(_) => self.consumed += 1,
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+                    Err(e) => return Err(Error::IoError(e)),
+                }
             }
 
             // Check if there are enough bytes (8) to read a chunk header. If not, there are no more
@@ -86,63 +165,83 @@ impl<T: ParseChunkTag> ChunksReader<T> {
                 }
             }
 
-            // Read chunk tag and length (the chunk header).
-            let tag = reader.read_quad_bytes()?;
-
-            let chunk_len = match self.byte_order {
-                ByteOrder::LittleEndian => reader.read_u32()?,
-                ByteOrder::BigEndian => reader.read_be_u32()?,
+            // Read chunk tag and length (the chunk header). A truncated header ends the scan.
+            let Some((tag, chunk_len)) = self.read_header(reader)? else {
+                return Ok(None);
             };
 
             self.consumed += 8;
 
-            // Check if the ChunkReader has enough unread bytes to fully read the chunk body.
-            if let Some(len) = self.len {
-                // Warning: The formulation of this conditional is critical because chunk_len is an
-                // untrusted input, it may overflow when if added to anything.
-                if len - self.consumed < u64::from(chunk_len) {
-                    debug!(
-                        "chunk length of {} exceeds parent (list) chunk length",
-                        String::from_utf8_lossy(&tag)
-                    );
-                    return decode_error("riff: chunk length exceeds parent (list) chunk length");
-                }
+            // Clamp the declared body length to what can actually be read. This is the central
+            // recovery mechanism: a child can no longer claim bytes beyond its parent or beyond the
+            // physical end of the source.
+            let effective_len = self.effective_len(reader, u64::from(chunk_len));
+
+            if effective_len < u64::from(chunk_len) {
+                info!(
+                    "chunk {} declares {} body bytes but only {} are available; truncating",
+                    String::from_utf8_lossy(&tag),
+                    chunk_len,
+                    effective_len
+                );
             }
 
-            // The length of the chunk has been validated, so "consume" the chunk.
-            self.consumed = self.consumed.saturating_add(u64::from(chunk_len));
+            // Account for the bytes that will actually be consumed from the parent chunk.
+            self.consumed = self.consumed.saturating_add(effective_len);
 
-            match T::parse_tag(tag, chunk_len) {
+            // The length handed to the parser is the effective one, so it can never observe a body
+            // larger than the readable region.
+            let parser_len = u32::try_from(effective_len).unwrap_or(u32::MAX);
+
+            match T::parse_tag(tag, parser_len) {
                 Some(chunk) => return Ok(Some(chunk)),
                 None => {
-                    // As per the RIFF spec, unknown chunks are to be ignored.
+                    // As per the RIFF spec, unknown chunks are to be ignored. Only the available
+                    // bytes are skipped so a truncated source does not error here.
                     info!(
                         "ignoring unknown chunk: tag={}, len={}.",
                         String::from_utf8_lossy(&tag),
                         chunk_len
                     );
 
-                    reader.ignore_bytes(u64::from(chunk_len))?
+                    ignore_available(reader, effective_len)?;
                 }
             }
         }
     }
+
     pub fn finish<B: ReadBytes>(&mut self, reader: &mut B) -> Result<()> {
-        // If data is remaining in the parent chunk, skip it.
+        // If data is remaining in the parent chunk, skip it. Tolerate a source that ends before the
+        // declared parent length.
         if let Some(parent_len) = self.len {
             if self.consumed < parent_len {
                 let remaining = parent_len - self.consumed;
-                reader.ignore_bytes(remaining)?;
-                self.consumed += remaining;
+                ignore_available(reader, remaining)?;
+                self.consumed = self.consumed.saturating_add(remaining);
             }
 
             // Pad the chunk to the next 2-byte boundary.
             if parent_len & 0x1 == 1 {
-                reader.read_u8()?;
+                match reader.read_u8() {
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {}
+                    Err(e) => return Err(Error::IoError(e)),
+                }
             }
         }
 
         Ok(())
+    }
+}
+
+/// Ignore up to `count` bytes, stopping cleanly at the physical end of the source. This mirrors
+/// [`ReadBytes::ignore_bytes`] but treats an unexpected EOF as the end of the skippable region
+/// rather than an error, which is required to recover from truncated uploads.
+pub(crate) fn ignore_available<B: ReadBytes>(reader: &mut B, count: u64) -> Result<()> {
+    match reader.ignore_bytes(count) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
+        Err(e) => Err(Error::IoError(e)),
     }
 }
 
@@ -152,17 +251,18 @@ pub trait ParseChunk: Sized {
     fn parse<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<Self>;
 
     /// Parse the chunk and discard any unread data in the chunk.
+    ///
+    /// The parse is bounded to the chunk's effective length through a [`ScopedStream`], so a parser
+    /// can never read beyond its own body. Any bytes left unread (including when the parser stopped
+    /// early because the body was truncated) are drained to keep the underlying reader positioned
+    /// at the next chunk.
     fn parse_and_skip_unread<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<Self> {
-        let pos = reader.pos();
-        let result = Self::parse(reader, tag, len);
+        let mut scope = ScopedStream::new(reader, u64::from(len));
+        let result = Self::parse(&mut scope, tag, len);
 
-        // Only discard unread data if parsing was successful.
-        if result.is_ok() {
-            let bytes_read = reader.pos() - pos;
-            if bytes_read < u64::from(len) {
-                reader.ignore_bytes(u64::from(len) - bytes_read)?;
-            }
-        }
+        // Drain whatever remains of the bounded body. The scope cannot run past the source because
+        // the effective length is already clamped to the physical boundary.
+        let _ = scope.ignore();
 
         result
     }
@@ -476,4 +576,132 @@ pub fn append_data_params(track: &mut Track, data_len: u64, packet_info: &Packet
     track.with_num_frames(num_frames);
     // Duration equals the number of frames because the timebase is always 1 / sample rate.
     track.with_duration(Duration::from(num_frames));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use symphonia_core::io::MediaSourceStream;
+
+    use super::{ByteOrder, ChunksReader, ParseChunkTag};
+
+    /// Captures the tag and the (possibly clamped) effective length the reader hands to a chunk.
+    #[derive(Debug, PartialEq, Eq)]
+    struct TestChunk {
+        tag: [u8; 4],
+        len: u32,
+    }
+
+    enum TestChunks {
+        Chunk(TestChunk),
+    }
+
+    impl ParseChunkTag for TestChunks {
+        fn parse_tag(tag: [u8; 4], len: u32) -> Option<Self> {
+            Some(TestChunks::Chunk(TestChunk { tag, len }))
+        }
+    }
+
+    fn mss(data: Vec<u8>) -> MediaSourceStream<'static> {
+        MediaSourceStream::new(Box::new(Cursor::new(data)), Default::default())
+    }
+
+    fn collect(
+        reader: &mut ChunksReader<TestChunks>,
+        mss: &mut MediaSourceStream<'_>,
+    ) -> Vec<TestChunk> {
+        use symphonia_core::io::ReadBytes;
+
+        let mut chunks = Vec::new();
+        while let Some(TestChunks::Chunk(chunk)) = reader.next(mss).unwrap() {
+            // `next` is lazy: the caller must consume the body before the following header can be
+            // read, mirroring how the demuxer parses or skips every returned chunk.
+            mss.ignore_bytes(u64::from(chunk.len)).unwrap();
+            chunks.push(chunk);
+        }
+        chunks
+    }
+
+    fn be_chunk(tag: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = tag.to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(body);
+        if body.len() & 1 == 1 {
+            out.push(0);
+        }
+        out
+    }
+
+    #[test]
+    fn well_formed_chunks_pass_through_unchanged() {
+        let mut data = Vec::new();
+        data.extend_from_slice(&be_chunk(b"AAAA", &[1, 2, 3, 4]));
+        data.extend_from_slice(&be_chunk(b"BBBB", &[5, 6]));
+
+        let parent_len = data.len() as u32;
+        let mut reader = ChunksReader::<TestChunks>::new(Some(parent_len), ByteOrder::BigEndian)
+            .with_source_len(Some(u64::from(parent_len)));
+        let mut mss = mss(data);
+
+        assert_eq!(
+            collect(&mut reader, &mut mss),
+            vec![TestChunk { tag: *b"AAAA", len: 4 }, TestChunk { tag: *b"BBBB", len: 2 },]
+        );
+    }
+
+    #[test]
+    fn child_longer_than_physical_source_is_clamped_not_fatal() {
+        // One chunk header that claims a 1 MiB body but only 4 bytes follow.
+        let mut data = b"AAAA".to_vec();
+        data.extend_from_slice(&1_048_576u32.to_be_bytes());
+        data.extend_from_slice(&[9, 9, 9, 9]);
+        let physical = data.len() as u64;
+
+        // The parent also lies about its length.
+        let mut reader = ChunksReader::<TestChunks>::new(Some(4_000_000), ByteOrder::BigEndian)
+            .with_source_len(Some(physical));
+        let mut mss = mss(data);
+
+        let chunks = collect(&mut reader, &mut mss);
+        // The single chunk survives with its body clamped to the four physical bytes.
+        assert_eq!(chunks, vec![TestChunk { tag: *b"AAAA", len: 4 }]);
+    }
+
+    #[test]
+    fn child_longer_than_parent_is_clamped_to_parent() {
+        let mut data = be_chunk(b"AAAA", &[1, 2]);
+        // A second header that over-declares relative to a short parent region.
+        data.extend_from_slice(b"BBBB");
+        data.extend_from_slice(&1_000u32.to_be_bytes());
+        data.extend_from_slice(&[7, 8, 9]);
+
+        // Parent claims only the first (well-formed) chunk plus this 3-byte tail.
+        let parent_len = (8 + 2 + 8 + 3) as u32;
+        let mut reader = ChunksReader::<TestChunks>::new(Some(parent_len), ByteOrder::BigEndian)
+            .with_source_len(Some(data.len() as u64));
+        let mut mss = mss(data);
+
+        let chunks = collect(&mut reader, &mut mss);
+        assert_eq!(chunks[0], TestChunk { tag: *b"AAAA", len: 2 });
+        assert_eq!(chunks[1].tag, *b"BBBB");
+        // Clamped to the three bytes left inside the parent.
+        assert_eq!(chunks[1].len, 3);
+    }
+
+    #[test]
+    fn truncated_header_ends_scan_cleanly() {
+        // A complete chunk followed by only 3 stray bytes (no full 8-byte header).
+        let mut data = be_chunk(b"AAAA", &[1, 2]);
+        data.extend_from_slice(&[0xff, 0xee, 0xdd]);
+
+        let mut reader =
+            ChunksReader::<TestChunks>::new(Some(data.len() as u32), ByteOrder::BigEndian)
+                .with_source_len(Some(data.len() as u64));
+        let mut mss = mss(data);
+
+        let chunks = collect(&mut reader, &mut mss);
+        // The good chunk is returned; the truncated tail is ignored rather than erroring.
+        assert_eq!(chunks, vec![TestChunk { tag: *b"AAAA", len: 2 }]);
+    }
 }

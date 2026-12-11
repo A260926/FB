@@ -17,7 +17,7 @@ use symphonia_core::codecs::audio::well_known::{
     CODEC_ID_PCM_S16BE, CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24BE, CODEC_ID_PCM_S32BE,
     CODEC_ID_PCM_S32LE, CODEC_ID_PCM_U8,
 };
-use symphonia_core::errors::{Result, decode_error, unsupported_error};
+use symphonia_core::errors::{Error, Result, decode_error, unsupported_error};
 use symphonia_core::io::ReadBytes;
 use symphonia_core::meta::{MetadataRevision, StandardTag, Tag};
 use symphonia_core::util::text;
@@ -29,6 +29,11 @@ use crate::common::{
 };
 
 use extended::Extended;
+
+/// Returns `true` when an I/O error signals that the bounded chunk body (or the source) ended.
+fn is_eof(err: &std::io::Error) -> bool {
+    err.kind() == std::io::ErrorKind::UnexpectedEof
+}
 
 /// `CommonChunk` is a required AIFF chunk, containing metadata.
 pub struct CommonChunk {
@@ -347,15 +352,44 @@ pub struct Marker {
 }
 
 impl ParseChunk for MarkerChunk {
-    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], _len: u32) -> Result<Self> {
-        let num_markers = reader.read_be_u16()?;
+    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
+        let body_end = reader.pos().saturating_add(u64::from(len));
 
-        let mut markers = Vec::with_capacity(usize::from(num_markers));
+        // A two-byte marker count is the minimum body. A body too short to hold it carries no
+        // markers.
+        let num_markers = match reader.read_be_u16() {
+            Ok(num_markers) => num_markers,
+            Err(e) if is_eof(&e) => return Ok(MarkerChunk { markers: Vec::new() }),
+            Err(e) => return Err(Error::IoError(e)),
+        };
+
+        let mut markers = Vec::new();
 
         for _ in 0..num_markers {
-            let id = reader.read_be_i16()?;
-            let ts = reader.read_be_u32()?;
-            let name = read_pascal_string(reader)?;
+            // A marker needs the fixed 7-byte header (id, timestamp, name length) plus at least the
+            // name length byte's worth of body. Stop gracefully when the (possibly truncated or
+            // desynchronized) body runs out, retaining the markers already decoded.
+            if reader.pos() + 7 > body_end {
+                break;
+            }
+
+            let id = match reader.read_be_i16() {
+                Ok(id) => id,
+                Err(e) if is_eof(&e) => break,
+                Err(e) => return Err(Error::IoError(e)),
+            };
+            let ts = match reader.read_be_u32() {
+                Ok(ts) => ts,
+                Err(e) if is_eof(&e) => break,
+                Err(e) => return Err(Error::IoError(e)),
+            };
+
+            let name = match read_pascal_string(reader) {
+                Ok(name) => name,
+                // A truncated name ends the chunk; keep every fully-read marker.
+                Err(Error::IoError(e)) if is_eof(&e) => break,
+                Err(e) => return Err(e),
+            };
 
             markers.push(Marker { id, ts, name });
         }
@@ -373,23 +407,36 @@ impl ParseChunk for AppSpecificChunk {
     fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
         let start_pos = reader.pos();
 
-        // The application signature.
-        let signature = reader.read_quad_bytes()?;
+        // The application signature. A body too short to hold it yields an empty attachment rather
+        // than failing the whole file.
+        let signature = match reader.read_quad_bytes() {
+            Ok(signature) => signature,
+            Err(e) if is_eof(&e) => {
+                return Ok(AppSpecificChunk { application: String::new(), data: Box::new([]) });
+            }
+            Err(e) => return Err(Error::IoError(e)),
+        };
 
         // If the signature is "pdos", an application name is present before the app-specific data.
         let application = match &signature {
-            b"pdos" => read_pascal_string(reader)?,
+            b"pdos" => match read_pascal_string(reader) {
+                Ok(application) => application,
+                // A truncated application name still leaves the signature usable.
+                Err(Error::IoError(e)) if is_eof(&e) => String::from("pdos"),
+                Err(e) => return Err(e),
+            },
             _ => format!("{:x}", u32::from_be_bytes(signature)),
         };
 
-        // The remainder of the chunk is the app-specific data.
+        // The remainder of the chunk is the app-specific data. Read whatever remains of the bounded
+        // body so a truncated chunk retains its already-decoded prefix.
         let consumed = (reader.pos() - start_pos) as u32;
 
-        if consumed > len {
-            return decode_error("aiff: malformed application-specific chunk");
-        }
-
-        let data = reader.read_boxed_slice_exact((len - consumed) as usize)?;
+        let data = if consumed < len {
+            reader.read_boxed_slice((len - consumed) as usize)?
+        } else {
+            Box::new([])
+        };
 
         Ok(AppSpecificChunk { application, data })
     }
@@ -408,22 +455,77 @@ pub struct Comment {
 }
 
 impl ParseChunk for CommentsChunk {
-    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], _len: u32) -> Result<Self> {
-        let num_comments = reader.read_be_u16()?;
+    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
+        // Read the whole (already length-capped) body into a bounded buffer. The effective chunk
+        // length is clamped to the bytes physically present, so this can never over-allocate.
+        // Buffering permits lookahead, which is required to tolerate recorders that pad each
+        // comment's text to an even length, shifting every subsequent comment by one byte.
+        let body = reader.read_boxed_slice(len as usize)?;
 
-        let mut comments = Vec::with_capacity(usize::from(num_comments));
+        let num_comments = if body.len() >= 2 { u16::from_be_bytes([body[0], body[1]]) } else { 0 };
+
+        let mut comments = Vec::new();
+        let mut pos = 2usize;
 
         for _ in 0..num_comments {
-            let timestamp = reader.read_be_u32()?;
-            let marker_id = reader.read_be_i16()?;
-            let len = reader.read_be_u16()?;
-            let buf = reader.read_boxed_slice_exact(usize::from(len))?;
+            // A comment needs an 8-byte fixed header. Stop when no complete header remains.
+            if pos + 8 > body.len() {
+                break;
+            }
 
-            comments.push(Comment { timestamp, marker_id, text: decode_string(&buf) });
+            // First, try the header at the current (spec-compliant) position.
+            if let Some(parsed) = parse_comment(&body, pos) {
+                pos = parsed.next_pos;
+                comments.push(parsed.comment);
+                continue;
+            }
+
+            // Recovery: some field recorders insert a single zero pad byte after odd-length
+            // comment text. If skipping exactly one such byte yields a valid, in-bounds comment,
+            // accept the realignment.
+            if pos + 1 + 8 <= body.len() && body[pos] == 0 {
+                if let Some(parsed) = parse_comment(&body, pos + 1) {
+                    pos = parsed.next_pos;
+                    comments.push(parsed.comment);
+                    continue;
+                }
+            }
+
+            // Neither position yields a complete comment; keep what was already decoded.
+            break;
         }
 
         Ok(CommentsChunk { comments })
     }
+}
+
+/// The result of decoding one comment, including where the next comment begins.
+struct ParsedComment {
+    comment: Comment,
+    next_pos: usize,
+}
+
+/// Try to decode a single comment whose 8-byte header starts at `pos`. Returns `None` if the
+/// declared text would run past the end of the body.
+fn parse_comment(body: &[u8], pos: usize) -> Option<ParsedComment> {
+    if pos + 8 > body.len() {
+        return None;
+    }
+
+    let timestamp = u32::from_be_bytes([body[pos], body[pos + 1], body[pos + 2], body[pos + 3]]);
+    let marker_id = i16::from_be_bytes([body[pos + 4], body[pos + 5]]);
+    let text_len = u16::from_be_bytes([body[pos + 6], body[pos + 7]]) as usize;
+
+    let text_start = pos + 8;
+    let text_end = text_start.checked_add(text_len)?;
+
+    if text_end > body.len() {
+        return None;
+    }
+
+    let text = decode_string(&body[text_start..text_end]);
+
+    Some(ParsedComment { comment: Comment { timestamp, marker_id, text }, next_pos: text_end })
 }
 
 pub struct TextChunk {
@@ -432,7 +534,10 @@ pub struct TextChunk {
 
 impl ParseChunk for TextChunk {
     fn parse<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<Self> {
-        let text = reader.read_boxed_slice_exact(len as usize)?;
+        // Use a non-exact read: if the chunk's declared length exceeded the bytes physically
+        // present, the effective length has already been clamped, and any remaining shortfall
+        // yields the available text rather than an error.
+        let text = reader.read_boxed_slice(len as usize)?;
 
         let value = Arc::new(decode_string(&text));
 
@@ -557,4 +662,86 @@ fn map_aiff_channel_count(count: u16) -> Result<Channels> {
         _ => Channels::Discrete(count),
     };
     Ok(channels)
+}
+
+#[cfg(test)]
+mod tests {
+    use symphonia_core::io::BufReader;
+
+    use super::{CommentsChunk, MarkerChunk, ParseChunk};
+
+    #[test]
+    fn marker_chunk_keeps_complete_markers_when_count_overstates() {
+        // Count claims 5 markers but only two complete markers fit in the body.
+        let mut body = Vec::new();
+        body.extend_from_slice(&5u16.to_be_bytes());
+        // Marker 1: id=1, ts=0, pascal name "ab" (length byte 2 + 2 chars; even => spec pad).
+        body.extend_from_slice(&1i16.to_be_bytes());
+        body.extend_from_slice(&0u32.to_be_bytes());
+        body.extend_from_slice(&[2, b'a', b'b', 0]);
+        // Marker 2: id=2, ts=10, pascal name "c" (length byte 1 + 1 char; odd => no pad).
+        body.extend_from_slice(&2i16.to_be_bytes());
+        body.extend_from_slice(&10u32.to_be_bytes());
+        body.extend_from_slice(&[1, b'c']);
+
+        let mut reader = BufReader::new(&body);
+        let parsed = MarkerChunk::parse(&mut reader, *b"MARK", body.len() as u32).unwrap();
+
+        // Only the two complete markers are retained; the overstated count does not error.
+        assert_eq!(parsed.markers.len(), 2);
+        assert_eq!(parsed.markers[0].id, 1);
+        assert_eq!(parsed.markers[0].name, "ab");
+        assert_eq!(parsed.markers[1].id, 2);
+        assert_eq!(parsed.markers[1].name, "c");
+    }
+
+    #[test]
+    fn comments_chunk_recovers_per_comment_padding() {
+        // Two comments written by a recorder that pads odd-length text with a zero byte, which
+        // shifts every subsequent comment by one relative to the strict on-disk layout.
+        let mut body = Vec::new();
+        body.extend_from_slice(&2u16.to_be_bytes());
+        // Comment 0: ts=0, marker_id=2, len=9, text "clap sync" (9 chars) + pad byte.
+        body.extend_from_slice(&0u32.to_be_bytes());
+        body.extend_from_slice(&2i16.to_be_bytes());
+        body.extend_from_slice(&9u16.to_be_bytes());
+        body.extend_from_slice(b"clap sync");
+        body.push(0);
+        // Comment 1: ts=0, marker_id=1, len=15, text "room tone after".
+        body.extend_from_slice(&0u32.to_be_bytes());
+        body.extend_from_slice(&1i16.to_be_bytes());
+        body.extend_from_slice(&15u16.to_be_bytes());
+        body.extend_from_slice(b"room tone after");
+
+        let mut reader = BufReader::new(&body);
+        let parsed = CommentsChunk::parse(&mut reader, *b"COMT", body.len() as u32).unwrap();
+
+        assert_eq!(parsed.comments.len(), 2);
+        assert_eq!(parsed.comments[0].marker_id, 2);
+        assert_eq!(parsed.comments[0].text, "clap sync");
+        assert_eq!(parsed.comments[1].marker_id, 1);
+        assert_eq!(parsed.comments[1].text, "room tone after");
+    }
+
+    #[test]
+    fn comments_chunk_keeps_prefix_when_trailing_text_overruns() {
+        // Count claims 3; the second comment's text length runs past the body, so only comment 0 is
+        // recoverable and parsing must not fail.
+        let mut body = Vec::new();
+        body.extend_from_slice(&3u16.to_be_bytes());
+        body.extend_from_slice(&0u32.to_be_bytes());
+        body.extend_from_slice(&0i16.to_be_bytes());
+        body.extend_from_slice(&4u16.to_be_bytes());
+        body.extend_from_slice(b"note");
+        // A following header claiming far more text than the body holds.
+        body.extend_from_slice(&0u32.to_be_bytes());
+        body.extend_from_slice(&0i16.to_be_bytes());
+        body.extend_from_slice(&900u16.to_be_bytes());
+
+        let mut reader = BufReader::new(&body);
+        let parsed = CommentsChunk::parse(&mut reader, *b"COMT", body.len() as u32).unwrap();
+
+        assert_eq!(parsed.comments.len(), 1);
+        assert_eq!(parsed.comments[0].text, "note");
+    }
 }

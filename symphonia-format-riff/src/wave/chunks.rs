@@ -598,8 +598,9 @@ pub struct InfoChunk {
 
 impl ParseChunk for InfoChunk {
     fn parse<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<InfoChunk> {
-        // TODO: Apply limit.
-        let buf = reader.read_boxed_slice_exact(len as usize)?;
+        // The length has already been clamped to the readable region; use a non-exact read so a
+        // trailing shortfall retains the available text rather than failing.
+        let buf = reader.read_boxed_slice(len as usize)?;
         Ok(InfoChunk { tag, buf })
     }
 }
@@ -659,18 +660,35 @@ pub fn append_fact_params(track: &mut Track, fact: &FactChunk) {
     track.with_num_frames(u64::from(fact.num_frames));
 }
 
-pub fn read_info_chunk(source: &mut MediaSourceStream<'_>, len: u32) -> Result<MetadataRevision> {
+pub fn read_info_chunk(
+    source: &mut MediaSourceStream<'_>,
+    len: u32,
+    source_len: Option<u64>,
+) -> Result<MetadataRevision> {
     let mut builder = MetadataBuilder::new(WAVE_METADATA_INFO);
 
-    let mut list = ChunksReader::<RiffInfoListChunks>::new(Some(len), ByteOrder::LittleEndian);
+    let mut list = ChunksReader::<RiffInfoListChunks>::new(Some(len), ByteOrder::LittleEndian)
+        .with_source_len(source_len);
 
-    while let Some(RiffInfoListChunks::Info(info)) = list.next(source)? {
-        let info = info.parse(source)?;
-        // Ignore errors while parsing one chunk.
-        let _ = riff::parse_riff_info_chunk(info.tag, &info.buf, &mut builder);
+    // A malformed INFO entry must not discard the whole list: stop at the first unreadable entry
+    // but retain everything decoded so far.
+    loop {
+        match list.next(source) {
+            Ok(Some(RiffInfoListChunks::Info(info))) => {
+                // Bound the parse to the chunk body; skip an entry that cannot be read.
+                if let Ok(info) = info.parse_and_skip_unread(source) {
+                    // Ignore errors while parsing one chunk.
+                    let _ = riff::parse_riff_info_chunk(info.tag, &info.buf, &mut builder);
+                }
+            }
+            Ok(None) => break,
+            Err(_) => break,
+        }
     }
 
-    list.finish(source)?;
+    // Always drain to the end of the declared LIST region so the outer reader stays positioned at
+    // the next chunk even when the list was malformed or truncated.
+    let _ = list.finish(source);
 
     Ok(builder.build())
 }
@@ -688,8 +706,7 @@ fn fix_wave_channel_mask(mut channel_mask: u32, num_channels: u16) -> u32 {
         // Too few ones in mask so add extra ones above the most significant one
         let shift = 32 - (!channel_mask).leading_ones();
         channel_mask |= ((1 << channel_diff) - 1) << shift;
-    }
-    else {
+    } else {
         // Too many ones in mask so remove the most significant extra ones
         while channel_mask.count_ones() != num_channels as u32 {
             let highest_one = 31 - (!channel_mask).leading_ones();

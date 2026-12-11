@@ -92,7 +92,8 @@ impl<'s> AiffReader<'s> {
         }
 
         let mut riff_chunks =
-            ChunksReader::<RiffAiffChunks>::new(Some(riff_len - 4), ByteOrder::BigEndian);
+            ChunksReader::<RiffAiffChunks>::new(Some(riff_len - 4), ByteOrder::BigEndian)
+                .with_source_len(mss.byte_len());
 
         // Chunks can be read in any order, so collect them to be processed later.
         let mut comm = None;
@@ -115,6 +116,8 @@ impl<'s> AiffReader<'s> {
                         return decode_error("aiff: multiple common chunks");
                     }
 
+                    // The common chunk is structural: a missing or unreadable one makes the audio
+                    // undecodable, so its errors remain fatal.
                     comm = match riff_form {
                         AIFF_RIFF_FORM => Some(chunk.parse_aiff(&mut mss)?),
                         AIFC_RIFF_FORM => Some(chunk.parse_aifc(&mut mss)?),
@@ -127,6 +130,7 @@ impl<'s> AiffReader<'s> {
                         return decode_error("aiff: multiple sound data chunks");
                     }
 
+                    // The sound chunk defines the audio region and is structural.
                     ssnd = Some(chunk.parse(&mut mss)?);
 
                     // If the media source is not seekable, then it is not possible to scan for
@@ -138,9 +142,10 @@ impl<'s> AiffReader<'s> {
                     // The length of the sound data chunk must also be known.
                     let ssnd_ref = ssnd.as_ref().expect("ssnd assigned a few lines above");
                     if let Some(len) = ssnd_ref.len {
-                        mss.ignore_bytes(u64::from(len))?;
-                    }
-                    else {
+                        // Tolerate a source that ends before the declared sound region: the audio
+                        // packets are bounded by the physical end and simply stop early.
+                        crate::common::ignore_available(&mut mss, u64::from(len))?;
+                    } else {
                         break;
                     }
                 }
@@ -150,8 +155,12 @@ impl<'s> AiffReader<'s> {
                         return decode_error("aiff: multiple markers chunks");
                     }
 
-                    // Saver makers chunk for post-processing.
-                    mark = Some(chunk.parse(&mut mss)?)
+                    // Metadata chunks are best-effort: a malformed markers chunk is dropped without
+                    // affecting the audio or the other metadata.
+                    match chunk.parse_and_skip_unread(&mut mss) {
+                        Ok(parsed) => mark = Some(parsed),
+                        Err(e) => debug!("discarding malformed MARK chunk: {e}"),
+                    }
                 }
                 RiffAiffChunks::Comments(chunk) => {
                     // Only one comments chunk is allowed.
@@ -159,24 +168,37 @@ impl<'s> AiffReader<'s> {
                         return decode_error("aiff: multiple comments chunks");
                     }
 
-                    // Save comments chunk for post-processing.
-                    comt = Some(chunk.parse_and_skip_unread(&mut mss)?);
+                    // Save comments chunk for post-processing. A malformed chunk is dropped.
+                    match chunk.parse_and_skip_unread(&mut mss) {
+                        Ok(parsed) => comt = Some(parsed),
+                        Err(e) => debug!("discarding malformed COMT chunk: {e}"),
+                    }
                 }
                 RiffAiffChunks::AppSpecific(chunk) => {
-                    // Add application-specific data.
-                    let appl = chunk.parse_and_skip_unread(&mut mss)?;
-
-                    attachments.push(Attachment::VendorData(VendorDataAttachment {
-                        ident: appl.application,
-                        data: appl.data,
-                    }));
+                    // Add application-specific data. A malformed chunk is simply not attached.
+                    match chunk.parse_and_skip_unread(&mut mss) {
+                        Ok(appl) => {
+                            attachments.push(Attachment::VendorData(VendorDataAttachment {
+                                ident: appl.application,
+                                data: appl.data,
+                            }))
+                        }
+                        Err(e) => debug!("discarding malformed APPL chunk: {e}"),
+                    }
                 }
                 RiffAiffChunks::Text(chunk) => {
-                    // Add tag.
-                    let text = chunk.parse_and_skip_unread(&mut mss)?;
-                    builder.add_tag(text.tag);
+                    // Add tag. A malformed text chunk is dropped.
+                    match chunk.parse_and_skip_unread(&mut mss) {
+                        Ok(text) => {
+                            builder.add_tag(text.tag);
+                        }
+                        Err(e) => debug!("discarding malformed text chunk: {e}"),
+                    }
                 }
-                RiffAiffChunks::Id3(chunk) => id3 = Some(chunk.parse_and_skip_unread(&mut mss)?),
+                RiffAiffChunks::Id3(chunk) => match chunk.parse_and_skip_unread(&mut mss) {
+                    Ok(parsed) => id3 = Some(parsed),
+                    Err(e) => debug!("discarding malformed ID3 chunk: {e}"),
+                },
             }
         }
 
@@ -293,8 +315,7 @@ fn process_markers(
             if comment.marker_id == 0 {
                 // Invalid/unset marker ID, this is a general comment.
                 builder.add_tag(tag);
-            }
-            else if comment.marker_id > 0 {
+            } else if comment.marker_id > 0 {
                 // Marker ID is set, this comment belongs to a marker/chapter. Try to get the
                 // index of the chapter associated with this marker ID.
                 if let Some(idx) = marker_index.get(&comment.marker_id) {
@@ -311,8 +332,7 @@ fn process_markers(
             tags: vec![],
             visuals: vec![],
         })
-    }
-    else {
+    } else {
         None
     }
 }
@@ -451,8 +471,7 @@ impl FormatReader for AiffReader<'_> {
             let current_pos = self.reader.pos();
             if seek_pos >= current_pos {
                 self.reader.ignore_bytes(seek_pos - current_pos)?;
-            }
-            else {
+            } else {
                 return seek_error(SeekErrorKind::ForwardOnly);
             }
         }

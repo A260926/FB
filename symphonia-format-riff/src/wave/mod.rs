@@ -91,7 +91,8 @@ impl<'s> WavReader<'s> {
         let riff_data_len = if riff_len < u32::MAX { Some(riff_len - 4) } else { None };
 
         let mut riff_chunks =
-            ChunksReader::<RiffWaveChunks>::new(riff_data_len, ByteOrder::LittleEndian);
+            ChunksReader::<RiffWaveChunks>::new(riff_data_len, ByteOrder::LittleEndian)
+                .with_source_len(mss.byte_len());
 
         let mut codec_params = AudioCodecParameters::new();
         let mut metadata: MetadataLog = Default::default();
@@ -103,13 +104,14 @@ impl<'s> WavReader<'s> {
 
             // The last chunk should always be a data chunk, if it is not, then the stream is
             // unsupported.
-            let Some(chunk) = chunk
-            else {
+            let Some(chunk) = chunk else {
                 return unsupported_error("wav: missing data chunk");
             };
 
             match chunk {
                 RiffWaveChunks::Format(fmt) => {
+                    // The format chunk is structural: without it the audio cannot be decoded, so
+                    // parsing errors remain fatal.
                     let format = fmt.parse(&mut mss)?;
 
                     // The Format chunk contains the block_align field and possible additional
@@ -131,9 +133,18 @@ impl<'s> WavReader<'s> {
                     let list = lst.parse(&mut mss)?;
 
                     // Riff Lists can have many different forms, but WavReader only supports Info
-                    // lists.
+                    // lists. Metadata is best-effort: a malformed list is skipped without affecting
+                    // the audio.
                     match &list.form {
-                        b"INFO" => metadata.push(read_info_chunk(&mut mss, list.len)?),
+                        b"INFO" => {
+                            match read_info_chunk(&mut mss, list.len, riff_chunks.source_len()) {
+                                Ok(revision) => metadata.push(revision),
+                                Err(e) => {
+                                    debug!("discarding malformed INFO list: {e}");
+                                    let _ = list.skip(&mut mss);
+                                }
+                            }
+                        }
                         _ => list.skip(&mut mss)?,
                     }
                 }
@@ -149,8 +160,7 @@ impl<'s> WavReader<'s> {
 
                     track.with_codec_params(CodecParameters::Audio(codec_params));
 
-                    let Some(packet_info) = packet_info
-                    else {
+                    let Some(packet_info) = packet_info else {
                         return decode_error("wav: missing format chunk");
                     };
 
@@ -165,12 +175,20 @@ impl<'s> WavReader<'s> {
                     }
 
                     // Instantiate the reader.
+                    //
+                    // Seed the metadata log with any externally-provided metadata and append the
+                    // metadata parsed from the container's own LIST chunks (mirroring the AIFF
+                    // reader). When the file contains no LIST chunks the local log is empty and the
+                    // result is identical to using the external metadata alone.
+                    let mut reader_metadata = opts.external_data.metadata.unwrap_or_default();
+                    reader_metadata.append(&mut metadata);
+
                     return Ok(WavReader {
                         reader: mss,
                         media_info: MediaInfo::from_track(&track),
                         tracks: vec![track],
                         chapters: opts.external_data.chapters,
-                        metadata: opts.external_data.metadata.unwrap_or_default(),
+                        metadata: reader_metadata,
                         packet_info,
                         data_start_pos,
                         data_end_pos,
@@ -307,8 +325,7 @@ impl FormatReader for WavReader<'_> {
             let current_pos = self.reader.pos();
             if seek_pos >= current_pos {
                 self.reader.ignore_bytes(seek_pos - current_pos)?;
-            }
-            else {
+            } else {
                 return seek_error(SeekErrorKind::ForwardOnly);
             }
         }
