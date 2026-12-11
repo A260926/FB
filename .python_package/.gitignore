@@ -1,0 +1,4 @@
+.nox/
+dist/
+*.egg-info/
+build/

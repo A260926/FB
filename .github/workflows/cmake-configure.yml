@@ -1,0 +1,173 @@
+name: CMake-config
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - '**/CMakeLists.txt'
+      - .github/workflows/cmake-configure.yml
+  pull_request:
+    branches: [ master ]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - '**/CMakeLists.txt'
+      - .github/workflows/cmake-configure.yml
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number, tested as refs/pull/<pr>/merge
+        required: true
+        type: number
+      clang:
+        description: JSON list of clang versions ('[]' skips the job)
+        default: '["17", "18", "19", "20", "21", "22", "23"]'
+      clang_cuda:
+        description: JSON list of clang/CUDA pairs ('[]' skips the job)
+        default: '[{"clang_version": "17", "cuda_version": "12.5"}, {"clang_version": "22", "cuda_version": "13.5"}]'
+      gcc:
+        description: JSON list of gcc versions ('[]' skips the job)
+        default: '["11", "12", "13", "14", "15"]'
+      gcc_nvcc:
+        description: JSON list of gcc/CUDA pairs ('[]' skips the job)
+        default: '[{"gcc_version": "12", "cuda_version": "12.5"}, {"gcc_version": "13", "cuda_version": "12.5"}, {"gcc_version": "15", "cuda_version": "13.3"}, {"gcc_version": "15", "cuda_version": "13.5"}]'
+      hip:
+        description: JSON list of ROCm versions ('[]' skips the job)
+        default: '["rocm-6.2.2"]'
+
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('CMake-config PR #{0} clang={1} clang_cuda={2} gcc={3} gcc_nvcc={4} hip={5}', inputs.pr, inputs.clang, inputs.clang_cuda, inputs.gcc, inputs.gcc_nvcc, inputs.hip) || '' }}"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || inputs.pr || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  clang:
+    if: inputs.clang != '[]'
+    runs-on: ubuntu-latest
+    container: ghcr.io/gridtools/gridtools-base:clang-${{ matrix.version }}
+    strategy:
+        matrix:
+            version: ${{ fromJSON(inputs.clang || '["17", "18", "19", "20", "21", "22", "23"]') }}
+            cuda-mode: [AUTO, Clang-CUDA, NVCC-CUDA]
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.pr && format('refs/pull/{0}/merge', inputs.pr) || '' }}
+        persist-credentials: false
+    - name: CMake version
+      run: |
+        cmake --version
+    - name: CMake configure expect success
+      if: contains(matrix.cuda-mode, 'AUTO')
+      run: >
+        mkdir build && cd build
+        && cmake .. -DGT_CLANG_CUDA_MODE=${{ matrix.cuda-mode }} > out.log
+        && cat out.log
+        && grep "GPU mode: NOTFOUND" out.log > /dev/null
+    - name: CMake configure expect failure
+      if: (!contains(matrix.cuda-mode, 'AUTO'))
+      run: |
+        mkdir build && cd build
+        if cmake .. -DGT_CLANG_CUDA_MODE=${{ matrix.cuda-mode }}; then
+            false
+        else
+            true
+        fi
+
+  clang-cuda:
+    if: inputs.clang_cuda != '[]'
+    runs-on: ubuntu-latest
+    container: ghcr.io/gridtools/gridtools-base:clang-${{ matrix.toolchain.clang_version }}-cuda-${{ matrix.toolchain.cuda_version }}
+    strategy:
+        matrix:
+            toolchain: '${{ fromJSON(inputs.clang_cuda || ''[{"clang_version": "17", "cuda_version": "12.5"}, {"clang_version": "22", "cuda_version": "13.5"}]'') }}'
+            cuda-mode: [AUTO, Clang-CUDA, NVCC-CUDA]
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.pr && format('refs/pull/{0}/merge', inputs.pr) || '' }}
+        persist-credentials: false
+    - name: CMake version
+      run: |
+        cmake --version
+    - name: CMake configure expect success
+      run: >
+        mkdir build && cd build
+        && cmake .. -DGT_CLANG_CUDA_MODE=${{ matrix.cuda-mode }} > out.log
+        && cat out.log
+        && export expected_mode=${{ matrix.cuda-mode }}
+        && if [ "$expected_mode" = "AUTO" ]; then export expected_mode="Clang-CUDA"; fi
+        && grep "GPU mode: $expected_mode" out.log > /dev/null
+
+  gcc:
+    if: inputs.gcc != '[]'
+    runs-on: ubuntu-latest
+    container: ghcr.io/gridtools/gridtools-base:gcc-${{ matrix.version }}
+    strategy:
+        matrix:
+            version: ${{ fromJSON(inputs.gcc || '["11", "12", "13", "14", "15"]') }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.pr && format('refs/pull/{0}/merge', inputs.pr) || '' }}
+        persist-credentials: false
+    - name: CMake version
+      run: |
+        cmake --version
+    - name: CMake configure expect success
+      run: >
+        mkdir build && cd build
+        && cmake .. > out.log
+        && cat out.log
+        && grep "GPU mode: NOTFOUND" out.log > /dev/null
+
+  gcc-nvcc:
+    if: inputs.gcc_nvcc != '[]'
+    runs-on: ubuntu-latest
+    container: ghcr.io/gridtools/gridtools-base:gcc-${{ matrix.gcc_version }}-cuda-${{ matrix.cuda_version }}
+    strategy:
+        matrix:
+            include: '${{ fromJSON(inputs.gcc_nvcc || ''[{"gcc_version": "12", "cuda_version": "12.5"}, {"gcc_version": "13", "cuda_version": "12.5"}, {"gcc_version": "15", "cuda_version": "13.3"}, {"gcc_version": "15", "cuda_version": "13.5"}]'') }}'
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.pr && format('refs/pull/{0}/merge', inputs.pr) || '' }}
+        persist-credentials: false
+    - name: CMake version
+      run: |
+        cmake --version
+    - name: CMake configure expect success
+      run: >
+        mkdir build && cd build
+        && cmake .. > out.log
+        && cat out.log
+        && grep "GPU mode: NVCC-CUDA" out.log > /dev/null
+
+  hip:
+    if: inputs.hip != '[]'
+    runs-on: ubuntu-latest
+    container: ghcr.io/gridtools/gridtools-base:base-${{ matrix.rocm_version }}
+    strategy:
+        matrix:
+            rocm_version: ${{ fromJSON(inputs.hip || '["rocm-6.2.2"]') }}
+            cuda-mode: [AUTO, HIP]
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.pr && format('refs/pull/{0}/merge', inputs.pr) || '' }}
+        persist-credentials: false
+    - name: CMake version
+      run: |
+        cmake --version
+    - name: CMake configure expect success
+      run: >
+        mkdir build && cd build
+        && cmake .. -DGT_CLANG_CUDA_MODE=${{ matrix.cuda-mode }} > out.log
+        && cat out.log
+        && grep "GPU mode: HIPCC-AMD" out.log > /dev/null
