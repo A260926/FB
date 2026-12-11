@@ -3,6 +3,7 @@ package base
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"strconv"
 )
 
@@ -30,8 +31,12 @@ func (b *body) unmarshal(header Header, rb *bufio.Reader) error {
 	}
 
 	*b = make([]byte, cl)
-	n, err := rb.Read(*b)
-	if err != nil && n != len(*b) {
+
+	// ReadFull is required: bufio.Reader.Read may return a prefix of the
+	// body (for instance only the bytes currently buffered), and treating
+	// that as a complete body would leave the remainder to be parsed as the
+	// next message and desynchronize the whole connection.
+	if _, err := io.ReadFull(rb, *b); err != nil {
 		return err
 	}
 

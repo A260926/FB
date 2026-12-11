@@ -23,20 +23,34 @@ type InterleavedFrame struct {
 
 // Unmarshal decodes an interleaved frame.
 func (f *InterleavedFrame) Unmarshal(br *bufio.Reader) error {
-	var header [4]byte
-	_, err := io.ReadFull(br, header[:])
+	magic, err := br.ReadByte()
 	if err != nil {
 		return err
 	}
 
-	if header[0] != InterleavedFrameMagicByte {
-		return fmt.Errorf("invalid magic byte (0x%.2x)", header[0])
+	if magic != InterleavedFrameMagicByte {
+		return fmt.Errorf("invalid magic byte (0x%.2x)", magic)
+	}
+
+	channel, err := br.ReadByte()
+	if err != nil {
+		return err
+	}
+
+	lenHi, err := br.ReadByte()
+	if err != nil {
+		return err
+	}
+
+	lenLo, err := br.ReadByte()
+	if err != nil {
+		return err
 	}
 
 	// it's useless to check payloadLen since it's limited to 65535
-	payloadLen := int(uint16(header[2])<<8 | uint16(header[3]))
+	payloadLen := int(uint16(lenHi)<<8 | uint16(lenLo))
 
-	f.Channel = int(header[1])
+	f.Channel = int(channel)
 	f.Payload = make([]byte, payloadLen)
 
 	_, err = io.ReadFull(br, f.Payload)

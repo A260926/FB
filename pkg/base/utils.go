@@ -2,7 +2,6 @@ package base
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 )
 
@@ -19,40 +18,42 @@ func readByteEqual(rb *bufio.Reader, cmp byte) error {
 	return nil
 }
 
-func readBytesLimited(rb *bufio.Reader, delim byte, n int) ([]byte, error) {
-	// make sure there is something to scan, then search the buffered bytes in one pass.
-	_, err := rb.Peek(1)
-	if err != nil {
-		return nil, err
-	}
-
-	byts, _ := rb.Peek(rb.Buffered())
-	if len(byts) > n {
-		byts = byts[:n]
-	}
-
-	i := bytes.IndexByte(byts, delim)
-	if i < 0 {
-		return nil, fmt.Errorf("buffer length exceeds %d", n)
-	}
-
-	byts = byts[:i+1]
-	rb.Discard(len(byts)) //nolint:errcheck
-	return byts, nil
-}
-
-func readBytesLimitedUntilSpaceOrCarriage(rb *bufio.Reader, n int) ([]byte, error) {
-	for i := 1; i <= n; i++ {
+// readUntilByte reads bytes up to and including one of the delimiters.
+//
+// The window is grown one byte at a time with Peek, so fragmented input
+// (one byte or a few bytes per read, or a boundary split right before the
+// delimiter) is waited for instead of being mistaken for an overlong field.
+// The returned slice aliases the bufio.Reader buffer, includes the
+// delimiter and has already been consumed; callers must convert it to a
+// string or copy it before performing another read.
+func readUntilByte(rb *bufio.Reader, limit int, delims ...byte) ([]byte, error) {
+	for i := 1; i <= limit; i++ {
 		byts, err := rb.Peek(i)
+
+		// Peek may return a shorter prefix together with an error at EOF;
+		// a delimiter sitting in that prefix is still a complete field.
+		if len(byts) > 0 {
+			last := byts[len(byts)-1]
+			for _, delim := range delims {
+				if last == delim {
+					rb.Discard(len(byts)) //nolint:errcheck
+					return byts, nil
+				}
+			}
+		}
+
 		if err != nil {
 			return nil, err
 		}
-
-		last := byts[len(byts)-1]
-		if last == ' ' || last == '\r' {
-			rb.Discard(len(byts)) //nolint:errcheck
-			return byts, nil
-		}
 	}
-	return nil, fmt.Errorf("buffer length exceeds %d", n)
+
+	return nil, fmt.Errorf("buffer length exceeds %d", limit)
+}
+
+func readBytesLimited(rb *bufio.Reader, delim byte, n int) ([]byte, error) {
+	return readUntilByte(rb, n, delim)
+}
+
+func readBytesLimitedUntilSpaceOrCarriage(rb *bufio.Reader, n int) ([]byte, error) {
+	return readUntilByte(rb, n, ' ', '\r')
 }

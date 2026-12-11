@@ -3,6 +3,7 @@ package conn
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
@@ -15,6 +16,11 @@ type Conn struct {
 
 	// reuse interleaved frames. they should never be passed to secondary routines
 	fr base.InterleavedFrame
+
+	// payloadArena backs the Payload slices handed out by
+	// ReadInterleavedFrame. It gives every frame an independently owned
+	// slice while amortizing heap allocations across many frames.
+	payloadArena frameArena
 }
 
 // NewConn allocates a Conn.
@@ -34,11 +40,19 @@ func (c *Conn) Read() (any, error) {
 		}
 
 		if byts[0] == base.InterleavedFrameMagicByte {
-			return c.ReadInterleavedFrame()
+			fr, err := c.ReadInterleavedFrame()
+			if err != nil {
+				return nil, err
+			}
+			return fr, nil
 		}
 
 		if byts[0] == 'R' && byts[1] == 'T' {
-			return c.ReadResponse()
+			res, err := c.ReadResponse()
+			if err != nil {
+				return nil, err
+			}
+			return res, nil
 		}
 
 		if (byts[0] == 'A' && byts[1] == 'N') ||
@@ -50,10 +64,15 @@ func (c *Conn) Read() (any, error) {
 			(byts[0] == 'R' && byts[1] == 'E') ||
 			(byts[0] == 'S' && byts[1] == 'E') ||
 			(byts[0] == 'T' && byts[1] == 'E') {
-			return c.ReadRequest()
+			req, err := c.ReadRequest()
+			if err != nil {
+				return nil, err
+			}
+			return req, nil
 		}
 
-		// silently discard unrecognized bytes.
+		// silently discard unrecognized bytes (for instance the extra
+		// blank lines that may sit between messages).
 		_, err = c.br.Discard(1)
 		if err != nil {
 			return nil, err
@@ -77,8 +96,45 @@ func (c *Conn) ReadResponse() (*base.Response, error) {
 
 // ReadInterleavedFrame reads a InterleavedFrame.
 func (c *Conn) ReadInterleavedFrame() (*base.InterleavedFrame, error) {
-	err := c.fr.Unmarshal(c.br)
-	return &c.fr, err
+	// Read the 4-byte frame header with ReadByte instead of a slice passed
+	// through io.ReadFull: the latter makes the header array escape to the
+	// heap on every frame.
+	magic, err := c.br.ReadByte()
+	if err != nil {
+		return nil, err
+	}
+
+	if magic != base.InterleavedFrameMagicByte {
+		return nil, fmt.Errorf("invalid magic byte (0x%.2x)", magic)
+	}
+
+	channel, err := c.br.ReadByte()
+	if err != nil {
+		return nil, err
+	}
+
+	lenHi, err := c.br.ReadByte()
+	if err != nil {
+		return nil, err
+	}
+
+	lenLo, err := c.br.ReadByte()
+	if err != nil {
+		return nil, err
+	}
+
+	// it's useless to check payloadLen since it's limited to 65535
+	payloadLen := int(uint16(lenHi)<<8 | uint16(lenLo))
+
+	payload := c.payloadArena.alloc(payloadLen)
+	if _, err := io.ReadFull(c.br, payload); err != nil {
+		return nil, err
+	}
+
+	c.fr.Channel = int(channel)
+	c.fr.Payload = payload
+
+	return &c.fr, nil
 }
 
 // WriteRequest writes a request.
