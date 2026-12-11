@@ -67,6 +67,7 @@ void hll_union_alloc<A>::update(hll_sketch_alloc<A>&& sketch) {
       && sketch.sketch_impl->getAllocator() == gadget_.sketch_impl->getAllocator()) {
     if (sketch.get_current_mode() == HLL || sketch.get_lg_config_k() == lg_max_k_) {
       gadget_ = std::move(sketch);
+      return;
     }
   }
   union_impl(sketch, lg_max_k_);

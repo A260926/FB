@@ -49,7 +49,6 @@ class Hll8Array final : public HllArray<A> {
 
   private:
     inline void internalCouponUpdate(uint32_t coupon);
-    inline void processValue(uint32_t slot, uint8_t shift, uint8_t new_val);
 };
 
 }
