@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream';
 
 import type { Options, Part } from 'meros';
 import type { Arrayable } from './shared';
+import { ByteQueue, buildPart, createParser } from './core.ts';
 
 async function* generate<T>(
 	stream: Readable,
@@ -11,78 +12,42 @@ async function* generate<T>(
 ): AsyncGenerator<Arrayable<Part<T, Buffer>>> {
 	let is_eager = !options || !options.multiple;
 
-	let len_boundary = Buffer.byteLength(boundary);
-	let buffer = Buffer.alloc(0);
-	let payloads = [];
-	let idx_boundary;
-	let in_main;
-	let tmp;
+	let queue = new ByteQueue();
+	let parser = createParser(Array.from(Buffer.from(boundary, 'utf8')));
+	let decoder = new TextDecoder('utf8');
+	let build = (section_end: number) =>
+		buildPart<T, Buffer>(queue, section_end, decoder, (pieces) =>
+			Buffer.concat(pieces),
+		) as Part<T, Buffer>;
 
-	outer: for await (let chunk of stream) {
-		idx_boundary = buffer.byteLength;
-		buffer = Buffer.concat([buffer, chunk]);
+	let batch: Part<T, Buffer>[] = [];
+	let on_part = (section_end: number) => batch.push(build(section_end));
 
-		let idx_chunk = (chunk as Buffer).indexOf(boundary);
-		// if the chunk has a boundary, simply use it
-		!!~idx_chunk
-			? (idx_boundary += idx_chunk)
-			: // if not lets search for it in our current buffer
-			  (idx_boundary = buffer.indexOf(boundary));
+	for await (let chunk of stream) {
+		queue.push(chunk as Buffer);
+		batch = [];
 
-		payloads = [];
-		while (!!~idx_boundary) {
-			let current = buffer.subarray(0, idx_boundary);
-			let next = buffer.subarray(idx_boundary + len_boundary);
-
-			if (!in_main) {
-				boundary = '\r\n' + boundary;
-				in_main = len_boundary += 2;
-			} else {
-				let idx_headers = current.indexOf('\r\n\r\n') + 4; // 4 -> '\r\n\r\n'.length
-				let last_idx = current.lastIndexOf('\r\n', idx_headers);
-
-				let is_json = false;
-				let body: T | Buffer = current.subarray(
-					idx_headers,
-					last_idx > -1 ? undefined : last_idx,
-				);
-
-				let arr_headers = String(current.subarray(0, idx_headers))
-					.trim()
-					.split('\r\n');
-
-				let headers: Record<string, string> = {};
-				let len = arr_headers.length;
-				for (
-					;
-					(tmp = arr_headers[--len]);
-					tmp = tmp.split(': '),
-						headers[tmp.shift()!.toLowerCase()] = tmp.join(': ')
-				);
-
-				tmp = headers['content-type'];
-				if (tmp && !!~tmp.indexOf('application/json')) {
-					try {
-						body = JSON.parse(String(body)) as T;
-						is_json = true;
-					} catch (_) {}
-				}
-
-				tmp = { headers, body, json: is_json } as Part<T, Buffer>;
-				is_eager ? yield tmp : payloads.push(tmp);
-
-				// hit a tail boundary, break
-				if (next[0] === 45 && next[1] === 45) break outer;
-			}
-
-			buffer = next;
-			idx_boundary = buffer.indexOf(boundary);
+		let done = parser.step(queue, on_part);
+		if (is_eager) {
+			for (let part of batch) yield part;
+		} else if (batch.length) {
+			yield batch;
 		}
 
-		if (payloads.length) yield payloads;
+		if (done) break;
 	}
 
-	if (payloads.length) yield payloads;
+	// Tolerate a stream that ends right after a delimiter, before its
+	// transport-padding bytes: emit the section a whole-buffer parse would.
+	if (queue.length) {
+		batch = [];
+		parser.finish(queue, on_part);
+		if (is_eager) {
+			for (let part of batch) yield part;
+		} else if (batch.length) {
+			yield batch;
+		}
+	}
 }
 
 export async function meros<T = object>(
@@ -104,5 +69,5 @@ export async function meros<T = object>(
 			.replace(/"/g, '');
 	}
 
-	return generate<T>(response, `--${boundary}`, options);
+	return generate<T>(response, boundary, options);
 }

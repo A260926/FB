@@ -3,6 +3,7 @@ import { type Meros, type Responder } from '../mocks';
 import { default as API } from './api';
 import { default as Boundary } from './boundary';
 import { default as Chunking } from './chunking';
+import { default as Streaming } from './streaming';
 import { default as Headers } from './headers';
 import { default as Body } from './body';
 import { default as Binary } from './binary';
@@ -13,6 +14,7 @@ export default (meros: Meros, responder: Responder) => {
 	Boundary(meros, responder);
 
 	Chunking(meros, responder);
+	Streaming(meros, responder);
 
 	Headers(meros, responder);
 	Body(meros, responder);

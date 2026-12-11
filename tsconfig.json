@@ -2,6 +2,7 @@
   "extends": "@marais/tsconfig",
   "compilerOptions": {
     "baseUrl": ".",
+    "allowImportingTsExtensions": true,
     "paths": {
       "meros": ["index.d.ts"],
       "meros/*": ["src/*.d.ts"]
