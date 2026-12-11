@@ -32,6 +32,66 @@ from scipy.spatial.distance import cdist, pdist
 
 __all__ = ["maximin_design", "minimax_design"]
 
+# Row chunk size for the one-off full scan of the initial pairwise
+# distances. The local search itself only ever needs length-n buffers.
+_PDIST_CHUNK = 64
+
+
+def _initial_nearest_neighbors(
+    design: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    # Nearest-neighbor distance and neighbor index for every row,
+    # computed in row chunks so the temporary distance matrix never
+    # grows with n_points ** 2. Each pair (i, k), i < k, updates the
+    # nearest-neighbor entry of both rows.
+    n_points = design.shape[0]
+    nn_dist = np.full(n_points, np.inf, dtype=float)
+    nn_idx = np.empty(n_points, dtype=int)
+    for start in range(0, n_points - 1, _PDIST_CHUNK):
+        stop = min(start + _PDIST_CHUNK, n_points)
+        sub = design[start:stop]
+        chunk = stop - start
+
+        # Pairs with both rows inside the chunk, in condensed order.
+        within = pdist(sub)
+        first = 0
+        for local_i in range(chunk - 1):
+            i = start + local_i
+            width = chunk - 1 - local_i
+            row = within[first : first + width]
+            pos = int(row.argmin())
+            if row[pos] < nn_dist[i]:
+                nn_dist[i] = row[pos]
+                nn_idx[i] = start + local_i + 1 + pos
+            # The same pair updates the nearest-neighbor entry of the
+            # second row.
+            for offset, value in enumerate(row):
+                k = start + local_i + 1 + offset
+                if value < nn_dist[k]:
+                    nn_dist[k] = value
+                    nn_idx[k] = i
+            first += width
+
+        # Pairs with the first row in this chunk and the second past it.
+        if stop < n_points:
+            cross = cdist(sub, design[stop:])
+            row_min = cross.min(axis=1)
+            row_arg = cross.argmin(axis=1)
+            for local_i in range(chunk):
+                i = start + local_i
+                if row_min[local_i] < nn_dist[i]:
+                    nn_dist[i] = row_min[local_i]
+                    nn_idx[i] = stop + row_arg[local_i]
+
+            col_min = cross.min(axis=0)
+            col_arg = cross.argmin(axis=0)
+            target_dist = nn_dist[stop:]
+            update = col_min < target_dist
+            target_dist[update] = col_min[update]
+            nn_idx[stop:][update] = start + col_arg[update]
+
+    return nn_dist, nn_idx
+
 
 def maximin_design(
     n_points: int,
@@ -48,6 +108,11 @@ def maximin_design(
     coordinate-exchange local search swaps pairs of cell indices
     within a randomly chosen column to maximize the minimum pairwise
     Euclidean distance between design points.
+
+    Only the two swapped rows move, so each iteration updates just the
+    nearest-neighbor information of those rows and of the rows whose
+    nearest neighbor is one of them, in O(n_points) work and O(n_points)
+    scratch space instead of a full O(n_points ** 2) distance scan.
 
     Parameters
     ----------
@@ -99,19 +164,76 @@ def maximin_design(
         cells[:, j] = rng.permutation(n_points)
 
     design = (cells + 0.5) / n_points
-    best_min_dist = pdist(design).min()
+    nn_dist, nn_idx = _initial_nearest_neighbors(design)
+    best_min_dist = float(nn_dist.min())
+
+    # Reused scratch buffers: a swap only touches two rows, so nothing
+    # allocated below grows with n_points ** 2.
+    nn_dist_backup = np.empty(n_points, dtype=float)
+    nn_idx_backup = np.empty(n_points, dtype=int)
+    row_dist = np.empty(n_points, dtype=float)
+    swapped = np.zeros(n_points, dtype=bool)
 
     for _ in range(iterations):
         j = rng.integers(n_factors)
         r1, r2 = rng.choice(n_points, size=2, replace=False)
+
+        # Rows whose nearest neighbor is one of the swapped rows get
+        # stale nearest-neighbor data and must be rescanned afterwards.
+        dependent = (nn_idx == r1) | (nn_idx == r2)
+
+        np.copyto(nn_dist_backup, nn_dist)
+        np.copyto(nn_idx_backup, nn_idx)
+
+        # Swap cell indices and the matching point coordinates. The
+        # coordinate swap is exact, so the design stays equal to
+        # (cells + 0.5) / n_points at all times.
         cells[r1, j], cells[r2, j] = cells[r2, j], cells[r1, j]
-        candidate = (cells + 0.5) / n_points
-        candidate_min_dist = pdist(candidate).min()
+        design[r1, j], design[r2, j] = design[r2, j], design[r1, j]
+
+        dist_to_r1 = cdist(design[r1 : r1 + 1], design).ravel()
+        dist_to_r2 = cdist(design[r2 : r2 + 1], design).ravel()
+        dist_to_r1[r1] = np.inf
+        dist_to_r2[r2] = np.inf
+
+        nn_dist[r1] = dist_to_r1.min()
+        nn_idx[r1] = dist_to_r1.argmin()
+        nn_dist[r2] = dist_to_r2.min()
+        nn_idx[r2] = dist_to_r2.argmin()
+
+        swapped[r1] = True
+        swapped[r2] = True
+
+        for i in np.flatnonzero(dependent & ~swapped):
+            row_dist[:] = cdist(design[i : i + 1], design).ravel()
+            row_dist[i] = np.inf
+            nn_dist[i] = row_dist.min()
+            nn_idx[i] = row_dist.argmin()
+
+        free_rows = ~dependent & ~swapped
+        candidates = dist_to_r1[free_rows]
+        better = candidates < nn_dist[free_rows]
+        better_idx = np.flatnonzero(free_rows)[better]
+        nn_dist[better_idx] = candidates[better]
+        nn_idx[better_idx] = r1
+        candidates = dist_to_r2[free_rows]
+        better = candidates < nn_dist[free_rows]
+        better_idx = np.flatnonzero(free_rows)[better]
+        nn_dist[better_idx] = candidates[better]
+        nn_idx[better_idx] = r2
+
+        candidate_min_dist = float(nn_dist.min())
         if candidate_min_dist > best_min_dist:
-            design = candidate
             best_min_dist = candidate_min_dist
         else:
+            # Revert the swap and restore the nearest-neighbor state.
             cells[r1, j], cells[r2, j] = cells[r2, j], cells[r1, j]
+            design[r1, j], design[r2, j] = design[r2, j], design[r1, j]
+            np.copyto(nn_dist, nn_dist_backup)
+            np.copyto(nn_idx, nn_idx_backup)
+
+        swapped[r1] = False
+        swapped[r2] = False
 
     return design
 

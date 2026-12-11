@@ -25,6 +25,11 @@ from scipy import linalg, spatial, stats
 
 __all__ = ["lhs"]
 
+# Number of rows handled at once when scanning pairwise distances. Keeping
+# this bounded means the temporary distance arrays never grow with the
+# (samples, samples) size of the design.
+_PDIST_CHUNK = 64
+
 
 def lhs(  # ruff: ignore[too-many-branches, too-many-arguments, too-many-positional-arguments]
     n: int,
@@ -126,10 +131,10 @@ def lhs(  # ruff: ignore[too-many-branches, too-many-arguments, too-many-positio
 
         >>> lhs(4, samples=5, criterion='correlation', iterations=10, seed=42)
         array([[0.15479121, 0.49007719, 0.68868284, 0.35721286],
-               [0.21883547, 0.39512447, 0.4741596 , 0.64544774],
-               [0.42562273, 0.08777569, 0.35222794, 0.92633288],
+               [0.21883547, 0.81276345, 0.35222794, 0.64544774],
+               [0.42562273, 0.08777569, 0.4741596 , 0.92633288],
                [0.91091696, 0.76455232, 0.96552623, 0.585353  ],
-               [0.72877302, 0.81276345, 0.17171958, 0.13947361]])
+               [0.72877302, 0.39512447, 0.17171958, 0.13947361]])
 
     """
     H = None
@@ -266,6 +271,36 @@ def _lhscentered(
 ################################################################################
 
 
+def _min_pairwise_distance(H: np.ndarray) -> float:
+    # Minimum pairwise Euclidean distance, computed in row chunks so the
+    # temporary distance arrays stay small regardless of the number of
+    # samples. Within a chunk every pair (i, j) with i < j is scanned;
+    # the cross block covers pairs whose second row lies past the chunk.
+    samples = H.shape[0]
+    if samples < 2:
+        # Reproduce the original pdist-based behavior, including its
+        # ValueError for designs without any pair of points.
+        return float(spatial.distance.pdist(H, "euclidean").min())
+    min_dist = np.inf
+    for start in range(0, samples - 1, _PDIST_CHUNK):
+        stop = min(start + _PDIST_CHUNK, samples)
+        sub = H[start:stop]
+
+        within = spatial.distance.pdist(sub, "euclidean")
+        within_min = float(within.min())
+        if within_min < min_dist:
+            min_dist = within_min
+
+        if stop < samples:
+            cross = spatial.distance.cdist(
+                sub, H[stop:], "euclidean"
+            )
+            cross_min = float(cross.min())
+            if cross_min < min_dist:
+                min_dist = cross_min
+    return min_dist
+
+
 def _lhsmaximin(
     n: int,
     samples: int,
@@ -275,16 +310,18 @@ def _lhsmaximin(
 ) -> np.ndarray:
     maxdist = 0
 
-    # Maximize the minimum distance between points
+    # Maximize the minimum distance between points. The random stream is
+    # consumed in exactly the same order as the original full-pdist
+    # implementation, so the selected design is bit-for-bit identical.
     for _ in range(iterations):
         if lhstype == "maximin":
             H_candidate = _lhsclassic(n, samples, randomstate)
         else:
             H_candidate = _lhscentered(n, samples, randomstate)
 
-        d = spatial.distance.pdist(H_candidate, "euclidean")
-        if maxdist < np.min(d):
-            maxdist = np.min(d)
+        dmin = _min_pairwise_distance(H_candidate)
+        if maxdist < dmin:
+            maxdist = dmin
             H = H_candidate.copy()
 
     return H
@@ -293,22 +330,65 @@ def _lhsmaximin(
 ################################################################################
 
 
+def _randint(
+    randomstate: np.random.RandomState | np.random.Generator,
+    high: int,
+) -> int:
+    # Uniform integer in [0, high) for both the legacy RandomState and
+    # the modern Generator APIs.
+    if isinstance(randomstate, np.random.RandomState):
+        return int(randomstate.randint(high))
+    return int(randomstate.integers(high))
+
+
+def _max_abs_correlation(H: np.ndarray) -> float:
+    # Largest absolute off-diagonal entry of the column correlation
+    # matrix. Only the off-diagonal entries are relevant: the original
+    # R[R != 1] test also kept the diagonal, but any diagonal value that
+    # was not exactly 1.0 (possible for a constant-free column) then
+    # polluted the criterion and could freeze the whole search.
+    R = np.corrcoef(H, rowvar=False)
+    n_factors = R.shape[0]
+    if n_factors < 2:
+        return 0.0
+    off_diagonal = R[~np.eye(n_factors, dtype=bool)]
+    return float(np.max(np.abs(off_diagonal)))
+
+
 def _lhscorrelate(
     n: int,
     samples: int,
     iterations: int,
     randomstate: np.random.RandomState | np.random.Generator,
 ) -> np.ndarray:
-    mincorr = np.inf
+    # Minimize the maximum absolute correlation between columns. Starting
+    # from a random LHS, each iteration swaps two entries within one
+    # randomly chosen column. The swap only permutes cell indices, so the
+    # Latin property (one point per stratum in every column) is preserved
+    # by every candidate. A swap is kept only when it strictly lowers the
+    # criterion and is undone otherwise, which means the design held at
+    # the end of every iteration is at least as good as every candidate
+    # drawn with the same seed. Independent whole-design redraws were used
+    # before; with many factors the candidates differ only by noise and
+    # the search stopped making any progress.
+    H = _lhsclassic(n, samples, randomstate)
+    best_corr = _max_abs_correlation(H)
 
-    # Minimize the components correlation coefficients
     for _ in range(iterations):
-        # Generate a random LHS
-        H_candidate = _lhsclassic(n, samples, randomstate)
-        R = np.corrcoef(H_candidate.T)
-        if np.max(np.abs(R[R != 1])) < mincorr:
-            mincorr = np.max(np.abs(R - np.eye(R.shape[0])))
-            H = H_candidate.copy()
+        j = _randint(randomstate, n)
+        r1 = _randint(randomstate, samples)
+        # Draw a second row different from r1 using a rejection-free
+        # shift, so the two swapped rows are always distinct.
+        r2 = _randint(randomstate, samples - 1)
+        if r2 >= r1:
+            r2 += 1
+
+        H[[r1, r2], j] = H[[r2, r1], j]
+        candidate_corr = _max_abs_correlation(H)
+        if candidate_corr < best_corr:
+            best_corr = candidate_corr
+        else:
+            H[[r1, r2], j] = H[[r2, r1], j]
 
     return H
 
