@@ -428,3 +428,143 @@ def test_tree_n_points_n_dim_gt_maxint32():
     assert np.all(idx < data_pts.shape[0])
     assert dist.shape == (3, 4)
     assert dist.dtype == np.float32
+
+
+# ---------------------------------------------------------------------------
+# Query layout, dtype, mask and empty query compatibility
+# ---------------------------------------------------------------------------
+
+def _random_points(dtype, n, seed):
+    rng = np.random.default_rng(seed)
+    return rng.uniform(-1, 1, (n, 3)).astype(dtype)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_query_memory_layouts_agree(dtype):
+    # The same sequence of query points, stored with different strides.  Each
+    # layout must give exactly the same neighbours as the contiguous array.
+    data_pts = _random_points(dtype, 40, 3)
+    query_pts = _random_points(dtype, 21, 4)
+    base = np.ascontiguousarray(query_pts)
+    kdtree = KDTree(data_pts)
+    ref_dist, ref_idx = kdtree.query(base, k=4)
+
+    variants = {
+        # Fortran ordered: built by stacking one column per coordinate and
+        # transposing, which is how the resampling pipeline makes (n, 3).
+        "fortran_transposed_stack": np.array(
+            [query_pts[:, 0], query_pts[:, 1], query_pts[:, 2]]).T,
+        # A column of a larger array; rows are points, columns are spare.
+        "column_slice": np.repeat(query_pts[:, :, None], 2, axis=2)[:, :, 0],
+        # Reverse row order view.
+        "reversed_view": base[::-1],
+        # Strided (every other point of a doubled array).
+        "strided_view": np.repeat(query_pts, 2, axis=0)[::2],
+    }
+
+    for name, variant in variants.items():
+        assert variant.shape == base.shape, name
+        dist, idx = kdtree.query(variant, k=4)
+        expected_idx = ref_idx[::-1] if name == "reversed_view" else ref_idx
+        expected_dist = ref_dist[::-1] if name == "reversed_view" else ref_dist
+        assert np.array_equal(idx, expected_idx), name
+        assert np.array_equal(dist, expected_dist), name
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_query_one_dimensional(dtype):
+    data_pts = np.arange(100, dtype=dtype)[:, None]
+    kdtree = KDTree(data_pts)
+    query_pts = np.array([10.2, 50.7, 99.0], dtype=dtype)
+    dist, idx = kdtree.query(query_pts)
+    assert np.array_equal(idx, np.array([10, 51, 99]))
+    assert np.allclose(dist, [0.2, 0.3, 0.0])
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_query_fortran_order_multiple_blocks(dtype):
+    # More query points than fit in one internal block, non-contiguous so the
+    # block slices are also non-contiguous.
+    data_pts = _random_points(dtype, 300, 5)
+    query_pts = np.asfortranarray(_random_points(dtype, 20000, 6))
+    kdtree = KDTree(data_pts)
+    dist, idx = kdtree.query(query_pts, k=2)
+    ref_dist, ref_idx = kdtree.query(np.ascontiguousarray(query_pts), k=2)
+    assert np.array_equal(idx, ref_idx)
+    assert np.array_equal(dist, ref_dist)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_query_float32_non_native_byteorder(dtype):
+    # Non-native byte order float32 query points must still be accepted for a
+    # float32 tree (float64 and integer query points remain type errors).
+    data_pts = _random_points(dtype, 30, 7)
+    query_pts = _random_points(dtype, 9, 8)
+    kdtree = KDTree(data_pts)
+    ref_dist, ref_idx = kdtree.query(query_pts, k=3)
+    dist, idx = kdtree.query(query_pts.astype(query_pts.dtype.newbyteorder('S')), k=3)
+    assert np.array_equal(idx, ref_idx)
+    assert np.array_equal(dist, ref_dist)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_query_integer_coordinates(dtype):
+    data_pts = np.arange(300, dtype=np.int64).reshape(100, 3)
+    query_pts = np.array([[1, 2, 3], [10, 20, 30], [299, 298, 297]], dtype=np.int64)
+    kdtree = KDTree(data_pts.astype(dtype))
+    ref_dist, ref_idx = kdtree.query(query_pts.astype(dtype), k=3)
+    dist, idx = kdtree.query(query_pts, k=3)
+    assert np.array_equal(idx, ref_idx)
+    assert np.array_equal(dist, ref_dist)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_data_memory_layouts_agree(dtype):
+    # Data points in a non C-contiguous layout must build the same tree as a
+    # contiguous copy of the same values.
+    data_pts = _random_points(dtype, 50, 2)
+    stacked = np.array([data_pts[:, 0], data_pts[:, 1], data_pts[:, 2]]).T
+    query_pts = _random_points(dtype, 17, 1)
+    dist, idx = KDTree(stacked).query(query_pts, k=3)
+    ref_dist, ref_idx = KDTree(np.ascontiguousarray(data_pts)).query(query_pts, k=3)
+    assert np.array_equal(idx, ref_idx)
+    assert np.array_equal(dist, ref_dist)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_query_mask_views(dtype):
+    data_pts = _random_points(dtype, 60, 9)
+    query_pts = _random_points(dtype, 13, 10)
+    kdtree = KDTree(data_pts)
+
+    rng = np.random.default_rng(11)
+    invalid = rng.random(len(data_pts)) < 0.25
+    ref_dist, ref_idx = kdtree.query(query_pts, k=2, mask=invalid)
+
+    # uint8 mask, as well as a bool mask that is a strided view.
+    dist, idx = kdtree.query(query_pts, k=2, mask=invalid.astype(np.uint8))
+    assert np.array_equal(idx, ref_idx)
+    assert np.array_equal(dist, ref_dist)
+
+    strided = np.repeat(invalid, 2)[::2]
+    assert not strided.flags.c_contiguous
+    dist, idx = kdtree.query(query_pts, k=2, mask=strided)
+    assert np.array_equal(idx, ref_idx)
+    assert np.array_equal(dist, ref_dist)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_query_empty(dtype):
+    kdtree = KDTree(_random_points(dtype, 5, 12))
+    mask = np.zeros(5, dtype=bool)
+
+    dist, idx = kdtree.query(np.empty((0, 3), dtype=dtype))
+    assert dist.shape == (0,)
+    assert idx.shape == (0,)
+    assert dist.dtype == np.dtype(dtype)
+    assert idx.dtype in (np.dtype(np.uint32), np.dtype(np.uint64))
+
+    dist, idx = kdtree.query(np.empty((0, 3), dtype=dtype), k=4,
+                             distance_upper_bound=0.5, mask=mask)
+    assert dist.shape == (0, 4)
+    assert idx.shape == (0, 4)
