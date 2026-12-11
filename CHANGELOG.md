@@ -17,11 +17,40 @@ The git repositories are hosted at the following sites:
 
 ### Security
 
+* Hardened the BACnet constructed-tag scanner used by
+  bacnet_enclosed_data_length() and the ReadPropertyMultiple ACK
+  decoders against malformed APDUs. Opening and closing context tags are
+  now matched with a LIFO stack, so crossed, stray, and premature
+  (inner still open) closing tags, including extended tag numbers, are
+  rejected with BACNET_STATUS_ERROR instead of being accepted. A bounded
+  nesting depth (BACNET_MAX_TAG_NESTING, default 256) caps the work spent
+  on runs of opening tags, and every primitive length is checked against
+  the remaining buffer to prevent out-of-bounds reads. A damaged
+  property value is no longer reported as a successful read, and the
+  properties following it are not misparsed.
+
 ### Added
 
 ### Changed
 
+* Rewrote bacnet_enclosed_data_length() as a single linear O(n) scan
+  with a fixed-size tag stack, replacing the recursive re-scan whose
+  cost grew quadratically with nesting depth and list length.
+* rpm_ack_decode_service_request() now validates each propertyValue in
+  one pass and tracks its end boundary directly, instead of recomputing
+  the enclosed length once per array element.
+* rpm_ack_object_property_process() now returns an INVALID_TAG error
+  callback instead of looping without progress when a property is
+  followed by neither a propertyValue [4] nor a propertyAccessError [5].
+
 ### Fixed
+
+* Fixed quadratic RPM ACK parsing time. Decoding a 6000-object
+  object-list now runs in a small fraction of the previous time (about
+  1% on the reference workload), and a 32-level nested constructed value
+  decodes in under 20% of the previous time.
+* Fixed multi-second stalls when an APDU contained tens of thousands of
+  nested opening tags; such input is now rejected immediately.
 
 ### Removed
 

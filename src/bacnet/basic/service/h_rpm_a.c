@@ -33,7 +33,7 @@
  * @param apdu_len [in] Total length of the apdu.
  * @param read_access_data [out] Pointer to the head of the linked list
  *          where the RPM data is to be stored.
- * @return The number of bytes decoded, or -1 on error
+ * @return The number of bytes decoded, or BACNET_STATUS_ERROR on error
  */
 int rpm_ack_decode_service_request(
     const uint8_t *apdu,
@@ -43,19 +43,15 @@ int rpm_ack_decode_service_request(
     int decoded_len = 0; /* return value */
     uint32_t error_value = 0; /* decoded error value */
     int len = 0; /* number of bytes returned from decoding */
-    uint8_t tag_number = 0; /* decoded tag number */
-    int data_len = 0; /* data blob length */
-    int data_remaining = 0; /* bytes left in the current data blob */
-    int tag_len = 0; /* length of the tag portion of the data */
-    const uint8_t *value_apdu = NULL; /* start of the propertyValue */
-    int value_apdu_len = 0; /* bytes available at the propertyValue */
-    int value_tag_len = 0; /* length of the propertyValue opening tag */
+    int data_len = 0; /* bytes of the current property value */
+    int tag_len = 0; /* length of a tag */
     BACNET_READ_ACCESS_DATA *rpm_object;
     BACNET_READ_ACCESS_DATA *old_rpm_object;
     BACNET_PROPERTY_REFERENCE *rpm_property;
     BACNET_PROPERTY_REFERENCE *old_rpm_property;
     BACNET_APPLICATION_DATA_VALUE *value;
     BACNET_APPLICATION_DATA_VALUE *old_value;
+    int value_remaining = 0; /* octets left inside the current tag [4] */
 
     if (!read_access_data) {
         return 0;
@@ -82,6 +78,21 @@ int rpm_ack_decode_service_request(
         rpm_object->listOfProperties = rpm_property;
         old_rpm_property = rpm_property;
         while (rpm_property && apdu_len) {
+            if (bacnet_is_closing_tag_number(apdu, apdu_len, 1, &tag_len)) {
+                /* end of list-of-results [1] of this object: drop the
+                   fresh, still empty property allocated for the next
+                   loop iteration */
+                old_rpm_property->next = NULL;
+                if (rpm_object->listOfProperties == rpm_property) {
+                    rpm_object->listOfProperties = NULL;
+                }
+                free(rpm_property);
+                rpm_property = NULL;
+                decoded_len += tag_len;
+                apdu_len -= tag_len;
+                apdu += tag_len;
+                break;
+            }
             len = rpm_ack_decode_object_property(
                 apdu, apdu_len, &rpm_property->propertyIdentifier,
                 &rpm_property->propertyArrayIndex);
@@ -100,9 +111,10 @@ int rpm_ack_decode_service_request(
             apdu += len;
             if (apdu_len &&
                 bacnet_is_opening_tag_number(apdu, apdu_len, 4, &tag_len)) {
-                value_apdu = apdu;
-                value_apdu_len = apdu_len;
-                value_tag_len = tag_len;
+                /* validate the whole propertyValue [4] in one linear
+                   pass: crossed, stray or missing closing tags, values
+                   that run past the buffer, oversized length fields and
+                   excessive nesting are all rejected here */
                 data_len = bacnet_enclosed_data_length(apdu, apdu_len);
                 if (data_len < 0) {
                     debug_log_fprintf(
@@ -110,47 +122,50 @@ int rpm_ack_decode_service_request(
                         "RPM Ack: invalid enclosed property value length\n");
                     return BACNET_STATUS_ERROR;
                 }
-                /* propertyValue */
+                /* propertyValue opening tag */
                 decoded_len += tag_len;
                 apdu_len -= tag_len;
                 apdu += tag_len;
-                data_remaining = data_len;
+                /* octets of application data between the tag [4] pair */
+                value_remaining = data_len;
                 value = calloc(1, sizeof(BACNET_APPLICATION_DATA_VALUE));
                 rpm_property->value = value;
-                if (apdu_len &&
-                    bacnet_is_closing_tag_number(apdu, apdu_len, 4, &tag_len)) {
+                if (value_remaining == 0) {
                     /* Special case for an empty array or list */
                     if (value) {
                         bacapp_value_list_init(value, 1);
                         value->tag = BACNET_APPLICATION_TAG_EMPTYLIST;
                     }
-                    decoded_len += tag_len;
-                    apdu_len -= tag_len;
-                    apdu += tag_len;
                 } else {
-                    /* one or more (array or list) elements to decode */
-                    while (value && (apdu_len > 0)) {
-                        /* keep the element decoder inside the propertyValue */
-                        data_remaining =
-                            bacnet_enclosed_data_length(
-                                value_apdu, value_apdu_len) -
-                            (int)(apdu - (value_apdu + value_tag_len));
-                        if (data_remaining < 0) {
-                            return BACNET_STATUS_ERROR;
-                        }
+                    /* one or more (array or list) elements to decode.
+                       The element decoders only see the octets that
+                       belong to this propertyValue, and the remaining
+                       counter keeps every decode inside its bounds. */
+                    while (value && (value_remaining > 0)) {
                         len = bacapp_decode_known_array_property(
-                            apdu, (unsigned)data_remaining, value,
+                            apdu, value_remaining, value,
                             rpm_object->object_type,
                             rpm_property->propertyIdentifier,
                             rpm_property->propertyArrayIndex);
-                        /* If len == 0 then it's an empty structure, which is
-                         * OK. */
+                        /* If len == 0 then nothing consumed the payload,
+                           which cannot make progress inside a property
+                           value that still has octets left. */
                         if (len < 0) {
                             /* problem decoding */
-                            len = data_remaining;
+                            len = value_remaining;
                             bacapp_value_list_init(value, 1);
+                        } else if (len == 0) {
+                            debug_log_fprintf(
+                                DEBUG_LOG_ERROR, stderr,
+                                "RPM Ack: decoded %s:%s len=%d\n",
+                                bactext_object_type_name(
+                                    rpm_object->object_type),
+                                bactext_property_name(
+                                    rpm_property->propertyIdentifier),
+                                len);
+                            return BACNET_STATUS_ERROR;
                         }
-                        if (len > data_remaining) {
+                        if (len > value_remaining) {
                             debug_log_fprintf(
                                 DEBUG_LOG_ERROR, stderr,
                                 "RPM Ack: decoded length exceeds property "
@@ -160,39 +175,35 @@ int rpm_ack_decode_service_request(
                         decoded_len += len;
                         apdu_len -= len;
                         apdu += len;
-                        data_remaining -= len;
-                        if ((apdu_len < 0) || (data_remaining < 0)) {
-                            debug_log_fprintf(
-                                DEBUG_LOG_ERROR, stderr,
-                                "RPM Ack: invalid remaining length while "
-                                "decoding property value\n");
-                            return BACNET_STATUS_ERROR;
-                        }
-                        if (apdu_len > 0 &&
-                            bacnet_is_closing_tag_number(
-                                apdu, (unsigned)apdu_len, 4, &tag_len)) {
-                            decoded_len += tag_len;
-                            apdu_len -= tag_len;
-                            apdu += tag_len;
-                            break;
-                        } else if (len > 0) {
+                        value_remaining -= len;
+                        if (value_remaining > 0) {
+                            /* another array or list element follows */
                             old_value = value;
                             value = calloc(
                                 1, sizeof(BACNET_APPLICATION_DATA_VALUE));
                             old_value->next = value;
-                        } else {
-                            debug_log_fprintf(
-                                DEBUG_LOG_ERROR, stderr,
-                                "RPM Ack: decoded %s:%s len=%d\n",
-                                bactext_object_type_name(
-                                    rpm_object->object_type),
-                                bactext_property_name(
-                                    rpm_property->propertyIdentifier),
-                                len);
-                            break;
                         }
                     }
+                    if (value_remaining != 0) {
+                        debug_log_fprintf(
+                            DEBUG_LOG_ERROR, stderr,
+                            "RPM Ack: invalid remaining length while "
+                            "decoding property value\n");
+                        return BACNET_STATUS_ERROR;
+                    }
                 }
+                /* the strict scan above guarantees the matching tag [4]
+                   closing tag is exactly here */
+                if (!bacnet_is_closing_tag_number(
+                        apdu, apdu_len, 4, &tag_len)) {
+                    debug_log_fprintf(
+                        DEBUG_LOG_ERROR, stderr,
+                        "RPM Ack: missing closing tag for property value\n");
+                    return BACNET_STATUS_ERROR;
+                }
+                decoded_len += tag_len;
+                apdu_len -= tag_len;
+                apdu += tag_len;
             } else if (
                 apdu_len &&
                 bacnet_is_opening_tag_number(apdu, apdu_len, 5, &tag_len)) {
@@ -226,37 +237,40 @@ int rpm_ack_decode_service_request(
                 apdu_len -= len;
                 apdu += len;
                 rpm_property->error.error_code = (BACNET_ERROR_CODE)error_value;
-                if (apdu_len) {
-                    if (bacnet_is_closing_tag_number(
-                            apdu, apdu_len, 5, &tag_len)) {
-                        decoded_len += tag_len;
-                        apdu_len -= tag_len;
-                        apdu += tag_len;
-                    } else {
-                        debug_log_fprintf(
-                            DEBUG_LOG_ERROR, stderr,
-                            "RPM Ack: expected closing tag for error code, got "
-                            "%d\n",
-                            tag_number);
-                        return BACNET_STATUS_ERROR;
-                    }
+                if (!bacnet_is_closing_tag_number(
+                        apdu, apdu_len, 5, &tag_len)) {
+                    debug_log_fprintf(
+                        DEBUG_LOG_ERROR, stderr,
+                        "RPM Ack: expected closing tag for property access "
+                        "error\n");
+                    return BACNET_STATUS_ERROR;
                 }
+                decoded_len += tag_len;
+                apdu_len -= tag_len;
+                apdu += tag_len;
+            } else {
+                /* neither a propertyValue nor a propertyAccessError */
+                debug_log_fprintf(
+                    DEBUG_LOG_ERROR, stderr,
+                    "RPM Ack: expected property value or access error tag\n");
+                return BACNET_STATUS_ERROR;
             }
             old_rpm_property = rpm_property;
             rpm_property = calloc(1, sizeof(BACNET_PROPERTY_REFERENCE));
             old_rpm_property->next = rpm_property;
         }
-        len = rpm_decode_object_end(apdu, apdu_len);
-        if (len > 0) {
-            decoded_len += len;
-            apdu_len -= len;
-            apdu += len;
-        }
+        /* the list-of-results [1] closing tag was consumed above;
+           rpm_decode_object_end() is only a tolerant length probe */
         if (apdu_len) {
             old_rpm_object = rpm_object;
             rpm_object = calloc(1, sizeof(BACNET_READ_ACCESS_DATA));
             old_rpm_object->next = rpm_object;
         }
+    }
+
+    if (apdu_len != 0) {
+        /* trailing octets that do not form a complete object result */
+        return BACNET_STATUS_ERROR;
     }
 
     return decoded_len;

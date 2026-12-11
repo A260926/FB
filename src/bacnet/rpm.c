@@ -824,6 +824,17 @@ void rpm_ack_object_property_process(
                 if (callback) {
                     callback(device_id, rp_data);
                 }
+            } else {
+                /* malformed: neither a propertyValue [4] nor a
+                   property-access-error [5] follows the property.
+                   Without this branch the loop could not progress and
+                   would spin on the same octets forever. */
+                rp_data->error_class = ERROR_CLASS_SERVICES;
+                rp_data->error_code = ERROR_CODE_INVALID_TAG;
+                if (callback) {
+                    callback(device_id, rp_data);
+                }
+                return;
             }
         }
     }

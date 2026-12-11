@@ -809,167 +809,135 @@ int bacnet_application_data_length(uint8_t tag_number, uint32_t len_value_type)
     return len;
 }
 
+/* Maximum nesting of context specific constructed tags accepted in one
+ * APDU fragment. Every opening tag needs at least one octet, so a legal
+ * APDU (a few KiB at most) can never come close to this limit. The bound
+ * only caps the work spent on malformed input made of long runs of
+ * opening tags. May be overridden from the build configuration. */
+#ifndef BACNET_MAX_TAG_NESTING
+#define BACNET_MAX_TAG_NESTING 256
+#endif
+
 /**
- * @brief Find the closing tag that matches a nested opening tag.
+ * @brief Returns the length of data between an opening tag and its
+ *  matching closing tag while strictly validating the constructed tag
+ *  structure.
+ *
+ *  The tag nesting rules of clause 20.2.1.3.2 are checked with a LIFO
+ *  stack of unmatched opening tag numbers:
+ *  - the first octet must be a context specific opening tag;
+ *  - every closing tag must match the most recent, still unmatched
+ *    opening tag - crossed, stray and premature (inner still open)
+ *    closing tags are rejected;
+ *  - every opening tag is closed before the buffer ends;
+ *  - primitive and context tagged values must fit inside the buffer;
+ *  - the nesting depth is bounded by #BACNET_MAX_TAG_NESTING.
+ *
+ *  The buffer is scanned in a single linear pass, so the cost is O(n)
+ *  in the number of octets regardless of the nesting depth.
+ *
  * @note Expects that the first octet contain the opening tag.
  * @param apdu Pointer to the APDU buffer
  * @param apdu_size Bytes valid in the buffer
- * @param tag_number Tag number of the nested opening tag
- * @return number of bytes up to and including the matching closing tag,
- *  or BACNET_STATUS_ERROR if it is missing.
- */
-static int bacnet_closing_tag_search(
-    const uint8_t *apdu, size_t apdu_size, uint8_t tag_number)
-{
-    int len = 0;
-    int apdu_len = 0;
-    size_t depth = 0;
-    BACNET_TAG tag = { 0 };
-
-    while (apdu_size > apdu_len) {
-        len = bacnet_tag_decode(&apdu[apdu_len], apdu_size - apdu_len, &tag);
-        if (len == 0) {
-            return BACNET_STATUS_ERROR;
-        }
-        if (tag.opening) {
-            if (tag.number == tag_number) {
-                depth++;
-            }
-        } else if (tag.closing) {
-            if (tag.number == tag_number) {
-                if (depth == 0) {
-                    return BACNET_STATUS_ERROR;
-                }
-                depth--;
-                if (depth == 0) {
-                    return apdu_len + len;
-                }
-            }
-        } else if (tag.context) {
-            if (tag.len_value_type > (uint32_t)(INT_MAX - len)) {
-                return BACNET_STATUS_ERROR;
-            }
-            len += tag.len_value_type;
-        } else {
-            if (tag.len_value_type > (uint32_t)(INT_MAX - len)) {
-                return BACNET_STATUS_ERROR;
-            }
-            len +=
-                bacnet_application_data_length(tag.number, tag.len_value_type);
-        }
-        if (len > (INT_MAX - apdu_len)) {
-            return BACNET_STATUS_ERROR;
-        }
-        apdu_len += len;
-    }
-
-    return BACNET_STATUS_ERROR;
-}
-
-/**
- * @brief Returns the length of data between an opening tag and a closing tag.
- * @note Expects that the first octet contain the opening tag.
- * @param apdu Pointer to the APDU buffer
- * @param apdu_size Bytes valid in the buffer
- * @param property ID of the property to get the length for.
- * @return length of data between an opening tag and a closing tag 0..N,
- *  or BACNET_STATUS_ERROR.
+ * @return length of data between the opening tag and the matching
+ *  closing tag (0 for an empty constructed value), 0..N,
+ *  or BACNET_STATUS_ERROR on any malformed input.
  */
 int bacnet_enclosed_data_length(const uint8_t *apdu, size_t apdu_size)
 {
-    int len = 0;
-    int total_len = 0;
-    int apdu_len = 0;
     BACNET_TAG tag = { 0 };
-    uint8_t opening_tag_number = 0;
-    size_t opening_tag_number_counter = 0;
-    bool total_len_enable = false;
+    uint8_t opening_tag_stack[BACNET_MAX_TAG_NESTING];
+    size_t depth = 0;
+    size_t apdu_len = 0;
+    size_t total_len = 0; /* payload octets inside the outer opening tag */
+    int tag_len = 0; /* octets consumed by the current tag */
+    int data_len = 0; /* octets of the current primitive value */
 
-    if (!apdu) {
+    if (!apdu || (apdu_size == 0)) {
+        /* error: nothing to decode */
         return BACNET_STATUS_ERROR;
     }
-    if (apdu_size <= apdu_len) {
-        /* error: exceeding our buffer limit */
+    /* the first octet must be the outer context specific opening tag */
+    tag_len = bacnet_tag_decode(apdu, (uint32_t)apdu_size, &tag);
+    if ((tag_len <= 0) || !tag.opening) {
+        /* error: opening tag is missing or malformed */
         return BACNET_STATUS_ERROR;
     }
-    if (!bacnet_is_opening_tag(apdu, apdu_size)) {
-        /* error: opening tag is missing */
-        return BACNET_STATUS_ERROR;
-    }
-    do {
-        len = bacnet_tag_decode(apdu, apdu_size - apdu_len, &tag);
-        if (len == 0) {
+    opening_tag_stack[0] = tag.number;
+    depth = 1;
+    apdu_len = (size_t)tag_len;
+    while (apdu_len < apdu_size) {
+        tag_len = bacnet_tag_decode(
+            &apdu[apdu_len], (uint32_t)(apdu_size - apdu_len), &tag);
+        if (tag_len <= 0) {
+            /* error: truncated or malformed tag */
             return BACNET_STATUS_ERROR;
         }
         if (tag.opening) {
-            if (opening_tag_number_counter == 0) {
-                opening_tag_number = tag.number;
-                opening_tag_number_counter = 1;
-                total_len_enable = false;
-            } else {
-                /* nested constructed value: it must be closed */
-                if (bacnet_closing_tag_search(
-                        apdu, apdu_size - apdu_len, tag.number) < 0) {
+            if (depth >= BACNET_MAX_TAG_NESTING) {
+                /* error: constructed value nesting is too deep */
+                return BACNET_STATUS_ERROR;
+            }
+            opening_tag_stack[depth] = tag.number;
+            depth++;
+        } else if (tag.closing) {
+            if (depth == 0) {
+                /* error: closing tag without a matching opening tag */
+                return BACNET_STATUS_ERROR;
+            }
+            depth--;
+            if (opening_tag_stack[depth] != tag.number) {
+                /* error: crossed or mismatched closing tag */
+                return BACNET_STATUS_ERROR;
+            }
+            if (depth == 0) {
+                /* matched the outer closing tag: total_len holds the
+                   number of octets between the outer tags */
+                if (total_len > (size_t)INT_MAX) {
                     return BACNET_STATUS_ERROR;
                 }
-                if (tag.number == opening_tag_number) {
-                    opening_tag_number_counter++;
-                }
-                total_len_enable = true;
+                return (int)total_len;
             }
-        } else if (tag.closing) {
-            if (tag.number == opening_tag_number) {
-                if (opening_tag_number_counter > 0) {
-                    opening_tag_number_counter--;
-                }
-            }
-            total_len_enable = true;
-        } else if (tag.context) {
-            /* note: bound the SUM, not only the addend: len already holds
-               the size of this tag's header */
-            if (tag.len_value_type > (uint32_t)(INT_MAX - len)) {
-                /* error: length is out of range */
-                return BACNET_STATUS_ERROR;
-            }
-            len += tag.len_value_type;
-            total_len_enable = true;
         } else {
-            if (tag.len_value_type > (uint32_t)(INT_MAX - len)) {
-                /* error: length is out of range */
-                return BACNET_STATUS_ERROR;
-            }
-            /* application tagged data */
-            len +=
-                bacnet_application_data_length(tag.number, tag.len_value_type);
-            total_len_enable = true;
-        }
-        if (opening_tag_number_counter > 0) {
-            if (len > 0) {
-                if (total_len_enable) {
-                    if (len > (INT_MAX - total_len)) {
-                        /* error: length is out of range */
-                        return BACNET_STATUS_ERROR;
-                    }
-                    total_len += len;
+            /* primitive application tag or context tagged primitive */
+            if (tag.context) {
+                if (tag.len_value_type > (uint32_t)INT_MAX) {
+                    /* error: length is out of range */
+                    return BACNET_STATUS_ERROR;
                 }
+                data_len = (int)tag.len_value_type;
             } else {
-                /* error: len is not incrementing */
-                return BACNET_STATUS_ERROR;
+                data_len = bacnet_application_data_length(
+                    tag.number, tag.len_value_type);
+                if (data_len < 0) {
+                    return BACNET_STATUS_ERROR;
+                }
             }
-            if (len > (INT_MAX - apdu_len)) {
+            /* bound the SUM, not only the addend: tag_len already holds
+               the size of this tag's header when the data length is
+               added to it */
+            if (data_len > (INT_MAX - tag_len)) {
                 /* error: length is out of range */
                 return BACNET_STATUS_ERROR;
             }
-            apdu_len += len;
-            if (apdu_size <= apdu_len) {
-                /* error: exceeding our buffer limit */
-                return BACNET_STATUS_ERROR;
-            }
-            apdu += len;
+            tag_len += data_len;
         }
-    } while (opening_tag_number_counter > 0);
+        if ((size_t)tag_len > (apdu_size - apdu_len)) {
+            /* error: value runs past the end of the buffer */
+            return BACNET_STATUS_ERROR;
+        }
+        if ((size_t)tag_len > ((size_t)INT_MAX - total_len)) {
+            /* error: length is out of range */
+            return BACNET_STATUS_ERROR;
+        }
+        apdu_len += (size_t)tag_len;
+        /* the outer opening tag was consumed before this loop, so every
+           octet accounted for here is enclosed payload */
+        total_len += (size_t)tag_len;
+    }
 
-    return total_len;
+    /* error: buffer ended with one or more opening tags still open */
+    return BACNET_STATUS_ERROR;
 }
 
 #if defined(BACNET_STACK_DEPRECATED_DISABLE)

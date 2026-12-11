@@ -2675,6 +2675,130 @@ static void test_bacnet_enclosed_data_length(void)
 }
 
 #if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacdcode_tests, test_bacnet_enclosed_data_length_malformed)
+#else
+static void test_bacnet_enclosed_data_length_malformed(void)
+#endif
+{
+    int test_len = 0;
+    unsigned i = 0;
+
+    /* crossed closure: open 0, open 1, value, close 0 (before close 1) */
+    {
+        uint8_t b[] = { 0x0E, 0x1E, 0x21, 0x07, 0x0F, 0x1F };
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "crossed normal tags: %d",
+            test_len);
+    }
+    /* a closing tag with no matching opening tag */
+    {
+        uint8_t b[] = { 0x0E, 0x21, 0x07, 0x5F, 0x0F };
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "stray closing tag: %d", test_len);
+    }
+    /* the outer tag closes while the inner tag is still open */
+    {
+        uint8_t b[] = { 0x0E, 0x1E, 0x0F };
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "premature close: %d", test_len);
+    }
+    /* crossed closure using extended tag numbers 16 and 17 */
+    {
+        uint8_t b[] = { 0xFE, 16, 0xFE, 17, 0x21, 0x07, 0xFF, 16, 0xFF, 17 };
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "crossed extended tags: %d",
+            test_len);
+    }
+    /* mismatched extended closing number */
+    {
+        uint8_t b[] = { 0xFE, 16, 0x21, 0x07, 0xFF, 17 };
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "mismatched extended close: %d",
+            test_len);
+    }
+    /* every truncated prefix of a valid constructed value must fail */
+    {
+        uint8_t good[] = { 0x0E, 0x1E, 0x21, 0x07, 0x1F, 0x0F };
+        for (i = 0; i < sizeof(good); i++) {
+            test_len = bacnet_enclosed_data_length(good, i);
+            zassert_equal(
+                test_len, BACNET_STATUS_ERROR, "truncated prefix %u: %d", i,
+                test_len);
+        }
+    }
+    /* a truncated extended opening tag */
+    {
+        uint8_t b[] = { 0xFE };
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "truncated extended tag: %d",
+            test_len);
+    }
+    /* primitive value whose declared length overruns the buffer */
+    {
+        uint8_t b[] = { 0x0E, 0x25, 0x03, 0x01, 0x0F };
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "value overrun: %d", test_len);
+    }
+    /* a run of opening tags deeper than the bound is rejected quickly */
+    {
+        uint8_t b[(2 * 300) + 2];
+        size_t n = 0;
+        for (i = 0; i < 300; i++) {
+            b[n++] = 0x0E;
+        }
+        for (i = 0; i < 300; i++) {
+            b[n++] = 0x0F;
+        }
+        test_len = bacnet_enclosed_data_length(b, n);
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "deep nesting: %d", test_len);
+    }
+    /* opening tags that are never closed: must not run off the end */
+    {
+        uint8_t b[300];
+        for (i = 0; i < sizeof(b); i++) {
+            b[i] = 0x0E;
+        }
+        test_len = bacnet_enclosed_data_length(b, sizeof(b));
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "unclosed tags: %d", test_len);
+    }
+    /* legal 32-level nested constructed value still reports the payload */
+    {
+        uint8_t b[128];
+        size_t n = 0;
+        for (i = 0; i < 32; i++) {
+            b[n++] = 0x0E;
+        }
+        b[n++] = 0x21;
+        b[n++] = 0x07;
+        for (i = 0; i < 32; i++) {
+            b[n++] = 0x0F;
+        }
+        test_len = bacnet_enclosed_data_length(b, n);
+        zassert_equal(test_len, (int)n - 2, "legal 32-deep value: %d",
+            test_len);
+    }
+    /* NULL and empty arguments */
+    zassert_equal(
+        bacnet_enclosed_data_length(NULL, 10), BACNET_STATUS_ERROR, NULL);
+    {
+        uint8_t b[1] = { 0 };
+        zassert_equal(
+            bacnet_enclosed_data_length(b, 0), BACNET_STATUS_ERROR, NULL);
+        zassert_equal(
+            bacnet_enclosed_data_length(b, 1), BACNET_STATUS_ERROR, NULL);
+    }
+}
+
+#if defined(CONFIG_ZTEST_NEW_API)
 ZTEST(bacdcode_tests, test_octet_string_buffer)
 #else
 static void test_octet_string_buffer(void)
@@ -3003,6 +3127,7 @@ void test_main(void)
         ztest_unit_test(test_bacnet_array_write_range),
         ztest_unit_test(test_bacnet_list_write_range),
         ztest_unit_test(test_bacnet_enclosed_data_length),
+        ztest_unit_test(test_bacnet_enclosed_data_length_malformed),
         ztest_unit_test(test_octet_string_buffer),
         ztest_unit_test(test_bacnet_character_string_buffer),
         ztest_unit_test(test_bacnet_character_cstring),
