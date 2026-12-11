@@ -956,6 +956,44 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return data;
     }
 
+    // Bulk counterpart of getDataByLabel: fetches the raw vectors for `count`
+    // labels (in caller order, duplicates preserved) into the contiguous
+    // caller-owned buffer `out`, which must hold count * dim values of
+    // data_t.
+    //
+    // The label -> internal-id resolution is done in a single pass under the
+    // lookup lock and the vectors are then copied straight from the packed
+    // level-0 storage, so a batch of N labels costs one map pass and N tight
+    // copies instead of N vector allocations / per-element bookkeeping.
+    // Validation is identical to getDataByLabel: an unknown or deleted label
+    // raises std::runtime_error("Label not found").
+    template<typename data_t>
+    void getDataByLabels(const labeltype* labels, size_t count, data_t* out) const {
+        if (count == 0) {
+            return;
+        }
+
+        size_t dim = *((size_t *) dist_func_param_);
+        std::vector<tableint> internal_ids(count);
+
+        {
+            std::lock_guard<std::mutex> lock_table(label_lookup_lock);
+            for (size_t i = 0; i < count; i++) {
+                auto label_lookup_result = label_lookup_.find(labels[i]);
+                if (label_lookup_result == label_lookup_.end() ||
+                    isMarkedDeleted(label_lookup_result->second)) {
+                    HNSWLIB_THROW_RUNTIME_ERROR("Label not found");
+                }
+                internal_ids[i] = label_lookup_result->second;
+            }
+        }
+
+        for (size_t i = 0; i < count; i++) {
+            const char* data_ptrv = getDataByInternalId(internal_ids[i]);
+            std::memcpy(out + i * dim, data_ptrv, dim * sizeof(data_t));
+        }
+    }
+
     void markDelete(labeltype label) {
         Status status = markDeleteNoExceptions(label);
         if (!status.ok()) {

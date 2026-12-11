@@ -1,4 +1,5 @@
 #include <iostream>
+#include <cstring>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
@@ -137,6 +138,68 @@ inline std::vector<size_t> get_input_ids_and_check_shapes(const py::object& ids_
             ids.swap(ids1);
         } else if (ids_numpy.ndim == 0) {
             ids.push_back(*items.data());
+        }
+    }
+
+    return ids;
+}
+
+
+// Normalize the `ids` argument of Index::get_items into a flat vector of
+// labels in C (row-major) order. A 2-D label matrix (e.g. the labels returned
+// by knn_query) is flattened here, so get_items(matrix) is equivalent to
+// get_items(matrix.reshape(-1)); strided / non-contiguous arrays are handled
+// through the buffer strides. The conversion keeps the historical
+// forcecast-to-labeltype behavior for Python lists and every integer numpy
+// dtype. A scalar (bare Python int or 0-d array) raises the same
+// std::invalid_argument as the previous implementation.
+inline std::vector<hnswlib::labeltype> flatten_get_item_labels(const py::object& ids_) {
+    py::array_t<hnswlib::labeltype, py::array::c_style | py::array::forcecast> items(ids_);
+    auto ids_buffer = items.request();
+
+    if (ids_buffer.ndim == 0) {
+        throw std::invalid_argument("get_items accepts a list of indices and returns a list of vectors");
+    }
+
+    std::vector<hnswlib::labeltype> ids(static_cast<size_t>(ids_buffer.size));
+    const char* base = static_cast<const char*>(ids_buffer.ptr);
+
+    // Fast path: a C-contiguous labeltype buffer (the knn_query matrix and
+    // ordinary 1-D arrays/lists all arrive this way) is one flat copy.
+    bool c_contiguous = (ids_buffer.itemsize == static_cast<Py_ssize_t>(sizeof(hnswlib::labeltype)));
+    if (c_contiguous) {
+        Py_ssize_t expected_stride = ids_buffer.itemsize;
+        for (int d = ids_buffer.ndim - 1; d >= 0; --d) {
+            if (ids_buffer.strides[d] != expected_stride) {
+                c_contiguous = false;
+                break;
+            }
+            expected_stride *= ids_buffer.shape[d];
+        }
+    }
+    if (c_contiguous) {
+        std::memcpy(ids.data(), base, ids.size() * sizeof(hnswlib::labeltype));
+        return ids;
+    }
+
+    // General strided / non-contiguous layout: enumerate logical elements in
+    // C order, honoring the actual strides.
+    std::vector<Py_ssize_t> multi_index(ids_buffer.ndim, 0);
+
+    for (size_t n = 0; n < ids.size(); ++n) {
+        Py_ssize_t offset = 0;
+        for (int d = 0; d < ids_buffer.ndim; ++d) {
+            offset += multi_index[d] * ids_buffer.strides[d];
+        }
+        ids[n] = *reinterpret_cast<const hnswlib::labeltype*>(base + offset);
+
+        // Advance the odometer; the last axis varies fastest.
+        for (int d = ids_buffer.ndim - 1; d >= 0; --d) {
+            ++multi_index[d];
+            if (multi_index[d] < ids_buffer.shape[d]) {
+                break;
+            }
+            multi_index[d] = 0;
         }
     }
 
@@ -306,37 +369,49 @@ class Index {
     }
 
 
+    // Allocate the contiguous (N, dim) float32 result array and fill it with
+    // one bulk gather. The numpy array owns the only large output buffer;
+    // the only extra transient storage is the flattened label vector and the
+    // internal-id vector inside getDataByLabels.
+    py::array_t<data_t> fetchDataArray(const std::vector<hnswlib::labeltype>& ids) {
+        py::array_t<data_t> result(py::array::ShapeContainer{
+            static_cast<Py_ssize_t>(ids.size()), static_cast<Py_ssize_t>(dim)});
+        if (!ids.empty()) {
+            auto result_buffer = result.request();
+            data_t* out = static_cast<data_t*>(result_buffer.ptr);
+            appr_alg->template getDataByLabels<data_t>(ids.data(), ids.size(), out);
+        }
+        return result;
+    }
+
+
     py::object getData(py::object ids_ = py::none(), std::string return_type = "numpy") {
         std::vector<std::string> return_types{"numpy", "list"};
         if (std::find(std::begin(return_types), std::end(return_types), return_type) == std::end(return_types)) {
             throw std::invalid_argument("return_type should be \"numpy\" or \"list\"");
         }
-        std::vector<size_t> ids;
+
+        std::vector<hnswlib::labeltype> ids;
         if (!ids_.is_none()) {
-            py::array_t < size_t, py::array::c_style | py::array::forcecast > items(ids_);
-            auto ids_numpy = items.request();
-
-            if (ids_numpy.ndim == 0) {
-                throw std::invalid_argument("get_items accepts a list of indices and returns a list of vectors");
-            } else {
-                std::vector<size_t> ids1(ids_numpy.shape[0]);
-                for (size_t i = 0; i < ids1.size(); i++) {
-                    ids1[i] = items.data()[i];
-                }
-                ids.swap(ids1);
-            }
+            ids = flatten_get_item_labels(ids_);
         }
 
-        std::vector<std::vector<data_t>> data;
-        for (auto id : ids) {
-            data.push_back(appr_alg->template getDataByLabel<data_t>(id));
-        }
         if (return_type == "list") {
-            return py::cast(data);
+            // numpy's tolist() produces the same nested Python lists of Python
+            // floats as casting std::vector<std::vector<float>> did, while the
+            // vectors themselves are gathered in a single bulk copy.
+            py::array_t<data_t> result = fetchDataArray(ids);
+            return result.attr("tolist")();
         }
-        if (return_type == "numpy") {
-            return py::array_t< data_t, py::array::c_style | py::array::forcecast >(py::cast(data));
+
+        if (ids.empty()) {
+            // Preserve the historical result for no ids / an empty sequence:
+            // a 1-D float array of length 0 (a nested empty list could not
+            // infer the dimensionality).
+            return py::array_t<data_t>(py::array::ShapeContainer{0});
         }
+
+        return fetchDataArray(ids);
     }
 
 
