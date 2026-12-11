@@ -88,6 +88,10 @@ static int read_fragment_table(long long *table_start)
 		return FALSE;
 	}
 
+	if(check_table_bytes("fragment table", bytes) == FALSE ||
+			check_table_bytes("fragment index table", length) == FALSE)
+		return FALSE;
+
 	TRACE("read_fragment_table: %d fragments, reading %d fragment indexes "
 		"from 0x%llx\n", sBlk.s.fragments, indexes,
 		sBlk.s.fragment_table_start);
@@ -213,6 +217,8 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 	i.mode = lookup_type[header.base.inode_type] | header.base.mode;
 	i.type = header.base.inode_type;
 	i.inode_number = inode_number++;
+	/* squashfs 1.x/2.x inode headers carry no link count */
+	i.nlink = 1;
 
 	switch(header.base.inode_type) {
 		case SQUASHFS_DIR_TYPE: {

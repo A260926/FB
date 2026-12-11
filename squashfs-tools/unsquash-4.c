@@ -82,6 +82,10 @@ static int read_fragment_table(long long *table_start)
 		return FALSE;
 	}
 
+	if(check_table_bytes("fragment table", bytes) == FALSE ||
+			check_table_bytes("fragment index table", length) == FALSE)
+		return FALSE;
+
 	TRACE("read_fragment_table: %u fragments, reading %d fragment indexes "
 		"from 0x%llx\n", sBlk.s.fragments, indexes,
 		sBlk.s.fragment_table_start);
@@ -176,6 +180,12 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 	else
 		i.time = header.base.mtime;
 	i.inode_number = header.base.inode_number;
+	/*
+	 * The non-extended regular file and IPC inode headers have no nlink
+	 * field and are always created with a link count of one.  Every other
+	 * inode type carries an explicit nlink which overwrites this default.
+	 */
+	i.nlink = 1;
 
 	switch(header.base.inode_type) {
 		case SQUASHFS_DIR_TYPE: {
@@ -191,6 +201,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			i.data = inode->file_size;
 			i.offset = inode->offset;
 			i.start = inode->start_block;
+			i.nlink = inode->nlink;
 			i.xattr = SQUASHFS_INVALID_XATTR;
 			break;
 		}
@@ -207,6 +218,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			i.data = inode->file_size;
 			i.offset = inode->offset;
 			i.start = inode->start_block;
+			i.nlink = inode->nlink;
 			i.xattr = inode->xattr;
 			break;
 		}
@@ -258,6 +270,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			i.block_start = start;
 			i.block_offset = offset;
 			i.sparse = inode->sparse != 0;
+			i.nlink = inode->nlink;
 			i.xattr = inode->xattr;
 			break;
 		}	
@@ -275,6 +288,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			if(inode->symlink_size > SQUASHFS_SYMLINK_MAX)
 				EXIT_UNSQUASH("File system corrupted - symlink_size in inode too large (symlink_size: %u)\n", inode->symlink_size);
 
+			i.nlink = inode->nlink;
 			i.symlink = MALLOC(inode->symlink_size + 1);
 			res = read_inode_data(i.symlink, &start, &offset, inode->symlink_size);
 			if(res == FALSE)
@@ -303,6 +317,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			SQUASHFS_INSWAP_DEV_INODE_HEADER(inode);
 
 			i.data = inode->rdev;
+			i.nlink = inode->nlink;
 			i.xattr = SQUASHFS_INVALID_XATTR;
 			break;
 		}
@@ -318,6 +333,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			SQUASHFS_INSWAP_LDEV_INODE_HEADER(inode);
 
 			i.data = inode->rdev;
+			i.nlink = inode->nlink;
 			i.xattr = inode->xattr;
 			break;
 		}
@@ -338,6 +354,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			SQUASHFS_INSWAP_LIPC_INODE_HEADER(inode);
 
 			i.data = 0;
+			i.nlink = inode->nlink;
 			i.xattr = inode->xattr;
 			break;
 		}
@@ -493,6 +510,10 @@ static int read_id_table(long long *table_start)
 		return FALSE;
 	}
 
+	if(check_table_bytes("id table", bytes) == FALSE ||
+			check_table_bytes("id index table", length) == FALSE)
+		return FALSE;
+
 	TRACE("read_id_table: no_ids %d\n", sBlk.s.no_ids);
 
 	id_index_table = alloc_index_table(indexes);
@@ -551,6 +572,9 @@ static int parse_exports_table(long long *table_start)
 		ERROR("parse_exports_table: Bad inode count in super block\n");
 		return FALSE;
 	}
+
+	if(check_table_bytes("export index table", length) == FALSE)
+		return FALSE;
 
 	export_index_table = alloc_index_table(indexes);
 

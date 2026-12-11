@@ -74,7 +74,8 @@ struct hash_table_entry {
 	int		length;
 	void 		*buffer;
 	long long 	next_index;
-	struct hash_table_entry *next;
+	struct hash_table_entry *next;	/* hash bucket chain */
+	struct hash_table_entry *lru_prev, *lru_next;	/* LRU list */
 };
 
 struct inode {
@@ -93,6 +94,7 @@ struct inode {
 	time_t		time;
 	int		type;
 	uid_t		uid;
+	unsigned int	nlink;
 	char		sparse;
 	unsigned int	xattr;
 };
@@ -125,14 +127,23 @@ struct cache {
 	int			count;
 	int			used;
 	int			buffer_size;
+	int			hash_mask;
 	int			wait_free;
 	int			wait_pending;
 	pthread_mutex_t		mutex;
 	pthread_cond_t		wait_for_free;
 	pthread_cond_t		wait_for_pending;
 	struct cache_entry	*free_list;
-	struct cache_entry	*hash_table[65536];
+	/*
+	 * A modest fixed number of hash buckets is sufficient: the caches are
+	 * small under the low-memory limits and collisions are resolved on a
+	 * chain, so the table costs a few KiB instead of half a MiB per cache.
+	 */
+	struct cache_entry	**hash_table;
 };
+
+/* Number of hash buckets in each data/fragment cache (must be a power of two) */
+#define CACHE_HASH_BUCKETS	256
 
 /* struct describing a cache entry passed between threads */
 struct cache_entry {
@@ -270,7 +281,7 @@ struct directory_stack {
 #define INUMBER_INDEXES(INODES)		((((INODES) - 1) >> 16) + 1)
 #define INUMBER_INDEX(NUMBER)		((NUMBER) >> 16)
 #define INUMBER_OFFSET(NUMBER)		(((NUMBER) & 0xffff) >> 5)
-#define INUMBER_BIT(NUMBER)		(1 << ((NUMBER) & 0x1f))
+#define INUMBER_BIT(NUMBER)		(1u << ((NUMBER) & 0x1f))
 #define INUMBER_BYTES			8192
 
 /* These macros implement a lookup table to track creation of (non-directory)
@@ -293,7 +304,6 @@ struct directory_stack {
 /* globals */
 extern struct super_block sBlk;
 extern int swap;
-extern struct hash_table_entry *directory_table_hash[65536];
 extern pthread_mutex_t screen_mutex;
 extern int progress_enabled;
 extern int inode_number;
@@ -338,6 +348,7 @@ extern int read_ids(int, long long, long long, unsigned int **);
 extern long long *alloc_index_table(int);
 extern int inumber_lookup(unsigned int);
 extern void free_inumber_table();
+extern int inode_seen(unsigned int);
 extern char *lookup(unsigned int);
 extern void insert_lookup(unsigned int, char *);
 extern void free_lookup_table(int);

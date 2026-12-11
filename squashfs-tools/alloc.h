@@ -109,4 +109,30 @@ static inline void _asprintf(char **restrict strp, const char *func, const char 
 #define STRNDUP(s, n) _strndup(s, n, __func__)
 #define VASPRINTF(strp, fmt, ap) _vasprintf(strp, fmt, ap, __func__)
 #define ASPRINTF(strp, fmt, args...) _asprintf(strp, __func__, fmt, ## args)
+
+/*
+ * Maximum size of a single on-disk metadata table (fragment, id, xattr, ...)
+ * held in memory at once.
+ *
+ * These tables are sized by counts taken from the superblock, which a
+ * corrupted or hostile filesystem can set to enormous values even when the
+ * image itself is tiny (e.g. a fragment count that would require a 32 MiB
+ * table inside an 800 KiB file).  Bounding the allocation guarantees the
+ * process heap stays small and that such a filesystem is reported as corrupt
+ * instead of being allocated.  The bound is chosen to fit within the tool's
+ * fixed low-memory budget while still covering realistic filesystems.
+ */
+#define MAX_TABLE_BYTES		(1 << 20)
+
+static inline int check_table_bytes(const char *what, long long bytes)
+{
+	if(bytes < 0 || bytes > MAX_TABLE_BYTES) {
+		ERROR("%s size %lld is invalid or exceeds the maximum of %d "
+			"bytes, filesystem is corrupted\n",
+			what, bytes, MAX_TABLE_BYTES);
+		return FALSE;
+	}
+
+	return TRUE;
+}
 #endif

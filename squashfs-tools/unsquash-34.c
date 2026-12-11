@@ -28,7 +28,8 @@
 #include "alloc.h"
 
 static unsigned int **inumber_table = NULL;
-static char ***lookup_table = NULL;
+
+void insert_lookup(unsigned int number, char *pathname);
 
 long long *alloc_index_table(int indexes)
 {
@@ -71,7 +72,7 @@ int inumber_lookup(unsigned int number)
 {
 	int index = INUMBER_INDEX(number - 1);
 	int offset = INUMBER_OFFSET(number - 1);
-	int bit = INUMBER_BIT(number - 1);
+	unsigned int bit = INUMBER_BIT(number - 1);
 
 	if(inumber_table == NULL)
 		create_inumber_table();
@@ -108,68 +109,169 @@ void free_inumber_table()
  * inodes, and to discover if a hard-link to a previously created file should
  * be made.
  *
- * Each index entry is 32 Kbytes, and tracks 4096 inode numbers.  The index is
- * allocated on demand because Unsquashfs may not walk the complete filesystem.
+ * Two distinct, compact structures are used instead of a dense pointer array
+ * holding a strdup()'d pathname for every inode:
+ *
+ *  - seen_table: a bit table (one bit per inode number, allocated in on-demand
+ *    chunks) used only to de-duplicate inodes while counting blocks during the
+ *    pre-scans.
+ *
+ *  - hardlink_table: an open addressing hash map which stores the on-disk
+ *    pathname of the first occurrence of each inode that actually has more
+ *    than one link (nlink > 1).  Single-link inodes can never be the target
+ *    of a hard link, so storing them would only waste memory.  The table grows
+ *    on demand and stays small because real filesystems only hard-link a small
+ *    fraction of their inodes.
  */
-static void create_lookup_table()
-{
-	int indexes = LOOKUP_INDEXES(sBlk.s.inodes);
 
-	lookup_table = MALLOC(indexes * sizeof(char *));
-	memset(lookup_table, 0, indexes * sizeof(char *));
+#define SEEN_INDEX(NUMBER)	((NUMBER) >> 16)
+#define SEEN_OFFSET(NUMBER)	(((NUMBER) & 0xffff) >> 5)
+#define SEEN_BIT(NUMBER)	(1u << ((NUMBER) & 0x1f))
+#define SEEN_BYTES		8192
+
+static unsigned int **seen_table = NULL;
+
+struct hardlink_entry {
+	unsigned int	inode_number;
+	char		*pathname;
+};
+
+static struct hardlink_entry *hardlink_table = NULL;
+static unsigned int hardlink_capacity, hardlink_count;
+#define HARDLINK_INITIAL_CAPACITY	64
+
+static void create_seen_table()
+{
+	int indexes = INUMBER_INDEXES(sBlk.s.inodes);
+
+	seen_table = MALLOC(indexes * sizeof(unsigned int *));
+	memset(seen_table, 0, indexes * sizeof(unsigned int *));
+}
+
+
+/* Mark an inode as encountered.  Returns TRUE if it had already been seen. */
+int inode_seen(unsigned int number)
+{
+	int index = SEEN_INDEX(number - 1);
+	int offset = SEEN_OFFSET(number - 1);
+	unsigned int bit = SEEN_BIT(number - 1);
+
+	if(seen_table == NULL)
+		create_seen_table();
+
+	if(seen_table[index] && (seen_table[index][offset] & bit))
+		return TRUE;
+
+	if(seen_table[index] == NULL) {
+		seen_table[index] = MALLOC(SEEN_BYTES);
+		memset(seen_table[index], 0, SEEN_BYTES);
+	}
+
+	seen_table[index][offset] |= bit;
+	return FALSE;
+}
+
+
+static void free_seen_table()
+{
+	int i, indexes = INUMBER_INDEXES(sBlk.s.inodes);
+
+	if(seen_table) {
+		for(i = 0; i < indexes; i++)
+			free(seen_table[i]);
+		free(seen_table);
+		seen_table = NULL;
+	}
+}
+
+
+static unsigned int hardlink_hash(unsigned int number)
+{
+	/* 64-bit mix (splitmix64 finaliser) to spread inode numbers well. */
+	unsigned long long x = (unsigned long long) number +
+		0x9e3779b97f4a7c15ULL;
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+	x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+	return (unsigned int)(x ^ (x >> 31));
+}
+
+
+static void hardlink_grow(void)
+{
+	unsigned int old_capacity = hardlink_capacity;
+	struct hardlink_entry *old_table = hardlink_table;
+	unsigned int i, new_capacity = old_capacity ? old_capacity * 2 :
+		HARDLINK_INITIAL_CAPACITY;
+
+	hardlink_table = MALLOC(new_capacity * sizeof(struct hardlink_entry));
+	memset(hardlink_table, 0, new_capacity * sizeof(struct hardlink_entry));
+	hardlink_capacity = new_capacity;
+	hardlink_count = 0;
+
+	for(i = 0; i < old_capacity; i++)
+		if(old_table[i].pathname != NULL)
+			insert_lookup(old_table[i].inode_number,
+				old_table[i].pathname);
+
+	free(old_table);
 }
 
 
 char *lookup(unsigned int number)
 {
-	int index = LOOKUP_INDEX(number - 1);
-	int offset = LOOKUP_OFFSET(number - 1);
+	unsigned int i, hash;
 
-	if(lookup_table == NULL)
-		create_lookup_table();
-
-	/* Lookup number in table */
-	if(lookup_table[index] == NULL)
+	if(hardlink_table == NULL)
 		return NULL;
 
-	return lookup_table[index][offset];
+	hash = hardlink_hash(number);
+	for(i = hash & (hardlink_capacity - 1);
+			hardlink_table[i].pathname != NULL;
+			i = (i + 1) & (hardlink_capacity - 1))
+		if(hardlink_table[i].inode_number == number)
+			return hardlink_table[i].pathname;
+
+	return NULL;
 }
 
 
 void insert_lookup(unsigned int number, char *pathname)
 {
-	int index = LOOKUP_INDEX(number - 1);
-	int offset = LOOKUP_OFFSET(number - 1);
+	unsigned int i, hash;
 
-	if(lookup_table == NULL)
-		create_lookup_table();
+	if(hardlink_table == NULL ||
+			hardlink_count + 1 >= hardlink_capacity * 3 / 4)
+		hardlink_grow();
 
-	if(lookup_table[index] == NULL) {
-		lookup_table[index] = MALLOC(LOOKUP_BYTES);
-		memset(lookup_table[index], 0, LOOKUP_BYTES);
-	}
+	hash = hardlink_hash(number);
+	for(i = hash & (hardlink_capacity - 1);
+			hardlink_table[i].pathname != NULL;
+			i = (i + 1) & (hardlink_capacity - 1))
+		if(hardlink_table[i].inode_number == number) {
+			/* duplicate insert: keep the first pathname */
+			free(pathname);
+			return;
+		}
 
-	lookup_table[index][offset] = pathname;
+	hardlink_table[i].inode_number = number;
+	hardlink_table[i].pathname = pathname;
+	hardlink_count ++;
 }
 
 
 void free_lookup_table(int free_pathname)
 {
-	int i, indexes = LOOKUP_INDEXES(sBlk.s.inodes);
+	unsigned int i;
 
-	if(lookup_table) {
-		for(i = 0; i < indexes; i++)
-			if(lookup_table[i]) {
-				if(free_pathname) {
-					int j;
+	free_seen_table();
 
-					for(j = 0; j < LOOKUP_OFFSETS; j++)
-						if(lookup_table[i][j])
-							free(lookup_table[i][j]);
-				}
-				free(lookup_table[i]);
-			}
-		free(lookup_table);
-		lookup_table = NULL;
+	if(hardlink_table) {
+		if(free_pathname)
+			for(i = 0; i < hardlink_capacity; i++)
+				free(hardlink_table[i].pathname);
+		free(hardlink_table);
+		hardlink_table = NULL;
 	}
+
+	hardlink_capacity = hardlink_count = 0;
 }

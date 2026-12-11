@@ -212,6 +212,9 @@ unsigned int read_xattrs_from_disk(int fd, struct squashfs_super_block *sBlk, in
 	 * Allocate and read the index to the xattr id table metadata
 	 * blocks
 	 */
+	if(check_table_bytes("xattr index table", index_bytes) == FALSE)
+		goto failed;
+
 	index = MALLOC(index_bytes);
 	res = read_fs_data(fd, ADD_OVERFLOW(sBlk->xattr_id_table_start, sizeof(id_table)),
 		index_bytes, index);
@@ -225,6 +228,8 @@ unsigned int read_xattrs_from_disk(int fd, struct squashfs_super_block *sBlk, in
 	 * read and decompress it
 	 */
 	bytes = squashfs_xattr_bytes(ids);
+	if(check_table_bytes("xattr id table", bytes) == FALSE)
+		goto failed1;
 	xattr_ids = MALLOC(bytes);
 
 	for(i = 0; i < indexes; i++) {

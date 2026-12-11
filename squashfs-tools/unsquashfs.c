@@ -69,7 +69,28 @@ struct compressor *comp;
 
 int bytes = 0, swap, file_count = 0, dir_count = 0, sym_count = 0,
 	dev_count = 0, fifo_count = 0, socket_count = 0, hardlnk_count = 0;
-struct hash_table_entry *inode_table_hash[65536], *directory_table_hash[65536];
+/*
+ * Bounded LRU caches for decompressed inode and directory metadata blocks.
+ *
+ * The original code kept every decompressed metadata block in an unbounded
+ * hash table for the whole run.  On a large filesystem (100k+ inodes) this
+ * grew to many megabytes, and a crafted filesystem could drive it even
+ * higher before failing.  A depth-first walk only needs a small working set
+ * of blocks, so the metadata is now kept in a fixed-size LRU cache and
+ * blocks are re-read/decompressed on the rare occasion they are needed
+ * again after eviction.
+ */
+#define METADATA_HASH_BUCKETS	256
+#define METADATA_CACHE_BLOCKS	32
+
+struct metadata_cache {
+	struct hash_table_entry *bucket[METADATA_HASH_BUCKETS];
+	struct hash_table_entry *lru_head, *lru_tail;
+	int count;
+};
+
+static struct metadata_cache inode_metadata_cache, directory_metadata_cache;
+
 int fd;
 unsigned int cached_frag = SQUASHFS_INVALID_FRAG;
 unsigned int block_size;
@@ -299,7 +320,7 @@ void dump_queue(struct queue *queue)
 /* Called with the cache mutex held */
 static void insert_hash_table(struct cache *cache, struct cache_entry *entry)
 {
-	int hash = TABLE_HASH(entry->block);
+	int hash = TABLE_HASH(entry->block) & cache->hash_mask;
 
 	entry->hash_next = cache->hash_table[hash];
 	cache->hash_table[hash] = entry;
@@ -315,7 +336,7 @@ static void remove_hash_table(struct cache *cache, struct cache_entry *entry)
 	if(entry->hash_prev)
 		entry->hash_prev->hash_next = entry->hash_next;
 	else
-		cache->hash_table[TABLE_HASH(entry->block)] =
+		cache->hash_table[TABLE_HASH(entry->block) & cache->hash_mask] =
 			entry->hash_next;
 	if(entry->hash_next)
 		entry->hash_next->hash_prev = entry->hash_prev;
@@ -369,7 +390,9 @@ static struct cache *cache_init(int buffer_size, int max_buffers)
 	cache->count = 0;
 	cache->used = 0;
 	cache->free_list = NULL;
-	memset(cache->hash_table, 0, sizeof(struct cache_entry *) * 65536);
+	cache->hash_mask = CACHE_HASH_BUCKETS - 1;
+	cache->hash_table = CALLOC(CACHE_HASH_BUCKETS,
+		sizeof(struct cache_entry *));
 	cache->wait_free = FALSE;
 	cache->wait_pending = FALSE;
 	pthread_mutex_init(&cache->mutex, NULL);
@@ -389,7 +412,7 @@ static struct cache_entry *cache_get(struct cache *cache, long long block, int s
  	 * is reached, once this occurs existing discarded blocks on the free
  	 * list are reused
  	 */
-	int hash = TABLE_HASH(block);
+	int hash = TABLE_HASH(block) & cache->hash_mask;
 	struct cache_entry *entry;
 
 	pthread_mutex_lock(&cache->mutex);
@@ -799,17 +822,85 @@ failed:
 }
 
 
-static struct hash_table_entry *get_metadata(struct hash_table_entry *hash_table[],
+/*
+ * Remove an entry from its hash bucket and the LRU list, and free it.
+ * Metadata reads happen only on the main thread, so no locking is needed.
+ */
+static void metadata_cache_remove(struct metadata_cache *cache,
+						struct hash_table_entry *entry)
+{
+	int hash = TABLE_HASH(entry->start) & (METADATA_HASH_BUCKETS - 1);
+	struct hash_table_entry **prev = &cache->bucket[hash];
+
+	while(*prev && *prev != entry)
+		prev = &(*prev)->next;
+	if(*prev == entry)
+		*prev = entry->next;
+
+	if(entry->lru_prev)
+		entry->lru_prev->lru_next = entry->lru_next;
+	else
+		cache->lru_head = entry->lru_next;
+
+	if(entry->lru_next)
+		entry->lru_next->lru_prev = entry->lru_prev;
+	else
+		cache->lru_tail = entry->lru_prev;
+
+	cache->count --;
+	free(entry->buffer);
+	free(entry);
+}
+
+
+/* Move an entry to the head (most recently used) of the LRU list. */
+static void metadata_cache_touch(struct metadata_cache *cache,
+						struct hash_table_entry *entry)
+{
+	if(cache->lru_head == entry)
+		return;
+
+	if(entry->lru_prev)
+		entry->lru_prev->lru_next = entry->lru_next;
+	if(entry->lru_next)
+		entry->lru_next->lru_prev = entry->lru_prev;
+	if(cache->lru_tail == entry)
+		cache->lru_tail = entry->lru_prev;
+
+	entry->lru_prev = NULL;
+	entry->lru_next = cache->lru_head;
+	if(cache->lru_head)
+		cache->lru_head->lru_prev = entry;
+	cache->lru_head = entry;
+	if(cache->lru_tail == NULL)
+		cache->lru_tail = entry;
+}
+
+
+/*
+ * Evict least recently used blocks until the cache holds at most
+ * METADATA_CACHE_BLOCKS entries.
+ */
+static void metadata_cache_trim(struct metadata_cache *cache)
+{
+	while(cache->count > METADATA_CACHE_BLOCKS)
+		metadata_cache_remove(cache, cache->lru_tail);
+}
+
+
+static struct hash_table_entry *get_metadata(struct metadata_cache *cache,
 							long long start)
 {
-	int res, hash = TABLE_HASH(start);
+	int res, hash = TABLE_HASH(start) & (METADATA_HASH_BUCKETS - 1);
 	struct hash_table_entry *entry;
 	void *buffer;
 	long long next;
 
-	for(entry = hash_table[hash]; entry; entry = entry->next)
-		if(entry->start == start)
+	for(entry = cache->bucket[hash]; entry; entry = entry->next)
+		if(entry->start == start) {
+			metadata_cache_touch(cache, entry);
 			return entry;
+		}
 
 	buffer = MALLOC(SQUASHFS_METADATA_SIZE);
 	res = read_block(fd, start, &next, 0, buffer);
@@ -824,8 +915,18 @@ static struct hash_table_entry *get_metadata(struct hash_table_entry *hash_table
 	entry->length = res;
 	entry->buffer = buffer;
 	entry->next_index = next;
-	entry->next = hash_table[hash];
-	hash_table[hash] = entry;
+	entry->next = cache->bucket[hash];
+	entry->lru_prev = NULL;
+	entry->lru_next = cache->lru_head;
+	if(cache->lru_head)
+		cache->lru_head->lru_prev = entry;
+	cache->lru_head = entry;
+	if(cache->lru_tail == NULL)
+		cache->lru_tail = entry;
+	cache->bucket[hash] = entry;
+	cache->count ++;
+
+	metadata_cache_trim(cache);
 
 	return entry;
 }
@@ -836,7 +937,7 @@ static struct hash_table_entry *get_metadata(struct hash_table_entry *hash_table
  * the block once decompressed).  Data is packed into consecutive blocks,
  * and length bytes may require reading more than one block.
  */
-static int read_metadata(struct hash_table_entry *hash_table[], void *buffer,
+static int read_metadata(struct metadata_cache *cache, void *buffer,
 			long long *blk, unsigned int *off, int length)
 {
 	int res = length;
@@ -845,9 +946,25 @@ static int read_metadata(struct hash_table_entry *hash_table[], void *buffer,
 	unsigned int offset = *off;
 
 	while (1) {
-		entry = get_metadata(hash_table, block);
-		if (entry == NULL || offset >= entry->length)
+		entry = get_metadata(cache, block);
+		if (entry == NULL || entry->length == 0)
 			return FALSE;
+
+		/*
+		 * The requested offset may lie exactly on a metadata block
+		 * boundary (the previous read in this call consumed the whole
+		 * block).  Advance to the next block rather than failing, so a
+		 * filesystem whose inode/directory data is packed to an 8K
+		 * boundary still reads correctly.  The blocks stay cached, so
+		 * this does not add decompression work on subsequent calls.
+		 */
+		if(offset >= entry->length) {
+			if(offset > entry->length || entry->next_index <= block)
+				return FALSE;
+			block = entry->next_index;
+			offset = 0;
+			continue;
+		}
 
 		if((entry->length - offset) < length) {
 			int copy = entry->length - offset;
@@ -870,13 +987,13 @@ static int read_metadata(struct hash_table_entry *hash_table[], void *buffer,
 
 int read_inode_data(void *buffer, long long *blk, unsigned int *off, int length)
 {
-	return read_metadata(inode_table_hash, buffer, blk, off, length);
+	return read_metadata(&inode_metadata_cache, buffer, blk, off, length);
 }
 
 
 int read_directory_data(void *buffer, long long *blk, unsigned int *off, int length)
 {
-	return read_metadata(directory_table_hash, buffer, blk, off, length);
+	return read_metadata(&directory_metadata_cache, buffer, blk, off, length);
 }
 
 
@@ -1438,7 +1555,14 @@ static int create_inode(char *pathname, struct inode *i)
 			return FALSE;
 	}
 
-	insert_lookup(i->inode_number, STRDUP(pathname));
+	/*
+	 * Only inodes with more than one name (nlink > 1) can ever be the
+	 * target of a later hard link, so only they need their pathname
+	 * retained.  Storing single-link inodes would grow this table with an
+	 * entry for every file in the filesystem for no benefit.
+	 */
+	if(i->nlink > 1)
+		insert_lookup(i->inode_number, STRDUP(pathname));
 
 	return TRUE;
 
@@ -1453,7 +1577,8 @@ failed:
 	 * If we've had some transitory errors, this may produce files
 	 * in various states, which should be hard-linked, but are not.
 	 */
-	insert_lookup(i->inode_number, STRDUP(pathname));
+	if(i->nlink > 1)
+		insert_lookup(i->inode_number, STRDUP(pathname));
 
 	return FALSE;
 }
@@ -2908,10 +3033,8 @@ static int pre_scan(char *parent_name, unsigned int start_block, unsigned int of
 			} else if(newt == NULL) {
 				if(type == SQUASHFS_FILE_TYPE) {
 					i = s_ops->read_inode(start_block, offset);
-					if(lookup(i->inode_number) == NULL) {
-						insert_lookup(i->inode_number, (char *) i);
+					if(inode_seen(i->inode_number) == FALSE)
 						total_blocks += squashfs_all_blocks(i->data, &sBlk.s);
-					}
 					total_files ++;
 				}
 				total_inodes ++;
@@ -3529,17 +3652,31 @@ static void *cat_writer(void *arg)
 
 
 /*
+ * Decompression scratch buffer shared by all inflator threads.
+ *
+ * Each decompressor needs a block_size output buffer distinct from the
+ * compressed input.  Giving every inflator thread its own buffer would cost
+ * processors * block_size, which exceeds the low-memory budget for large
+ * block sizes.  A single buffer guarded by a mutex bounds this to one
+ * block_size regardless of the thread count; decompression calls are then
+ * serialised, but the number of decompression operations is unchanged and
+ * disk reads still run concurrently.
+ */
+static char *inflator_scratch;
+static pthread_mutex_t inflator_lock = PTHREAD_MUTEX_INITIALIZER;
+
+
+/*
  * decompress thread.  This decompresses buffers queued by the read thread
  */
 static void *inflator(void *arg)
 {
-	char *tmp = MALLOC(block_size);
-
 	while(1) {
 		struct cache_entry *entry = queue_get(to_inflate);
 		int error, res;
 
-		res = compressor_uncompress(comp, tmp, entry->data,
+		pthread_mutex_lock(&inflator_lock);
+		res = compressor_uncompress(comp, inflator_scratch, entry->data,
 			squashfs_compressed_size_block(entry->size), block_size,
 			&error);
 
@@ -3547,18 +3684,15 @@ static void *inflator(void *arg)
 			ERROR("%s uncompress failed with error code %d\n",
 				comp->name, error);
 		else
-			memcpy(entry->data, tmp, res);
+			memcpy(entry->data, inflator_scratch, res);
+		pthread_mutex_unlock(&inflator_lock);
 
-		/*
-		 * block has been either successfully decompressed, or an error
- 		 * occurred, clear pending flag, set error appropriately and
- 		 * wake up any threads waiting on this block
- 		 */ 
 		cache_block_ready(entry, res == -1, res);
 	}
 
 	return NULL;
 }
+
 
 
 static void *progress_thread(void *arg)
@@ -3732,8 +3866,17 @@ static void initialise_threads(int fragment_buffer_size, int data_buffer_size, i
 
 	from_writer = queue_init(1);
 
-	fragment_cache = cache_init(block_size, fragment_buffer_size);
-	data_cache = cache_init(block_size, data_buffer_size);
+	/*
+	 * Data blocks and fragment blocks occupy disjoint regions of the
+	 * filesystem and are keyed in the cache by their on-disk start
+	 * address, so they can share a single block cache.  This avoids
+	 * keeping two independent block_size buffer pools, which would
+	 * otherwise double the fixed memory floor for large block sizes.
+	 */
+	data_cache = cache_init(block_size,
+		data_buffer_size + fragment_buffer_size > 0 ?
+		data_buffer_size + fragment_buffer_size : 1);
+	fragment_cache = data_cache;
 
 	pthread_create(&thread[0], NULL, reader, NULL);
 	pthread_create(&thread[2], NULL, progress_thread, NULL);
@@ -3749,6 +3892,9 @@ static void initialise_threads(int fragment_buffer_size, int data_buffer_size, i
 	}
 
 	pthread_mutex_init(&fragment_mutex, NULL);
+
+	/* single shared decompression scratch for all inflator threads */
+	inflator_scratch = MALLOC(block_size);
 
 	for(i = 0; i < processors; i++) {
 		if(pthread_create(&inflator_thread[i], NULL, inflator, NULL) !=
@@ -4438,7 +4584,8 @@ static int pseudo_scan1(char *parent_name, unsigned int start_block, unsigned in
 						byte_offset += i->data;
 						total_blocks += squashfs_all_blocks(i->data, &sBlk.s);
 					}
-					insert_lookup(i->inode_number, STRDUP(pathname));
+					if(i->nlink > 1)
+						insert_lookup(i->inode_number, STRDUP(pathname));
 				} else
 					pseudo_print(pathname, i, link, 0);
 
@@ -4503,7 +4650,7 @@ static int pseudo_scan2(char *parent_name, unsigned int start_block, unsigned in
 				} else if(newt == NULL && type == SQUASHFS_FILE_TYPE) {
 					i = s_ops->read_inode(start_block, offset);
 
-					if(lookup(i->inode_number) == NULL) {
+					if(inode_seen(i->inode_number) == FALSE) {
 						update_info(pathname);
 
 						res = cat_file(i, pathname);
@@ -4512,7 +4659,8 @@ static int pseudo_scan2(char *parent_name, unsigned int start_block, unsigned in
 							return FALSE;
 						}
 
-						insert_lookup(i->inode_number, STRDUP(pathname));
+						if(i->nlink > 1)
+							insert_lookup(i->inode_number, STRDUP(pathname));
 					} else
 						free(pathname);
 				} else
@@ -5360,6 +5508,65 @@ static int default_buffers()
 }
 
 
+/*
+ * Upper bound on the heap used by the extraction data plane.
+ *
+ * Data and fragment blocks share one block cache, and every inflator thread
+ * uses a single shared decompression scratch.  The data plane therefore holds
+ * (cache blocks + one scratch) block_size buffers, so bounding the cache block
+ * count bounds data-plane memory independently of the filesystem block size
+ * (which may be as large as 1 MiB).  At the largest block size the floor is one
+ * cache block plus one scratch, i.e. two block_size buffers.  Metadata caches
+ * and bookkeeping structures live outside this budget and are bounded
+ * separately.
+ */
+#define DATA_PLANE_BUDGET	(1536 * 1024)
+
+/*
+ * Clamp the data/fragment cache sizes so that, together with the single shared
+ * decompression scratch, their block_size allocations stay within
+ * DATA_PLANE_BUDGET.  The two caches are aliased onto one shared cache whose
+ * capacity is their combined size.  The number of decompression operations is
+ * unchanged (a smaller cache only re-reads an evicted block), keeping the
+ * decompression work within the required limit.
+ */
+static void clamp_data_plane_buffers()
+{
+	long long budget_blocks = DATA_PLANE_BUDGET / (long long) block_size;
+	long long total;
+
+	/* one shared cache block + one shared scratch, at minimum */
+	if(budget_blocks < 2)
+		budget_blocks = 2;
+
+	if(processors == -1)
+		processors = get_nprocessors();
+	if(processors < 1)
+		processors = 1;
+
+	/* combined cache blocks share the budget with the single scratch */
+	total = (long long) data_buffer_size + fragment_buffer_size + 1;
+	if(total <= budget_blocks)
+		return;
+
+	/*
+	 * The data and fragment views share one cache, so the combined cache
+	 * only needs a single block at minimum.  Shrink the data view first,
+	 * then the fragment view, down to one block total.
+	 */
+	while(total > budget_blocks && data_buffer_size > 1) {
+		data_buffer_size --;
+		total --;
+	}
+	while(total > budget_blocks && fragment_buffer_size > 0) {
+		fragment_buffer_size --;
+		total --;
+	}
+	if(data_buffer_size < 1)
+		data_buffer_size = 1;
+}
+
+
 int main(int argc, char *argv[])
 {
 	int i;
@@ -5467,8 +5674,10 @@ int main(int argc, char *argv[])
 	else
 		data_buffer_size <<= 20 - block_log;
 
-	if(!lsonly)
+	if(!lsonly) {
+		clamp_data_plane_buffers();
 		initialise_threads(fragment_buffer_size, data_buffer_size, cat_files);
+	}
 
 	res = s_ops->read_filesystem_tables();
 	if(res == FALSE)

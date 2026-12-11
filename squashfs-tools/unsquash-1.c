@@ -140,6 +140,8 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 		i.gid = (uid_t) guid_table[header.base.guid];
 
 	i.inode_number = inode_number ++;
+	/* squashfs 1.0 inode headers carry no link count */
+	i.nlink = 1;
 
 	switch(i.type) {
 		case SQUASHFS_DIR_TYPE: {

@@ -108,6 +108,10 @@ static int read_fragment_table(long long *table_start)
 		return FALSE;
 	}
 
+	if(check_table_bytes("fragment table", bytes) == FALSE ||
+			check_table_bytes("fragment index table", length) == FALSE)
+		return FALSE;
+
 	TRACE("read_fragment_table: %d fragments, reading %d fragment indexes "
 		"from 0x%llx\n", sBlk.s.fragments, indexes,
 		sBlk.s.fragment_table_start);
@@ -235,6 +239,8 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 	else
 		i.time = header.base.mtime;
 	i.inode_number = header.base.inode_number;
+	/* non-extended regular/ipc headers have no nlink; default to one */
+	i.nlink = 1;
 
 	switch(header.base.inode_type) {
 		case SQUASHFS_DIR_TYPE: {
@@ -256,6 +262,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			i.data = inode->file_size;
 			i.offset = inode->offset;
 			i.start = inode->start_block;
+			i.nlink = inode->nlink;
 			break;
 		}
 		case SQUASHFS_LDIR_TYPE: {
@@ -277,6 +284,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			i.data = inode->file_size;
 			i.offset = inode->offset;
 			i.start = inode->start_block;
+			i.nlink = inode->nlink;
 			break;
 		}
 		case SQUASHFS_FILE_TYPE: {
@@ -327,6 +335,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 			if(inode->file_size < 0)
 				EXIT_UNSQUASH("File system corrupted - negative file size in inode\n");
 
+			i.nlink = inode->nlink;
 			i.frag_bytes = squashfs_file_frag(inode->file_size,
 				inode->fragment, &sBlk.s);
 			i.blocks = squashfs_file_blocks(inode->file_size,
@@ -365,6 +374,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 
 			i.symlink[inodep->symlink_size] = '\0';
 			i.data = inodep->symlink_size;
+			i.nlink = inodep->nlink;
 			break;
 		}
  		case SQUASHFS_BLKDEV_TYPE:
@@ -385,6 +395,7 @@ static struct inode *read_inode(unsigned int start_block, unsigned int offset)
 					"inode %lld:%d\n", start, offset);
 
 			i.data = inodep->rdev;
+			i.nlink = inodep->nlink;
 			break;
 			}
 		case SQUASHFS_FIFO_TYPE:
