@@ -81,7 +81,10 @@ from .to_multipoly import (
 
 from .util import (
     c_version,
-    str_to_int,
+    # The Cython/C parser is kept under a private alias; the public
+    # ``str_to_int`` symbol of this package is replaced below by the
+    # strict, 4.5.1-compatible Python parser.
+    str_to_int as _cy_str_to_int,
     int_to_str,
 )
 
@@ -120,3 +123,90 @@ from .error_system import (
     get_H3_ERROR_END,
     error_code_to_exception,
 )
+
+
+# ---------------------------------------------------------------------------
+# String-index parsing
+#
+# Every string-facing API resolves ``_cy.str_to_int`` (the shared API
+# wrappers call it directly and ``h3.api.basic_str._convert`` binds it as
+# ``_in_scalar``).  The Cython implementation in ``util.pyx`` forwards to the
+# C library ``stringToH3``, which parses a hex *prefix* with ``sscanf`` and
+# silently stops at the first non-hex character; it also encodes ``str``
+# input as ASCII first, so Unicode forms such as full-width digits fail with
+# ``UnicodeEncodeError``.
+#
+# The parser below restores the PyPI h3-py 4.5.1 behaviour that the nightly
+# export relies on:
+#
+#   * canonical ASCII hex (upper/lower case, optional ``0x`` prefix) parses;
+#   * PEP 515 underscore grouping (e.g. ``'89754e64_993ffff'``) parses;
+#   * Unicode full-width digits/letters fold to ASCII via NFKC and parse;
+#   * trailing garbage / otherwise malformed strings raise ``ValueError``;
+#   * values outside the unsigned 64-bit range (including negatives and
+#     ``'10000000000000000'``) raise ``OverflowError``, the same boundary the
+#     integer memoryview conversions enforce and that the ``is_valid_*``
+#     wrappers catch to return ``False``.
+#
+# It is pure Python (standard library only) and also avoids the per-call
+# ASCII encode / C round trip on the hot collection path.
+# ---------------------------------------------------------------------------
+import unicodedata as _unicodedata
+
+_UINT64_MAX = (1 << 64) - 1
+
+
+def str_to_int(h):
+    """Convert a hexadecimal H3 index string to an unsigned 64-bit int.
+
+    Parameters
+    ----------
+    h : str or bytes
+        Hexadecimal index, optionally grouped with underscores or written
+        with Unicode full-width digits.
+
+    Returns
+    -------
+    int
+        Unsigned 64-bit H3 index.
+
+    Raises
+    ------
+    TypeError
+        If ``h`` is neither ``str`` nor ``bytes``.
+    ValueError
+        If ``h`` is not a valid hexadecimal index string.
+    OverflowError
+        If the parsed value does not fit in an unsigned 64-bit integer.
+    """
+    if isinstance(h, str):
+        # The common case is pure ASCII; int(..., 16) is a strict parser
+        # (unlike sscanf it rejects trailing characters) and natively
+        # accepts the PEP 515 underscore grouping.
+        try:
+            x = int(h, 16)
+        except ValueError:
+            # Retry after NFKC folding so full-width digits/letters
+            # (U+FF10..U+FF19, U+FF21..FF26, U+FF41..FF46, ...) become
+            # their ASCII hex equivalents.  Malformed ASCII input fails
+            # here again and is reported as an invalid H3 string.
+            try:
+                x = int(_unicodedata.normalize('NFKC', h), 16)
+            except ValueError:
+                raise ValueError('Invalid H3 index string: {!r}'.format(h))
+    elif isinstance(h, bytes):
+        try:
+            x = int(h, 16)
+        except ValueError:
+            raise ValueError('Invalid H3 index string: {!r}'.format(h))
+    else:
+        raise TypeError(
+            'H3 index must be str or bytes, not {}'.format(type(h).__name__)
+        )
+
+    if x < 0 or x > _UINT64_MAX:
+        raise OverflowError(
+            'H3 index is outside the unsigned 64-bit range: {!r}'.format(h)
+        )
+
+    return x
