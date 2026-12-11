@@ -1021,7 +1021,7 @@ Aggregate function for the average (mean) value. This operator is a synonym for 
 <hr/><a id="mode" href="#mode">#</a>
 <em>op</em>.<b>mode</b>(<i>field</i>) · [Source](https://github.com/uwdata/arquero/blob/master/src/op/aggregate-functions.js)
 
-Aggregate function to determine the mode (most frequent) value.
+Aggregate function to determine the mode (most frequent) value. Ties are broken in favor of the value that occurs first. Within a rolling window the tie-break reflects the order of first occurrence *within that window*, independent of values that entered and left earlier windows.
 
 * *field*: The data column or derived field.
 
@@ -1107,7 +1107,7 @@ aq.table({ v: [1, 2, 3, 1] })
 <hr/><a id="array_agg_distinct" href="#array_agg_distinct">#</a>
 <em>op</em>.<b>array_agg_distinct</b>(<i>field</i>) · [Source](https://github.com/uwdata/arquero/blob/master/src/op/aggregate-functions.js)
 
-Aggregate function to collect an array of distinct (unique) *field* values. The resulting aggregate is an array (one per group) containing all unique values. The order of values is sensitive to any [orderby](verbs#orderby) criteria.
+Aggregate function to collect an array of distinct (unique) *field* values. The resulting aggregate is an array (one per group) containing all unique values. The order of values is sensitive to any [orderby](verbs#orderby) criteria. Within a rolling window, values appear in order of first occurrence within that window, independent of values that entered and left earlier windows.
 
 * *field*: The data column or derived field.
 

@@ -67,10 +67,21 @@ class FieldReducer extends Reducer {
     this._op = ops;
     this._fields = fields;
     this._stream = !!stream;
+    // streaming mode needs first-occurrence ordering only when a dependent
+    // operation (mode, array_agg_distinct) consumes it; ordered value
+    // enumeration is only needed by array_agg_distinct
+    this._ordered = ops.some(op => op.ordered);
+    this._enumValues = ops.some(op => op.enumValues);
   }
 
   init() {
-    const state = { count: 0, valid: 0, stream: this._stream };
+    const state = {
+      count: 0,
+      valid: 0,
+      stream: this._stream,
+      ordered: this._ordered,
+      enumValues: this._enumValues
+    };
     this._op.forEach(op => op.init(state));
 
     // value list requested

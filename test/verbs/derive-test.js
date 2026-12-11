@@ -231,11 +231,80 @@ describe('derive', () => {
     );
   });
 
+  it('computes rolling mode matching a direct aggregation', () => {
+    // window contents (not history) must determine the result, even after
+    // values enter and leave the window
+    const v = ['a', 'b', 'a', 'c', 'b', 'a', 'c', 'a'];
+    const dt = table({ i: v.map((_, i) => i), v })
+      .orderby('i')
+      .derive({ m: rolling(op.mode('v'), [-2, 0]) });
+
+    assert.deepEqual(
+      dt.array('m'),
+      ['a', 'a', 'a', 'b', 'a', 'c', 'b', 'a'],
+      'derive data'
+    );
+  });
+
+  it('computes rolling array_agg_distinct in window first-occurrence order', () => {
+    const v = ['a', 'b', 'a', 'c', 'b', 'a', 'c', 'a'];
+    const dt = table({ i: v.map((_, i) => i), v })
+      .orderby('i')
+      .derive({ u: rolling(op.array_agg_distinct('v'), [-2, 0]) });
+
+    assert.deepEqual(
+      dt.array('u'),
+      [
+        ['a'],
+        ['a', 'b'],
+        ['a', 'b'],
+        ['b', 'a', 'c'],
+        ['a', 'c', 'b'],
+        ['c', 'b', 'a'],
+        ['b', 'a', 'c'],
+        ['a', 'c']
+      ],
+      'derive data'
+    );
+  });
+
+  it('rolling mode and distinct are insensitive to preceding rows', () => {
+    const tail = ['a', 'b', 'c', 'b', 'a', 'c', 'a', 'b', 'b', 'c'];
+    const prefix = ['c', 'a', 'b', 'b', 'a', 'c', 'a', 'b', 'c', 'a'];
+    const run = vals => table({ day: vals.map((_, i) => i), v: vals })
+      .orderby('day')
+      .derive({
+        m: rolling(op.mode('v'), [-5, 0]),
+        u: rolling(op.array_agg_distinct('v'), [-5, 0])
+      })
+      .objects();
+    const a = run(tail);
+    const b = run(prefix.concat(tail));
+    const offset = prefix.length;
+    // windows from index 5 on lie fully within the shared suffix
+    for (let i = 5; i < a.length; ++i) {
+      assert.equal(b[offset + i].m, a[i].m, `mode at ${i}`);
+      assert.deepEqual(b[offset + i].u, a[i].u, `distinct at ${i}`);
+    }
+  });
+
+  it('rolling mode respects ties, nulls, and NaN', () => {
+    const v = [null, NaN, 'x', 'y', 'x', 'y', null, 'x'];
+    const dt = table({ i: v.map((_, i) => i), v })
+      .orderby('i')
+      .derive({ m: rolling(op.mode('v'), [-2, 0]) });
+    // windows: [null,NaN] -> undefined, [null,NaN,x] -> x, [NaN,x,y] -> x
+    // (three-way tie, first observed), [x,y,x] -> x, [y,x,y] -> y, ...
+    assert.deepEqual(
+      dt.array('m'),
+      [undefined, undefined, 'x', 'x', 'x', 'y', 'x', 'y']
+    );
+  });
+
   it('supports bigint values', () => {
     const data = {
       v: [1n, 2n, 3n, 4n, 5n]
     };
-
     function roll(obj) {
       for (const key in obj) {
         obj[key] = rolling(obj[key], [-1, 1]);

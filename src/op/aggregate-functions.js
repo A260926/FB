@@ -1,5 +1,6 @@
 import { bins } from '../util/bins.js';
 import { distinctMap } from '../util/distinct-map.js';
+import { orderedDistinct } from '../util/ordered-distinct.js';
 import { isBigInt } from '../util/is-bigint.js';
 import { noop } from '../util/no-op.js';
 import { NULL } from '../util/null.js';
@@ -18,6 +19,19 @@ function initOp(op) {
 function initProduct(s, value) {
   s.product_v = false;
   return s.product = value;
+}
+
+// Most frequent value, breaking ties by first occurrence order.
+function mode(distinct) {
+  let value = NULL;
+  let max = 0;
+  distinct.forEach((v, count) => {
+    if (count > max) {
+      max = count;
+      value = v;
+    }
+  });
+  return value;
 }
 
 /**
@@ -153,7 +167,9 @@ export const aggregateFunctions = {
   /** @type {AggregateDef} */
   distinct: {
     create: () => ({
-      init: s => s.distinct = distinctMap(),
+      init: s => s.distinct = s.stream
+        ? orderedDistinct(s.ordered, s.enumValues)
+        : distinctMap(),
       value: s => s.distinct.count() + (s.valid === s.count ? 0 : 1),
       add: (s, v) => s.distinct.increment(v),
       rem: (s, v) => s.distinct.decrement(v)
@@ -164,7 +180,9 @@ export const aggregateFunctions = {
   /** @type {AggregateDef} */
   array_agg_distinct: {
     create: () => initOp({
-      value: s => s.distinct.values()
+      value: s => s.distinct.values(),
+      ordered: true,
+      enumValues: true
     }),
     param: [1],
     req: ['distinct']
@@ -173,17 +191,10 @@ export const aggregateFunctions = {
   /** @type {AggregateDef} */
   mode: {
     create: () => initOp({
-      value: s => {
-        let mode = NULL;
-        let max = 0;
-        s.distinct.forEach((value, count) => {
-          if (count > max) {
-            max = count;
-            mode = value;
-          }
-        });
-        return mode;
-      }
+      value: s => s.stream
+        ? s.distinct.mode()
+        : mode(s.distinct),
+      ordered: true
     }),
     param: [1],
     req: ['distinct']
