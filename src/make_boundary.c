@@ -272,7 +272,8 @@ make_boundary(int idim, const hydroparam_t H, hydrovar_t * Hv) {
               sign = -1.0;
             }
           } else if (H.boundary_right == 2) {
-            i0 = H.nx + ExtraLayer;
+            // zero-gradient: both ghost layers copy the last interior cell
+            i0 = H.nx + ExtraLayer - 1;
           } else {
             i0 = i - H.nx;
           }
@@ -390,7 +391,8 @@ make_boundary(int idim, const hydroparam_t H, hydrovar_t * Hv) {
               sign = -1.0;
             }
           } else if (H.boundary_down == 2) {
-            j0 = ExtraLayerTot;
+            // zero-gradient: both ghost layers copy the first interior row
+            j0 = ExtraLayer;
           } else {
             j0 = H.ny + j;
           }

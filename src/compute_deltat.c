@@ -194,7 +194,11 @@ compute_deltat(real_t *dt, const hydroparam_t H, hydrowork_t * Hw, hydrovar_t * 
     // fprintf(stdout, "[%2d]\t%g %g %g %g\n", H.mype, cournox, cournoy, H.smallc, H.courant_factor);
   }
 
-  *dt = H.courant_factor * H.dx / MAX(cournox + cournoy, H.smallc);
+  // The scheme is dimension-split: each directional sweep is a 1D update
+  // whose stability is governed by its own fastest wave.  The timestep must
+  // satisfy both directions, so take the larger of the two directional
+  // maxima (the previous sum roughly halved dt and doubled the step count).
+  *dt = H.courant_factor * H.dx / MAX(MAX(cournox, cournoy), H.smallc);
   FLOPS(1, 1, 2, 0);
   // fprintf(stdout, "[%2d]\t%g %g %g %g %g %g\n", H.mype, cournox, cournoy, H.smallc, H.courant_factor, H.dx, *dt);
 }                               // compute_deltat

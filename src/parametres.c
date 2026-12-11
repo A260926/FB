@@ -271,6 +271,8 @@ process_args(int argc, char **argv, hydroparam_t * H) {
   int n = 1;
   char donnees[512];
   char config[512];
+  donnees[0] = '\0';
+  config[0] = '\0';
 
 #if FTI==0
   default_values(H);

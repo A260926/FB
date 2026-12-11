@@ -84,7 +84,7 @@ hydro_godunov(int idimStart, real_t dt, const hydroparam_t H, hydrovar_t * Hv, h
 
   static FILE *fic = NULL;
 
-  if (fic == NULL && H.prt == 1) {
+  if (fic == NULL && H.prt != 0) {
     char logname[256];
     sprintf(logname, "TRACE.%04d_%04d.txt", H.nproc, H.mype);
     fic = fopen(logname, "w");
@@ -151,8 +151,11 @@ hydro_godunov(int idimStart, real_t dt, const hydroparam_t H, hydrovar_t * Hv, h
     }
     // if (H.mype == 1) fprintf(fic, "Hydro computes slices.\n");
     for (j = Hmin; j < Hmax; j += Hstep) {
-      // we try to compute many slices each pass
-      int slices = Hstep;
+      // we try to compute many slices each pass; the last block may be
+      // shorter than Hstep when the domain size is not a multiple of it
+      int jend = j + Hstep;
+      if (jend > Hmax) jend = Hmax;
+      int slices = jend - j;
       // fprintf(stderr, "Godunov idim=%d, j=%d %d \n", idim, j, slices);
 
       if (clear) Dmemset((H.nxyt) * H.nxystep * H.nvar, (real_t *) dq, 0);
