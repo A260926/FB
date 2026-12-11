@@ -1,5 +1,5 @@
 /** @file MaxRectsBinPack.h
-	@author Jukka Jylänki
+	@author Jukka Jylï¿½nki
 
 	@brief Implements different bin packer algorithms that use the MAXRECTS data structure.
 
@@ -13,7 +13,7 @@
 
 namespace rbp {
 
-/** MaxRectsBinPack implements the MAXRECTS data structure and different bin packing algorithms that 
+/** MaxRectsBinPack implements the MAXRECTS data structure and different bin packing algorithms that
 	use this structure. */
 class MaxRectsBinPack
 {
@@ -60,11 +60,69 @@ private:
 	std::vector<Rect> usedRectangles;
 	std::vector<Rect> freeRectangles;
 
+	// --- Performance-accelerated internal state. The placement algorithm and
+	// every tie-breaking decision are unchanged; these only avoid redundant work. ---
+
+	/// Monotonic counter bumped after each placement, once the free list has been
+	/// split/pruned/compacted. Free rectangles born from a split are tagged with the
+	/// generation of the placement that created them.
+	unsigned int freeListGeneration;
+
+	/// Stable identity of each free rectangle. Ids are never reused: splitting or
+	/// pruning destroys the old id and mints fresh ids for the children, so a cached
+	/// placement can be validated exactly by checking whether its winning id is alive.
+	std::vector<unsigned int> freeRectId;
+	/// idAlive[id] tells whether the free rectangle with that unique id still exists
+	/// (indexed by id, so unaffected by slot compaction).
+	std::vector<char> idAlive;
+	/// Current slot of every live id, refreshed during compaction.
+	std::vector<int> slotById;
+	/// Ids in the order they were created. Combined with generationBirthOffset this
+	/// lets incremental scoring touch only rectangles born after a cached evaluation.
+	std::vector<unsigned int> birthOrder;
+	/// generationBirthOffset[g] = number of ids born into generations <= g, i.e. the
+	/// first birthOrder index whose rectangle was born after generation g.
+	std::vector<size_t> generationBirthOffset;
+	unsigned int nextFreeId;
+
+	/// Index-based free-rectangle pruning. Instead of erasing elements from the
+	/// vector (an O(n) memmove each), entries are tombstoned and compacted once.
+	std::vector<char> freeAlive;
+
+	/// Slot (within freeRectangles) of the winning rectangle of the last Find* call;
+	/// -1 when nothing fit. Lets the id-aware scoring reuse the unchanged Find* code.
+	mutable int lastWinnerSlot;
+
+	/// Contact-point acceleration: used rectangles bucketed by each of their four
+	/// edge coordinates, so ContactPointScoreNode only inspects rectangles that can
+	/// actually contribute (an edge coordinate must line up exactly).
+	std::vector<std::vector<int> > edgeLeft;   // bucket[used.x]            -> used indices
+	std::vector<std::vector<int> > edgeRight;  // bucket[used.x+used.width]
+	std::vector<std::vector<int> > edgeBottom; // bucket[used.y]
+	std::vector<std::vector<int> > edgeTop;    // bucket[used.y+used.height]
+	bool edgeBucketsDirty;
+	void RebuildEdgeBuckets();
+
 	/// Computes the placement score for placing the given rectangle with the given method.
 	/// @param score1 [out] The primary placement score will be outputted here.
 	/// @param score2 [out] The secondary placement score will be outputted here. This isu sed to break ties.
 	/// @return This struct identifies where the rectangle would be placed if it were placed.
-	Rect ScoreRect(int width, int height, FreeRectChoiceHeuristic method, int &score1, int &score2) const;
+	Rect ScoreRect(int width, int height, FreeRectChoiceHeuristic method, int &score1, int &score2);
+
+	/// Incremental variant of ScoreRect: re-evaluates the current best against only
+	/// the free rectangles created after the entry's evaluated generation, applying
+	/// exactly the same comparisons as the corresponding Find* routine so tie
+	/// outcomes are unchanged. winnerId tracks the unique id of the winning slot.
+	void ScoreRectIncremental(int width, int height, FreeRectChoiceHeuristic method,
+		size_t birthCursor, int &score1, int &score2, Rect &node, unsigned int &winnerId);
+
+	/// Allocates a unique id for a newly split free rectangle and records its birth.
+	unsigned int MintFreeId();
+
+	/// Full evaluation used when (re)building a cache entry; additionally reports the
+	/// unique id of the winning free rectangle.
+	Rect ScoreRectWithId(int width, int height, FreeRectChoiceHeuristic method,
+		int &score1, int &score2, unsigned int &winnerId);
 
 	/// Places the given rectangle into the bin.
 	void PlaceRect(const Rect &node);
@@ -82,7 +140,15 @@ private:
 	bool SplitFreeNode(Rect freeNode, const Rect &usedNode);
 
 	/// Goes through the free rectangle list and removes any redundant entries.
-	void PruneFreeList();
+	/// splitStart is the slot at which rectangles produced by the current split
+	/// begin; rectangles before it already formed a pruned (pairwise non-containing)
+	/// list, so pairs entirely below splitStart need no re-check.
+	void PruneFreeList(size_t splitStart);
+
+	/// Tombstone-based split/prune bookkeeping shared by Insert and PlaceRect.
+	void PlaceRectInternal(const Rect &node);
+	/// Removes tombstoned free rectangles in a single pass.
+	void CompactFreeList();
 };
 
 }
