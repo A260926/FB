@@ -70,12 +70,42 @@ namespace Aquila
         virtual SpectrumType fft(const SampleType x[]) = 0;
 
         /**
+         * Applies the forward FFT transform, reusing an output buffer.
+         *
+         * When @p spectrum already holds @c length samples, implementations
+         * are expected to overwrite it in place without heap allocation.
+         * The default implementation simply delegates to fft(), so FFT
+         * classes which do not provide an optimized version remain correct.
+         *
+         * @param x input signal
+         * @param spectrum output buffer, resized if its size differs
+         */
+        virtual void fftTo(const SampleType x[], SpectrumType& spectrum)
+        {
+            spectrum = fft(x);
+        }
+
+        /**
          * Applies the inverse FFT transform to the spectrum.
          *
          * @param spectrum input spectrum
          * @param x output signal
          */
         virtual void ifft(SpectrumType spectrum, double x[]) = 0;
+
+        /**
+         * Applies the inverse FFT transform, reading from an existing buffer.
+         *
+         * The default implementation delegates to ifft(); optimized FFT
+         * classes override it to avoid allocating temporary storage.
+         *
+         * @param spectrum input spectrum
+         * @param x output signal
+         */
+        virtual void ifftFrom(const SpectrumType& spectrum, double x[])
+        {
+            ifft(SpectrumType(spectrum), x);
+        }
 
     protected:
         /**

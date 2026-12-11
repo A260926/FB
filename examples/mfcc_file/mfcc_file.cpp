@@ -23,10 +23,13 @@ static void printChannelFeatures(const Aquila::SignalSource& source,
 {
     Aquila::FramesCollection frames(source, frameSize, frameSize - hop);
     Aquila::Mfcc mfcc(frameSize);
+    std::vector<double> values;
     std::size_t index = 0;
     for (auto& frame : frames)
     {
-        auto values = mfcc.calculate(frame, numFeatures);
+        // the output vector is reused across frames, so no per-frame
+        // allocation is needed for the MFCC coefficients
+        mfcc.calculate(frame, numFeatures, values);
         std::printf("%d %u %zu", fileIndex, channel, index);
         for (double v : values)
         {

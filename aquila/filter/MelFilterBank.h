@@ -38,6 +38,25 @@ namespace Aquila
         std::vector<double> applyAll(const SpectrumType &frameSpectrum) const;
 
         /**
+         * Processes frame spectrum through all filters into an existing
+         * output vector, which is resized only when its length differs.
+         *
+         * Results are identical to those of the value-returning overload.
+         *
+         * @param frameSpectrum frame spectrum
+         * @param output destination vector (one value per filter)
+         */
+        void applyAll(const SpectrumType& frameSpectrum,
+                      std::vector<double>& output) const;
+
+        /**
+         * Returns the filters held by this bank.
+         *
+         * @return read-only reference to the filter container
+         */
+        const std::vector<MelFilter>& getFilters() const { return m_filters; }
+
+        /**
          * Returns sample frequency of all filters.
          *
          * @return sample frequency in Hz

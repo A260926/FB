@@ -45,10 +45,23 @@ namespace Aquila
          */
         ~Dct()
         {
-            clearCosineCache();
         }
 
         std::vector<double> dct(const std::vector<double>& data, std::size_t outputLength);
+
+        /**
+         * Calculates the DCT into an existing output vector.
+         *
+         * When @p output already has the requested length, no heap
+         * allocation is performed. The numerical result is identical
+         * to that of the value-returning dct() overload.
+         *
+         * @param data input data vector
+         * @param outputLength how many coefficients to calculate
+         * @param output destination vector (resized if necessary)
+         */
+        void dct(const std::vector<double>& data, std::size_t outputLength,
+                 std::vector<double>& output);
 
     private:
         /**
@@ -57,18 +70,17 @@ namespace Aquila
         typedef std::pair<std::size_t, std::size_t> cosineCacheKeyType;
 
         /**
-         * Cache type.
+         * Cache type. Each entry stores the cosine table as one contiguous
+         * block of outputLength x inputLength values (row n, column k).
          */
-        typedef std::map<cosineCacheKeyType, double**> cosineCacheType;
+        typedef std::map<cosineCacheKeyType, std::vector<double> > cosineCacheType;
 
         /**
          * Cache object, implemented as a map.
          */
         cosineCacheType cosineCache;
 
-        double** getCachedCosines(std::size_t inputLength, std::size_t outputLength);
-
-        void clearCosineCache();
+        const double* getCachedCosines(std::size_t inputLength, std::size_t outputLength);
     };
 }
 

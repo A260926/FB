@@ -19,6 +19,7 @@
 #define OOURAFFT_H
 
 #include "Fft.h"
+#include <vector>
 
 extern "C" {
     void cdft(int, int, double *, int *, double *);
@@ -39,6 +40,18 @@ namespace Aquila
         virtual SpectrumType fft(const SampleType x[]);
         virtual void ifft(SpectrumType spectrum, double x[]);
 
+        /**
+         * Reuses the caller's spectrum buffer, allocating no heap memory
+         * on repeated calls with an already-sized buffer.
+         */
+        virtual void fftTo(const SampleType x[], SpectrumType& spectrum);
+
+        /**
+         * Reuses an internal work buffer instead of allocating on every
+         * inverse transform.
+         */
+        virtual void ifftFrom(const SpectrumType& spectrum, double x[]);
+
     private:
         /**
          * Work area for bit reversal.
@@ -49,6 +62,11 @@ namespace Aquila
          * Cos/sin table.
          */
         double* w;
+
+        /**
+         * Reusable work area for the in-place Ooura routine.
+         */
+        std::vector<double> m_work;
     };
 }
 

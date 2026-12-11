@@ -59,7 +59,6 @@ namespace Aquila
 
     private:
         void createHeader(const SignalSource& source, WaveHeader& header);
-        static void splitBytes(short twoBytes, unsigned char& lb, unsigned char& hb);
 
         /**
          * Destination or source file.

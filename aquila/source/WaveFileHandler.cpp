@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <vector>
 
 namespace Aquila
 {
@@ -49,8 +50,12 @@ namespace Aquila
         std::fstream fs;
         fs.open(m_filename.c_str(), std::ios::in | std::ios::binary);
         fs.read((char*)(&header), sizeof(WaveHeader));
-        short* data = new short[header.WaveSize/2];
-        fs.read((char*)data, header.WaveSize);
+
+        // read the raw audio bytes into a single reusable buffer, so that
+        // the allocation size depends only on the file size, not on the
+        // sample width
+        std::vector<unsigned char> rawData(header.WaveSize);
+        fs.read(reinterpret_cast<char*>(rawData.data()), header.WaveSize);
         fs.close();
 
         // initialize data channels (using right channel only in stereo mode)
@@ -63,20 +68,21 @@ namespace Aquila
         if (16 == header.BitsPerSamp)
         {
             if (2 == header.Channels)
-                decode16bitStereo(leftChannel, rightChannel, data, channelSize);
+                decode16bitStereo(leftChannel, rightChannel,
+                    reinterpret_cast<short*>(rawData.data()), channelSize);
             else
-                decode16bit(leftChannel, data, channelSize);
+                decode16bit(leftChannel,
+                    reinterpret_cast<short*>(rawData.data()), channelSize);
         }
         else
         {
             if (2 == header.Channels)
-                decode8bitStereo(leftChannel, rightChannel, data, channelSize);
+                decode8bitStereo(leftChannel, rightChannel,
+                    reinterpret_cast<short*>(rawData.data()), channelSize);
             else
-                decode8bit(leftChannel, data, channelSize);
+                decode8bit(leftChannel,
+                    reinterpret_cast<short*>(rawData.data()), channelSize);
         }
-
-        // clear the buffer
-        delete [] data;
     }
 
     /**
@@ -180,24 +186,31 @@ namespace Aquila
     /**
      * Decodes 8 bit mono data into a suitable audio channel format.
      *
+     * In the WAVE standard 8-bit PCM samples are unsigned bytes with the
+     * silence level at 128, so each byte is shifted by half of the dynamic
+     * range to obtain a bipolar sample. Samples are stored in the file one
+     * per byte and must be read sequentially.
+     *
      * @param channel a reference to audio channel
      * @param data raw data buffer
      * @param channelSize expected number of samples in channel
      */
     void WaveFileHandler::decode8bit(WaveFile::ChannelType& channel, short* data, std::size_t channelSize)
     {
-        // low byte and high byte of a 16b word
-        unsigned char lb, hb;
+        const unsigned char* bytes = reinterpret_cast<unsigned char*>(data);
         for (std::size_t i = 0; i < channelSize; ++i)
         {
-            splitBytes(data[i / 2], lb, hb);
             // only one channel collects samples
-            channel[i] = lb - 128;
+            channel[i] = static_cast<short>(bytes[i]) - 128;
         }
     }
 
     /**
      * Decodes 8 bit stereo data into two audio channels.
+     *
+     * 8-bit PCM samples are unsigned bytes with the silence level at 128.
+     * For stereo files the channel bytes are interleaved: the left channel
+     * occupies even byte positions and the right channel the odd ones.
      *
      * @param leftChannel a reference to left audio channel
      * @param rightChannel a reference to right audio channel
@@ -207,16 +220,14 @@ namespace Aquila
     void WaveFileHandler::decode8bitStereo(WaveFile::ChannelType& leftChannel,
         WaveFile::ChannelType& rightChannel, short* data, std::size_t channelSize)
     {
-        // low byte and high byte of a 16b word
-        unsigned char lb, hb;
+        const unsigned char* bytes = reinterpret_cast<unsigned char*>(data);
         for (std::size_t i = 0; i < channelSize; ++i)
         {
-            splitBytes(data[i / 2], lb, hb);
-            // left channel is in low byte, right in high
+            // left channel is in the even byte, right in the odd one
             // values are unipolar, so we move them by half
             // of the dynamic range
-            leftChannel[i] = lb - 128;
-            rightChannel[i] = hb - 128;
+            leftChannel[i] = static_cast<short>(bytes[2 * i]) - 128;
+            rightChannel[i] = static_cast<short>(bytes[2 * i + 1]) - 128;
         }
     }
 
@@ -252,18 +263,5 @@ namespace Aquila
             short hb = sample1, lb = sample2;
             data[i] = ((hb << 8) & 0xFF00) | (lb & 0x00FF);
         }
-    }
-
-    /**
-     * Splits a 16-b number to lower and upper byte.
-     *
-     * @param twoBytes number to split
-     * @param lb lower byte (by reference)
-     * @param hb upper byte (by reference)
-     */
-    void WaveFileHandler::splitBytes(short twoBytes, unsigned char& lb, unsigned char& hb)
-    {
-        lb = twoBytes & 0x00FF;
-        hb = (twoBytes >> 8) & 0x00FF;
     }
 }

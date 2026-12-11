@@ -72,6 +72,16 @@ namespace Aquila
             return m_sampleFrequency;
         }
 
+        /**
+         * Returns the triangular filter spectrum.
+         *
+         * @return read-only reference to the filter spectrum
+         */
+        const std::vector<double>& getSpectrum() const
+        {
+            return m_spectrum;
+        }
+
     private:
         FrequencyType m_sampleFrequency;
 

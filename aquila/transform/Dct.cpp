@@ -38,24 +38,51 @@ namespace Aquila
     {
         // zero-initialize output vector
         std::vector<double> output(outputLength, 0.0);
+        dct(data, outputLength, output);
+        return output;
+    }
+
+    /**
+     * Calculates the Discrete Cosine Transform, type II, reusing a buffer.
+     *
+     * The math is exactly the same as for the value-returning overload;
+     * only the result storage is reused across calls.
+     *
+     * @param data input data vector
+     * @param outputLength how many coefficients to calculate
+     * @param output destination buffer (zeroed and resized as needed)
+     */
+    void Dct::dct(const std::vector<double>& data, std::size_t outputLength,
+                  std::vector<double>& output)
+    {
+        if (output.size() != outputLength)
+        {
+            output.assign(outputLength, 0.0);
+        }
+        else
+        {
+            std::fill(output.begin(), output.end(), 0.0);
+        }
         std::size_t inputLength = data.size();
 
         // DCT scaling factor
         double c0 = std::sqrt(1.0 / inputLength);
         double cn = std::sqrt(2.0 / inputLength);
         // cached cosine values
-        double** cosines = getCachedCosines(inputLength, outputLength);
+        const double* cosines = getCachedCosines(inputLength, outputLength);
 
         for (std::size_t n = 0; n < outputLength; ++n)
         {
+            const double* row = cosines + n * inputLength;
+            double value = 0.0;
             for (std::size_t k = 0; k < inputLength; ++k)
             {
-                output[n] += data[k] * cosines[n][k];
+                // cumulative addition in a local variable reproduces the
+                // exact operation order of the original implementation
+                value += data[k] * row[k];
             }
-            output[n] *= (0 == n) ? c0 : cn;
+            output[n] = value * ((0 == n) ? c0 : cn);
         }
-
-        return output;
     }
 
     /**
@@ -65,50 +92,34 @@ namespace Aquila
      *
      * @param inputLength length of the input vector
      * @param outputLength length of the output vector
-     * @return pointer to array of pointers to arrays of doubles
+     * @return pointer to the contiguous outputLength x inputLength table
      */
-    double** Dct::getCachedCosines(std::size_t inputLength, std::size_t outputLength)
+    const double* Dct::getCachedCosines(std::size_t inputLength, std::size_t outputLength)
     {
         auto key = std::make_pair(inputLength, outputLength);
 
         // if we have that key cached, return immediately
-        if (cosineCache.find(key) != cosineCache.end())
+        auto found = cosineCache.find(key);
+        if (found != cosineCache.end())
         {
-            return cosineCache[key];
+            return found->second.data();
         }
 
         // nothing in cache for that pair, calculate cosines
-        double** cosines = new double*[outputLength];
+        std::vector<double> table(outputLength * inputLength);
         for (std::size_t n = 0; n < outputLength; ++n)
         {
-            cosines[n] = new double[inputLength];
+            double* row = table.data() + n * inputLength;
             for (std::size_t k = 0; k < inputLength; ++k)
             {
                 // from the definition of DCT-II
-                cosines[n][k] = std::cos((M_PI * (2 * k + 1) * n) /
-                                         (2.0 * inputLength));
+                row[k] = std::cos((M_PI * (2 * k + 1) * n) /
+                                  (2.0 * inputLength));
             }
         }
-        cosineCache[key] = cosines;
+        const double* result = table.data();
+        cosineCache[key] = std::move(table);
 
-        return cosines;
-    }
-
-    /**
-     * Deletes all the memory used by cache.
-     */
-    void Dct::clearCosineCache()
-    {
-        for (auto it = std::begin(cosineCache); it != std::end(cosineCache); it++)
-        {
-            auto key = it->first;
-            double** cosines = it->second;
-            std::size_t outputLength = key.second;
-            for (std::size_t i = 0; i < outputLength; ++i)
-            {
-                delete [] cosines[i];
-            }
-            delete [] cosines;
-        }
+        return result;
     }
 }

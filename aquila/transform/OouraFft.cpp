@@ -107,4 +107,65 @@ namespace Aquila
         }
         delete [] a;
     }
+
+    /**
+     * Applies the forward transform writing into an existing spectrum.
+     *
+     * std::complex<double> has the same memory layout as two consecutive
+     * doubles, so the Ooura routine can work directly on the caller's
+     * spectrum storage. A correctly sized buffer makes this allocation
+     * free on repeated calls.
+     *
+     * @param x input signal
+     * @param spectrum output buffer (resized only when its length differs)
+     */
+    void OouraFft::fftTo(const SampleType x[], SpectrumType& spectrum)
+    {
+        static_assert(
+            sizeof(ComplexType[2]) == sizeof(double[4]),
+            "complex<double> has the same memory layout as two consecutive doubles"
+        );
+        if (spectrum.size() != N)
+        {
+            spectrum.resize(N);
+        }
+        double* a = reinterpret_cast<double*>(spectrum.data());
+        for (std::size_t i = 0; i < N; ++i)
+        {
+            a[2 * i] = x[i];
+            a[2 * i + 1] = 0.0;
+        }
+
+        // let's call the C function from Ooura's package
+        cdft(2 * N, -1, a, ip, w);
+    }
+
+    /**
+     * Applies the inverse transform using a reusable work buffer.
+     *
+     * Apart from the one-time sizing of the internal buffer, this performs
+     * no heap allocation and gives the same results as ifft().
+     *
+     * @param spectrum input spectrum
+     * @param x output signal
+     */
+    void OouraFft::ifftFrom(const SpectrumType& spectrum, double x[])
+    {
+        if (m_work.size() != 2 * N)
+        {
+            m_work.resize(2 * N);
+        }
+        std::copy(reinterpret_cast<const double*>(spectrum.data()),
+                  reinterpret_cast<const double*>(spectrum.data()) + 2 * N,
+                  m_work.begin());
+
+        // Ooura's function
+        cdft(2 * N, 1, m_work.data(), ip, w);
+
+        // copy the data to the double array and scale it
+        for (std::size_t i = 0; i < N; ++i)
+        {
+            x[i] = m_work[2 * i] / static_cast<double>(N);
+        }
+    }
 }

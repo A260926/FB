@@ -50,10 +50,31 @@ namespace Aquila
     std::vector<double> MelFilterBank::applyAll(const SpectrumType& frameSpectrum) const
     {
         std::vector<double> output(size(), 0.0);
+        applyAll(frameSpectrum, output);
+        return output;
+    }
+
+    /**
+     * Processes frame spectrum through all filters, reusing an output
+     * vector.
+     *
+     * The destination is resized only when its length differs from the
+     * number of filters; the computed values are exactly the same as
+     * for the value-returning overload.
+     *
+     * @param frameSpectrum frame spectrum
+     * @param output destination vector (one value per each filter)
+     */
+    void MelFilterBank::applyAll(const SpectrumType& frameSpectrum,
+                                 std::vector<double>& output) const
+    {
+        if (output.size() != size())
+        {
+            output.resize(size());
+        }
         for (std::size_t i = 0; i < size(); ++i)
         {
             output[i] = m_filters[i].apply(frameSpectrum);
         }
-        return output;
     }
 }
