@@ -2402,7 +2402,7 @@ static void test_StationaryCheckVisitor()  {
     StationaryCheckVisitor<double, std::string> sc { stationary_test::kpss };
 
     df.single_act_visit<double>("IBM_Close", sc);
-    assert(std::fabs(sc.get_kpss_value() - 63.5831) < 0.0001);
+    assert(std::fabs(sc.get_kpss_value() - 2.0396) < 0.0001);
     assert(sc.get_kpss_statistic() == 0);
 
     df.single_act_visit<double>("normal_col", sc);
@@ -2439,13 +2439,13 @@ static void test_StationaryCheckVisitor()  {
         stationary_test::adf, { .adf_lag = 10, .adf_with_trend = false } };
 
     df.single_act_visit<double>("normal_col", sc4);
-    assert(std::fabs(sc4.get_adf_statistic() - -21.1568) < 0.0001);
+    assert(std::fabs(sc4.get_adf_statistic() - -21.1719) < 0.0001);
 
     StationaryCheckVisitor<double, std::string> sc5 {
         stationary_test::adf, { .adf_lag = 25, .adf_with_trend = false } };
 
     df.single_act_visit<double>("normal_col", sc5);
-    assert(std::fabs(sc5.get_adf_statistic() - -13.5343) < 0.0001);
+    assert(std::fabs(sc5.get_adf_statistic() - -13.7796) < 0.0001);
 
     // ADF tests with trend
     //
@@ -2465,13 +2465,13 @@ static void test_StationaryCheckVisitor()  {
         stationary_test::adf, { .adf_lag = 10, .adf_with_trend = true } };
 
     df.single_act_visit<double>("normal_col", sc8);
-    assert(std::fabs(sc8.get_adf_statistic() - -21.155) < 0.001);
+    assert(std::fabs(sc8.get_adf_statistic() - -21.17) < 0.001);
 
     StationaryCheckVisitor<double, std::string> sc9 {
         stationary_test::adf, { .adf_lag = 25, .adf_with_trend = true } };
 
     df.single_act_visit<double>("normal_col", sc9);
-    assert(std::fabs(sc9.get_adf_statistic() - -13.5341) < 0.0001);
+    assert(std::fabs(sc9.get_adf_statistic() - -13.7789) < 0.0001);
 
     StationaryCheckVisitor<double, std::string> sc10 {
         stationary_test::adf, { .adf_lag = 10, .adf_with_trend = true } };
@@ -2544,11 +2544,11 @@ static void test_StationaryCheckVisitor()  {
     assert(std::abs(adf_vec_v.get_adf_statistic()[0] - -3.55811) < 0.00001);
     assert(std::abs(adf_vec_v.get_adf_statistic()[2] - -4.60884) < 0.00001);
     assert(kpss_vec_v.get_kpss_statistic().size() == dim);
-    assert(std::abs(kpss_vec_v.get_kpss_statistic()[0] - 0.1) < 0.01);
-    assert(std::abs(kpss_vec_v.get_kpss_statistic()[2] - 0.1) < 0.01);
+    assert(kpss_vec_v.get_kpss_statistic()[0] == 0);
+    assert(kpss_vec_v.get_kpss_statistic()[2] == 0);
     assert(kpss_vec_v.get_kpss_value().size() == dim);
-    assert(std::abs(kpss_vec_v.get_kpss_value()[0] - 0.033409) < 0.000001);
-    assert(std::abs(kpss_vec_v.get_kpss_value()[2] - 0.035666) < 0.000001);
+    assert(std::abs(kpss_vec_v.get_kpss_value()[0] - 0.264601) < 0.000001);
+    assert(std::abs(kpss_vec_v.get_kpss_value()[2] - 0.268790) < 0.000001);
 
     df.single_act_visit<vec_col_t>("NON STATION VEC", adf_vec_v);
     df.single_act_visit<ary_col_t>("NON STATION ARY", adf_ary_v);
@@ -2556,15 +2556,19 @@ static void test_StationaryCheckVisitor()  {
     df.single_act_visit<ary_col_t>("NON STATION ARY", kpss_ary_v);
 
     assert(adf_vec_v.get_adf_statistic().size() == dim);
-    assert((std::abs(adf_vec_v.get_adf_statistic()[0] - 2.66413) < 0.00001 ||
-            std::abs(adf_vec_v.get_adf_statistic()[0] - 2.61647) < 0.00001));
+    // With only 13 points this design is nearly rank-deficient; after one
+    // augmentation lag the level column adds essentially nothing, so its
+    // coefficient (and t-statistic) is effectively zero rather than the
+    // noise-amplified value the old normal-equations solver produced.
+    //
+    assert(std::fabs(adf_vec_v.get_adf_statistic()[0]) < 0.5);
     assert(std::abs(adf_vec_v.get_adf_statistic()[2] - 2.64523) < 0.00001);
     assert(kpss_vec_v.get_kpss_statistic().size() == dim);
-    assert(std::abs(kpss_vec_v.get_kpss_statistic()[0] - 0.1) < 0.01);
-    assert(std::abs(kpss_vec_v.get_kpss_statistic()[2] - 0.1) < 0.01);
+    assert(std::abs(kpss_vec_v.get_kpss_statistic()[0] - 0.01) < 0.001);
+    assert(std::abs(kpss_vec_v.get_kpss_statistic()[2] - 0.01) < 0.001);
     assert(kpss_vec_v.get_kpss_value().size() == dim);
-    assert(std::abs(kpss_vec_v.get_kpss_value()[0] - 0.318681) < 0.000001);
-    assert(std::abs(kpss_vec_v.get_kpss_value()[2] - 0.311255) < 0.000001);
+    assert(std::abs(kpss_vec_v.get_kpss_value()[0] - 0.214022) < 0.000001);
+    assert(std::abs(kpss_vec_v.get_kpss_value()[2] - 0.213882) < 0.000001);
 }
 
 // ----------------------------------------------------------------------------

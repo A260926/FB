@@ -11975,7 +11975,6 @@ struct  StationaryCheckVisitor  {
 private:
 
     static constexpr bool   is_md_ { random_acc_cont<T> };
-    static constexpr bool   is_ary_ { is_std_array_v<T> };
 
     using data_t =
         typename std::conditional_t<! is_md_,
@@ -12034,8 +12033,6 @@ public:
 
 private:
 
-    using matrix_t = Matrix<data_t, matrix_orient::row_major>;
-
     // Helper: map a scalar KPSS value to its significance level
     //
     inline data_t
@@ -12047,115 +12044,254 @@ private:
         return (data_t(0));
     }
 
+    // OLS residuals of a scalar series regressed on [1, t], t = 1 .. n.
+    // This is the trend-stationary ("ct") de-trending used by KPSS. It is
+    // evaluated directly from the four running sums so no design matrix or
+    // extra visitor (and no n-sized scratch beyond the residual vector) is
+    // needed.
+    //
+    template<typename H>
+    static inline std::vector<data_t>
+    trend_residuals_(const H &column_begin, size_type n)  {
+
+        data_t  sum_t { 0 };
+        data_t  sum_y { 0 };
+        data_t  sum_tt { 0 };
+        data_t  sum_ty { 0 };
+
+        for (size_type i = 0; i < n; ++i)  {
+            const data_t    t { data_t(i + 1) };
+            const data_t    y { data_t(column_begin[i]) };
+
+            sum_t  += t;
+            sum_y  += y;
+            sum_tt += t * t;
+            sum_ty += t * y;
+        }
+
+        const data_t    denom { data_t(n) * sum_tt - sum_t * sum_t };
+        const data_t    slope { (data_t(n) * sum_ty - sum_t * sum_y) / denom };
+        const data_t    intercept {
+            (sum_tt * sum_y - sum_t * sum_ty) / denom
+        };
+
+        std::vector<data_t> residuals(n);
+
+        for (size_type i = 0; i < n; ++i)
+            residuals[i] =
+                data_t(column_begin[i]) -
+                (intercept + slope * data_t(i + 1));
+        return (residuals);
+    }
+
+    // KPSS long-run-variance bandwidth (number of autocovariance lags):
+    //     L = floor(12 * (n / 100) ^ (1/4))
+    // The wide Bartlett window is what keeps the 5% rejection rate at its
+    // nominal level on strongly autocorrelated (e.g. AR(1), rho ~ 0.8)
+    // stationary series, while the matched trend-stationary critical values
+    // keep the power against random walks for the sample sizes of interest.
+    //
+    static inline size_type
+    kpss_bandwidth_(size_type n)  {
+
+        return (std::max(size_type(1),
+                size_type(std::floor(data_t(12) *
+                            std::pow(data_t(n) / data_t(100),
+                                     data_t(0.25))))));
+    }
+
+    // KPSS statistic from the trend residuals using a Bartlett-kernel
+    // (Newey-West) long-run variance with `lags` autocovariance terms:
+    //     s^2(L) = gamma0 + 2 * sum_{j=1..L} (1 - j/(L+1)) * gamma_j
+    // The partial sums and the long-run variance are accumulated in a single
+    // residual-sized buffer, keeping the working memory O(n).
+    //
+    static inline data_t
+    kpss_statistic_(const std::vector<data_t> &residuals, size_type lags)  {
+
+        const size_type n { residuals.size() };
+
+        data_t  long_run_var { 0 };
+
+        for (size_type i = 0; i < n; ++i)
+            long_run_var += residuals[i] * residuals[i];
+
+        for (size_type j = 1; j <= lags; ++j)  {
+            data_t  gamma { 0 };
+
+            for (size_type i = j; i < n; ++i)
+                gamma += residuals[i] * residuals[i - j];
+            long_run_var +=
+                data_t(2) *
+                (data_t(1) - data_t(j) / data_t(lags + 1)) * gamma;
+        }
+        long_run_var /= data_t(n);
+
+        data_t  partial_sum { 0 };
+        data_t  norm_sq { 0 };
+
+        for (size_type i = 0; i < n; ++i)  {
+            partial_sum += residuals[i];
+            norm_sq += partial_sum * partial_sum;
+        }
+        return (norm_sq /
+                (data_t(n) * data_t(n) * long_run_var));
+    }
+
     template<typename K, typename H>
     inline void
     do_kpss_(const K &idx_begin, const K &idx_end,
              const H &column_begin, const H &column_end,
              size_type col_s)  {
 
-        std::vector<data_t> times(col_s);
-
-        std::iota(times.begin(), times.end(), data_t(1));
-
-        // Calculate residuals from a linear trend fit
-        //
-        std::vector<value_type> residuals(col_s);
+        const size_type lags { kpss_bandwidth_(col_s) };
 
         if constexpr (! is_md_)  {
-            linfit_v<T, I>  linfit;
+            const std::vector<data_t>  residuals {
+                trend_residuals_(column_begin, col_s)
+            };
 
-            linfit.pre();
-            linfit(idx_begin, idx_end,
-                   times.begin(), times.end(), column_begin, column_end);
-            linfit.post();
-            for (size_type i { 0 }; i < col_s; ++i)
-                residuals[i] = *(column_begin + i) - linfit.get_result()[i];
-        }
-        else  {
-            // LinearFitVisitor's MD mode fits MULTIPLE X predictors
-            // against a single SCALAR Y (genuine multivariate regression)
-            // -- it does not provide "shared scalar X, independent fit
-            // per Y dimension", which is what a per-dimension trend
-            // detrend needs. Feeding it column_begin (the actual MD data)
-            // as X and times as Y, as before, asked it to predict the
-            // time index from the data -- producing a fit on the scale of
-            // the time index, not a per-dimension detrended prediction.
-            // Fit each dimension's own scalar column against times
-            // separately with the plain (non-MD) LinearFitVisitor instead.
-            //
-            const size_type      ndim { column_begin->size() };
-            std::vector<data_t>  dim_col(col_s);
-
-            if constexpr (! is_ary_)
-                for (auto &r : residuals)  r.resize(ndim);
-
-            for (size_type d { 0 }; d < ndim; ++d)  {
-                for (size_type i { 0 }; i < col_s; ++i)
-                    dim_col[i] = (*(column_begin + i))[d];
-
-                LinearFitVisitor<data_t, I>  dim_linfit;
-
-                dim_linfit.pre();
-                dim_linfit(idx_begin, idx_end,
-                           times.begin(), times.end(),
-                           dim_col.begin(), dim_col.end());
-                dim_linfit.post();
-                for (size_type i { 0 }; i < col_s; ++i)
-                    residuals[i][d] = dim_col[i] - dim_linfit.get_result()[i];
-            }
-        }
-
-        // Calculate cumulative sum of residuals
-        //
-        std::vector<value_type> cum_sum(col_s);
-
-        cum_sum[0] = residuals[0];
-        for (size_type i { 1 }; i < col_s; ++i)
-            cum_sum[i] = cum_sum[i - 1] + residuals[i];
-
-        // Calculate variance of residuals
-        //
-        VarVisitor<T, I>    var { true };
-
-        var.pre();
-        var(idx_begin, idx_end, residuals.begin(), residuals.end());
-        var.post();
-
-        const auto  &var_res { var.get_result() };
-
-        if constexpr (! is_md_)  {
-            data_t  norm_sq { 0 };
-
-            for (size_type i { 0 }; i < col_s; ++i)
-                norm_sq += cum_sum[i] * cum_sum[i];
-
-            kpss_val_ = norm_sq / (data_t(col_s) * data_t(col_s) * var_res);
+            kpss_val_  = kpss_statistic_(residuals, lags);
             kpss_stat_ = classify_kpss_(kpss_val_);
         }
         else  {
-            const size_type ndim { column_begin->size() };
-
-            std::vector<data_t> norm_sq(ndim, 0);
-
-            for (size_type i { 0 }; i < col_s; ++i)
-                for (size_type d { 0 }; d < ndim; ++d)
-                    norm_sq[d] += cum_sum[i][d] * cum_sum[i][d];
-
-            const data_t    denom_scale { data_t(col_s * col_s) };
+            // The KPSS computation above is inherently single-series, so run
+            // it once per dimension on that dimension's own extracted scalar
+            // column, reusing the same scratch buffers for every dimension.
+            //
+            const size_type      ndim { column_begin->size() };
+            std::vector<data_t>  dim_col(col_s);
+            std::vector<data_t>  residuals(col_s);
 
             kpss_val_.resize(ndim);
             kpss_stat_.resize(ndim);
-            for (size_type d { 0 }; d < ndim; ++d)  {
-                kpss_val_[d]  = norm_sq[d] / (denom_scale * var_res(d, d));
+            for (size_type d = 0; d < ndim; ++d)  {
+                for (size_type i = 0; i < col_s; ++i)
+                    dim_col[i] = data_t((*(column_begin + i))[d]);
+
+                residuals = trend_residuals_(dim_col.begin(), col_s);
+                kpss_val_[d]  = kpss_statistic_(residuals, lags);
                 kpss_stat_[d] = classify_kpss_(kpss_val_[d]);
             }
         }
     }
 
+    // Cholesky factorization of a symmetric positive-definite matrix:
+    // A is overwritten by its lower-triangular factor L (A = L * L^T).
+    // These are small fixed-size working matrices (one row per regression
+    // column, independent of the series length), never the large n-by-k
+    // design matrix. A is a unit-diagonal correlation matrix. Returns false
+    // (and floors the offending pivot) when a Schur complement is not
+    // positive enough to be trustworthy, signalling a near-singular design
+    // that should be solved by the pivoted fallback instead.
+    //
+    static inline bool
+    cholesky_factor_(std::vector<data_t> &A, size_type k)  {
+
+        const data_t    pivot_floor {
+            std::numeric_limits<data_t>::epsilon() *
+            data_t(k) * data_t(k) * data_t(64)
+        };
+        bool            healthy { true };
+
+        for (size_type j = 0; j < k; ++j)  {
+            data_t  d { A[j * k + j] };
+
+            for (size_type p = 0; p < j; ++p)
+                d -= A[j * k + p] * A[j * k + p];
+            if (d < pivot_floor)  {
+                d = pivot_floor;
+                healthy = false;
+            }
+            A[j * k + j] = std::sqrt(d);
+
+            for (size_type i = j + 1; i < k; ++i)  {
+                data_t  v { A[i * k + j] };
+
+                for (size_type p = 0; p < j; ++p)
+                    v -= A[i * k + p] * A[j * k + p];
+                A[i * k + j] = v / A[j * k + j];
+            }
+        }
+        return (healthy);
+    }
+
+    // Solve A * x = rhs by Gaussian elimination with partial pivoting.
+    // Robust for the (near-)singular designs where unpivoted Cholesky is
+    // not; A and rhs are taken by value so the caller can reuse them.
+    //
+    static inline void
+    gaussian_solve_(std::vector<data_t> A, size_type k,
+                    std::vector<data_t> b, data_t *x)  {
+
+        for (size_type j = 0; j < k; ++j)  {
+            size_type   piv { j };
+
+            for (size_type i = j + 1; i < k; ++i)
+                if (std::fabs(A[i * k + j]) > std::fabs(A[piv * k + j]))
+                    piv = i;
+            if (piv != j)  {
+                for (size_type q = 0; q < k; ++q)
+                    std::swap(A[j * k + q], A[piv * k + q]);
+                std::swap(b[j], b[piv]);
+            }
+            if (std::fabs(A[j * k + j]) <
+                std::numeric_limits<data_t>::min())
+                A[j * k + j] = std::numeric_limits<data_t>::min();
+            for (size_type i = j + 1; i < k; ++i)  {
+                const data_t    f { A[i * k + j] / A[j * k + j] };
+
+                for (size_type q = j; q < k; ++q)
+                    A[i * k + q] -= f * A[j * k + q];
+                b[i] -= f * b[j];
+            }
+        }
+        for (long i = long(k) - 1; i >= 0; --i)  {
+            data_t  v { b[i] };
+
+            for (long c = i + 1; c < long(k); ++c)
+                v -= A[i * k + c] * x[c];
+            x[i] = v / A[i * k + i];
+        }
+    }
+
+    // Solve L * L^T * x = rhs given the lower-triangular Cholesky factor L.
+    //
+    static inline void
+    cholesky_solve_factor_(const std::vector<data_t> &L, size_type k,
+                           const data_t *rhs, data_t *x)  {
+
+        std::vector<data_t> y(k);
+
+        for (long i = 0; i < long(k); ++i)  {
+            data_t  v { rhs[i] };
+
+            for (long p = 0; p < i; ++p)
+                v -= L[i * k + p] * y[p];
+            y[i] = v / L[i * k + i];
+        }
+        for (long i = long(k) - 1; i >= 0; --i)  {
+            data_t  v { y[i] };
+
+            for (long p = i + 1; p < long(k); ++p)
+                v -= L[p * k + i] * x[p];
+            x[i] = v / L[i * k + i];
+        }
+    }
+
     // Runs the ADF regression  Δy_t = α + β·y_(t-1) + Σ γ_j·Δy_(t-j)
     // [+ δ·t]  on a single scalar series, returning the t-statistic on β
-    // (the actual ADF statistic). y_begin/y_end must be a scalar (data_t)
-    // range of length n; with_trend adds the linear-trend column.
+    // (the actual ADF statistic). y must be a scalar (data_t) range of
+    // length n; with_trend adds the linear-trend column.
+    //
+    // The regression is solved through the normal equations without ever
+    // materializing the n_obs-by-n_cols design matrix. Every regressor (and
+    // the response) is first centered and scaled to unit variance, so the
+    // matrix actually factored is a correlation matrix with unit diagonal:
+    // its conditioning is independent of the series' units and level. That
+    // makes the statistic invariant to rescaling and to adding an arbitrary
+    // constant, and keeps the working memory O(n) (two series-length buffers
+    // plus a few lag-sized matrices) instead of O(n * lag).
     //
     inline data_t
     do_adf_scalar_(const std::vector<data_t> &y,
@@ -12168,57 +12304,173 @@ private:
         for (size_type j { 0 }; j < col_s - 1; ++j)
             dy[j] = y[j + 1] - y[j];
 
+        // The level regressor y_(t-1) rebuilt from the exact first
+        // differences: yt[k] = y[k] - y[0] = sum of dy[0 .. k-1], starting
+        // at zero. Differences cancel any additive level, so this keeps the
+        // regression on the same scale as the data no matter how large an
+        // offset the original series carries (counters, amounts in cents),
+        // without subtracting two large, nearly equal numbers. The ADF
+        // statistic is invariant to such a level shift anyway.
+        //
+        std::vector<data_t> yt(col_s, 0);
+
+        for (size_type j { 1 }; j < col_s; ++j)
+            yt[j] = yt[j - 1] + dy[j - 1];
+
         const size_type n_obs { col_s - 1 - lag };
         const size_type ylag_col { 1 };
         const size_type n_cols { 2 + lag + (with_trend ? 1 : 0) };
+        const size_type m { n_cols - 1 };   // slope columns (intercept excluded)
 
-        matrix_t    X { long(n_obs), long(n_cols), 0 };
-        matrix_t    y_mat { long(n_obs), 1L, 0 };
+        // Column layout: 0 = intercept, 1 = y_(t-1), 2..1+lag = Δy_(t-j),
+        // last = linear trend (when present).
+        //
+        std::vector<data_t> mean(n_cols, 0);
+        std::vector<data_t> scale(n_cols, 0);
+        data_t              mean_response { 0 };
 
+        // First pass: column and response means.
+        //
         for (size_type r { 0 }; r < n_obs; ++r)  {
             const size_type    t { r + lag + 1 };
 
-            X(r, 0) = data_t(1);        // intercept
-            X(r, ylag_col) = y[t - 1];  // y_(t-1), the coefficient of interest
+            mean[0] += data_t(1);
+            mean[ylag_col] += yt[t - 1];
             for (size_type j { 1 }; j <= lag; ++j)
-                X(r, 1 + j) = dy[t - j - 1];   // Δy_(t-j), j = 1..lag
+                mean[1 + j] += dy[t - j - 1];
             if (with_trend)
-                X(r, n_cols - 1) = data_t(t);  // linear trend
-            y_mat(r, 0) = dy[t - 1];           // Δy_t (response)
+                mean[n_cols - 1] += data_t(t);
+            mean_response += dy[t - 1];
         }
+        for (data_t &v : mean)  v /= data_t(n_obs);
+        mean_response /= data_t(n_obs);
 
-        const matrix_t  Xt { X.transpose2() };
-        const matrix_t  XtX { Xt * X };
-        const matrix_t  beta { XtX.solve(Xt * y_mat) };
-        data_t          rss { 0 };
+        // Second pass: centered cross-products and centered sums of squares.
+        // A/b describe the slope columns only (intercept is handled
+        // separately); everything is held in raw (unscaled) units here and
+        // standardized after the loop.
+        //
+        std::vector<data_t> A(m * m, 0);
+        std::vector<data_t> b(m, 0);
+        std::vector<data_t> w(n_cols, 0);
+        data_t              resp_ss { 0 };
 
         for (size_type r { 0 }; r < n_obs; ++r)  {
-            data_t  pred { 0 };
+            const size_type    t { r + lag + 1 };
+            const data_t        wz { dy[t - 1] - mean_response };
 
-            for (size_type c { 0 }; c < n_cols; ++c)
-                pred += X(r, c) * beta(c, 0);
+            w[0] = data_t(0);
+            w[ylag_col] = yt[t - 1] - mean[ylag_col];
+            for (size_type j { 1 }; j <= lag; ++j)
+                w[1 + j] = dy[t - j - 1] - mean[1 + j];
+            if (with_trend)
+                w[n_cols - 1] = data_t(t) - mean[n_cols - 1];
 
-            const data_t    e { y_mat(r, 0) - pred };
+            resp_ss += wz * wz;
+            for (size_type c { 0 }; c < m; ++c)  {
+                const data_t    wc { w[c + 1] };
 
-            rss += e * e;
+                b[c] += wc * wz;
+                for (size_type d { 0 }; d <= c; ++d)
+                    A[c * m + d] += wc * w[d + 1];
+            }
+        }
+        for (size_type c { 0 }; c < m; ++c)
+            for (size_type d { c + 1 }; d < m; ++d)
+                A[c * m + d] = A[d * m + c];
+
+        // Standardize to a unit-diagonal system. scale[c] is the standard
+        // deviation of slope column c (original column index c + 1). A
+        // (near-)zero-variance regressor is normalized to a unit, harmless
+        // scale instead of dividing by zero.
+        //
+        const data_t    resp_scale { std::sqrt(resp_ss) };
+        const data_t    scale_floor {
+            std::numeric_limits<data_t>::min()
+        };
+
+        for (size_type c { 0 }; c < m; ++c)
+            scale[c + 1] = std::sqrt(A[c * m + c]);
+        for (size_type c { 0 }; c < m; ++c)  {
+            if (scale[c + 1] <= scale_floor)
+                scale[c + 1] = data_t(1);
+            for (size_type d { 0 }; d < m; ++d)
+                A[c * m + d] /= scale[c + 1] * scale[d + 1];
+            b[c] /= scale[c + 1] * resp_scale;
         }
 
+        // Standardized slopes u: A * u = b. Cholesky is used for the
+        // well-conditioned case; on a near-singular design fall back to
+        // pivoted Gaussian elimination so the statistic stays finite.
+        //
+        const std::vector<data_t>  A_std { A };
+        const std::vector<data_t>  b_std { b };
+        std::vector<data_t>        u(m);
+        const bool                 healthy { cholesky_factor_(A, m) };
+
+        if (healthy)
+            cholesky_solve_factor_(A, m, b_std.data(), u.data());
+        else
+            gaussian_solve_(A_std, m, b_std, u.data());
+
+        // Raw (un-standardized) slopes of the centered regressors.
+        //
+        std::vector<data_t> beta_raw(m);
+
+        for (size_type c { 0 }; c < m; ++c)
+            beta_raw[c] = u[c] * resp_scale / scale[c + 1];
+
+        // Residual sum of squares accumulated directly as a sum of squared
+        // residuals. Unlike resp_ss * (1 - u'b), this can never go negative
+        // through cancellation, which matters when the fit is (almost) exact
+        // on a short or collinear series.
+        //
+        data_t  rss { 0 };
+
+        for (size_type r { 0 }; r < n_obs; ++r)  {
+            const size_type    t { r + lag + 1 };
+            data_t              fitted { 0 };
+
+            for (size_type c { 0 }; c < m; ++c)  {
+                const size_type    col { c + 1 };
+                const data_t      xcent {
+                    (col == ylag_col)
+                        ? yt[t - 1] - mean[ylag_col]
+                        : (col <= 1 + lag)
+                              ? dy[t - (col - 1) - 1] - mean[col]
+                              : data_t(t) - mean[col]
+                };
+
+                fitted += beta_raw[c] * xcent;
+            }
+            const data_t    resid {
+                (dy[t - 1] - mean_response) - fitted
+            };
+
+            rss += resid * resid;
+        }
         const data_t    sigma2 { rss / data_t(n_obs - n_cols) };
 
-        // Var(β) = σ^2 · diag((XtX)^-1)[ylag_col]. Get just that one
-        // diagonal entry by solving (XtX)·v = e_ylag for v (the ylag_col
-        // column of (XtX)^-1) instead of inverting the whole matrix; since
-        // (XtX)^-1 is symmetric, v's ylag_col-th entry is exactly the
-        // diagonal entry needed.
+        // Standard error of the y_(t-1) slope. Its variance is sigma^2 times
+        // the matching diagonal of (Xc'Xc)^-1, which in standardized form is
+        // (A^-1) diagonal divided by that column's variance. Solve A v = e
+        // for just the needed column of A^-1.
         //
-        matrix_t    e_ylag { long(n_cols), 1L, 0 };
+        const size_type ylag_slope { ylag_col - 1 };
+        std::vector<data_t> e_col(m, 0);
+        std::vector<data_t> inv_col(m, 0);
 
-        e_ylag(ylag_col, 0) = data_t(1);
+        e_col[ylag_slope] = data_t(1);
+        if (healthy)
+            cholesky_solve_factor_(A, m, e_col.data(), inv_col.data());
+        else
+            gaussian_solve_(A_std, m, e_col, inv_col.data());
 
-        const matrix_t  inv_col { XtX.solve(e_ylag) };
-        const data_t    se { std::sqrt(sigma2 * inv_col(ylag_col, 0)) };
+        const data_t    se {
+            std::sqrt(sigma2 * inv_col[ylag_slope]) / scale[ylag_col]
+        };
 
-        return (beta(ylag_col, 0) / se);
+        return (beta_raw[ylag_slope] / se);
     }
 
     template<typename H>

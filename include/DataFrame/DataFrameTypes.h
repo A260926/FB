@@ -809,9 +809,15 @@ enum class  stationary_test : unsigned char  {
 
 struct  StationaryTestParams  {
 
-    // Only considered for KPSS test
+    // Only considered for KPSS test.
+    // Critical values for the 10%, 5%, 2.5% and 1% significance levels.
+    // The KPSS statistic is computed from residuals of a linear-trend
+    // regression (the trend-stationary, "ct", null), so the matching
+    // trend-stationary critical values are used by default. They can still
+    // be overridden, e.g. with the level-only ("c") table
+    // { 0.347, 0.463, 0.574, 0.739 }.
     //
-    double  critical_values[4] { 0.347, 0.463, 0.574, 0.739 };
+    double  critical_values[4] { 0.119, 0.146, 0.176, 0.216 };
 
     // Only considered for ADF test
     //
