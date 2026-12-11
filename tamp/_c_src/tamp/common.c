@@ -55,29 +55,41 @@ TAMP_OPTIMIZE_SIZE int8_t tamp_compute_min_pattern_size(uint8_t window, uint8_t 
     return 2 + (window > (10 + ((literal - 5) << 1)));
 }
 
-/* Match-size Huffman code: {symbol, code bits following the leading 1, number of such bits}.
- * Symbol 0 is the single-bit code "0" and is handled inline by the decoder. */
-static const uint8_t HUFFMAN_CODES[][3] = {
-    {1, 0x1, 1},  {2, 0x0, 3},  {3, 0x3, 3},  {4, 0x4, 4},   {5, 0x04, 5},  {6, 0x06, 5},  {13, 0x07, 5},
-    {7, 0x0B, 5}, {8, 0x0B, 6}, {9, 0x14, 6}, {10, 0x14, 7}, {11, 0x15, 7}, {12, 0x2A, 7}, {14, 0x2B, 7},
+/* The expanded decode table below is generated from the match-size Huffman
+ * codes ({symbol, code bits following the leading 1, number of such bits};
+ * symbol 0 is the single-bit code "0" handled inline by the decoder):
+ *   {1,0x1,1} {2,0x0,3} {3,0x3,3} {4,0x4,4} {5,0x04,5} {6,0x06,5}
+ *   {13,0x07,5} {7,0x0B,5} {8,0x0B,6} {9,0x14,6} {10,0x14,7}
+ *   {11,0x15,7} {12,0x2A,7} {14,0x2B,7}
+ * tools/huffman_jump_table.py derives the same table; keep them in sync. */
+
+/* Expanded decode table: index is the 7 bits following the leading "1",
+ * value packs (bit_len << 4) | symbol. The decompressor reads this directly
+ * instead of rebuilding the table on every call; tamp_build_huffman_table()
+ * copies the same bytes into a caller-provided buffer for API compatibility. */
+const uint8_t tamp_huffman_table[128] = {
+    0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32, 0x32,
+    0x55, 0x55, 0x55, 0x55, 0x7a, 0x7b, 0x68, 0x68, 0x56, 0x56, 0x56, 0x56, 0x5d, 0x5d, 0x5d, 0x5d,
+    0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x69, 0x69, 0x7c, 0x7e, 0x57, 0x57, 0x57, 0x57,
+    0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
 };
 
 void tamp_build_huffman_table(uint8_t table[128]) {
-    for (size_t i = 0; i < sizeof(HUFFMAN_CODES) / sizeof(HUFFMAN_CODES[0]); i++) {
-        const uint8_t sym = HUFFMAN_CODES[i][0], code = HUFFMAN_CODES[i][1], len = HUFFMAN_CODES[i][2];
-        const uint32_t span = 1u << (7 - len);
-        for (uint32_t j = 0; j < span; j++) table[(code << (7 - len)) + j] = (uint8_t)((len << 4) | sym);
-    }
+    memcpy(table, tamp_huffman_table, sizeof(tamp_huffman_table));
 }
 
 void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t window_offset, uint8_t match_size,
                       uint16_t window_mask) {
     const uint32_t window_size = (uint32_t)window_mask + 1u;
     uint32_t wp = *window_pos;
-    *window_pos = (uint16_t)((wp + match_size) % window_size);
+    *window_pos = (uint16_t)((wp + match_size) & window_mask);
     /* Calculate distance from source to destination in circular buffer.
      * src_to_dst = (dst - src) & mask gives the forward distance. */
-    const uint32_t src_to_dst = (wp + window_size - window_offset) % window_size;
+    const uint32_t src_to_dst = (wp + window_size - window_offset) & window_mask;
 
     /* Critical overlap case: destination is AHEAD of source and they overlap.
      * When dst > src by less than match_size, a forward copy corrupts data because
@@ -93,12 +105,15 @@ void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t wind
          * This ensures we read all overlapping source bytes before they're overwritten.
          * Destination wraps via mask; source doesn't need wrapping (pre-validated bounds). */
         for (uint32_t i = match_size; i-- > 0;) {
-            window[(wp + i) % window_size] = src[i];
+            window[(wp + i) & window_mask] = src[i];
         }
     } else {
+        /* No wrap can happen inside the loop: window_offset + match_size <= window_size
+         * is validated by every caller, and wp + match_size == *window_pos (set above)
+         * plus at most one wrap. Mask per byte anyway to keep semantics identical. */
         for (uint32_t i = 0; i < match_size; i++) {
-            window[wp] = src[i];
-            wp = (wp + 1) % window_size;
+            window[wp & window_mask] = src[i];
+            wp++;
         }
     }
 }

@@ -138,6 +138,33 @@ TAMP_ALWAYS_INLINE tamp_res tamp_decompressor_decompress(TampDecompressor *decom
                                            input_consumed_size, NULL, NULL);
 }
 
+/**
+ * @brief Check that the stream reached a clean end once all input has been fed.
+ *
+ * The streaming decode API cannot tell a truncated stream from a complete one
+ * while more input might still arrive: a token that lacks enough bits returns
+ * TAMP_INPUT_EXHAUSTED either way. Once the caller knows no further input is
+ * coming (e.g. EOF on a file, or a closed link), invoke this to distinguish
+ * the two.
+ *
+ * A well-formed stream ends after a complete token (or FLUSH), with only the
+ * compressor's zero padding left in the bit buffer. A truncated or corrupt
+ * stream stops in the middle of a token/literal, leaving a set bit in the
+ * buffer, a suspended extended token, or an unfinished output-full resume.
+ *
+ * This consumes no input and writes no output. It does not change any
+ * decompressor state, so it may be called more than once or after an error.
+ * Streams containing only a header (no data tokens) are well-formed and
+ * return TAMP_OK.
+ *
+ * @param[in] decompressor Decompressor that has been fed the complete stream.
+ *
+ * @return TAMP_OK if the stream ended cleanly; TAMP_INPUT_EXHAUSTED if the
+ *         stream was truncated, ends on a partially decoded token, or its
+ *         header was never fully received.
+ */
+tamp_res tamp_decompressor_finish(TampDecompressor *decompressor);
+
 #if TAMP_STREAM
 /**
  * @brief Decompress data from input source to output destination using callbacks.

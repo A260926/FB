@@ -13,17 +13,42 @@
 #else
 
 /* Copy count bytes from src to the output cursor and advance it. */
-#define TAMP_COPY_TO_OUTPUT(out, src, count)                       \
-    do {                                                           \
-        const unsigned char* _tamp_src = (src);                    \
-        const uint32_t _tamp_n = (uint8_t)(count);                 \
-        unsigned char* _tamp_out = (out);                          \
-        TAMP_NOVECTOR                                              \
-        for (uint32_t _tamp_i = 0; _tamp_i < _tamp_n; _tamp_i++) { \
-            _tamp_out[_tamp_i] = _tamp_src[_tamp_i];               \
-        }                                                          \
-        (out) = _tamp_out + _tamp_n;                               \
+/* On libc targets, matches at/above this length take the memcpy path; shorter
+ * runs stay as fixed-width byte loops (on Cortex-M0+ a call plus unaligned
+ * handling costs more than a handful of stores). The output buffer and the
+ * window are always distinct allocations, so the memcpy never aliases.
+ * TAMP_USE_MEMSET=0 builds have no libc (e.g. MicroPython native modules) and
+ * keep the plain loop. */
+#define TAMP_COPY_MEMCPY_MIN 8
+#if TAMP_USE_MEMSET
+#define TAMP_COPY_TO_OUTPUT(out, src, count)                        \
+    do {                                                            \
+        const unsigned char* _tamp_src = (src);                     \
+        const uint32_t _tamp_n = (uint8_t)(count);                  \
+        unsigned char* _tamp_out = (out);                           \
+        if (_tamp_n >= TAMP_COPY_MEMCPY_MIN) {                      \
+            memcpy(_tamp_out, _tamp_src, _tamp_n);                  \
+        } else {                                                    \
+            TAMP_NOVECTOR                                           \
+            for (uint32_t _tamp_i = 0; _tamp_i < _tamp_n; _tamp_i++) { \
+                _tamp_out[_tamp_i] = _tamp_src[_tamp_i];            \
+            }                                                       \
+        }                                                           \
+        (out) = _tamp_out + _tamp_n;                                \
     } while (0)
+#else
+#define TAMP_COPY_TO_OUTPUT(out, src, count)                        \
+    do {                                                            \
+        const unsigned char* _tamp_src = (src);                     \
+        const uint32_t _tamp_n = (uint8_t)(count);                  \
+        unsigned char* _tamp_out = (out);                           \
+        TAMP_NOVECTOR                                               \
+        for (uint32_t _tamp_i = 0; _tamp_i < _tamp_n; _tamp_i++) {  \
+            _tamp_out[_tamp_i] = _tamp_src[_tamp_i];                \
+        }                                                           \
+        (out) = _tamp_out + _tamp_n;                                \
+    } while (0)
+#endif
 
 #define TAMP_WINDOW_COPY(window, window_pos, window_offset, match_size, window_mask) \
     tamp_window_copy((window), (window_pos), (window_offset), (match_size), (window_mask))
@@ -363,8 +388,10 @@ tamp_res tamp_decompressor_init(TampDecompressor* decompressor, const TampConf* 
 /**
  * @brief Refill bit buffer from input stream.
  *
- * Moves at most one byte per call so the work done between two progress
- * callbacks stays bounded; the buffer is kept topped up across tokens.
+ * Loads as many whole bytes as fit (up to four) so the buffer is topped up in
+ * a single call; the one-byte-per-call version made packet-at-a-time device
+ * workloads spend most of their time in this function. The token decoders only
+ * ever consume the top bits, so filling past the next token is harmless.
  *
  * NOTE: NOINLINE saves ~192 bytes on armv6m but causes ~10% decompression
  * speed regression. Keep this inlined for performance.
@@ -373,7 +400,7 @@ static inline void refill_bit_buffer(TampDecompressor* d, const unsigned char** 
     uint32_t bit_buffer = d->bit_buffer;
     uint32_t bit_buffer_pos = d->bit_buffer_pos;
     const unsigned char* in = *input;
-    if (in != input_end && bit_buffer_pos <= 24) {
+    while (in != input_end && bit_buffer_pos <= 24) {
         bit_buffer_pos += 8;
         bit_buffer |= (uint32_t)(*in++) << (32 - bit_buffer_pos);
     }
@@ -427,6 +454,8 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
                                                    conf.extended, conf.dictionary_reset);
         if (res != TAMP_OK) goto done;
         decompressor->skip_bytes = 0;  // Clear stale stashed_header_byte (shares union storage)
+        // Header complete; this flag is only meaningful before configuration.
+        decompressor->header_bytes_read = 0;
     }
 
     // Cache bitfield values in local variables for faster access
@@ -436,10 +465,10 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
 
     const uint16_t window_mask = (1 << conf_window) - 1;
 
-    /* Expanded on the stack from the compact code description in common.c so the
-     * 128-byte lookup table does not have to live in .rodata on flash-constrained parts. */
-    uint8_t huffman_table[128];
-    tamp_build_huffman_table(huffman_table);
+    /* The match-size Huffman table is fixed by the format; the expanded 128-byte
+     * decode table lives in .rodata (see tamp_huffman_table) instead of being
+     * rebuilt on the stack for every call. */
+    const uint8_t* huffman_table = tamp_huffman_table;
 #if TAMP_EXTENDED_DECOMPRESS
     const bool extended_enabled = decompressor->conf_extended;
 #endif
@@ -466,7 +495,8 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
                 uint8_t old_bit_pos = decompressor->bit_buffer_pos;
                 refill_bit_buffer(decompressor, &input, input_end);
                 /* If we couldn't get more bits and input is exhausted, stop.
-                 * Otherwise the loop would run forever with token_state set. */
+                 * Otherwise the loop would run forever with token_state set;
+                 * tamp_decompressor_finish() then reports the suspended token. */
                 if (decompressor->bit_buffer_pos == old_bit_pos && input == input_end) {
                     goto done;
                 }
@@ -564,10 +594,14 @@ tamp_res tamp_decompressor_decompress_cb(TampDecompressor* decompressor, unsigne
             // Security check: validate that the pattern reference (offset + size) does not
             // exceed window bounds. Malicious compressed data could craft out-of-bounds
             // references to read past the window buffer, potentially leaking memory.
-            // Cast to uint32_t prevents signed integer overflow.
+            // The Huffman symbol encodes the length ABOVE min_pattern_size, so the full
+            // match size (symbol + min_pattern_size) must be validated BEFORE any copy.
+            // The previous check compared against the raw symbol and accepted references
+            // whose real match ran past the end of the window (heap-buffer-overflow).
             const uint32_t window_size = (1u << conf_window);
+            const uint32_t full_match_size = (uint32_t)match_size + (uint32_t)min_pattern_size;
             if (TAMP_UNLIKELY((uint32_t)window_offset >= window_size ||
-                              (uint32_t)window_offset + (uint32_t)match_size > window_size)) {
+                              (uint32_t)window_offset + full_match_size > window_size)) {
                 res = TAMP_OOB;
                 goto done;
             }
@@ -616,6 +650,32 @@ done:
 #if TAMP_HAS_GCC_OPTIMIZE
 #pragma GCC pop_options
 #endif
+
+tamp_res tamp_decompressor_finish(TampDecompressor* decompressor) {
+    // A header-only stream still reaches "configured", so configuration is the
+    // first requirement; an unfinished header is itself a truncated stream.
+    if (TAMP_UNLIKELY(!decompressor->configured)) return TAMP_INPUT_EXHAUSTED;
+
+#if TAMP_EXTENDED_DECOMPRESS
+    // A suspended RLE/extended-match token still owed bytes at EOF.
+    if (TAMP_UNLIKELY(decompressor->token_state != TOKEN_NONE)) return TAMP_INPUT_EXHAUSTED;
+#endif
+
+    // A classic token interrupted by an output-full buffer never completed.
+    if (TAMP_UNLIKELY(decompressor->skip_bytes != 0)) return TAMP_INPUT_EXHAUSTED;
+
+    // Every complete token/literal has been shifted out of the bit buffer by
+    // the decode loop, so only the compressor's trailing partial byte remains.
+    // That padding is zero-filled and always shorter than one byte, while no
+    // self-contained token can fit in it (a symbol-0 match alone already needs
+    // 1 + conf_window bits). A well-formed tail is therefore all zero bits;
+    // any set bit is the start of a construct the stream ended inside. The
+    // decoder only ever left-shifts, so dead low bits are guaranteed zero and
+    // a nonzero bit_buffer always means a live (cut) construct.
+    if (TAMP_UNLIKELY(decompressor->bit_buffer != 0)) return TAMP_INPUT_EXHAUSTED;
+
+    return TAMP_OK;
+}
 
 #if TAMP_STREAM
 

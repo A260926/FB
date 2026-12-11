@@ -119,3 +119,5 @@ cdef extern from "tamp/decompressor.h":
             size_t input_size,
             size_t *input_consumed_size
     ) nogil;
+
+    tamp_res tamp_decompressor_finish(TampDecompressor *decompressor) nogil;

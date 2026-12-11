@@ -5,8 +5,8 @@
  *   tamp_cli d < packed > plain
  *
  * Decompression allocates exactly the window the stream header asks for.
- * Exit status: 0 on success, 1 on a corrupt/unsupported stream, 2 on usage
- * or I/O errors.
+ * Exit status: 0 on success, 1 on a corrupt/unsupported/truncated stream,
+ * 2 on usage or I/O errors.
  */
 
 #include <stdio.h>
@@ -114,7 +114,17 @@ static int do_decompress(void) {
             fprintf(stderr, "tamp_cli: corrupt stream (code %d)\n", (int)res);
             return 1;
         }
-        if (res == TAMP_INPUT_EXHAUSTED && avail == 0 && eof) break;
+        if (res == TAMP_INPUT_EXHAUSTED && avail == 0 && eof) {
+            // No further input can arrive: reject streams that stopped in the
+            // middle of a token/literal (a link cut mid-packet) instead of
+            // accepting the partial output as a successful decode.
+            tamp_res end = tamp_decompressor_finish(&d);
+            if (end != TAMP_OK) {
+                fprintf(stderr, "tamp_cli: truncated stream (code %d)\n", (int)end);
+                return 1;
+            }
+            break;
+        }
         if (res == TAMP_INPUT_EXHAUSTED && consumed == 0 && written == 0 && avail != 0) {
             fprintf(stderr, "tamp_cli: decoder made no progress\n");
             return 1;

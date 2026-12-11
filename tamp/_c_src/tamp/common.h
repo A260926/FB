@@ -437,6 +437,13 @@ int8_t tamp_compute_min_pattern_size(uint8_t window, uint8_t literal);
  */
 void tamp_build_huffman_table(uint8_t table[128]);
 
+/* The match-size Huffman table is fixed by the format, so the expanded decode
+ * table can live in .rodata instead of being rebuilt on the stack for every
+ * decompressor call (the build dominated call overhead on packet-at-a-time
+ * device workloads). tamp_build_huffman_table() fills a caller-provided buffer
+ * with the same bytes and is kept for API/source compatibility. */
+extern const uint8_t tamp_huffman_table[128];
+
 void tamp_window_copy(unsigned char *window, uint16_t *window_pos, uint16_t window_offset, uint8_t match_size,
                       uint16_t window_mask);
 

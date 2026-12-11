@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "tamp/compressor.h"
@@ -341,4 +342,108 @@ void test_decompressor_callback_abort_reports_progress(void) {
     TEST_ASSERT_GREATER_THAN(10, calls);
     TEST_ASSERT_EQUAL(sizeof(original), out_pos);
     TEST_ASSERT_EQUAL_MEMORY(original, output, sizeof(original));
+}
+
+void test_decompressor_classic_match_bounds_includes_min_pattern(void) {
+    /* Regression: the classic match-size security check compared the raw
+     * Huffman symbol against the window before adding min_pattern_size. A
+     * reference near the window end whose full match (symbol + min_pattern_size)
+     * ran past the buffer was therefore accepted and read out of bounds
+     * (heap-buffer-overflow under ASan). Both vectors must return TAMP_OOB
+     * without touching memory past the window. */
+    /* window=8, literal=8: 2-byte match (symbol 0) at index 255 of a
+     * 256-byte window -> needs bytes 255..256. */
+    const unsigned char window8_oob[3] = {0x18, 0x3F, 0xC0};
+    /* window=10, literal=8: 3-byte match (symbol 1, min_pattern_size 2)
+     * at index 1022 of a 1024-byte window -> needs bytes 1022..1024. */
+    const unsigned char window10_oob[3] = {0x58, 0x7F, 0xF0};
+    const unsigned char *cases[] = {window8_oob, window10_oob};
+    const size_t case_sizes[] = {sizeof(window8_oob), sizeof(window10_oob)};
+
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        TampConf conf;
+        size_t header_len = 0;
+        TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_read_header(&conf, cases[i], case_sizes[i], &header_len));
+
+        unsigned char *window = calloc(1, (size_t)1 << conf.window);
+        TEST_ASSERT_NOT_NULL(window);
+        unsigned char output[64];
+        TampDecompressor d;
+        TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_init(&d, &conf, window, (uint8_t)conf.window));
+
+        size_t written = 0;
+        tamp_res res = tamp_decompressor_decompress(&d, output, sizeof(output), &written,
+                                                    cases[i] + header_len, case_sizes[i] - header_len, NULL);
+        TEST_ASSERT_EQUAL(TAMP_OOB, res);
+        TEST_ASSERT_EQUAL(0, written);
+        free(window);
+    }
+}
+
+void test_decompressor_finish_detects_truncation(void) {
+    /* tamp_decompressor_finish() distinguishes a complete stream (padding-only
+     * tail) from one cut in the middle of a construct. It changes no state. */
+    const unsigned char valid[] = {
+        0b01011000,  // header (window_bits=10, literal_bits=8)
+        0b10110011,  // literal "f"
+        0b00000100,  // size=2 match, index 131
+        0b00011100,  // literal " "
+        0b10000001,  // size=4 match at index 0
+        0b00000000,
+        0b00000011,  // size=3 match at index 0
+        0b00000000,
+        0b00000000,  // zero padding
+    };
+    unsigned char window[1 << 10];
+    unsigned char output[64];
+    TampDecompressor d;
+
+    /* A complete, valid stream finishes cleanly. */
+    tamp_decompressor_init(&d, NULL, window, 10);
+    size_t written = 0;
+    tamp_res res = tamp_decompressor_decompress(&d, output, sizeof(output), &written, valid, sizeof(valid), NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, res);
+    TEST_ASSERT_EQUAL(11, written);
+    TEST_ASSERT_EQUAL_MEMORY("foo foo foo", output, 11);
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_finish(&d));
+
+    /* Header-only streams (one- and two-byte headers) are well-formed. */
+    const unsigned char header_only[1] = {0x58};
+    tamp_decompressor_init(&d, NULL, window, 10);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED,
+                      tamp_decompressor_decompress(&d, output, sizeof(output), &written, header_only,
+                                                   sizeof(header_only), NULL));
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_finish(&d));
+
+    const unsigned char two_byte_header[2] = {0x5B, 0x00};  // more_header set, reserved byte zero
+    tamp_decompressor_init(&d, NULL, window, 10);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED,
+                      tamp_decompressor_decompress(&d, output, sizeof(output), &written, two_byte_header,
+                                                   sizeof(two_byte_header), NULL));
+    TEST_ASSERT_EQUAL(TAMP_OK, tamp_decompressor_finish(&d));
+
+    /* A header whose second byte never arrives stays unconfigured. */
+    const unsigned char unfinished_header[1] = {0x5B};
+    tamp_decompressor_init(&d, NULL, window, 10);
+    (void)tamp_decompressor_decompress(&d, output, sizeof(output), &written, unfinished_header,
+                                       sizeof(unfinished_header), NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, tamp_decompressor_finish(&d));
+
+    /* A literal flag (1 bit) with no payload bits. */
+    const unsigned char cut_literal[2] = {0x58, 0x80};
+    tamp_decompressor_init(&d, NULL, window, 10);
+    (void)tamp_decompressor_decompress(&d, output, sizeof(output), &written, cut_literal, sizeof(cut_literal), NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, tamp_decompressor_finish(&d));
+
+    /* A token flag plus a partial nonzero Huffman code. */
+    const unsigned char cut_huffman[2] = {0x58, 0x40};
+    tamp_decompressor_init(&d, NULL, window, 10);
+    (void)tamp_decompressor_decompress(&d, output, sizeof(output), &written, cut_huffman, sizeof(cut_huffman), NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, tamp_decompressor_finish(&d));
+
+    /* A fully decoded symbol (11...) whose window-offset bits are missing. */
+    const unsigned char cut_offset[2] = {0x58, 0x60};
+    tamp_decompressor_init(&d, NULL, window, 10);
+    (void)tamp_decompressor_decompress(&d, output, sizeof(output), &written, cut_offset, sizeof(cut_offset), NULL);
+    TEST_ASSERT_EQUAL(TAMP_INPUT_EXHAUSTED, tamp_decompressor_finish(&d));
 }
