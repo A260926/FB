@@ -33,6 +33,18 @@ import (
 // size m = M/k bits. Each hash function produces an index over m for its
 // respective slice. Thus, each element is described by exactly k bits, meaning
 // the distribution of false positives is uniform across all elements.
+//
+// The k indices are derived from the element's single 64-bit hash with a
+// splitmix64 generator: the hash seeds the generator and each partition
+// consumes one mixed 64-bit draw, reduced modulo the partition size. Simply
+// combining two 32-bit hash halves linearly (e.g. lower + i*upper mod s, with
+// or without a quadratic correction) makes every probe index a function of
+// (lower mod s, upper mod s) only. The probe vector then has merely s^2
+// degrees of freedom, so for small partitions two distinct elements share
+// their whole probe vector (and become mutual false positives) with
+// probability about count/s^2, no matter how large k is. Seeding a nonlinear
+// mixer with the full 64-bit hash gives the probe vector 2^64 degrees of
+// freedom and restores the designed 0.5^k false-positive rate.
 type PartitionedBloomFilter struct {
 	partitions []*Buckets  // partitioned filter data
 	hash       hash.Hash64 // hash function (kernel for all k functions)
@@ -104,10 +116,17 @@ func (p *PartitionedBloomFilter) FillRatio() float64 {
 // false positives is uniformly distributed across all elements.
 func (p *PartitionedBloomFilter) Test(data []byte) bool {
 	lower, upper := hashKernel(data, p.hash)
+	return p.testKernel(lower, upper)
+}
 
+// testKernel is Test operating on a precomputed hash kernel. It lets callers
+// which test many filters (e.g. ScalableBloomFilter) hash the data only once.
+func (p *PartitionedBloomFilter) testKernel(lower, upper uint32) bool {
 	// If any of the K partition bits are not set, then it's not a member.
+	seed := uint64(lower) | uint64(upper)<<32
 	for i := uint(0); i < p.k; i++ {
-		if p.partitions[i].Get((uint(lower)+uint(upper)*i)%p.s) == 0 {
+		seed += 0x9E3779B97F4A7C15
+		if p.partitions[i].Get(uint(mix64(seed))%p.s) == 0 {
 			return false
 		}
 	}
@@ -119,33 +138,54 @@ func (p *PartitionedBloomFilter) Test(data []byte) bool {
 // for chaining.
 func (p *PartitionedBloomFilter) Add(data []byte) Filter {
 	lower, upper := hashKernel(data, p.hash)
+	p.addKernel(lower, upper)
+	return p
+}
 
+// addKernel is Add operating on a precomputed hash kernel.
+func (p *PartitionedBloomFilter) addKernel(lower, upper uint32) {
 	// Set the K partition bits.
+	seed := uint64(lower) | uint64(upper)<<32
 	for i := uint(0); i < p.k; i++ {
-		p.partitions[i].Set((uint(lower)+uint(upper)*i)%p.s, 1)
+		seed += 0x9E3779B97F4A7C15
+		p.partitions[i].Set(uint(mix64(seed))%p.s, 1)
 	}
 
 	p.count++
-	return p
 }
 
 // TestAndAdd is equivalent to calling Test followed by Add. It returns true if
 // the data is a member, false if not.
 func (p *PartitionedBloomFilter) TestAndAdd(data []byte) bool {
 	lower, upper := hashKernel(data, p.hash)
+	return p.testAndAddKernel(lower, upper)
+}
+
+// testAndAddKernel is TestAndAdd operating on a precomputed hash kernel.
+func (p *PartitionedBloomFilter) testAndAddKernel(lower, upper uint32) bool {
 	member := true
 
 	// If any of the K partition bits are not set, then it's not a member.
+	seed := uint64(lower) | uint64(upper)<<32
 	for i := uint(0); i < p.k; i++ {
-		idx := (uint(lower) + uint(upper)*i) % p.s
-		if p.partitions[i].Get(idx) == 0 {
+		seed += 0x9E3779B97F4A7C15
+		pos := uint(mix64(seed)) % p.s
+		if p.partitions[i].Get(pos) == 0 {
 			member = false
 		}
-		p.partitions[i].Set(idx, 1)
+		p.partitions[i].Set(pos, 1)
 	}
 
 	p.count++
 	return member
+}
+
+// mix64 is the splitmix64 finalizer: a fast, bijective 64-bit mixer used to
+// derive the per-partition probe positions from the element's hash.
+func mix64(z uint64) uint64 {
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return z ^ (z >> 31)
 }
 
 // Reset restores the Bloom filter to its original state. It returns the filter
