@@ -58,21 +58,31 @@ class BaseDataReader(object):
         """
         raise NotImplementedError("Data chunk reading must be implemented in base classes")
 
-    def read_channel_data_chunks(self, file, data_objects, channel_path, chunk_offset, stop_chunk):
+    def read_channel_data_chunks(
+            self, file, data_objects, channel_path, chunk_offset, stop_chunk,
+            skip_values=0, trim_values=0):
         """ Read multiple data chunks for a single channel at once
-            In the base case we read each chunk individually but subclasses can override this
+
+        skip_values and trim_values are values to drop from the start of the
+        first read chunk and the end of the last read chunk respectively.
+        In the base case we read each chunk individually, passing these on
+        to the single chunk reader, but subclasses can override this.
         """
         for chunk_index in range(chunk_offset, stop_chunk):
-            yield self._read_channel_data_chunk(file, data_objects, chunk_index, channel_path)
+            chunk_skip = skip_values if chunk_index == chunk_offset else 0
+            chunk_trim = trim_values if chunk_index == stop_chunk - 1 else 0
+            yield self._read_channel_data_chunk(
+                file, data_objects, chunk_index, channel_path, chunk_skip, chunk_trim)
 
-    def _read_channel_data_chunk(self, file, data_objects, chunk_index, channel_path):
+    def _read_channel_data_chunk(
+            self, file, data_objects, chunk_index, channel_path, skip_values=0, trim_values=0):
         """ Read data from a chunk for a single channel
         """
         # In the base case we can read data for all channels
         # and then select only the requested channel.
         # Derived classes can implement more optimised reading.
         data_chunk = self._read_data_chunk(file, data_objects, chunk_index)
-        return data_chunk_to_channel_chunk(data_chunk, channel_path)
+        return data_chunk_to_channel_chunk(data_chunk, channel_path, skip_values, trim_values)
 
 
 class RawDataChunk(object):
@@ -173,8 +183,25 @@ def read_interleaved_segment_bytes(f, bytes_per_row, num_values):
     return combined_data
 
 
-def data_chunk_to_channel_chunk(data_chunk, channel_path):
+def data_chunk_to_channel_chunk(data_chunk, channel_path, skip_values=0, trim_values=0):
     try:
-        return data_chunk.channel_data[channel_path]
+        channel_chunk = data_chunk.channel_data[channel_path]
     except KeyError:
         return RawChannelDataChunk.empty()
+    if skip_values or trim_values:
+        return trim_channel_chunk(channel_chunk, skip_values, trim_values)
+    return channel_chunk
+
+
+def trim_channel_chunk(chunk, skip_values=0, trim_values=0):
+    """ Drop values from the start and end of a single channel data chunk
+    """
+    data = None
+    scaler_data = None
+    if chunk.data is not None:
+        data = chunk.data[skip_values:len(chunk.data) - trim_values]
+    if chunk.scaler_data is not None:
+        scaler_data = {
+            scale_id: values[skip_values:len(values) - trim_values]
+            for (scale_id, values) in chunk.scaler_data.items()}
+    return RawChannelDataChunk(data, scaler_data)

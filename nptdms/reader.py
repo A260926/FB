@@ -9,7 +9,6 @@ import struct
 
 from nptdms.common import toc_properties
 from nptdms.utils import Timer
-from nptdms.base_segment import RawChannelDataChunk
 from nptdms.tdms_segment import TdmsSegment, SegmentIndexCache
 from nptdms.byte_ranges import merge_byte_ranges
 from nptdms.log import log_manager
@@ -183,13 +182,15 @@ class TdmsReader(object):
         else:
             # Make sure we're not trying to read more data than is actually available
             length = min(length, max_length_from_offset)
+        if length <= 0:
+            # Nothing to do, and reading would only waste disk accesses
+            return
         end_index = offset + length
 
         # Binary search to find first and last segments to read
         start_segment = first_segment + np.searchsorted(segment_offsets, offset, side='right')
         end_segment = first_segment + np.searchsorted(segment_offsets, end_index, side='left')
 
-        values_read = 0
         for segment_index, segment in enumerate(
                 self._segments[start_segment:end_segment + 1], start=start_segment):
             self._verify_segment_start(segment)
@@ -202,35 +203,34 @@ class TdmsReader(object):
                 continue
             segment_start_index = (
                 0 if segment_index == first_segment else segment_offsets[segment_index - first_segment - 1])
-            remaining_values_to_skip = 0
+            skip_values = 0
+            trim_values = 0
 
             # For the first and last segments, we may not need to read all chunks,
             # and may need to trim some data from the beginning or end of the chunk.
             if segment_index == start_segment:
                 num_values_to_skip = offset - segment_start_index
                 chunk_offset = num_values_to_skip // chunk_size
-                remaining_values_to_skip = num_values_to_skip % chunk_size
+                skip_values = num_values_to_skip % chunk_size
                 num_chunks -= chunk_offset
             if segment_index == end_segment:
                 # Note: segment_index may be both start and end
                 segment_end_index = segment_offsets[segment_index - first_segment]
                 num_values_to_trim = segment_end_index - end_index
 
-                # Account for segments where the final chunk is truncated
-                final_chunk_size = (segment_end_index - segment_start_index) % chunk_size
-                final_chunk_size = chunk_size if final_chunk_size == 0 else final_chunk_size
-                if num_values_to_trim >= final_chunk_size:
+                # The final chunk can be shorter than expected if the segment was truncated,
+                # in which case it contains fewer values for this channel
+                final_chunk_length = segment.final_channel_chunk_length(channel_path, chunk_size)
+                if num_values_to_trim >= final_chunk_length:
                     num_chunks -= 1
-                    num_values_to_trim -= final_chunk_size
+                    num_values_to_trim -= final_chunk_length
 
                 num_chunks -= num_values_to_trim // chunk_size
+                trim_values = num_values_to_trim % chunk_size
 
-            for i, chunk in enumerate(
-                    segment.read_raw_data_for_channel(self._file, channel_path, chunk_offset, num_chunks)):
-                skip = remaining_values_to_skip if i == 0 else 0
-                values_read += len(chunk) - skip
-                trim = 0 if values_read < length else values_read - length
-                yield _trim_channel_chunk(chunk, skip, trim)
+            for chunk in segment.read_raw_data_for_channel(
+                    self._file, channel_path, chunk_offset, num_chunks, skip_values, trim_values):
+                yield chunk
 
     def read_channel_chunk_for_index(self, channel_path, index):
         """ Read the chunk containing the given index
@@ -541,20 +541,6 @@ def _add_segment(obj, segment):
         runs[-1] = (runs[-1][0], segment.index)
     elif not runs or runs[-1][1] < segment.index:
         runs.append((segment.index, segment.index))
-
-
-def _trim_channel_chunk(chunk, skip=0, trim=0):
-    if skip == 0 and trim == 0:
-        return chunk
-    data = None
-    scaler_data = None
-    if chunk.data is not None:
-        data = chunk.data[skip:len(chunk.data) - trim]
-    if chunk.scaler_data is not None:
-        scaler_data = {
-            scale_id: d[skip:len(d) - trim]
-            for (scale_id, d) in chunk.scaler_data.items()}
-    return RawChannelDataChunk(data, scaler_data)
 
 
 def _deduplicate_array(xs, candidates):

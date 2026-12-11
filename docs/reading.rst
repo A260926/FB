@@ -93,7 +93,9 @@ then channel data is read as required::
 
 TDMS files are written in multiple segments, where each segment can in turn have
 multiple chunks of data.
-When accessing a value or a slice of data in a channel, npTDMS will read whole chunks at a time.
+When accessing a value or a slice of data in a channel, npTDMS locates the chunk
+containing it but only reads the bytes of the values that are requested,
+so reading a small slice does not require reading a whole chunk from disk.
 npTDMS also allows streaming data from a file chunk by chunk using
 :py:meth:`nptdms.TdmsFile.data_chunks`. This is a generator that produces instances of
 :py:class:`~nptdms.DataChunk`.
