@@ -18,8 +18,10 @@ package dhcpv4
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"time"
@@ -270,63 +272,156 @@ func NewReleaseFromACK(ack *DHCPv4, modifiers ...Modifier) (*DHCPv4, error) {
 // FromBytes decodes a DHCPv4 packet from a sequence of bytes, and returns an
 // error if the packet is not valid.
 func FromBytes(q []byte) (*DHCPv4, error) {
-	var p DHCPv4
-	buf := uio.NewBigEndianBuffer(q)
+	const (
+		snameOff  = 44
+		fileOff   = snameOff + 64
+		cookieOff = fileOff + 128
+		optsOff   = cookieOff + 4
+	)
 
-	p.OpCode = OpcodeType(buf.Read8())
-	p.HWType = iana.HWType(buf.Read8())
-
-	hwAddrLen := buf.Read8()
-
-	p.HopCount = buf.Read8()
-	buf.ReadBytes(p.TransactionID[:])
-	p.NumSeconds = buf.Read16()
-	p.Flags = buf.Read16()
-
-	p.ClientIPAddr = net.IP(buf.CopyN(net.IPv4len))
-	p.YourIPAddr = net.IP(buf.CopyN(net.IPv4len))
-	p.ServerIPAddr = net.IP(buf.CopyN(net.IPv4len))
-	p.GatewayIPAddr = net.IP(buf.CopyN(net.IPv4len))
-
-	if hwAddrLen > 16 {
-		hwAddrLen = 16
+	// Everything through the magic cookie must be present before any
+	// fixed-offset field or option area can be touched.
+	if len(q) < optsOff {
+		return nil, io.ErrUnexpectedEOF
 	}
-	// Always read 16 bytes, but only use hwaddrlen of them.
-	p.ClientHWAddr = make(net.HardwareAddr, 16)
-	buf.ReadBytes(p.ClientHWAddr)
-	p.ClientHWAddr = p.ClientHWAddr[:hwAddrLen]
 
-	var sname [64]byte
-	buf.ReadBytes(sname[:])
-	length := strings.Index(string(sname[:]), "\x00")
-	if length == -1 {
-		length = 64
+	// Only hlen bytes of the 16-byte hardware address field are meaningful.
+	hwAddrLen := int(q[2])
+	if hwAddrLen > MaxHWAddrLen {
+		hwAddrLen = MaxHWAddrLen
 	}
-	p.ServerHostName = string(sname[:length])
+	addrBlockSize := 4*net.IPv4len + hwAddrLen
 
-	var file [128]byte
-	buf.ReadBytes(file[:])
-	length = strings.Index(string(file[:]), "\x00")
-	if length == -1 {
-		length = 128
+	if !bytes.Equal(q[cookieOff:optsOff], magicCookie[:]) {
+		return nil, fmt.Errorf("malformed DHCP packet: got magic cookie %v, want %v", q[cookieOff:optsOff], magicCookie[:])
 	}
-	p.BootFileName = string(file[:length])
 
-	var cookie [4]byte
-	buf.ReadBytes(cookie[:])
-
-	if err := buf.Error(); err != nil {
+	// Validate every option area first and count what it contains. The
+	// main area carries the Option Overload (52) option that tells us
+	// whether sname and/or file also hold options.
+	var seen [256]bool
+	var lengths [256]int
+	valueBytes, overload, hasOverload, err := scanOptionArea(q[optsOff:], true, &seen, &lengths)
+	if err != nil {
 		return nil, err
 	}
-	if cookie != magicCookie {
-		return nil, fmt.Errorf("malformed DHCP packet: got magic cookie %v, want %v", cookie[:], magicCookie[:])
+	useFile := hasOverload && overload&overloadFile != 0
+	useSname := hasOverload && overload&overloadSname != 0
+	if useFile {
+		fileValueBytes, _, _, err := scanOptionArea(q[fileOff:cookieOff], true, &seen, &lengths)
+		if err != nil {
+			return nil, err
+		}
+		valueBytes += fileValueBytes
+	}
+	if useSname {
+		snameValueBytes, _, _, err := scanOptionArea(q[snameOff:fileOff], true, &seen, &lengths)
+		if err != nil {
+			return nil, err
+		}
+		valueBytes += snameValueBytes
 	}
 
-	p.Options = make(Options)
-	if err := p.Options.fromBytesCheckEnd(buf.Data(), true); err != nil {
+	// Fields that do not carry options keep their legacy BOOTP meaning: a
+	// NUL-terminated string.
+	var snameLen, fileLen int
+	if !useSname {
+		snameLen = cstringLen(q[snameOff:fileOff])
+	}
+	if !useFile {
+		fileLen = cstringLen(q[fileOff:cookieOff])
+	}
+
+	// One backing array holds the four IP addresses, the hardware address,
+	// every option value and the two legacy strings. Everything the parsed
+	// packet references is copied out of the receive buffer into it, so the
+	// caller can reuse the buffer without mutating parse results, while the
+	// whole parse only pays for a handful of allocations regardless of the
+	// option count.
+	block := make([]byte, addrBlockSize+valueBytes+snameLen+fileLen)
+	addrBlock := block[0:addrBlockSize]
+	storage := block[addrBlockSize : addrBlockSize+valueBytes]
+	snameBuf := block[addrBlockSize+valueBytes : addrBlockSize+valueBytes+snameLen]
+	fileBuf := block[addrBlockSize+valueBytes+snameLen:]
+
+	p := new(DHCPv4)
+	p.OpCode = OpcodeType(q[0])
+	p.HWType = iana.HWType(q[1])
+
+	p.HopCount = q[3]
+	copy(p.TransactionID[:], q[4:8])
+	p.NumSeconds = binary.BigEndian.Uint16(q[8:10])
+	p.Flags = binary.BigEndian.Uint16(q[10:12])
+
+	p.ClientIPAddr = net.IP(addrBlock[0:4])
+	copy(p.ClientIPAddr, q[12:16])
+	p.YourIPAddr = net.IP(addrBlock[4:8])
+	copy(p.YourIPAddr, q[16:20])
+	p.ServerIPAddr = net.IP(addrBlock[8:12])
+	copy(p.ServerIPAddr, q[20:24])
+	p.GatewayIPAddr = net.IP(addrBlock[12:16])
+	copy(p.GatewayIPAddr, q[24:28])
+
+	// Only the first hlen bytes of the 16-byte field are kept.
+	p.ClientHWAddr = net.HardwareAddr(addrBlock[16 : 16+hwAddrLen])
+	copy(addrBlock[16:16+hwAddrLen], q[28:28+hwAddrLen])
+
+	copy(snameBuf, q[snameOff:snameOff+snameLen])
+	p.ServerHostName = string(snameBuf)
+	copy(fileBuf, q[fileOff:fileOff+fileLen])
+	p.BootFileName = string(fileBuf)
+
+	// Lay out one contiguous storage range per option code and remember
+	// where each copy cursor starts.
+	distinct := 0
+	var offsets, cursor [256]int
+	running := 0
+	for code, ok := range seen {
+		if !ok {
+			continue
+		}
+		distinct++
+		offsets[code] = running
+		cursor[code] = running
+		running += lengths[code]
+	}
+
+	// Second pass over the validated areas copies every value into its
+	// code's range. Areas are visited in RFC 3397 order: main area, then
+	// 'file', then 'sname', which makes repeated instances concatenate in
+	// the order the protocol prescribes.
+	if err := copyAreaValues(q[optsOff:], optsOff, q, storage, &cursor); err != nil {
 		return nil, err
 	}
-	return &p, nil
+	if useFile {
+		if err := copyAreaValues(q[fileOff:cookieOff], fileOff, q, storage, &cursor); err != nil {
+			return nil, err
+		}
+	}
+	if useSname {
+		if err := copyAreaValues(q[snameOff:fileOff], snameOff, q, storage, &cursor); err != nil {
+			return nil, err
+		}
+	}
+
+	p.Options = make(Options, distinct)
+	for code, ok := range seen {
+		if ok {
+			p.Options[uint8(code)] = storage[offsets[code]:cursor[code]:cursor[code]]
+		}
+	}
+	return p, nil
+}
+
+// cstringLen returns the length of the NUL-terminated string in field. A
+// field without a NUL terminator spans the whole field, matching the legacy
+// BOOTP handling of the fixed-size server host name and boot file name
+// fields.
+func cstringLen(field []byte) int {
+	if n := bytes.IndexByte(field, 0); n != -1 {
+		return n
+	}
+	return len(field)
 }
 
 // FlagsToString returns a human-readable representation of the flags field.

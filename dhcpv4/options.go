@@ -105,9 +105,12 @@ func (o Options) FromBytes(data []byte) error {
 }
 
 const (
-	optPad       = 0
-	optAgentInfo = 82
-	optEnd       = 255
+	optPad        = 0
+	optOverload   = 52
+	optAgentInfo  = 82
+	optEnd        = 255
+	overloadFile  = 1 // RFC 3397: the 'file' field carries options
+	overloadSname = 2 // RFC 3397: the 'sname' field carries options
 )
 
 // FromBytesCheckEnd parses Options from byte sequences using the
@@ -116,47 +119,172 @@ func (o Options) fromBytesCheckEnd(data []byte, checkEndOption bool) error {
 	if len(data) == 0 {
 		return nil
 	}
-	buf := uio.NewBigEndianBuffer(data)
-
-	var end bool
-	for buf.Len() >= 1 {
+	area := data
+	for len(area) > 0 {
 		// 1 byte: option code
-		// 1 byte: option length n
-		// n bytes: data
-		code := buf.Read8()
+		code := area[0]
+		area = area[1:]
 
 		if code == optPad {
 			continue
-		} else if code == optEnd {
-			end = true
-			break
 		}
-		length := int(buf.Read8())
-
-		// N bytes: option data
-		data := buf.Consume(length)
-		if data == nil {
-			return fmt.Errorf("error collecting options: %v", buf.Error())
+		if code == optEnd {
+			return nil
 		}
-		data = data[:length:length]
 
-		// RFC 2131, Section 4.1 "Options may appear only once, [...].
-		// The client concatenates the values of multiple instances of
-		// the same option into a single parameter list for
-		// configuration."
-		//
-		// See also RFC 3396 for concatenation order and options longer
-		// than 255 bytes.
-		o[code] = append(o[code], data...)
+		// 1 byte: option length
+		if len(area) == 0 {
+			return io.ErrUnexpectedEOF
+		}
+		length := int(area[0])
+		area = area[1:]
+
+		// n bytes: option data, never past the end of this area
+		if len(area) < length {
+			return io.ErrUnexpectedEOF
+		}
+		o.merge(code, area[:length])
+		area = area[length:]
 	}
 
 	// If we never read the End option, the sender of this packet screwed
 	// up.
-	if !end && checkEndOption {
+	if checkEndOption {
 		return io.ErrUnexpectedEOF
 	}
-
 	return nil
+}
+
+// scanOptionArea validates one DHCPv4 option area and totals the
+// code/length/value triplets it contains. It returns the total number of
+// option-value bytes and the value of the last Option Overload (52) triplet
+// found, if any. If seen is not nil, the option code of every triplet is
+// marked in it and its value length is accumulated in lengths, so distinct
+// codes and per-code storage needs can be computed afterwards. Pad options
+// are skipped and the scan stops at the End option.
+func scanOptionArea(data []byte, checkEndOption bool, seen *[256]bool, lengths *[256]int) (valueBytes int, overload uint8, hasOverload bool, err error) {
+	if len(data) == 0 {
+		// A zero-length option area is accepted without an End option,
+		// matching the historical behavior for minimal 236-byte packets.
+		return 0, 0, false, nil
+	}
+	area := data
+	for len(area) > 0 {
+		code := area[0]
+		area = area[1:]
+
+		if code == optPad {
+			continue
+		}
+		if code == optEnd {
+			return valueBytes, overload, hasOverload, nil
+		}
+
+		if len(area) == 0 {
+			return 0, 0, false, io.ErrUnexpectedEOF
+		}
+		length := int(area[0])
+		area = area[1:]
+
+		if len(area) < length {
+			return 0, 0, false, io.ErrUnexpectedEOF
+		}
+		if code == optOverload {
+			// Option Overload (52) is a control option: it describes where
+			// further options live rather than carrying a value itself, so
+			// it is validated and consumed rather than stored. Keeping it
+			// would make a re-encoded packet claim overload while its
+			// sname/file fields carry no options.
+			v, err := parseOverload(area[:length])
+			if err != nil {
+				return 0, 0, false, err
+			}
+			overload, hasOverload = v, true
+			area = area[length:]
+			continue
+		}
+		if seen != nil {
+			seen[code] = true
+			lengths[code] += length
+		}
+		area = area[length:]
+		valueBytes += length
+	}
+
+	// If we never read the End option, the sender of this packet screwed
+	// up.
+	if checkEndOption {
+		return 0, 0, false, io.ErrUnexpectedEOF
+	}
+	return valueBytes, overload, hasOverload, nil
+}
+
+// copyAreaValues re-scans an option area already validated by
+// scanOptionArea and copies every option value into storage. Values of the
+// same option code are appended at that code's cursor, so repeated
+// instances end up concatenated per RFC 3396 even when other options appear
+// between them. base is the offset of area within the full packet.
+func copyAreaValues(area []byte, base int, q, storage []byte, cursor *[256]int) error {
+	if len(area) == 0 {
+		// A zero-length option area is accepted without an End option,
+		// matching the historical behavior for minimal 236-byte packets.
+		return nil
+	}
+	pos := 0
+	for pos < len(area) {
+		code := area[pos]
+		pos++
+
+		if code == optPad {
+			continue
+		}
+		if code == optEnd {
+			return nil
+		}
+
+		if pos >= len(area) {
+			return io.ErrUnexpectedEOF
+		}
+		length := int(area[pos])
+		pos++
+
+		if pos+length > len(area) {
+			return io.ErrUnexpectedEOF
+		}
+		if code != optOverload {
+			off := cursor[code]
+			copy(storage[off:off+length], q[base+pos:base+pos+length])
+			cursor[code] = off + length
+		}
+		pos += length
+	}
+	return io.ErrUnexpectedEOF
+}
+
+// parseOverload validates an Option Overload (52) value. RFC 3397 only
+// defines the single-byte values 1 (file), 2 (sname) and 3 (both).
+func parseOverload(v []byte) (uint8, error) {
+	if len(v) != 1 || v[0] < overloadFile || v[0] > overloadFile|overloadSname {
+		return 0, fmt.Errorf("invalid DHCP option overload value: %v", v)
+	}
+	return v[0], nil
+}
+
+// merge stores value under code, copying it out of the packet buffer first.
+// Repeated instances of the same option are concatenated in wire order per
+// RFC 3396.
+func (o Options) merge(code uint8, value []byte) {
+	existing := o[code]
+	if existing == nil {
+		cp := make([]byte, len(value))
+		copy(cp, value)
+		o[code] = cp
+		return
+	}
+	merged := make([]byte, len(existing)+len(value))
+	copy(merged, existing)
+	copy(merged[len(existing):], value)
+	o[code] = merged
 }
 
 // sortedKeys returns an ordered slice of option keys from the Options map, for
