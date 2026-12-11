@@ -8,6 +8,7 @@ use crc32fast::Hasher as Crc32;
 
 use super::zlib::UnfilterBuf;
 use super::zlib::ZlibStream;
+use super::zlib::LOOKBACK_SIZE;
 use crate::chunk::is_critical;
 use crate::chunk::{self, ChunkType, IDAT, IEND, IHDR};
 use crate::common::{
@@ -20,6 +21,15 @@ use crate::traits::ReadBytesExt;
 use crate::{CodingIndependentCodePoints, Limits};
 
 pub const CHUNK_BUFFER_SIZE: usize = 128;
+
+/// Maximum amount by which the buffer of an `iCCP` chunk grows in a single step.
+///
+/// `iCCP` payloads can only be validated after the whole chunk has been gathered, so unbounded
+/// growth would let a corrupt profile (whose compressed bytes are small but which decompresses
+/// to tens of megabytes) blow up the peak heap usage before the inconsistency is even detected.
+/// Growing in small, bounded increments keeps the gathered buffer proportional to the chunk's
+/// actual size.
+const ICCP_CHUNK_GROWTH_BYTES: usize = 32 * 1024;
 
 /// Determines if checksum checks should be disabled globally.
 ///
@@ -280,6 +290,10 @@ pub(crate) enum FormatErrorInner {
         type_str: ChunkType,
     },
     BadGammaValue,
+    /// The embedded ICC profile could not be validated: either its decompressed contents do not
+    /// match the profile size declared in the ICC profile header, or its compression stream is
+    /// corrupt. The profile is discarded while image decoding continues.
+    InvalidIccProfile,
 }
 
 impl error::Error for DecodingError {
@@ -424,6 +438,11 @@ impl fmt::Display for FormatError {
                 write!(fmt, "Unrecognized critical chunk: {:?}", type_str)
             }
             BadGammaValue => write!(fmt, "Bad gamma value."),
+            InvalidIccProfile => write!(
+                fmt,
+                "Invalid iCCP chunk: the ICC profile header size does not match the decompressed \
+                 profile length, or the compressed profile data is corrupt."
+            ),
         }
     }
 }
@@ -585,6 +604,19 @@ pub struct StreamingDecoder {
     have_iccp: bool,
     decode_options: DecodeOptions,
     pub(crate) limits: Limits,
+    /// The byte limit the decoder was configured with, before any reservations.
+    ///
+    /// Unlike `limits.bytes` this never decreases, which is needed to tell profiles that declare
+    /// a size beyond the configured limit apart from profiles that fit the limit but temporarily
+    /// compete with other chunks for the remaining budget.
+    initial_limit_bytes: usize,
+    /// High-water mark of bytes charged against `limits` for the buffers used while decoding a
+    /// single frame.
+    ///
+    /// The same frame buffers are reused across every frame of an animation, so the limit has to
+    /// cover only the largest frame rather than the sum of all frames. Each new frame only
+    /// consumes budget for the amount by which its buffers exceed the previous high-water mark.
+    frame_reservation: usize,
 }
 
 struct ChunkState {
@@ -603,6 +635,14 @@ struct ChunkState {
 
     /// Whether this chunk should be skipped or decoded.
     action: ChunkAction,
+
+    /// Number of bytes currently charged against `limits` for `raw_bytes`.
+    ///
+    /// The growth strategy of `raw_bytes` (doubling up to the remaining limit) means a bounded
+    /// ancillary chunk such as `iCCP` can temporarily hold much more capacity than payload.
+    /// The reservation is reconciled with the actual length when the chunk is completed, so the
+    /// next chunk gets the over-reserved budget back.
+    reserved_bytes: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -632,6 +672,7 @@ impl StreamingDecoder {
                 remaining: 0,
                 raw_bytes: Vec::with_capacity(CHUNK_BUFFER_SIZE),
                 action: ChunkAction::Process,
+                reserved_bytes: 0,
             },
             inflater,
             info: None,
@@ -642,7 +683,48 @@ impl StreamingDecoder {
             ready_for_fdat_chunks: false,
             decode_options,
             limits: Limits { bytes: usize::MAX },
+            initial_limit_bytes: usize::MAX,
+            frame_reservation: 0,
         }
+    }
+
+    /// Sets the resource limits.
+    ///
+    /// The initial limit is remembered separately from the remaining budget, so validation of
+    /// self-declared sizes (e.g. the profile size inside an `iCCP` chunk) can compare against the
+    /// limit the decoder was configured with rather than whatever budget remains at the time.
+    pub(crate) fn set_limits(&mut self, limits: Limits) {
+        self.initial_limit_bytes = limits.bytes;
+        self.limits = limits;
+    }
+
+    /// Reserves `bytes` of the limit for a frame-decoding buffer.
+    ///
+    /// Frame buffers are reused across all frames of an animation, so the reservation is tracked
+    /// as a high-water mark: only the amount by which the new frame exceeds the largest previous
+    /// reservation is charged against [`Self::limits`]. This lets animations with arbitrarily
+    /// many (individually valid) frames decode under the default limit without exhausting it one
+    /// frame at a time.
+    pub(crate) fn reserve_frame_bytes(&mut self, bytes: usize) -> Result<(), DecodingError> {
+        if bytes <= self.frame_reservation {
+            return Ok(());
+        }
+
+        let extra = bytes - self.frame_reservation;
+        self.limits.reserve_bytes(extra)?;
+        self.frame_reservation = bytes;
+        Ok(())
+    }
+
+    /// Ends the reservation tracking of the previous chunk.
+    ///
+    /// Reservations of gathered chunks are intentionally *not* refunded here: retained metadata
+    /// keeps occupying the limit, matching the historical cumulative accounting. The counter is
+    /// simply reset so the next chunk tracks its own reservations. (An `iCCP` chunk is the
+    /// exception - its compressed bytes are always discarded after parsing, so that code path
+    /// refunds the reservation explicitly.)
+    fn release_chunk_reservation(&mut self) {
+        self.current_chunk.reserved_bytes = 0;
     }
 
     /// Resets the StreamingDecoder
@@ -650,11 +732,13 @@ impl StreamingDecoder {
         self.state = Some(State::new_u32(U32ValueKind::Signature1stU32));
         self.current_chunk.crc = Crc32::new();
         self.current_chunk.remaining = 0;
+        self.current_chunk.reserved_bytes = 0;
         self.current_chunk.raw_bytes.clear();
         self.inflater.reset();
         self.info = None;
         self.current_seq_no = None;
         self.have_idat = false;
+        self.frame_reservation = 0;
     }
 
     /// Provides access to the inner `info` field
@@ -797,6 +881,7 @@ impl StreamingDecoder {
                         raw_bytes,
                         type_: _,
                         action,
+                        reserved_bytes,
                     } = &mut self.current_chunk;
 
                     let buf_avail = raw_bytes.capacity() - raw_bytes.len();
@@ -816,10 +901,20 @@ impl StreamingDecoder {
 
                             // Double the size of the Vec, but not beyond the allocation limit.
                             debug_assert!(raw_bytes.capacity() > 0);
-                            let reserve_size = raw_bytes.capacity().min(self.limits.bytes);
+                            let mut reserve_size = raw_bytes.capacity().min(self.limits.bytes);
+
+                            // The contents of an `iCCP` chunk can only be validated after the whole
+                            // chunk has been gathered. Cap each growth step so that a corrupt
+                            // profile carried by a small chunk can not make the gathering buffer
+                            // balloon to the whole remaining memory limit before the corruption is
+                            // detected.
+                            if type_str == chunk::iCCP {
+                                reserve_size = reserve_size.min(ICCP_CHUNK_GROWTH_BYTES);
+                            }
 
                             self.limits.reserve_bytes(reserve_size)?;
                             raw_bytes.reserve_exact(reserve_size);
+                            *reserved_bytes += reserve_size;
                         }
                         raw_bytes.extend_from_slice(buf);
                     }
@@ -942,6 +1037,7 @@ impl StreamingDecoder {
                     self.current_chunk.crc.update(&type_str.0);
                 }
                 self.current_chunk.remaining = length;
+                self.release_chunk_reservation();
                 self.current_chunk.raw_bytes.clear();
 
                 self.state = match type_str {
@@ -1775,7 +1871,19 @@ impl StreamingDecoder {
             ))
         } else {
             self.have_iccp = true;
+            // Benign validation errors (corrupt compression or a profile size mismatch) are
+            // intentionally ignored: the profile is dropped and image decoding continues.
             let _ = self.parse_iccp_raw();
+
+            // The compressed chunk bytes are dropped entirely (only the validated profile, if any,
+            // is retained), so hand back the whole gathering reservation rather than leaving it
+            // charged for the rest of the decode. Then release the buffer's capacity so it does
+            // not stay live and inflate the peak heap.
+            self.limits.bytes += self.current_chunk.reserved_bytes;
+            self.current_chunk.reserved_bytes = 0;
+            self.current_chunk.raw_bytes.clear();
+            self.current_chunk.raw_bytes.shrink_to(CHUNK_BUFFER_SIZE);
+
             Ok(())
         }
     }
@@ -1800,23 +1908,152 @@ impl StreamingDecoder {
             }
         };
 
-        match fdeflate::decompress_to_vec_bounded(&compressed_data, self.limits.bytes) {
-            Ok(profile) => {
-                self.limits.reserve_bytes(profile.len())?;
-                info.icc_profile_name = Some(decode_iso_8859_1(keyword_slice));
-                info.icc_profile = Some(Cow::Owned(profile));
+        let profile = Self::inflate_iccp_profile(
+            compressed_data,
+            &mut self.limits,
+            self.initial_limit_bytes,
+        )?;
+        info.icc_profile_name = Some(decode_iso_8859_1(keyword_slice));
+        info.icc_profile = Some(Cow::Owned(profile));
+
+        Ok(())
+    }
+
+    /// Decompresses and validates an `iCCP` profile.
+    ///
+    /// The profile is inflated in bounded steps rather than into an unbounded temporary vector:
+    ///
+    /// * The ICC profile header starts with the profile's own declared size, so once the first
+    ///   header bytes are available the final profile size is known and gets validated against the
+    ///   configured limit up front.
+    /// * Each growth of the output vector is charged against `limits`.
+    /// * A profile whose actual decompressed length differs from its declared size, or whose
+    ///   compressed data is corrupt, is rejected with [`FormatErrorInner::InvalidIccProfile`].
+    ///   The caller treats this as a benign ancillary-chunk error and keeps decoding the image.
+    ///
+    /// Takes the limit and its initial value explicitly so it can run while the caller still
+    /// borrows the compressed bytes out of the current chunk.
+    fn inflate_iccp_profile(
+        compressed_data: &[u8],
+        limits: &mut Limits,
+        initial_limit_bytes: usize,
+    ) -> Result<Vec<u8>, DecodingError> {
+        /// Output vector growth step for profile inflation. Keeps the temporary buffers involved
+        /// in validating a profile small compared to multi-megabyte profiles.
+        const ICCP_OUTPUT_GROWTH_BYTES: usize = 64 * 1024;
+        /// Size of the fixed ICC profile header. Blobs shorter than this carry no meaningful
+        /// profile-size field, so they are passed through unchanged for backwards compatibility.
+        const ICC_HEADER_LEN: usize = 128;
+
+        let mut decompressor = fdeflate::Decompressor::new();
+
+        // The whole vector stays initialized; `filled` tracks how much is actual profile data.
+        let mut profile: Vec<u8> = Vec::new();
+        let mut filled = 0usize;
+        let mut charged = 0usize;
+        let mut input = compressed_data;
+        let mut declared_size: Option<usize> = None;
+
+        let result: Result<(), DecodingError> = loop {
+            if filled == profile.len() {
+                // Grow in bounded steps. This keeps a little spare capacity available at all
+                // times (so the inflater never has to run against a zero-length output buffer)
+                // while bounding temporary over-allocation to a single growth step. Unused
+                // capacity is refunded against the limit and released at the end.
+                let wanted = ICCP_OUTPUT_GROWTH_BYTES.min(limits.bytes);
+                if wanted == 0 {
+                    break Err(DecodingError::LimitsExceeded);
+                }
+
+                let old_capacity = profile.capacity();
+                profile.reserve_exact(wanted);
+                let grown = profile.capacity() - old_capacity;
+                if grown > limits.bytes {
+                    break Err(DecodingError::LimitsExceeded);
+                }
+                limits.bytes -= grown;
+                charged += grown;
+                profile.resize(profile.capacity(), 0);
             }
-            Err(fdeflate::BoundedDecompressionError::DecompressionError { inner: err }) => {
-                return Err(DecodingError::Format(
-                    FormatErrorInner::CorruptFlateStream { err }.into(),
-                ))
+
+            // fdeflate requires the output slice to start with the up-to-32KiB lookback window of
+            // already decompressed bytes and writes new output after `lookback` bytes. This mirrors
+            // how the image-data inflater in `zlib.rs` drives the same `Decompressor`.
+            let window_start = filled.saturating_sub(LOOKBACK_SIZE);
+            let lookback = filled - window_start;
+            let (in_consumed, out_consumed) =
+                match decompressor.read(input, &mut profile[window_start..], lookback, false) {
+                    Ok(values) => values,
+                    Err(_) => {
+                        break Err(DecodingError::Format(
+                            FormatErrorInner::InvalidIccProfile.into(),
+                        ))
+                    }
+                };
+
+            filled += out_consumed;
+            input = &input[in_consumed..];
+
+            // Only blobs that reach the fixed ICC header length can be real ICC profiles, so only
+            // those get validated against the self-declared size. Smaller blobs are passed through
+            // verbatim. Reject as soon as the output grows past the declared size; an exact match
+            // is left alone here because the trailing checksum bytes still have to be consumed.
+            if filled >= ICC_HEADER_LEN {
+                let size =
+                    u32::from_be_bytes([profile[0], profile[1], profile[2], profile[3]]) as usize;
+                declared_size = Some(size);
+
+                // A size declared beyond the configured limit can never be retained, so reject
+                // right away instead of inflating up to the limit.
+                if size > initial_limit_bytes || filled > size {
+                    break Err(DecodingError::Format(
+                        FormatErrorInner::InvalidIccProfile.into(),
+                    ));
+                }
             }
-            Err(fdeflate::BoundedDecompressionError::OutputTooLarge { .. }) => {
-                return Err(DecodingError::LimitsExceeded);
+
+            if decompressor.is_done() {
+                break Ok(());
+            }
+            if in_consumed == 0 && out_consumed == 0 {
+                // No progress is possible (e.g. the stream ended before its checksum, or it wants
+                // to produce more output than the declared size allows): the profile is corrupt.
+                break Err(DecodingError::Format(
+                    FormatErrorInner::InvalidIccProfile.into(),
+                ));
+            }
+        };
+
+        if let Err(err) = result {
+            // The temporary profile is dropped together with this function's local, so return the
+            // budget that was reserved for it instead of leaving the decoder short on limit.
+            limits.bytes += charged;
+            return Err(err);
+        }
+
+        profile.truncate(filled);
+        // Release the unused tail of the initial bounded growth step so the retained profile
+        // allocation matches its real length rather than the growth increment.
+        profile.shrink_to(filled);
+
+        // Only full-sized ICC profiles carry an authoritative profile-size field. Smaller blobs
+        // cannot be real ICC profiles and are kept verbatim for backwards compatibility.
+        if profile.len() >= ICC_HEADER_LEN {
+            match declared_size {
+                Some(size) if size == profile.len() => {}
+                _ => {
+                    limits.bytes += charged;
+                    return Err(DecodingError::Format(
+                        FormatErrorInner::InvalidIccProfile.into(),
+                    ));
+                }
             }
         }
 
-        Ok(())
+        // Only the retained profile bytes count against the limit; hand back the unused tail of
+        // the last growth step (the temporary over-allocation stays small and bounded).
+        limits.bytes += charged - profile.len();
+        Ok(profile)
     }
 
     fn parse_captured(&mut self, type_str: ChunkType) -> Result<(), DecodingError> {
@@ -3809,5 +4046,332 @@ mod tests {
             assert_eq!(output_info.color_type, color_type);
             assert!(reader.info().trns.is_none());
         }
+    }
+
+    /// Builds the zlib-wrapped image payload (filter byte + RGBA pixels per row) of one frame.
+    fn frame_payload(width: u32, height: u32) -> Vec<u8> {
+        let mut rows = Vec::new();
+        for y in 0..height {
+            rows.push(0u8); // filter = none
+            for x in 0..width {
+                let v = ((x + y * width) & 0xff) as u8;
+                rows.extend_from_slice(&[v, v.wrapping_add(1), v.wrapping_add(2), 0xff]);
+            }
+        }
+        store_only_zlib(&rows)
+    }
+
+    /// Writes an APNG with `num_frames` identical, store-only compressed frames.
+    fn write_animated_png(w: &mut impl Write, width: u32, height: u32, num_frames: u32) {
+        write_png_sig(w);
+        write_ihdr(w, width, height, 8, 6, 0);
+        write_actl(
+            w,
+            &crate::AnimationControl {
+                num_frames,
+                num_plays: 0,
+            },
+        );
+
+        let payload = frame_payload(width, height);
+        for frame_index in 0..num_frames {
+            // Frame 0's fcTL uses sequence number 0; every later frame consumes two numbers
+            // (one for its fcTL, one for the fdAT).
+            let fctl_seq = frame_index * 2;
+            let fctl = crate::FrameControl {
+                sequence_number: if frame_index == 0 { 0 } else { fctl_seq - 1 },
+                width,
+                height,
+                ..Default::default()
+            };
+            write_fctl(w, &fctl);
+            if frame_index == 0 {
+                write_chunk(w, b"IDAT", &payload);
+            } else {
+                write_fdat(w, fctl_seq, &payload);
+            }
+        }
+        write_iend(w);
+    }
+
+    fn decode_all_frames(png: &[u8], limits: Limits) -> (u32, u32) {
+        let decoder = Decoder::new_with_limits(Cursor::new(png), limits);
+        let mut reader = decoder.read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let mut frames = 0u32;
+        let mut hasher = crc32fast::Hasher::new();
+        loop {
+            match reader.next_frame(&mut buf) {
+                Ok(_) => {
+                    frames += 1;
+                    hasher.update(&buf);
+                }
+                Err(DecodingError::Parameter(_)) => break,
+                Err(e) => panic!("unexpected error after {frames} frame(s): {e:?}"),
+            }
+        }
+        reader.finish().unwrap();
+        (frames, hasher.finalize())
+    }
+
+    /// A `BufRead` that exposes the underlying input in very small chunks, emulating data that
+    /// arrives piece by piece rather than all at once.
+    struct ChunkedCursor {
+        data: Vec<u8>,
+        pos: usize,
+        chunk: usize,
+    }
+
+    impl Read for ChunkedCursor {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let remaining = &self.data[self.pos..];
+            if remaining.is_empty() {
+                return Ok(0);
+            }
+            let n = remaining.len().min(buf.len()).min(self.chunk);
+            buf[..n].copy_from_slice(&remaining[..n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    impl BufRead for ChunkedCursor {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            let end = (self.pos + self.chunk).min(self.data.len());
+            Ok(&self.data[self.pos..end])
+        }
+
+        fn consume(&mut self, amt: usize) {
+            self.pos += amt;
+        }
+    }
+
+    #[test]
+    fn test_long_animation_under_default_limits() {
+        const NUM_FRAMES: u32 = 3000;
+        let mut png = Vec::new();
+        write_animated_png(&mut png, 16, 4, NUM_FRAMES);
+
+        // Default limits must decode every frame, and the result must match an unlimited decoder.
+        let (frames_default, hash_default) = decode_all_frames(&png, Limits::default());
+        assert_eq!(frames_default, NUM_FRAMES);
+
+        let (frames_unlimited, hash_unlimited) =
+            decode_all_frames(&png, Limits { bytes: usize::MAX });
+        assert_eq!(frames_unlimited, NUM_FRAMES);
+        assert_eq!(hash_default, hash_unlimited);
+    }
+
+    #[test]
+    fn test_frame_buffers_are_reused_against_tight_limit() {
+        const NUM_FRAMES: u32 = 200;
+        let mut png = Vec::new();
+        write_animated_png(&mut png, 8, 8, NUM_FRAMES);
+
+        // The limit comfortably fits one frame (8x8 RGBA = 256 output bytes plus bookkeeping), but
+        // charging the output buffer once per frame would need 256 * 200 bytes and fail halfway.
+        let tight = Limits { bytes: 4 * 1024 };
+        let (frames, hash) = decode_all_frames(&png, tight);
+        assert_eq!(frames, NUM_FRAMES);
+
+        let (unlimited_frames, unlimited_hash) =
+            decode_all_frames(&png, Limits { bytes: usize::MAX });
+        assert_eq!(unlimited_frames, NUM_FRAMES);
+        assert_eq!(hash, unlimited_hash);
+    }
+
+    #[test]
+    fn test_animation_results_are_independent_of_input_chunking() {
+        const NUM_FRAMES: u32 = 50;
+        let mut png = Vec::new();
+        write_animated_png(&mut png, 8, 8, NUM_FRAMES);
+
+        let (whole_frames, whole_hash) = decode_all_frames(&png, Limits::default());
+
+        let chunked = ChunkedCursor {
+            data: png.clone(),
+            pos: 0,
+            chunk: 7,
+        };
+        let decoder = Decoder::new(BufReader::new(chunked));
+        let mut reader = decoder.read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let mut frames = 0u32;
+        let mut hasher = crc32fast::Hasher::new();
+        loop {
+            match reader.next_frame(&mut buf) {
+                Ok(_) => {
+                    frames += 1;
+                    hasher.update(&buf);
+                }
+                Err(DecodingError::Parameter(_)) => break,
+                Err(e) => panic!("unexpected error: {e:?}"),
+            }
+        }
+        reader.finish().unwrap();
+
+        assert_eq!(frames, whole_frames);
+        assert_eq!(hasher.finalize(), whole_hash);
+    }
+
+    /// Builds an iCCP chunk body: keyword, NUL separator, compression method 0 and the zlib
+    /// stream of `profile`.
+    fn iccp_chunk_body(keyword: &[u8], compressed_profile: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(keyword);
+        body.push(0);
+        body.push(0);
+        body.extend_from_slice(compressed_profile);
+        body
+    }
+
+    fn write_png_with_iccp(iccp_body: &[u8]) -> Vec<u8> {
+        let mut png = Vec::new();
+        write_png_sig(&mut png);
+        write_rgba8_ihdr_with_width(&mut png, 4);
+        write_chunk(&mut png, b"iCCP", iccp_body);
+        write_chunk(
+            &mut png,
+            b"IDAT",
+            &generate_rgba8_with_width_and_height(4, 4),
+        );
+        write_iend(&mut png);
+        png
+    }
+
+    /// A plausible profile of `len` bytes whose header declares its own length correctly.
+    fn valid_profile(len: usize) -> Vec<u8> {
+        let mut profile = vec![0u8; len];
+        profile[0..4].copy_from_slice(&(len as u32).to_be_bytes());
+        for (i, byte) in profile.iter_mut().enumerate().skip(4) {
+            *byte = (i & 0xff) as u8;
+        }
+        profile
+    }
+
+    #[test]
+    fn test_valid_iccp_profile_is_retained_byte_for_byte() {
+        let profile = valid_profile(2048);
+        let body = iccp_chunk_body(b"profile", &store_only_zlib(&profile));
+        let png = write_png_with_iccp(&body);
+
+        let decoder = Decoder::new(Cursor::new(&png));
+        let mut reader = decoder.read_info().unwrap();
+        assert_eq!(
+            reader.info().icc_profile.as_deref(),
+            Some(profile.as_slice())
+        );
+
+        // The image itself still decodes normally.
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+    }
+
+    #[test]
+    fn test_large_valid_iccp_profile_is_retained_byte_for_byte() {
+        // A multi-MiB profile that is internally consistent must survive verbatim.
+        let profile = valid_profile(2 * 1024 * 1024 + 37);
+        let body = iccp_chunk_body(b"profile", &store_only_zlib(&profile));
+        let png = write_png_with_iccp(&body);
+
+        let decoder = Decoder::new(Cursor::new(&png));
+        let mut reader = decoder.read_info().unwrap();
+        assert_eq!(
+            reader.info().icc_profile.as_deref(),
+            Some(profile.as_slice())
+        );
+        assert_eq!(
+            reader.info().icc_profile.as_ref().unwrap().len(),
+            profile.len()
+        );
+
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+        reader.finish().unwrap();
+    }
+
+    #[test]
+    fn test_iccp_profile_size_mismatch_is_dropped_without_error() {
+        // The decompressed profile is 2048 bytes but its header claims only 1024.
+        let mut profile = valid_profile(2048);
+        profile[0..4].copy_from_slice(&1024u32.to_be_bytes());
+        let body = iccp_chunk_body(b"profile", &store_only_zlib(&profile));
+        let png = write_png_with_iccp(&body);
+
+        let decoder = Decoder::new(Cursor::new(&png));
+        let mut reader = decoder.read_info().unwrap();
+        assert!(reader.info().icc_profile.is_none());
+
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+        reader.finish().unwrap();
+    }
+
+    #[test]
+    fn test_corrupt_iccp_compression_is_dropped_without_error() {
+        let profile = valid_profile(1024);
+        let mut compressed = store_only_zlib(&profile);
+        compressed.truncate(compressed.len() - 8); // cut the zlib stream short
+        let body = iccp_chunk_body(b"profile", &compressed);
+        let png = write_png_with_iccp(&body);
+
+        let decoder = Decoder::new(Cursor::new(&png));
+        let mut reader = decoder.read_info().unwrap();
+        assert!(reader.info().icc_profile.is_none());
+
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+        reader.finish().unwrap();
+    }
+
+    #[test]
+    fn test_iccp_declared_size_above_limit_is_dropped() {
+        // The header claims a multi-megabyte profile although the stream only contains a small
+        // blob. It must be rejected (rather than consuming the limit) while decoding continues.
+        let mut profile = valid_profile(256);
+        profile[0..4].copy_from_slice(&(16u32 * 1024 * 1024).to_be_bytes());
+        let body = iccp_chunk_body(b"profile", &store_only_zlib(&profile));
+        let png = write_png_with_iccp(&body);
+
+        let decoder = Decoder::new_with_limits(Cursor::new(&png), Limits { bytes: 1024 * 1024 });
+        let mut reader = decoder.read_info().unwrap();
+        assert!(reader.info().icc_profile.is_none());
+
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+        reader.finish().unwrap();
+    }
+
+    #[test]
+    fn test_small_iccp_blob_kept_for_backwards_compatibility() {
+        // A blob shorter than the 128-byte ICC header has no meaningful size field and is kept
+        // verbatim, matching the behavior before validation was introduced.
+        let profile = b"a tiny, non-standard profile blob".to_vec();
+        let body = iccp_chunk_body(b"p", &store_only_zlib(&profile));
+        let png = write_png_with_iccp(&body);
+
+        let decoder = Decoder::new(Cursor::new(&png));
+        let reader = decoder.read_info().unwrap();
+        assert_eq!(
+            reader.info().icc_profile.as_deref(),
+            Some(profile.as_slice())
+        );
+    }
+
+    #[test]
+    fn test_dropped_iccp_refunds_its_limit_budget() {
+        let mut profile = valid_profile(2048);
+        profile[0..4].copy_from_slice(&512u32.to_be_bytes());
+        let body = iccp_chunk_body(b"profile", &store_only_zlib(&profile));
+
+        // A tight limit that the profile validation must not eat into permanently.
+        let png = write_png_with_iccp(&body);
+        let decoder = Decoder::new_with_limits(Cursor::new(&png), Limits { bytes: 8 * 1024 });
+        let mut reader = decoder.read_info().unwrap();
+        assert!(reader.info().icc_profile.is_none());
+
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+        reader.finish().unwrap();
     }
 }

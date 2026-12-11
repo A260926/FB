@@ -9,7 +9,7 @@ use fdeflate::Decompressor;
 /// `fdeflate` requires that we keep this many most recently decompressed bytes in the
 /// `out_buffer` - this allows referring back to them when handling "length and distance
 /// codes" in the deflate stream).
-const LOOKBACK_SIZE: usize = 32768;
+pub(crate) const LOOKBACK_SIZE: usize = 32768;
 
 /// A buffer for decompression and in-place filtering of PNG rowlines.
 ///

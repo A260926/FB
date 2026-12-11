@@ -388,7 +388,9 @@ impl<R: BufRead> Reader<R> {
 
         // Allocate output buffer.
         let buflen = self.unguarded_output_line_size(self.subframe.width);
-        self.decoder.reserve_bytes(buflen)?;
+        // The output line buffer is reused for every frame, so it is charged against the limit
+        // only once (via the frame high-water mark) rather than once per animation frame.
+        self.decoder.reserve_frame_bytes(buflen)?;
 
         Ok(())
     }

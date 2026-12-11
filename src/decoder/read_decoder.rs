@@ -31,17 +31,22 @@ impl<R: BufRead> ReadDecoder<R> {
 
     pub fn with_options(r: R, options: DecodeOptions) -> Self {
         let mut decoder = StreamingDecoder::new_with_options(options);
-        decoder.limits = Limits::default();
+        decoder.set_limits(Limits::default());
 
         Self { reader: r, decoder }
     }
 
     pub fn set_limits(&mut self, limits: Limits) {
-        self.decoder.limits = limits;
+        self.decoder.set_limits(limits);
     }
 
     pub fn reserve_bytes(&mut self, bytes: usize) -> Result<(), DecodingError> {
         self.decoder.limits.reserve_bytes(bytes)
+    }
+
+    /// See [`StreamingDecoder::reserve_frame_bytes`].
+    pub fn reserve_frame_bytes(&mut self, bytes: usize) -> Result<(), DecodingError> {
+        self.decoder.reserve_frame_bytes(bytes)
     }
 
     pub fn set_ignore_text_chunk(&mut self, ignore_text_chunk: bool) {
