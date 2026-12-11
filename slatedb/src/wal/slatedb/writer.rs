@@ -1,5 +1,6 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt::{Debug, Formatter};
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,15 +10,15 @@ use crate::dispatcher::{MessageHandler, MessageHandlerExecutor, MessageTickerDef
 use crate::error::SlateDBError;
 use crate::types::RowEntry;
 use crate::utils::SafeSender;
-use crate::utils::{format_bytes_si, WatchableOnceCellReader};
+use crate::utils::{format_bytes_si, panic_string, WatchableOnceCell, WatchableOnceCellReader};
 use crate::wal;
 use crate::wal::{FlushResultFuture, WalError, WalEvent, WalFlushResult, WalStatus, WalWriter};
 use async_trait::async_trait;
 use futures::{stream::BoxStream, FutureExt, StreamExt};
-use log::{error, trace, warn};
+use log::{error, trace};
 use slatedb_common::metrics::MetricsRecorderHelper;
-use tokio::{runtime::Handle, sync::oneshot};
-use tracing::instrument;
+use tokio::runtime::Handle;
+use tokio::sync::oneshot;
 
 use super::store::WalTableStore;
 
@@ -64,9 +65,12 @@ pub(crate) struct SlateDbWalWriter {
 
 struct SlateDbWalWriterInner {
     current_wal: WalBuffer,
-    /// When the current WAL is ready to be flushed, it'll be moved to the `immutable_wals`.
-    /// The flusher will try flush all the immutable wals to remote storage.
-    immutable_wals: VecDeque<(u64, Arc<WalBuffer>)>,
+    /// Frozen WALs awaiting or performing their object-store upload. At most one
+    /// upload is in flight at a time and uploads retire strictly in WAL-id order, so
+    /// WAL objects are always created contiguously — the invariant that the fencing
+    /// protocol, `last_seen_wal_id`, and the replay iterator rely on. An entry stays
+    /// in this queue until its upload completes and it is retired from the front.
+    immutable_wals: VecDeque<(u64, Arc<PendingWalUpload>)>,
     /// The next wal id that will be generated
     next_wal_id: u64,
     /// Monotonically increasing epoch incremented each time the current WAL is
@@ -81,6 +85,51 @@ struct SlateDbWalWriterInner {
     flush_task_exited_reason: Option<WalError>,
     /// The channel to send the flush work to the background worker.
     flush_tx: SafeSender<WalFlushWork>,
+    /// Completion waiters attached to explicit `flush()` calls, keyed by the WAL id
+    /// the caller froze. Multiple callers freezing while the same WAL is uploading
+    /// share one entry (group commit). Retired when the upload completes.
+    flush_waiters: HashMap<u64, Vec<oneshot::Sender<Result<(), WalError>>>>,
+    /// Deferred `request_flush` (i.e. `Db::flush()`) callers parked while a WAL
+    /// upload is in flight. When the upload drains, a single freeze captures every
+    /// row accumulated during the object-store PUT and completes all parked callers
+    /// via that one upload, turning the upload latency into a group-commit window.
+    deferred_waiters: Vec<oneshot::Sender<Result<(), WalError>>>,
+}
+
+/// A frozen WAL whose upload to object storage runs on a single detached task.
+/// The task sets `result` exactly once; the WAL flush task retires the upload in
+/// WAL-id order after observing the result. Only one upload task is ever in flight,
+/// preserving contiguous, in-order WAL object creation.
+struct PendingWalUpload {
+    wal_id: u64,
+    wal: Arc<WalBuffer>,
+    result: WatchableOnceCell<Result<(), SlateDBError>>,
+    /// Set once the single upload task for this WAL has been spawned.
+    spawned: AtomicU64,
+}
+
+impl PendingWalUpload {
+    fn new(wal_id: u64, wal: Arc<WalBuffer>) -> Self {
+        Self {
+            wal_id,
+            wal,
+            result: WatchableOnceCell::new(),
+            spawned: AtomicU64::new(0),
+        }
+    }
+
+    /// True once the detached upload task has finished (successfully or with an error).
+    fn is_complete(&self) -> bool {
+        self.result.reader().read().is_some()
+    }
+
+    /// Atomically claims the right to spawn this WAL's upload task. Returns true
+    /// exactly once per pending upload.
+    fn mark_spawned(&self) -> bool {
+        self.spawned
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
 }
 
 /// Stores entries to the write-ahead log (WAL) in memory.
@@ -130,6 +179,8 @@ impl SlateDbWalWriter {
             last_flushed_seq: None,
             flush_task_exited_reason: None,
             flush_tx,
+            flush_waiters: HashMap::new(),
+            deferred_waiters: Vec::new(),
         };
         let inner = Arc::new(parking_lot::RwLock::new(inner));
         let stats = Arc::new(WalBufferStats::new(recorder));
@@ -139,6 +190,8 @@ impl SlateDbWalWriter {
             table_store: table_store.clone(),
             stats: stats.clone(),
             listener: None,
+            tokio_handle: Handle::current(),
+            upload_tasks: VecDeque::new(),
         };
         task_executor.add_handler(
             WAL_BUFFER_TASK_NAME.to_string(),
@@ -190,7 +243,11 @@ impl SlateDbWalWriter {
         Ok(())
     }
 
-    /// Send a flush request to the background flush worker.
+    /// Send a flush request to the background flush worker. A request carrying a
+    /// completion sender is a deferred durability wait (`request_flush`): the
+    /// background task freezes the active buffer when it runs, so any rows appended
+    /// before then share the caller's WAL object instead of each caller cutting its
+    /// own. Size/ticker requests pass `None`.
     fn send_flush_request(
         &self,
         result_tx: Option<oneshot::Sender<Result<(), WalError>>>,
@@ -235,11 +292,33 @@ impl WalWriter for SlateDbWalWriter {
         let wal_id = {
             let mut inner = self.inner.write();
             inner.check_exited()?;
+            // An eager freeze cuts a WAL immediately. Any deferred callers parked for
+            // the next group have their rows in the active buffer being frozen, so
+            // attach them to this WAL's completion rather than leaving them behind.
+            let parked = std::mem::take(&mut inner.deferred_waiters);
             let wal_id = inner.freeze_current_wal();
-            inner.send_flush_msg(WalFlushWork::FlushFrozen { result_tx })?;
+            let mut waiters = parked;
+            if wal_id > inner.last_flushed_wal_id {
+                // The frozen WAL is (or will be) uploading. Attach this caller and any
+                // parked callers to its completion (group commit).
+                waiters.push(result_tx);
+                inner
+                    .flush_waiters
+                    .entry(wal_id)
+                    .or_default()
+                    .extend(waiters);
+            } else {
+                // Nothing new to upload: the freeze returned an already-durable WAL id.
+                let _ = result_tx.send(Ok(()));
+                for tx in waiters {
+                    let _ = tx.send(Ok(()));
+                }
+            }
             wal_id
         };
         self.stats.flush_requests.increment(1);
+        // Drive dispatch/retirement without blocking the caller inside the lock.
+        self.send_pump()?;
         Ok(WalFlushResult {
             wal_id,
             completion: async {
@@ -260,6 +339,13 @@ impl WalWriter for SlateDbWalWriter {
                 .unwrap_or_else(|e| Err(WalError::InternalError(Arc::new(e))))
         }
         .boxed())
+    }
+
+    /// Asks the background task to dispatch pending uploads and retire any that have
+    /// finished. Never blocks: upload completion is reported back through the same
+    /// channel when a detached upload task finishes.
+    fn send_pump(&self) -> Result<(), WalError> {
+        self.inner.read().send_flush_msg(WalFlushWork::Pump)
     }
 
     async fn close(&mut self) -> Result<(), WalError> {
@@ -316,14 +402,13 @@ impl SlateDbWalWriterInner {
         (need_flush, self.flush_epoch)
     }
 
-    /// Returns the list of immutable WALs that need to be flushed.
-    /// Used by the handler to determine which WALs to write to storage.
-    fn flushing_wals(&self) -> Vec<(u64, Arc<WalBuffer>)> {
-        let flushing_wals: Vec<_> = self.immutable_wals.iter().cloned().collect();
-        for (wal_id, _wal) in flushing_wals.iter() {
-            assert!(*wal_id > self.last_flushed_wal_id);
-        }
-        flushing_wals
+    /// True while any frozen WAL's upload task is still running (its result has not
+    /// been reported yet). Used to keep a single in-flight, in-order upload and to
+    /// decide when deferred callers can freeze their group.
+    fn has_inflight_upload(&self) -> bool {
+        self.immutable_wals.iter().any(|(_, pending)| {
+            pending.spawned.load(Ordering::Acquire) == 1 && !pending.is_complete()
+        })
     }
 
     /// Returns the total size of all unflushed WALs in bytes.
@@ -333,7 +418,9 @@ impl SlateDbWalWriterInner {
         let imm_wal_size = self
             .immutable_wals
             .iter()
-            .map(|(_, wal)| table_store.estimate_encoded_size(wal.len(), wal.size()))
+            .map(|(_, pending)| {
+                table_store.estimate_encoded_size(pending.wal.len(), pending.wal.size())
+            })
             .sum::<usize>();
         current_wal_size + imm_wal_size
     }
@@ -351,7 +438,7 @@ impl SlateDbWalWriterInner {
         let flushing_wal_entries_count = self
             .immutable_wals
             .iter()
-            .map(|(_, wal)| wal.len())
+            .map(|(_, pending)| pending.wal.len())
             .sum::<usize>();
         let buffered_wal_entries_count = self.current_wal.len() + flushing_wal_entries_count;
         WalStatus {
@@ -364,9 +451,23 @@ impl SlateDbWalWriterInner {
     }
 
     fn mark_closed(&mut self, reason: WalError, table_store: &WalTableStore) -> WalStatus {
-        self.flush_task_exited_reason = Some(reason);
+        self.flush_task_exited_reason = Some(reason.clone());
         self.freeze_current_wal();
         self.immutable_wals.clear();
+        // Fail every flush waiter (explicit and deferred) so callers never hang.
+        for tx in self.deferred_waiters.drain(..) {
+            let _ = tx.send(Err(reason.clone()));
+        }
+        for waiters in self
+            .flush_waiters
+            .drain()
+            .map(|(_, w)| w)
+            .collect::<Vec<_>>()
+        {
+            for tx in waiters {
+                let _ = tx.send(Err(reason.clone()));
+            }
+        }
         self.compute_status(table_store)
     }
 
@@ -378,18 +479,21 @@ impl SlateDbWalWriterInner {
         self.next_wal_id += 1;
         let current_wal = std::mem::replace(&mut self.current_wal, WalBuffer::new());
         self.flush_epoch += 1;
-        self.immutable_wals
-            .push_back((next_wal_id, Arc::new(current_wal)));
+        self.immutable_wals.push_back((
+            next_wal_id,
+            Arc::new(PendingWalUpload::new(next_wal_id, Arc::new(current_wal))),
+        ));
         next_wal_id
     }
 
-    fn record_flushed_wal(&mut self, flushed_wal_id: u64, flushed_wal: &Arc<WalBuffer>) {
-        let (front_wal_id, front_wal_buffer) = self
+    /// Pops the front pending upload after its detached upload task reported success,
+    /// advancing the durable watermark and resolving any flush waiters attached to
+    /// the WAL id.
+    fn retire_completed_front(&mut self) -> (u64, Arc<WalBuffer>) {
+        let (flushed_wal_id, pending) = self
             .immutable_wals
             .pop_front()
-            .expect("no immutable wals found to pop");
-        assert_eq!(front_wal_id, flushed_wal_id);
-        assert!(Arc::ptr_eq(&front_wal_buffer, flushed_wal));
+            .expect("no immutable wals found to retire");
         assert_eq!(
             flushed_wal_id,
             self.last_flushed_wal_id + 1,
@@ -397,13 +501,21 @@ impl SlateDbWalWriterInner {
             flushed_wal_id,
             self.last_flushed_wal_id
         );
+        // Retirement only happens after the detached upload reported success.
+        assert!(matches!(pending.result.reader().read(), Some(Ok(()))));
         self.last_flushed_wal_id = flushed_wal_id;
-        if let Some(seq) = flushed_wal.last_seq() {
+        if let Some(seq) = pending.wal.last_seq() {
             if let Some(last_flushed_seq) = self.last_flushed_seq {
                 assert!(seq > last_flushed_seq);
             }
             self.last_flushed_seq = Some(seq);
         }
+        if let Some(waiters) = self.flush_waiters.remove(&flushed_wal_id) {
+            for tx in waiters {
+                let _ = tx.send(Ok(()));
+            }
+        }
+        (flushed_wal_id, pending.wal.clone())
     }
 }
 
@@ -469,16 +581,23 @@ impl WalBufferIterator {
 }
 
 enum WalFlushWork {
-    /// Freeze the current WAL when this message runs, then flush all frozen WALs.
-    /// Sent by the ticker, when the current WAL exceeds its size limit, and by
-    /// plain flush requests that do not need a frozen WAL ID up front.
+    /// Freeze the current WAL when this message runs, then dispatch and retire
+    /// uploads. Sent by the ticker, when the current WAL exceeds its size limit,
+    /// and by deferred `request_flush` calls that do not need a frozen WAL ID up
+    /// front. An optional `result_tx` completes once every row appended before the
+    /// freeze is durable.
     FreezeAndFlush {
         result_tx: Option<oneshot::Sender<Result<(), WalError>>>,
     },
-    /// Flush the already-frozen WALs without freezing the current one. The caller
-    /// must freeze the current WAL first if it wants it included in the flush.
-    FlushFrozen {
-        result_tx: oneshot::Sender<Result<(), WalError>>,
+    /// Dispatch any frozen WALs whose upload has not started yet and retire, in
+    /// WAL-id order, every upload that has finished. Never blocks on object
+    /// storage: the actual PUTs run on detached tasks and report back through
+    /// [`WalFlushWork::UploadFinished`].
+    Pump,
+    /// Sent by a detached upload task when a single WAL upload finishes.
+    UploadFinished {
+        wal_id: u64,
+        result: Result<(), SlateDBError>,
     },
     Subscribe {
         listener: wal::WalStatusListener,
@@ -489,7 +608,10 @@ impl Debug for WalFlushWork {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             WalFlushWork::FreezeAndFlush { .. } => f.write_str("FreezeAndFlush"),
-            WalFlushWork::FlushFrozen { .. } => f.write_str("FlushFrozen"),
+            WalFlushWork::Pump => f.write_str("Pump"),
+            WalFlushWork::UploadFinished { wal_id, .. } => {
+                f.debug_tuple("UploadFinished").field(wal_id).finish()
+            }
             WalFlushWork::Subscribe { .. } => f.write_str("Subscribe"),
         }
     }
@@ -501,51 +623,161 @@ struct WalFlushHandler {
     table_store: Arc<WalTableStore>,
     stats: Arc<WalBufferStats>,
     listener: Option<wal::WalStatusListener>,
+    /// Handle used to spawn detached per-WAL upload tasks so multiple PUTs run
+    /// concurrently instead of serializing behind the flush event loop.
+    tokio_handle: Handle,
+    /// Handles of in-flight detached upload tasks. They are awaited during cleanup
+    /// so a clean shutdown never abandons (and loses) an upload whose rows were
+    /// frozen for a final flush.
+    upload_tasks: VecDeque<tokio::task::JoinHandle<()>>,
 }
 
 impl WalFlushHandler {
-    /// Writes all frozen WALs. If `freeze` is set, the current WAL is frozen first.
-    #[instrument(level = "trace", skip_all, err(level = tracing::Level::DEBUG))]
-    async fn do_flush(&self, freeze: bool) -> Result<(), SlateDBError> {
-        let flushing_wals = {
+    /// Handles a freeze/flush request.
+    ///
+    /// - A ticker or size-triggered request (`result_tx == None`) always freezes the
+    ///   active buffer immediately, matching the original periodic-flush behavior.
+    /// - A deferred durability request (`request_flush`/`Db::flush`) freezes
+    ///   immediately when no upload is running. While an upload is in flight it parks
+    ///   its waiter: the rows it appended stay in the active buffer and, together with
+    ///   every other parked caller's rows, become one WAL once the running upload
+    ///   drains (group commit). The trait contract for `request_flush` explicitly
+    ///   allows deferring the cut this way.
+    async fn freeze_and_dispatch(
+        &mut self,
+        result_tx: Option<oneshot::Sender<Result<(), WalError>>>,
+    ) -> Result<(), SlateDBError> {
+        {
             let mut inner = self.inner.write();
-            if freeze {
-                inner.freeze_current_wal();
+            if let Some(tx) = result_tx {
+                inner.deferred_waiters.push(tx);
             }
-            inner.flushing_wals()
-        };
-
-        for (wal_id, wal) in flushing_wals {
-            let result = self.do_flush_one_wal(wal_id, wal.clone()).await;
-            if let Err(e) = &result {
-                // a WAL buffer can be retried to flush multiple times, but WatchableOnceCell is only set once.
-                // we do NOT call `wal.notify_durable` as soon as encountered any error here, but notify
-                // the error when we're sure enters fatal state in `do_cleanup`.
-                error!("failed to flush WAL [wal_id={}]", wal_id);
-                return Err(e.clone());
+            // Park only when an upload is running and the caller's rows are still in
+            // the active buffer; otherwise freeze now and complete the whole queue.
+            let park = inner.has_inflight_upload()
+                && !inner.current_wal.is_empty()
+                && !inner.deferred_waiters.is_empty();
+            if !park {
+                let waiters = std::mem::take(&mut inner.deferred_waiters);
+                let wal_id = inner.freeze_current_wal();
+                if !waiters.is_empty() {
+                    if wal_id > inner.last_flushed_wal_id {
+                        inner
+                            .flush_waiters
+                            .entry(wal_id)
+                            .or_default()
+                            .extend(waiters);
+                    } else {
+                        // Nothing was buffered: each waiter's rows are already durable.
+                        for tx in waiters {
+                            let _ = tx.send(Ok(()));
+                        }
+                    }
+                }
             }
-
-            // increment the last flushed wal id, and last flushed seq
-            let status = {
-                let mut inner = self.inner.write();
-                inner.record_flushed_wal(wal_id, &wal);
-                inner.compute_status(&self.table_store)
-            };
-
-            if Arc::strong_count(&wal) > 1 {
-                warn!("outstanding references to wal id {} after flushing", wal_id);
-            }
-            drop(wal);
-            self.notify_listener(WalEvent::WalFlushed(status));
         }
+        self.pump().await
+    }
 
+    /// Spawns the upload for the front frozen WAL (if not started yet) and retires,
+    /// strictly in WAL-id order, every front upload that has finished. At most one
+    /// upload is in flight so WAL objects are always created contiguously. When the
+    /// in-flight upload drains while deferred callers are parked with buffered rows,
+    /// it freezes the next group immediately so the object store never idles.
+    async fn pump(&mut self) -> Result<(), SlateDBError> {
+        let front_to_spawn: Option<Arc<PendingWalUpload>> = {
+            let inner = self.inner.read();
+            inner
+                .immutable_wals
+                .front()
+                .filter(|(_, pending)| pending.mark_spawned())
+                .map(|(_, pending)| pending.clone())
+        };
+        if let Some(pending) = front_to_spawn {
+            self.spawn_upload(pending);
+        }
+        self.retire_completed().await?;
+
+        let needs_group = {
+            let inner = self.inner.read();
+            !inner.deferred_waiters.is_empty()
+                && !inner.current_wal.is_empty()
+                && !inner.has_inflight_upload()
+        };
+        if needs_group {
+            Box::pin(self.freeze_and_dispatch(None)).await?;
+        }
         Ok(())
     }
 
-    async fn do_flush_one_wal(&self, wal_id: u64, wal: Arc<WalBuffer>) -> Result<(), SlateDBError> {
-        self.stats.flushes.increment(1);
+    /// Retires, strictly in WAL-id order, every front upload whose detached task has
+    /// finished. A failed front upload is fatal: nothing at or after it is acked.
+    async fn retire_completed(&mut self) -> Result<(), SlateDBError> {
+        loop {
+            // Take the front only if its upload has reported a result.
+            let front = {
+                let inner = self.inner.read();
+                let Some((_, pending)) = inner.immutable_wals.front() else {
+                    break;
+                };
+                if !pending.is_complete() {
+                    break;
+                }
+                pending.clone()
+            };
 
-        let mut sst_builder = self.table_store.table_builder();
+            if let Some(Err(e)) = front.result.reader().read() {
+                error!("failed to flush WAL [wal_id={}]", front.wal_id);
+                return Err(e);
+            }
+
+            let status = {
+                let mut inner = self.inner.write();
+                inner.retire_completed_front();
+                inner.compute_status(&self.table_store)
+            };
+            // Drop the now-finished task handle for the retired WAL.
+            self.upload_tasks.retain(|handle| !handle.is_finished());
+            self.notify_listener(WalEvent::WalFlushed(status));
+        }
+        Ok(())
+    }
+
+    /// Runs a single WAL upload on a detached task. The task builds the SST, performs
+    /// the (latency-bound) object-store PUT, records the outcome once, and posts an
+    /// [`WalFlushWork::UploadFinished`] so the single flush task can retire it in order.
+    fn spawn_upload(&mut self, pending: Arc<PendingWalUpload>) {
+        let table_store = self.table_store.clone();
+        let stats = self.stats.clone();
+        let flush_tx = self.inner.read().flush_tx.clone();
+        let wal_id = pending.wal_id;
+        let result_cell = pending.result.clone();
+        let wal = pending.wal.clone();
+
+        let join_handle = self.tokio_handle.spawn(async move {
+            let upload = AssertUnwindSafe(Self::upload_one_wal(&table_store, &stats, wal_id, wal))
+                .catch_unwind()
+                .await;
+            let result = match upload {
+                Ok(result) => result,
+                Err(panic) => Err(SlateDBError::BackgroundTaskPanic(panic_string(&panic))),
+            };
+            // First writer wins; the cell is otherwise only written here.
+            result_cell.write(result.clone());
+            let _ = flush_tx.send(WalFlushWork::UploadFinished { wal_id, result });
+        });
+        self.upload_tasks.push_back(join_handle);
+    }
+
+    async fn upload_one_wal(
+        table_store: &WalTableStore,
+        stats: &WalBufferStats,
+        wal_id: u64,
+        wal: Arc<WalBuffer>,
+    ) -> Result<(), SlateDBError> {
+        stats.flushes.increment(1);
+
+        let mut sst_builder = table_store.table_builder();
         let mut iter = wal.iter();
         while let Some(entry) = iter.next() {
             sst_builder.add(entry).await?;
@@ -553,10 +785,8 @@ impl WalFlushHandler {
 
         let encoded_sst = sst_builder.build().await?;
         let written_bytes = encoded_sst.remaining_len() as u64;
-        self.table_store
-            .write_sst(wal_id.into(), &encoded_sst)
-            .await?;
-        self.stats.flush_bytes.increment(written_bytes);
+        table_store.write_sst(wal_id.into(), &encoded_sst).await?;
+        stats.flush_bytes.increment(written_bytes);
         Ok(())
     }
 
@@ -581,17 +811,17 @@ impl MessageHandler<WalFlushWork> for WalFlushHandler {
 
     async fn handle(&mut self, message: WalFlushWork) -> Result<(), SlateDBError> {
         match message {
-            WalFlushWork::FreezeAndFlush { result_tx } => {
-                let result = self.do_flush(true).await;
-                if let Some(result_tx) = result_tx {
-                    let _ = result_tx.send(result.clone().map_err(WalError::from));
+            WalFlushWork::FreezeAndFlush { result_tx } => self.freeze_and_dispatch(result_tx).await,
+            WalFlushWork::Pump => self.pump().await,
+            // The outcome is already recorded on the pending upload's cell. Running a
+            // full pump retires completed WALs in order and, once the in-flight upload
+            // drains, immediately freezes the next group that parked deferred callers.
+            // A failed front upload is returned as a fatal error.
+            WalFlushWork::UploadFinished { wal_id, result } => {
+                if let Err(e) = result {
+                    error!("WAL upload task reported failure [wal_id={wal_id}, error={e:?}]");
                 }
-                Ok(result?)
-            }
-            WalFlushWork::FlushFrozen { result_tx } => {
-                let result = self.do_flush(false).await;
-                let _ = result_tx.send(result.clone().map_err(WalError::from));
-                Ok(result?)
+                self.pump().await
             }
             WalFlushWork::Subscribe { listener } => {
                 // TODO: support multiple listeners. For now, the db listener is the only one
@@ -627,12 +857,22 @@ impl MessageHandler<WalFlushWork> for WalFlushHandler {
                         let _ = result_tx.send(Err(error.clone()));
                     }
                 }
-                WalFlushWork::FlushFrozen { result_tx } => {
-                    let _ = result_tx.send(Err(error.clone()));
-                }
+                WalFlushWork::Pump | WalFlushWork::UploadFinished { .. } => {}
                 WalFlushWork::Subscribe { listener } => {
                     (*listener)(WalEvent::WalClosed(final_status.clone()))
                 }
+            }
+        }
+
+        // On a clean shutdown, wait for any still-running detached uploads so their
+        // objects reach object storage before the WAL task goes away. On an error
+        // shutdown they are abandoned like the serial implementation's cancelled
+        // in-flight PUT; any acked-but-unwritten WAL will simply fail reopen rather
+        // than silently report success.
+        if result.is_ok() {
+            let tasks = std::mem::take(&mut self.upload_tasks);
+            for handle in tasks {
+                let _ = handle.await;
             }
         }
         Ok(())

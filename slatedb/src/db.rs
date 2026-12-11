@@ -2188,8 +2188,15 @@ impl DbWalObserver {
             .subscribe(Arc::new(move |event| {
                 let status: Result<WalStatus, WalStatus> = match event {
                     WalEvent::WalFlushed(status) => {
-                        if status.last_flushed_seq.is_some() {
-                            oracle.advance_durable_seq(oracle.last_committed_seq());
+                        // Advance the durable watermark to the highest sequence that the
+                        // WAL actually made durable, not to the latest committed sequence.
+                        // A flush only covers rows frozen before its cut; rows appended to
+                        // the active WAL afterward are still buffered and must not be
+                        // acknowledged. Using `last_committed_seq()` here could publish a
+                        // durable sequence ahead of the WAL and falsely complete
+                        // `await_durable` for writes that a crash would lose.
+                        if let Some(flushed_seq) = status.last_flushed_seq {
+                            oracle.advance_durable_seq(flushed_seq);
                         }
                         Ok(status)
                     }
