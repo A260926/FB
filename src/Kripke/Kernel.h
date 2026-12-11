@@ -125,8 +125,25 @@ namespace Kripke {
       double leakage;
     };
 
-    void balance(Kripke::Core::DataStore &data_store,
-                 double const *sigt_material, BalanceEdit &edit);
+    /**
+     * Allocate and fill the per-zone, per-material collision coefficients
+     * (volume fraction * material total cross section) used by the balance
+     * edit. Invoked once, and only when --balance is requested.
+     */
+    void createBalanceCoefs(Kripke::Core::DataStore &data_store,
+                            double const *sigt_material);
+
+    /**
+     * Fused particle-count and particle-balance edit.
+     *
+     * Performs the population edit (same summation and result as
+     * population()) together with the balance edit in a single contiguous
+     * pass over the flux fields, so enabling --balance adds no second sweep
+     * of the mesh. Returns the particle count; the source, per-material
+     * collision and leakage are written to edit.
+     */
+    double populationAndBalance(Kripke::Core::DataStore &data_store,
+                                double const *sigt_material, BalanceEdit &edit);
 
 
     void scattering(Kripke::Core::DataStore &data_store);

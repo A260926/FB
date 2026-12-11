@@ -13,6 +13,7 @@
 #include <Kripke/ArchLayout.h>
 #include <Kripke/Generate.h>
 #include <Kripke/InputVariables.h>
+#include <Kripke/Kernel.h>
 #include <Kripke/SteadyStateSolver.h>
 #include <Kripke/Timing.h>
 #include <Kripke/VarTypes.h>
@@ -338,6 +339,11 @@ namespace {
     account.add(R, zones_per_chunk, sizeof(int));                               // zone_to_num_mixelem
     account.add(R, zones_per_chunk, sizeof(Kripke::MixElem));                   // zone_to_mixelem
     account.add(P * R, groups_per_chunk * zones_per_chunk, sizeof(double));     // sigt_zonal
+
+    if(vars.balance_edit){
+      // Per-zone, per-material collision coefficients for the balance edit.
+      account.add(3 * R, zones_per_chunk, sizeof(double));
+    }
 
     account.add(2 * P * Q * R,
         directions_per_chunk * groups_per_chunk * zones_per_chunk,
@@ -713,6 +719,12 @@ int main(int argc, char **argv) {
   Kripke::Core::MemoryManager memory_manager(requested_device_pool_size);
   Kripke::Core::DataStore data_store;
   Kripke::generateProblem(data_store, vars);
+
+  // Build the balance-edit coefficients once; absent --balance no balance
+  // storage or work is created at all.
+  if(vars.balance_edit){
+    Kripke::Kernel::createBalanceCoefs(data_store, vars.sigt);
+  }
 
 #if defined(KRIPKE_USE_UMPIRE) && (defined(KRIPKE_USE_CUDA) || defined(KRIPKE_USE_HIP))
   if(myid == 0){

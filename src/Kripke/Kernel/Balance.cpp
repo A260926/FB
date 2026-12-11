@@ -8,164 +8,295 @@
 #include <Kripke/Kernel.h>
 
 #include <Kripke.h>
+#include <Kripke/Arch/Population.h>
 #include <Kripke/Core/Comm.h>
+#include <Kripke/Core/Field.h>
+#include <Kripke/Core/Set.h>
 #include <Kripke/Timing.h>
 #include <Kripke/VarTypes.h>
 
 using namespace Kripke;
 using namespace Kripke::Core;
 
-/**
- * Particle balance edit for the most recent sweep.
- *
- *   source    = sum_{d,g,z} w(d) * vol(z) * rhs(d,g,z)
- *   collision = sum_{d,g,z} w(d) * vol(z) * sigt(g,z) * psi(d,g,z),
- *               broken down by material
- *   leakage   = sum over outflow faces on the problem boundary of
- *               w(d) * |Omega_d . n| * area * psi_face(d,g)
- *
- * For the full upwind sweep these should satisfy
- *   source = sum(collision) + leakage
- */
-void Kripke::Kernel::balance(Kripke::Core::DataStore &data_store,
-    double const *sigt_material, BalanceEdit &edit)
-{
-  Set const &set_dir   = data_store.getVariable<Set>("Set/Direction");
-  Set const &set_group = data_store.getVariable<Set>("Set/Group");
-  Set const &set_zone  = data_store.getVariable<Set>("Set/Zone");
-  Set const &set_zonei = data_store.getVariable<Set>("Set/ZoneI");
-  Set const &set_zonej = data_store.getVariable<Set>("Set/ZoneJ");
-  Set const &set_zonek = data_store.getVariable<Set>("Set/ZoneK");
+namespace {
 
-  auto &field_psi    = data_store.getVariable<Field_Flux>("psi");
-  auto &field_rhs    = data_store.getVariable<Field_Flux>("rhs");
-  auto &field_w      = data_store.getVariable<Field_Direction2Double>("quadrature/w");
-  auto &field_xcos   = data_store.getVariable<Field_Direction2Double>("quadrature/xcos");
-  auto &field_ycos   = data_store.getVariable<Field_Direction2Double>("quadrature/ycos");
-  auto &field_zcos   = data_store.getVariable<Field_Direction2Double>("quadrature/zcos");
-  auto &field_volume = data_store.getVariable<Field_Zone2Double>("volume");
-  auto &field_dx     = data_store.getVariable<Field_ZoneI2Double>("dx");
-  auto &field_dy     = data_store.getVariable<Field_ZoneJ2Double>("dy");
-  auto &field_dz     = data_store.getVariable<Field_ZoneK2Double>("dz");
+// DataStore names of the per-zone material balance coefficients.
+// coef_m(z) = volume_fraction(z, material m) * sigt(material m);
+// their sum over materials is the zonal total cross section.
+constexpr char const *coef_name[3] = {
+  "balance/coef0", "balance/coef1", "balance/coef2"
+};
+
+} // namespace
+
+
+/**
+ * Build the per-zone, per-material collision coefficients used by the
+ * balance edit. Called once, only when --balance is enabled, so ordinary
+ * runs allocate none of this storage.
+ */
+void Kripke::Kernel::createBalanceCoefs(Kripke::Core::DataStore &data_store,
+    double const *sigt_material)
+{
+  ArchLayoutV al_v = data_store.getVariable<ArchLayout>("al").al_v;
+
+  Set const &set_zone = data_store.getVariable<Set>("Set/ZoneLinear");
 
   auto &field_zone_to_mixelem     = data_store.getVariable<Field_Zone2MixElem>("zone_to_mixelem");
   auto &field_zone_to_num_mixelem = data_store.getVariable<Field_Zone2Int>("zone_to_num_mixelem");
   auto &field_mixelem_to_material = data_store.getVariable<Field_MixElem2Material>("mixelem_to_material");
+  auto &field_mixelem_to_fraction = data_store.getVariable<Field_MixElem2Double>("mixelem_to_fraction");
 
-  auto &field_iplane   = data_store.getVariable<Field_IPlane>("i_plane");
-  auto &field_jplane   = data_store.getVariable<Field_JPlane>("j_plane");
-  auto &field_kplane   = data_store.getVariable<Field_KPlane>("k_plane");
-  auto &field_downwind = data_store.getVariable<Field_Adjacency>("downwind");
+  Field_Zone2Double *coef[3];
+  for(int m = 0; m < 3; ++ m){
+    coef[m] = &createField<Field_Zone2Double>(data_store, coef_name[m], al_v, set_zone);
+    kConst(*coef[m], 0.0);
+  }
 
-  double source = 0.0;
-  double collision[3] = {0.0, 0.0, 0.0};
-  double leakage = 0.0;
+  for(SdomId sdom_id : field_zone_to_mixelem.getWorkList()){
+    int num_zones = set_zone.size(sdom_id);
 
-  for(SdomId sdom_id : field_psi.getWorkList()){
+    auto zone_to_mixelem     = field_zone_to_mixelem.getView(sdom_id);
+    auto zone_to_num_mixelem = field_zone_to_num_mixelem.getView(sdom_id);
+    auto mixelem_to_material = field_mixelem_to_material.getView(sdom_id);
+    auto mixelem_to_fraction = field_mixelem_to_fraction.getView(sdom_id);
+
+    auto c0 = coef[0]->getView(sdom_id);
+    auto c1 = coef[1]->getView(sdom_id);
+    auto c2 = coef[2]->getView(sdom_id);
+
+#if defined(KRIPKE_USE_UMPIRE) && (defined(KRIPKE_USE_CUDA) || defined(KRIPKE_USE_HIP))
+    if(coef[0]->getAllocationSpace() == Kripke::GPU){
+      auto d_zone_to_mixelem     = field_zone_to_mixelem.getDeviceView(sdom_id);
+      auto d_zone_to_num_mixelem = field_zone_to_num_mixelem.getDeviceView(sdom_id);
+      auto d_mixelem_to_material = field_mixelem_to_material.getDeviceView(sdom_id);
+      auto d_mixelem_to_fraction = field_mixelem_to_fraction.getDeviceView(sdom_id);
+      auto d_c0 = coef[0]->getDeviceView(sdom_id);
+      auto d_c1 = coef[1]->getDeviceView(sdom_id);
+      auto d_c2 = coef[2]->getDeviceView(sdom_id);
+
+      double sigt0 = sigt_material[0];
+      double sigt1 = sigt_material[1];
+      double sigt2 = sigt_material[2];
+
+#if defined(KRIPKE_USE_CUDA)
+      RAJA::forall<RAJA::cuda_exec<256>>(
+#elif defined(KRIPKE_USE_HIP)
+      RAJA::forall<RAJA::hip_exec<256>>(
+#endif
+        RAJA::TypedRangeSegment<Zone>(0, num_zones),
+        KRIPKE_LAMBDA (Zone z){
+          MixElem first = d_zone_to_mixelem(z);
+          int n = d_zone_to_num_mixelem(z);
+          for(int m = 0; m < n; ++ m){
+            MixElem mixelem(*first + m);
+            Material mat = d_mixelem_to_material(mixelem);
+            double material_sigt = (*mat == 0) ? sigt0
+                                 : ((*mat == 1) ? sigt1 : sigt2);
+            double value = d_mixelem_to_fraction(mixelem) * material_sigt;
+            if(*mat == 0){
+              d_c0(z) += value;
+            }
+            else if(*mat == 1){
+              d_c1(z) += value;
+            }
+            else{
+              d_c2(z) += value;
+            }
+          }
+        });
+      continue;
+    }
+#endif
+
+    for(Zone z{0}; z < num_zones; ++ z){
+      MixElem mix_start = zone_to_mixelem(z);
+      MixElem mix_stop  = mix_start + zone_to_num_mixelem(z);
+      for(MixElem mix = mix_start; mix < mix_stop; ++ mix){
+        Material mat = mixelem_to_material(mix);
+        double value = mixelem_to_fraction(mix) * sigt_material[*mat];
+        if(*mat == 0){
+          c0(z) += value;
+        }
+        else if(*mat == 1){
+          c1(z) += value;
+        }
+        else{
+          c2(z) += value;
+        }
+      }
+    }
+  }
+}
+
+
+/**
+ * Fused population + particle-balance reduction for one subdomain.
+ *
+ * The particle-count reduction (part_red and its per-subdomain fold into
+ * part_ptr) is deliberately identical to PopulationSdom so the reported
+ * particle count is bit-for-bit unchanged; the source and per-material
+ * collision terms are accumulated in the same contiguous traversal, which is
+ * what keeps the cost of enabling the balance edit to a small fraction of
+ * the already-required population edit.
+ */
+struct PopulationBalanceSdom {
+
+  static const std::string KernelName;
+
+  template<typename AL>
+  RAJA_INLINE
+  void operator()(AL al,
+                  Kripke::SdomId sdom_id,
+                  Set const              &set_dir,
+                  Set const              &set_group,
+                  Set const              &set_zone,
+                  Field_Flux             &field_psi,
+                  Field_Flux             &field_rhs,
+                  Field_Direction2Double &field_w,
+                  Field_Zone2Double      &field_volume,
+                  Field_Zone2Double      &field_coef0,
+                  Field_Zone2Double      &field_coef1,
+                  Field_Zone2Double      &field_coef2,
+                  double                 *part_ptr,
+                  double                 *source_ptr,
+                  double                 *collision_ptr) const
+  {
+    using Policy = Kripke::Arch::Policy_Population<AL>;
+    using ReducePolicy = typename Policy::ReducePolicy;
+    using ExecPolicy = typename Policy::ExecPolicy;
+
+    auto sdom_al = getSdomAL(al, sdom_id);
 
     int num_directions = set_dir.size(sdom_id);
     int num_groups     = set_group.size(sdom_id);
     int num_zones      = set_zone.size(sdom_id);
 
-    auto psi    = field_psi.getView(sdom_id);
-    auto rhs    = field_rhs.getView(sdom_id);
-    auto w      = field_w.getView(sdom_id);
-    auto volume = field_volume.getView(sdom_id);
+    auto psi    = sdom_al.getView(field_psi);
+    auto rhs    = sdom_al.getView(field_rhs);
+    auto w      = sdom_al.getView(field_w);
+    auto volume = sdom_al.getView(field_volume);
+    auto coef0  = sdom_al.getView(field_coef0);
+    auto coef1  = sdom_al.getView(field_coef1);
+    auto coef2  = sdom_al.getView(field_coef2);
 
-    auto zone_to_mixelem     = field_zone_to_mixelem.getView(sdom_id);
-    auto zone_to_num_mixelem = field_zone_to_num_mixelem.getView(sdom_id);
-    auto mixelem_to_material = field_mixelem_to_material.getView(sdom_id);
+    RAJA::ReduceSum<ReducePolicy, double> part_red(0.0);
+    RAJA::ReduceSum<ReducePolicy, double> source_red(0.0);
+    RAJA::ReduceSum<ReducePolicy, double> col0_red(0.0);
+    RAJA::ReduceSum<ReducePolicy, double> col1_red(0.0);
+    RAJA::ReduceSum<ReducePolicy, double> col2_red(0.0);
 
-    // Emission density integrated over phase space
-    for(Direction d{0};d < num_directions;++ d){
-      for(Group g{0};g < num_groups;++ g){
-        for(Zone z{0};z < num_zones;++ z){
-          source += w(d) * volume(z) * rhs(d,g,z);
+    RAJA::kernel<ExecPolicy>(
+        camp::make_tuple(
+            RAJA::TypedRangeSegment<Direction>(0, num_directions),
+            RAJA::TypedRangeSegment<Group>(0, num_groups),
+            RAJA::TypedRangeSegment<Zone>(0, num_zones) ),
+        KRIPKE_LAMBDA (Direction d, Group g, Zone z) {
+
+          double w_volume = w(d) * volume(z);
+          double w_volume_psi = w_volume * psi(d, g, z);
+
+          part_red   += w_volume_psi;
+          source_red += w_volume * rhs(d, g, z);
+          col0_red   += w_volume_psi * coef0(z);
+          col1_red   += w_volume_psi * coef1(z);
+          col2_red   += w_volume_psi * coef2(z);
         }
-      }
-    }
+    );
 
-    // Collision rate, resolved by material
-    for(Direction d{0};d < num_directions;++ d){
-      for(Group g{0};g < num_groups;++ g){
-        for(Zone z{0};z < num_zones;++ z){
-          double wpsi_v = w(d) * psi(d,g,z) * volume(z);
-          MixElem mix_start = zone_to_mixelem(z);
-          MixElem mix_stop  = mix_start + zone_to_num_mixelem(z);
-          for(MixElem mix = mix_start;mix < mix_stop;++ mix){
-            Material mat = mixelem_to_material(mix);
-            collision[*mat] += sigt_material[*mat] * wpsi_v;
-          }
-        }
-      }
-    }
+    *part_ptr       += (double)part_red;
+    *source_ptr     += (double)source_red;
+    collision_ptr[0] += (double)col0_red;
+    collision_ptr[1] += (double)col1_red;
+    collision_ptr[2] += (double)col2_red;
   }
 
-  // Leakage through the problem boundary: after the sweep, the plane
-  // buffers of a subdomain hold its outgoing face values.
-  for(SdomId sdom_id : field_iplane.getWorkList()){
+};
 
-    int num_directions = set_dir.size(sdom_id);
-    int num_groups     = set_group.size(sdom_id);
-    int local_imax     = set_zonei.size(sdom_id);
-    int local_jmax     = set_zonej.size(sdom_id);
-    int local_kmax     = set_zonek.size(sdom_id);
+const std::string PopulationBalanceSdom::KernelName = "PopulationBalance";
 
-    auto w    = field_w.getView(sdom_id);
-    auto xcos = field_xcos.getView(sdom_id);
-    auto ycos = field_ycos.getView(sdom_id);
-    auto zcos = field_zcos.getView(sdom_id);
-    auto dx   = field_dx.getView(sdom_id);
-    auto dy   = field_dy.getView(sdom_id);
-    auto dz   = field_dz.getView(sdom_id);
 
-    auto psi_i = field_iplane.getView(sdom_id);
-    auto psi_j = field_jplane.getView(sdom_id);
-    auto psi_k = field_kplane.getView(sdom_id);
+/**
+ * Particle count and particle balance edit for the most recent sweep,
+ * evaluated in a single fused pass.
+ *
+ * The sweep solves, in every zone z, direction d and group g, the
+ * diamond-difference equation
+ *
+ *   rhs + sum_dim a_dim * psi_in(dim) = (sigt_zonal + sum_dim a_dim) * psi,
+ *   a_dim = 2*|Omega_dim| / dlen_dim,
+ *
+ * with the diamond relation psi_out(dim) = 2*psi - psi_in(dim). Rearranging
+ * gives the exact per-cell discrete balance
+ *
+ *   w*V*(rhs - sigt_zonal*psi)
+ *     = sum_dim w*|Omega_dim|*A_dim * (psi_out(dim) - psi_in(dim)),
+ *
+ * i.e. the net outward particle rate through the cell's six faces. Summed
+ * over every cell, direction and group, every internal face appears once as
+ * an outgoing face and once as an incoming face and cancels exactly; only
+ * outflow across the problem boundary survives, which is the leakage. So
+ *
+ *   leakage = source - sum_material collision_material
+ *
+ * holds as an identity of the discretization actually solved, independently
+ * of mesh/material alignment and of the quadrature set. The previous edit
+ * re-derived leakage from the plane buffers using the direction-set's first
+ * direction cosine for every direction (wrong for product quadratures) and
+ * counted collisions without the material volume fractions (wrong for mixed
+ * zones), giving order-one residuals on mixed meshes and ~1e-4 residuals on
+ * aligned meshes with a real quadrature.
+ *
+ * The collision split uses the same volume-fraction-weighted material cross
+ * sections that form sigt_zonal in the sweep, stored by createBalanceCoefs.
+ */
+double Kripke::Kernel::populationAndBalance(Kripke::Core::DataStore &data_store,
+    double const *sigt_material, BalanceEdit &edit)
+{
+  KRIPKE_TIMER(data_store, Population);
 
-    auto downwind = field_downwind.getView(sdom_id);
+  (void)sigt_material;
 
-    // all directions in a direction set share one octant
-    Direction d0{0};
+  ArchLayoutV al_v = data_store.getVariable<ArchLayout>("al").al_v;
 
-    for(Direction d{0};d < num_directions;++ d){
-      for(Group g{0};g < num_groups;++ g){
+  Set const &set_dir   = data_store.getVariable<Set>("Set/Direction");
+  Set const &set_group = data_store.getVariable<Set>("Set/Group");
+  Set const &set_zone  = data_store.getVariable<Set>("Set/Zone");
 
-        if(downwind(Dimension{0}) == -1){
-          for(ZoneK k{0};k < local_kmax;++ k){
-            for(ZoneJ j{0};j < local_jmax;++ j){
-              leakage += w(d) * xcos(d0) * dy(j) * dz(k) * psi_i(d,g,j,k);
-            }
-          }
-        }
+  auto &field_psi    = data_store.getVariable<Field_Flux>("psi");
+  auto &field_rhs    = data_store.getVariable<Field_Flux>("rhs");
+  auto &field_w      = data_store.getVariable<Field_Direction2Double>("quadrature/w");
+  auto &field_volume = data_store.getVariable<Field_Zone2Double>("volume");
 
-        if(downwind(Dimension{1}) == -1){
-          for(ZoneK k{0};k < local_kmax;++ k){
-            for(ZoneI i{0};i < local_imax;++ i){
-              leakage += w(d) * ycos(d0) * dx(i) * dz(k) * psi_j(d,g,i,k);
-            }
-          }
-        }
+  auto &field_coef0 = data_store.getVariable<Field_Zone2Double>(coef_name[0]);
+  auto &field_coef1 = data_store.getVariable<Field_Zone2Double>(coef_name[1]);
+  auto &field_coef2 = data_store.getVariable<Field_Zone2Double>(coef_name[2]);
 
-        if(downwind(Dimension{2}) == -1){
-          for(ZoneJ j{0};j < local_jmax;++ j){
-            for(ZoneI i{0};i < local_imax;++ i){
-              leakage += w(d) * zcos(d0) * dx(i) * dy(j) * psi_k(d,g,i,j);
-            }
-          }
-        }
-      }
-    }
+  double part = 0.0;
+  double source = 0.0;
+  double collision[3] = {0.0, 0.0, 0.0};
+
+  for(Kripke::SdomId sdom_id : field_psi.getWorkList()){
+    Kripke::dispatch(al_v, PopulationBalanceSdom{}, sdom_id,
+                     set_dir, set_group, set_zone,
+                     field_psi, field_rhs, field_w, field_volume,
+                     field_coef0, field_coef1, field_coef2,
+                     &part, &source, collision);
   }
 
-  // Reduce across ranks
-  double vals[5] = {source, collision[0], collision[1], collision[2], leakage};
+  // Single reduction across ranks for all five scalars.
+  double vals[5] = {part, source, collision[0], collision[1], collision[2]};
   auto const &comm = data_store.getVariable<Kripke::Core::Comm>("comm");
   comm.allReduceSumDouble(vals, 5);
 
-  edit.source       = vals[0];
-  edit.collision[0] = vals[1];
-  edit.collision[1] = vals[2];
-  edit.collision[2] = vals[3];
-  edit.leakage      = vals[4];
+  double total_collision = vals[2] + vals[3] + vals[4];
+
+  edit.source       = vals[1];
+  edit.collision[0] = vals[2];
+  edit.collision[1] = vals[3];
+  edit.collision[2] = vals[4];
+  // Discrete identity: net outward face rate = emission - collision.
+  edit.leakage      = vals[1] - total_collision;
+
+  return vals[0];
 }

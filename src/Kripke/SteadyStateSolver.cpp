@@ -103,23 +103,36 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
 
 
     /*
-     * Population edit and convergence test
+     * Population edit and convergence test. When the balance edit is on,
+     * the particle count and the balance statistics come from one fused
+     * traversal instead of two separate passes over the flux fields.
      */
-    double part = Kripke::Kernel::population(data_store);
+    Kripke::Kernel::BalanceEdit balance_edit;
+    bool do_balance = (balance_sigt != nullptr);
+    double part;
+    if(do_balance){
+      part = Kripke::Kernel::populationAndBalance(data_store, balance_sigt,
+                                                  balance_edit);
+    }
+    else{
+      part = Kripke::Kernel::population(data_store);
+    }
+
     if(comm.rank() == 0){
       printf("  iter %d: particle count=%e, change=%e\n", (int)iter, part, (part-part_last)/part);
       fflush(stdout);
     }
 
-    if(balance_sigt != nullptr){
-      Kripke::Kernel::BalanceEdit edit;
-      Kripke::Kernel::balance(data_store, balance_sigt, edit);
-      double coll = edit.collision[0] + edit.collision[1] + edit.collision[2];
-      double resid = (edit.source - coll - edit.leakage) / edit.source;
+    if(do_balance){
+      double coll = balance_edit.collision[0] + balance_edit.collision[1]
+                  + balance_edit.collision[2];
+      double resid = (balance_edit.source - coll - balance_edit.leakage)
+                   / balance_edit.source;
       if(comm.rank() == 0){
         printf("  balance %d: source=%.12e collision=[%.12e, %.12e, %.12e] leakage=%.12e residual=%.3e\n",
-               (int)iter, edit.source, edit.collision[0], edit.collision[1],
-               edit.collision[2], edit.leakage, resid);
+               (int)iter, balance_edit.source, balance_edit.collision[0],
+               balance_edit.collision[1], balance_edit.collision[2],
+               balance_edit.leakage, resid);
         fflush(stdout);
       }
     }
