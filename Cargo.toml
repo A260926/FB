@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = [
+    "imap-codec",
+    "imap-types",
+]
+
+[workspace.package]
+rust-version = "1.85"
