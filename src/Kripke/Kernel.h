@@ -117,7 +117,15 @@ namespace Kripke {
     void LTimes(Kripke::Core::DataStore &data_store);
 
 
-    double population(Kripke::Core::DataStore &data_store);
+    // Per-zone fraction(m,z)*sigt_m coefficient fields for the balance edit.
+    void buildBalanceCoefficients(Kripke::Core::DataStore &data_store,
+                                  double const sigt_material[3]);
+
+    // When collision is non-null, the matching coefficient fields must exist;
+    // the per-material collision rates are accumulated in the same single
+    // phase-space traversal that computes the particle population.
+    double population(Kripke::Core::DataStore &data_store,
+                      double *collision = nullptr);
 
     struct BalanceEdit {
       double source;
@@ -125,8 +133,9 @@ namespace Kripke {
       double leakage;
     };
 
+    // Fills source and leakage; collision comes from the population edit.
     void balance(Kripke::Core::DataStore &data_store,
-                 double const *sigt_material, BalanceEdit &edit);
+                 double const collision[3], BalanceEdit &edit);
 
 
     void scattering(Kripke::Core::DataStore &data_store);

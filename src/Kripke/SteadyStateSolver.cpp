@@ -43,6 +43,12 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
   // Intialize unknowns
   Kripke::Kernel::kConst(data_store.getVariable<Kripke::Field_Flux>("psi"), 0.0);
 
+  // Build the fraction*sigt coefficient fields used by the balance edit;
+  // done once, outside the iteration loop.
+  if(balance_sigt != nullptr){
+    Kripke::Kernel::buildBalanceCoefficients(data_store, balance_sigt);
+  }
+
   // Loop over iterations
   double part_last = 0.0;
 #ifdef KRIPKE_USE_CALIPER
@@ -103,9 +109,12 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
 
 
     /*
-     * Population edit and convergence test
+     * Population edit and convergence test.  With the balance edit on, this
+     * same traversal also returns the per-material collision rates.
      */
-    double part = Kripke::Kernel::population(data_store);
+    double collision[3] = {0.0, 0.0, 0.0};
+    double part = Kripke::Kernel::population(data_store,
+        balance_sigt != nullptr ? collision : nullptr);
     if(comm.rank() == 0){
       printf("  iter %d: particle count=%e, change=%e\n", (int)iter, part, (part-part_last)/part);
       fflush(stdout);
@@ -113,7 +122,7 @@ int Kripke::SteadyStateSolver (Kripke::Core::DataStore &data_store, size_t max_i
 
     if(balance_sigt != nullptr){
       Kripke::Kernel::BalanceEdit edit;
-      Kripke::Kernel::balance(data_store, balance_sigt, edit);
+      Kripke::Kernel::balance(data_store, collision, edit);
       double coll = edit.collision[0] + edit.collision[1] + edit.collision[2];
       double resid = (edit.source - coll - edit.leakage) / edit.source;
       if(comm.rank() == 0){
