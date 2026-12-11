@@ -62,6 +62,11 @@ import numpy as np
 import pysptk
 from pysptk.util import assert_pade, assert_stage
 
+try:
+    from . import _mlsa_fast
+except ImportError:  # pragma: no cover - the extension is built by setup.py
+    _mlsa_fast = None
+
 
 class SynthesisFilter(object):
     """Synthesis filter interface
@@ -179,6 +184,55 @@ class Synthesizer(object):
 
         return y
 
+    def _mlsa_fast_path_enabled(self):
+        """Whether the block-processed MLSA path can be used.
+
+        The fast path is available only for the stock :class:`MLSADF`
+        implementation.  A user subclass that overrides ``filt`` (or
+        ``filtt``) must keep using the per-sample Python loop so that its
+        implementation is actually called.
+        """
+        if _mlsa_fast is None:
+            return False
+        filt = self.filt
+        if not isinstance(filt, MLSADF):
+            return False
+        if self.transpose:
+            return type(filt).filtt is MLSADF.filtt
+        return type(filt).filt is MLSADF.filt
+
+    def _synthesis_mlsa_fast(self, source, b):
+        filt = self.filt
+
+        # Mirrors the "inconsistent delay length" ValueError raised by the
+        # per-sample pysptk.mlsadf when the coefficient order does not match
+        # the order the filter (and its delay buffer) was created with.
+        if b.ndim != 2 or b.shape[1] != filt.order + 1:
+            raise ValueError("inconsistent delay length")
+
+        src_dtype = source.dtype
+        # float32 excitation is promoted to double for filtering and cast
+        # back afterwards; each output sample is rounded exactly where the
+        # original per-sample assignment into a float32 array rounded it.
+        src = np.ascontiguousarray(source, dtype=np.float64)
+        coef = np.ascontiguousarray(b, dtype=np.float64)
+
+        y = np.zeros(len(src), dtype=np.float64)
+        _mlsa_fast._filter_mlsa(
+            source=src,
+            b=coef,
+            delay=filt.delay,
+            out=y,
+            alpha=filt.alpha,
+            pd=filt.pd,
+            hopsize=self.hopsize,
+            transpose=self.transpose,
+        )
+
+        if src_dtype == np.float32:
+            return y.astype(np.float32)
+        return y
+
     def synthesis(self, source, b):
         """Synthesize a waveform given a source excitation and sequence of
         filter coefficients (e.g. cepstrum).
@@ -197,6 +251,26 @@ class Synthesizer(object):
             Synthesized waveform
 
         """
+
+        if (
+            self._mlsa_fast_path_enabled()
+            and source.ndim == 1
+            and b.ndim == 2
+            and source.dtype in (np.float32, np.float64)
+            and b.dtype == np.float64
+            and isinstance(self.filt.delay, np.ndarray)
+            and self.filt.delay.dtype == np.float64
+            and self.filt.delay.flags.c_contiguous
+        ):
+            try:
+                # Non-contiguous inputs are handled inside the fast path
+                # with np.ascontiguousarray, which copies only when needed.
+                return self._synthesis_mlsa_fast(source, b)
+            except TypeError:
+                # An unsupported buffer layout falls back to the generic
+                # per-sample loop.  ValueError (order mismatch) must still
+                # propagate, matching pysptk.mlsadf.
+                pass
 
         y = np.zeros_like(source)
 

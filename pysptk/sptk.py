@@ -149,6 +149,11 @@ from pysptk.util import (
 
 from . import _sptk  # type: ignore
 
+try:
+    from . import _mlsa_fast
+except ImportError:  # pragma: no cover - the extension is built by setup.py
+    _mlsa_fast = None
+
 
 def cdist(c1, c2, otype=0, frame=False):
     """Calculation of cepstral distance
@@ -1311,6 +1316,12 @@ def mc2b(mc, alpha=0.35):
     pysptk.sptk.amcep
 
     """
+    if _mlsa_fast is not None:
+        # Always work on an independent, contiguous copy: the original
+        # implementation never modified its input either.
+        b = np.array(mc, dtype=np.float64, copy=True, order="C")
+        _mlsa_fast._mc2b_inplace(b, alpha)
+        return b
 
     return _sptk.mc2b(mc, alpha)
 
@@ -2804,6 +2815,27 @@ def excite(pitch, hopsize=100, interp_period=1, gaussian=False, seed=1):
 
 
     """
+    if (
+        _mlsa_fast is not None
+        and isinstance(pitch, np.ndarray)
+        and pitch.ndim == 1
+        and pitch.dtype == np.float64
+        and pitch.flags.c_contiguous
+        and len(pitch) >= 1
+    ):
+        # Block-processed excitation using the verbatim SPTK mseq/nrand
+        # state machines compiled into the extension.
+        out = np.empty(int(hopsize * (len(pitch) - 1)), dtype=np.float64)
+        _mlsa_fast._excite(
+            pitch,
+            out,
+            int(hopsize),
+            int(interp_period),
+            bool(gaussian),
+            int(seed),
+        )
+        return out
+
     return _sptk.excite(pitch, hopsize, interp_period, gaussian, seed)
 
 

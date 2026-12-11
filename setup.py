@@ -127,7 +127,27 @@ ext_modules = [
         include_dirs=include_dirs,
         language="c",
         extra_compile_args=["-std=c99"],
-    )
+    ),
+    # Block-processing MLSA vocoder core.  This is a plain shared library
+    # (no CPython/NumPy headers are included) that is loaded through ctypes
+    # by pysptk/_mlsa_fast.py.  The verbatim SPTK mseq/nrand sources are
+    # linked in so excitation noise uses the exact SPTK state machine.
+    Extension(
+        name="pysptk._mlsa_native",
+        sources=[
+            join("pysptk", "_mlsa_core.c"),
+            join(src_top, "lib", "mseq.c"),
+            join(src_bin_top, "nrand", "_nrand.c"),
+        ],
+        include_dirs=[
+            join(os.getcwd(), "pysptk"),
+            join(os.getcwd(), "lib", "SPTK", "include"),
+        ],
+        language="c",
+        # -ffp-contract=off keeps multiply/add rounding identical to the
+        # reference SPTK sources (no implicit fused multiply-add).
+        extra_compile_args=["-std=c99", "-O3", "-ffp-contract=off"],
+    ),
 ]
 
 with open("README.md", "r") as fh:
