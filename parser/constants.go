@@ -22,4 +22,29 @@ const (
 	ATTR_TYPE_FILE_NAME            = 48
 	ATTR_TYPE_INDEX_ROOT           = 144
 	ATTR_TYPE_INDEX_ALLOCATION     = 160
+
+	// Defensive upper/lower bounds used while walking on-disk
+	// structures. They only trigger on malformed records and never on
+	// valid filesystems.
+
+	// An attribute record always carries at least its 16 byte header.
+	minAttributeHeaderSize = 16
+
+	// A single 32 KiB MFT entry can not legitimately hold this many
+	// attributes; reaching it means a corrupt record is looping.
+	maxAttributesPerEntry = 4096
+
+	// A 32 KiB entry can not legitimately hold this many attribute
+	// list members.
+	maxAttributeListEntries = 65536
+
+	// Number of $INDEX_ALLOCATION pages we will decode from one
+	// attribute. Each page is 4 KiB and a corrupt size field must not
+	// turn a listing into an unbounded scan.
+	maxIndexPages = 100000
+
+	// A runlist lives inside a single attribute (at most
+	// MAX_RUNLIST_SIZE bytes, each run needs at least 2 bytes) so this
+	// is a generous upper bound on the number of runs.
+	maxRunlistEntries = MAX_RUNLIST_SIZE / 2
 )

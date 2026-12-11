@@ -40,12 +40,27 @@ func get_displacement(offset uint16) byte {
 	}
 }
 
+// LZNT1Decompress decompresses a whole LZNT1 stream, allocating the
+// output buffer. It is kept for API compatibility; streaming readers
+// use lznt1DecompressInto() with a reused buffer instead.
 func LZNT1Decompress(in []byte) ([]byte, error) {
 	debugLZNT1Decompress("LZNT1Decompress in:\n%s\n", debugHexDump(in))
 
+	out := make([]byte, 0, len(in)*2)
+	out, err := lznt1DecompressInto(in, out, MAX_DECOMPRESSED_FILE)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// lznt1DecompressInto appends the decompressed stream to out and fails
+// with compressionRatioTooLargeError if the output would exceed limit.
+// Passing a pre-allocated buffer lets callers decompress repeatedly
+// without allocating on every read.
+func lznt1DecompressInto(in, out []byte, limit int) ([]byte, error) {
 	// Index into the in buffer
 	i := 0
-	out := make([]byte, 0, len(in)*2)
 
 	for {
 		if len(in) < i+2 {
@@ -55,7 +70,7 @@ func LZNT1Decompress(in []byte) ([]byte, error) {
 		block_offset := i
 
 		if i+2 > len(in) {
-			return nil, blockTooSmallError
+			return out, blockTooSmallError
 		}
 
 		block_header := binary.LittleEndian.Uint16(in[i : i+2])
@@ -69,14 +84,20 @@ func LZNT1Decompress(in []byte) ([]byte, error) {
 			break
 		}
 
+		// A corrupt header must never make us walk backwards or in
+		// place: every block has to consume at least the header.
+		if block_end <= block_offset {
+			return out, blockTooSmallError
+		}
+
 		if len(in) < i+size {
-			return nil, blockTooSmallError
+			return out, blockTooSmallError
 		}
 
 		if block_header&COMPRESSED_MASK != 0 {
 			for i < block_end {
 				if i > len(in)-1 {
-					return nil, blockTooSmallError
+					return out, blockTooSmallError
 				}
 
 				header := uint8(in[i])
@@ -84,35 +105,38 @@ func LZNT1Decompress(in []byte) ([]byte, error) {
 				i++
 
 				if i > len(in)-1 {
-					return nil, blockTooSmallError
+					return out, blockTooSmallError
 				}
 
 				for mask_idx := uint8(0); mask_idx < 8 && i < block_end; mask_idx++ {
 					if (header & 1) == 0 {
 						if i > len(in)-1 {
-							return nil, blockTooSmallError
+							return out, blockTooSmallError
 						}
 						debugLZNT1Decompress("  %d: Symbol %02x (%d)\n", i, in[i], len(out))
+						if len(out) >= limit {
+							return out, compressionRatioTooLarge
+						}
 						out = append(out, in[i])
 						i++
 
 					} else {
 						if i+2 > len(in) {
-							return nil, blockTooSmallError
+							return out, blockTooSmallError
 						}
 
 						pointer := binary.LittleEndian.Uint16(in[i : i+2])
 						i += 2
 
 						if len(out) < uncompressed_chunk_offset+1 {
-							return nil, invalidState
+							return out, invalidState
 						}
 
 						displacement := get_displacement(
 							uint16(len(out) - uncompressed_chunk_offset - 1))
 
 						if len(out) < uncompressed_chunk_offset+1 {
-							return nil, invalidState
+							return out, invalidState
 						}
 
 						symbol_offset := int(pointer>>(12-displacement)) + 1
@@ -127,6 +151,9 @@ func LZNT1Decompress(in []byte) ([]byte, error) {
 									debugHexDump(out))
 								return out, shiftTooLargeError
 							}
+							if len(out) >= limit {
+								return out, compressionRatioTooLarge
+							}
 							out = append(out, out[idx])
 						}
 					}
@@ -137,15 +164,18 @@ func LZNT1Decompress(in []byte) ([]byte, error) {
 			// Block is not compressed.
 		} else {
 			if len(in) < i+size+1 {
-				return nil, blockTooSmallError
+				return out, blockTooSmallError
 			}
 
+			if len(out)+size+1 > limit {
+				return out, compressionRatioTooLarge
+			}
 			out = append(out, in[i:i+size+1]...)
 			i += size + 1
 		}
 
 		if len(out) > MAX_DECOMPRESSED_FILE {
-			return nil, compressionRatioTooLarge
+			return out, compressionRatioTooLarge
 		}
 	}
 

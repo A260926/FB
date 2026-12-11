@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 )
@@ -18,6 +19,37 @@ func new_file_info(record *INDEX_RECORD_ENTRY) *FileInfo {
 		Name:          filename.Name(),
 		NameType:      filename.NameType().Name,
 	}
+}
+
+// Minimum space an INDEX_RECORD_ENTRY needs (16 byte header plus the
+// 66 byte fixed part of $FILE_NAME).
+const minIndexEntrySize = 16 + 66
+
+// indexReaderLength reports the number of addressable bytes behind an
+// index node's reader. In-memory fixed up pages expose a bytes.Reader
+// size; an on-disk $INDEX_ALLOCATION is a RangeReaderAt whose ranges
+// describe its real length. Anything unknown gets a conservative
+// single-page bound.
+func indexReaderLength(reader io.ReaderAt) int64 {
+	switch r := reader.(type) {
+	case *bytes.Reader:
+		return r.Size()
+	case *FixedUpReader:
+		// FixedUpReader embeds a *bytes.Reader.
+		return r.Size()
+	case RangeReaderAt:
+		var end int64
+		for _, rng := range r.Ranges() {
+			if e := rng.Offset + rng.Length; e > end {
+				end = e
+			}
+		}
+		if end > 0 {
+			return end
+		}
+	}
+	// An unknown backing store gets a conservative single-page bound.
+	return 0x1000
 }
 
 func ExtractI30ListFromStream(
@@ -41,7 +73,14 @@ func ExtractI30ListFromStream(
 		result = append(result, fi)
 	}
 
-	for i := int64(0); i < stream_size; i += 0x1000 {
+	// A corrupt stream size must not translate into an unbounded walk:
+	// clamp the work to the addressable bytes and a page count cap.
+	page_end := stream_size
+	if limit := indexReaderLength(reader); page_end > limit {
+		page_end = limit
+	}
+
+	for i := int64(0); i < page_end; i += 0x1000 {
 		index_root, err := DecodeSTANDARD_INDEX_HEADER(
 			ntfs, reader, i, 0x1000)
 		if err != nil {
@@ -116,15 +155,36 @@ func (self *INDEX_RECORD_ENTRY) IsValid() bool {
 	return true
 }
 
+// ScanSlack carves candidate index entries from the unused tail
+// (slack) of an index node page. Both the start offset and the scan
+// end are clamped to the node's backing buffer: a corrupted
+// SizeOfEntriesAlloc field can no longer drive an unbounded
+// byte-by-byte walk.
 func (self *INDEX_NODE_HEADER) ScanSlack(ntfs *NTFSContext) []*INDEX_RECORD_ENTRY {
 	result := []*INDEX_RECORD_ENTRY{}
 
-	// start at the last record and carve until the end of the
-	// allocation.
-	start := int32(self.Offset_to_end_index_entry())
-	end := self.SizeOfEntriesAlloc() - 0x52
+	buf_len := indexReaderLength(self.Reader)
+	if buf_len < minIndexEntrySize {
+		return result
+	}
+
+	start := int64(self.Offset_to_end_index_entry())
+	if start < 0 || start >= buf_len {
+		return result
+	}
+
+	// The advertised entries allocation ends no later than the buffer.
+	end := int64(self.SizeOfEntriesAlloc()) - 0x52
+	buf_end := buf_len - minIndexEntrySize
+	if end > buf_end {
+		end = buf_end
+	}
+	if end <= start {
+		return result
+	}
+
 	for off := start; off < end; off++ {
-		test_struct := self.Profile.INDEX_RECORD_ENTRY(self.Reader, int64(off))
+		test_struct := self.Profile.INDEX_RECORD_ENTRY(self.Reader, off)
 		if test_struct.IsValid() {
 			result = append(result, test_struct)
 		}

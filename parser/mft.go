@@ -19,16 +19,23 @@ func (self *MFT_ENTRY) EnumerateAttributes(ntfs *NTFSContext) []*NTFS_ATTRIBUTE 
 	offset := int64(self.Attribute_offset())
 	result := make([]*NTFS_ATTRIBUTE, 0, 16)
 
-	for {
+	// The used size of the entry bounds the attribute walk. A corrupt
+	// value is clamped to the largest record we will ever read.
+	mft_size := int64(self.Mft_entry_size())
+	if mft_size <= 0 || mft_size > MAX_MFT_ENTRY_SIZE {
+		mft_size = MAX_MFT_ENTRY_SIZE
+	}
+
+	for iterations := 0; iterations < maxAttributesPerEntry; iterations++ {
 		// Instantiate the attribute over the fixed up address space.
 		attribute := self.Profile.NTFS_ATTRIBUTE(
 			self.Reader, offset)
 
 		// Reached the end of the MFT entry.
-		mft_size := int64(self.Mft_entry_size())
 		attribute_size := int64(attribute.Length())
 		if attribute_size == 0 ||
-			attribute_size+offset > mft_size {
+			attribute_size+offset > mft_size ||
+			attribute_size < minAttributeHeaderSize {
 			break
 		}
 
@@ -77,15 +84,20 @@ func (self *MFT_ENTRY) GetDirectAttribute(
 	ntfs *NTFSContext, attr_type uint64, attr_id uint16) (*NTFS_ATTRIBUTE, error) {
 	offset := int64(self.Attribute_offset())
 
-	for {
+	mft_size := int64(self.Mft_entry_size())
+	if mft_size <= 0 || mft_size > MAX_MFT_ENTRY_SIZE {
+		mft_size = MAX_MFT_ENTRY_SIZE
+	}
+
+	for iterations := 0; iterations < maxAttributesPerEntry; iterations++ {
 		// Instantiate the attribute over the fixed up address space.
 		attribute := self.Profile.NTFS_ATTRIBUTE(self.Reader, offset)
 
 		// Reached the end of the MFT entry.
-		mft_size := int64(self.Mft_entry_size())
 		attribute_size := int64(attribute.Length())
 		if attribute_size == 0 ||
-			attribute_size+offset > mft_size {
+			attribute_size+offset > mft_size ||
+			attribute_size < minAttributeHeaderSize {
 			break
 		}
 
@@ -230,7 +242,17 @@ func (self *MFT_ENTRY) DirNodes(ntfs *NTFSContext) []*INDEX_NODE_HEADER {
 
 		case ATTR_TYPE_INDEX_ALLOCATION:
 			attr_reader := attr.Data(ntfs)
-			for i := int64(0); i < int64(attr.DataSize()); i += 0x1000 {
+			// Clamp the walk to the reader's real extent and a page
+			// count cap so a corrupt data size can not turn the
+			// listing into an unbounded scan.
+			data_size := int64(attr.DataSize())
+			if extent := indexReaderLength(attr_reader); extent < data_size {
+				data_size = extent
+			}
+			if max_bytes := int64(maxIndexPages) * 0x1000; data_size > max_bytes {
+				data_size = max_bytes
+			}
+			for i := int64(0); i < data_size; i += 0x1000 {
 				index_root, err := DecodeSTANDARD_INDEX_HEADER(
 					ntfs, attr_reader, i, 0x1000)
 				if err == nil {
@@ -287,6 +309,17 @@ func (self *MapReader) ReadAt(buf []byte, offset int64) (int, error) {
 
 	for to_read > 0 {
 		res, err := self.partialRead(buf[idx:], offset+int64(idx))
+		// A delegate that reports no progress must not spin forever:
+		// stop and hand back what we have.
+		if res == 0 {
+			if idx > 0 {
+				return idx, nil
+			}
+			if err == nil {
+				err = io.EOF
+			}
+			return idx, err
+		}
 		if err != nil {
 			return idx, err
 		}

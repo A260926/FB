@@ -147,7 +147,12 @@ func (self *NTFS_ATTRIBUTE) RunList() []*Run {
 	length_buffer := make([]byte, 8)
 	offset_buffer := make([]byte, 8)
 
-	for offset := 0; offset < len(buffer); {
+	offset := 0
+	for run_count := 0; offset < len(buffer); run_count++ {
+		if run_count >= maxRunlistEntries {
+			break
+		}
+
 		// Consume the first byte off the stream.
 		idx := buffer[offset]
 		if idx == 0 {
@@ -156,6 +161,16 @@ func (self *NTFS_ATTRIBUTE) RunList() []*Run {
 
 		length_size := int(idx & 0xF)
 		run_offset_size := int(idx >> 4)
+
+		// Both fields are at most 8 bytes and the length field can
+		// never be zero in a valid runlist. Reject malformed headers
+		// instead of walking partial/overlapping bytes.
+		if length_size == 0 || length_size > 8 || run_offset_size > 8 {
+			break
+		}
+		if offset+1+length_size+run_offset_size > len(buffer) {
+			break
+		}
 		offset += 1
 
 		// Pad out to 8 bytes
@@ -348,9 +363,18 @@ func (self *MappedReader) Decompress(reader io.ReaderAt, cluster_size int64) ([]
 // the file address space.
 type RangeReader struct {
 	runs []*MappedReader
+
+	// For compressed streams this caches the most recently
+	// decompressed unit so repeated small reads do not decompress the
+	// whole unit (and allocate its buffers) on every call. It is nil
+	// for uncompressed streams.
+	decompressor *decompressCache
 }
 
 func (self *RangeReader) Flush() {
+	if self.decompressor != nil {
+		self.decompressor.invalidate()
+	}
 	for _, r := range self.runs {
 		Flush(r)
 	}
@@ -427,6 +451,7 @@ func NewCompressedRangeReader(
 	return &RangeReader{
 		runs: consumeRuns(runs, cluster_size,
 			disk_reader, compression_unit_size),
+		decompressor: newDecompressCache(),
 	}
 }
 
@@ -457,7 +482,24 @@ func consumeRuns(runs []*Run, cluster_size int64,
 
 	result := []*MappedReader{}
 
+	// A non-positive compression unit would make the modulo below
+	// divide by zero; joinAllVCNs() filters this earlier but defend in
+	// depth.
+	if compression_unit_size <= 0 {
+		return result
+	}
+
+	// Each legitimate iteration consumes at least one run or a whole
+	// compression unit. Bound the work so a corrupt runlist can not
+	// loop forever.
+	iterations_left := len(runs) + maxRunlistEntries
+
 	for idx := 0; idx < len(runs); idx++ {
+		iterations_left--
+		if iterations_left < 0 {
+			break
+		}
+
 		run := runs[idx]
 
 		// Ignore this run since it has no length.
@@ -605,6 +647,13 @@ func (self *RangeReader) readFromARun(
 	is_compressed := run.CompressedLength > 0
 
 	if is_compressed {
+		// Serve through the single-unit decompression cache so small
+		// sequential reads do not re-decompress (and re-allocate) the
+		// whole unit on every call.
+		if self.decompressor != nil {
+			return self.decompressor.readCompressed(run, buf, run_offset), nil
+		}
+
 		decompressed, err := run.Decompress(run.Reader, run.ClusterSize)
 		if err != nil {
 			return 0, err
@@ -740,19 +789,39 @@ func (self *FILE_NAME) Name() string {
 func (self *INDEX_NODE_HEADER) GetRecords(ntfs *NTFSContext) []*INDEX_RECORD_ENTRY {
 	result := []*INDEX_RECORD_ENTRY{}
 
+	// Clamp the walk to the bytes that actually back this node so a
+	// corrupted end/start offset can not drive an unbounded loop.
+	buf_len := indexReaderLength(self.Reader)
 	end := int64(self.Offset_to_end_index_entry()) + self.Offset
+	if end > buf_len {
+		end = buf_len
+	}
 	start := int64(self.Offset_to_index_entry()) + self.Offset
+	if start < self.Offset || start > end {
+		return result
+	}
 
 	// Need to fit the last entry in - it should be at least size of FILE_NAME
 	dummy_record := self.Profile.FILE_NAME(self.Reader, 0)
+	min_size := int64(dummy_record.Size())
 
-	for i := start; i+int64(dummy_record.Size()) < end; {
+	for i := start; i+min_size < end; {
 		record := self.Profile.INDEX_RECORD_ENTRY(self.Reader, i)
 		result = append(result, record)
 
-		// Records have varied sizes.
+		// Records have varied sizes. The only hard requirement is
+		// forward progress: an entry shorter than its 16 byte header
+		// (including a zero length) makes no sense and signals a
+		// corrupt node. A 16 byte subnode-only entry is still valid;
+		// the buffer clamp above bounds the total number of iterations.
 		size_of_record := int64(record.SizeOfIndexEntry())
-		if size_of_record == 0 {
+		if size_of_record < 16 {
+			break
+		}
+
+		// Defend against an entry that claims to run past the buffer:
+		// keep what was decoded so far rather than reading garbage.
+		if i+size_of_record > buf_len {
 			break
 		}
 
@@ -770,7 +839,7 @@ func (self *ATTRIBUTE_LIST_ENTRY) Attributes(
 
 	attribute_size := attr.DataSize()
 	offset := int64(0)
-	for {
+	for iterations := 0; iterations < maxAttributeListEntries; iterations++ {
 		attr_list_entry := self.Profile.ATTRIBUTE_LIST_ENTRY(
 			self.Reader, self.Offset+offset)
 
