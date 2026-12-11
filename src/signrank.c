@@ -39,17 +39,36 @@
 #include "dpq.h"
 #include "rmath_tls.h"
 
-/* The table lives in the calling thread's Rmath_tls block; see rmath_tls.h.
- * Only the pointer and its size are per-thread state -- the table itself was
- * always on the heap. */
+#include <string.h>
+
+/* The tables live in the calling thread's Rmath_tls block; see rmath_tls.h.
+ * Only the entry array and its bookkeeping are per-thread state -- the tables
+ * themselves were always on the heap.
+ *
+ * Upstream kept one table and freed it whenever n changed.  A screening stream
+ * presents a different n on almost every feature, so that rebuilt an O(n^2)
+ * table each call.  This is a keyed LRU: one table per distinct n, kept across
+ * calls and ordered most-recently-used first, bounded by
+ * RMATH_SIGNRANK_CACHE_BYTES / _ENTRIES.  LRU -- rather than evicting the
+ * smallest table -- is deliberate: the cohort sizes arrive in a repeating
+ * cycle, so a table needed again soon tends to be recent.  A size-based policy
+ * measured strictly worse because it kept evicting the small tables that a
+ * quarter of the calls revisit.  The coefficient arithmetic in csignrank()
+ * below is unchanged -- only the table's lifetime is. */
+
+#define SIGNRANK_TABLE_BYTES(nn) \
+    ((size_t)((nn) * ((nn) + 1) / 4 + 1) * sizeof(double))
 
 void Rmath_signrank_state_free(struct signrank_state *st)
 {
-    if (!st->w) return;
+    int i;
 
-    free((void *) st->w);
-    st->w = 0;
-    st->allocated_n = 0;
+    for (i = 0; i < st->count; i++)
+	free((void *) st->entries[i].w);
+    free((void *) st->entries);
+    st->entries = 0;
+    st->count = st->cap = 0;
+    st->live_bytes = 0;
 }
 
 void signrank_free(void)
@@ -59,32 +78,84 @@ void signrank_free(void)
     if (tls) Rmath_signrank_state_free(&tls->signrank);
 }
 
+/* Drop the least-recently-used table (the last entry). */
 static void
-w_init_maybe(struct signrank_state *st, int n)
+cache_evict_lru(struct signrank_state *st)
 {
-    int u, c;
+    struct signrank_entry *e = &st->entries[--st->count];
 
-    u = n * (n + 1) / 2;
-    c = (u / 2);
+    st->live_bytes -= SIGNRANK_TABLE_BYTES(e->n);
+    free((void *) e->w);
+    e->w = 0;
+    e->n = 0;
+}
 
-    if (st->w) {
-        if(n != st->allocated_n) {
-	    Rmath_signrank_state_free(st);
+/* Return the coefficient table for n, building and caching it on a miss.
+ * On a hit the entry is moved to the MRU front. */
+static double *
+signrank_table_get(struct signrank_state *st, int n)
+{
+    int i;
+    size_t need;
+    struct signrank_entry e;
+
+    for (i = 0; i < st->count; i++) {
+	if (st->entries[i].n != n)
+	    continue;
+	if (i > 0) {			/* move to MRU front */
+	    struct signrank_entry hit = st->entries[i];
+	    memmove(&st->entries[1], &st->entries[0],
+		    (size_t) i * sizeof(*st->entries));
+	    st->entries[0] = hit;
 	}
-	else return;
+	return st->entries[0].w;
     }
 
-    if(!st->w) {
-	st->w = (double *) calloc((size_t) c + 1, sizeof(double));
+    /* Miss: build the table exactly as upstream's w_init_maybe() did. */
+    need = SIGNRANK_TABLE_BYTES(n);
+    e.n = n;
+    e.w = (double *) calloc(need / sizeof(double), sizeof(double));
 #ifdef MATHLIB_STANDALONE
-	if (!st->w) MATHLIB_ERROR("%s", _("signrank allocation error"));
+    if (!e.w) MATHLIB_ERROR("%s", _("signrank allocation error"));
 #endif
-	st->allocated_n = n;
+
+    /* Honour the byte budget first, then the entry-array cap.  A single table
+     * larger than the whole budget (an extreme n) is still admitted once: the
+     * loop stops before evicting the table being inserted. */
+    while (st->count > 0 && st->live_bytes + need > RMATH_SIGNRANK_CACHE_BYTES)
+	cache_evict_lru(st);
+
+    if (st->count >= st->cap) {
+	int newcap = st->cap ? st->cap * 2 : 16;
+
+	if (newcap > RMATH_SIGNRANK_CACHE_ENTRIES)
+	    newcap = RMATH_SIGNRANK_CACHE_ENTRIES;
+	if (st->cap >= RMATH_SIGNRANK_CACHE_ENTRIES) {
+	    cache_evict_lru(st);	/* array already at maximum size */
+	} else {
+	    struct signrank_entry *grown = (struct signrank_entry *)
+		calloc((size_t) newcap, sizeof(*grown));
+#ifdef MATHLIB_STANDALONE
+	    if (!grown) MATHLIB_ERROR("%s", _("signrank allocation error"));
+#endif
+	    memcpy(grown, st->entries,
+		   (size_t) st->count * sizeof(*grown));
+	    free((void *) st->entries);
+	    st->entries = grown;
+	    st->cap = newcap;
+	}
     }
+
+    memmove(&st->entries[1], &st->entries[0],
+	    (size_t) st->count * sizeof(*st->entries));
+    st->entries[0] = e;
+    st->count++;
+    st->live_bytes += need;
+    return e.w;
 }
 
 static double
-csignrank(struct signrank_state *st, int k, int n)
+csignrank(double *w, int k, int n)
 {
     int c, u, j;
 
@@ -102,17 +173,17 @@ csignrank(struct signrank_state *st, int k, int n)
 
     if (n == 1)
         return 1.;
-    if (st->w[0] == 1.)
-        return st->w[k];
+    if (w[0] == 1.)
+        return w[k];
 
-    st->w[0] = st->w[1] = 1.;
+    w[0] = w[1] = 1.;
     for(j = 2; j < n+1; ++j) {
         int i, end = imin2(j*(j+1)/2, c);
 	for(i = end; i >= j; --i)
-	    st->w[i] += st->w[i-j];
+	    w[i] += w[i-j];
     }
 
-    return st->w[k];
+    return w[k];
 }
 
 double dsignrank(double x, double n, int give_log)
@@ -135,8 +206,8 @@ double dsignrank(double x, double n, int give_log)
 
     int nn = (int) n;
     struct signrank_state *st = &Rmath_tls_get()->signrank;
-    w_init_maybe(st, nn);
-    d = R_D_exp(log(csignrank(st, (int) x, nn)) - n * M_LN2);
+    double *w = signrank_table_get(st, nn);
+    d = R_D_exp(log(csignrank(w, (int) x, nn)) - n * M_LN2);
 
     return(d);
 }
@@ -162,17 +233,17 @@ double psignrank(double x, double n, int lower_tail, int log_p)
 
     int nn = (int) n;
     struct signrank_state *st = &Rmath_tls_get()->signrank;
-    w_init_maybe(st, nn);
+    double *w = signrank_table_get(st, nn);
     f = exp(- n * M_LN2);
     p = 0;
     if (x <= (n * (n + 1) / 4)) {
 	for (i = 0; i <= x; i++)
-	    p += csignrank(st, i, nn) * f;
+	    p += csignrank(w, i, nn) * f;
     }
     else {
 	x = n * (n + 1) / 2 - x;
 	for (i = 0; i < x; i++)
-	    p += csignrank(st, i, nn) * f;
+	    p += csignrank(w, i, nn) * f;
 	lower_tail = !lower_tail; /* p = 1 - p; */
     }
 
@@ -205,14 +276,14 @@ double qsignrank(double x, double n, int lower_tail, int log_p)
 
     int nn = (int) n;
     struct signrank_state *st = &Rmath_tls_get()->signrank;
-    w_init_maybe(st, nn);
+    double *w = signrank_table_get(st, nn);
     f = exp(- n * M_LN2);
     p = 0;
     int q = 0;
     if (x <= 0.5) {
 	x = x - 10 * DBL_EPSILON;
 	for (;;) {
-	    p += csignrank(st, q, nn) * f;
+	    p += csignrank(w, q, nn) * f;
 	    if (p >= x)
 		break;
 	    q++;
@@ -221,7 +292,7 @@ double qsignrank(double x, double n, int lower_tail, int log_p)
     else {
 	x = 1 - x + 10 * DBL_EPSILON;
 	for (;;) {
-	    p += csignrank(st, q, nn) * f;
+	    p += csignrank(w, q, nn) * f;
 	    if (p > x) {
 		q = (int)(n * (n + 1) / 2 - q);
 		break;

@@ -35,6 +35,23 @@
 #ifndef RMATH_TLS_H
 #define RMATH_TLS_H
 
+#include <stddef.h>		/* size_t, used by the byte-budget fields below */
+
+/* Signed-rank table cache bounds.  A coefficient table for n holds
+ * n(n+1)/4 + 1 doubles, so retention cost grows quadratically in n; the byte
+ * budget -- not the entry count -- is the real limit.  It is sized so that a
+ * thread's full cached working set stays within the project-wide heap budget
+ * even while the (much larger) rank-sum frame is at its peak.  The entry cap
+ * only bounds the small pointer array and pathological streams of tiny n.
+ * Both are internal tuning constants, not public API, and can be overridden at
+ * compile time to re-tune without editing this header. */
+#ifndef RMATH_SIGNRANK_CACHE_BYTES
+#define RMATH_SIGNRANK_CACHE_BYTES   (4u * 1024u * 1024u)
+#endif
+#ifndef RMATH_SIGNRANK_CACHE_ENTRIES
+#define RMATH_SIGNRANK_CACHE_ENTRIES 256
+#endif
+
 /* One struct per group of state, mirroring the declarations each generator
  * used to carry. */
 
@@ -79,16 +96,51 @@ struct rpois_state {
 
 /* These two differ from the generators above: the state is a pointer to a
  * table that is itself on the heap, so the container owns a second level of
- * allocation that has to be released before the container itself. */
+ * allocation that has to be released before the container itself.
+ *
+ * Both used to hold a single table that was freed and rebuilt from scratch
+ * whenever the shape parameter changed.  Screening jobs stream features with
+ * a different (signed-rank) n or (rank-sum) m,n on virtually every call, so
+ * that policy rebuilt O(n^2) tables constantly.  Each is now a per-thread
+ * keyed cache that keeps tables across shape changes:
+ *
+ *  - signrank: an LRU of one coefficient table per distinct n, bounded by
+ *    RMATH_SIGNRANK_CACHE_BYTES and RMATH_SIGNRANK_CACHE_ENTRIES.  Entries are
+ *    kept most-recently-used first, so an eviction under the cap drops the
+ *    table least likely to be needed again.
+ *  - wilcox: the same jagged three-level frame as upstream, but grown by
+ *    allocating a larger frame and moving the existing leaf pointers into it
+ *    (calloc/copy/free, never realloc, so the embedded-R allocation remap in
+ *    nmath.h still applies), so leaves computed for one (m,n) survive a later
+ *    call with larger groups.  A parallel frame of small block-prefix arrays
+ *    (pfx) turns each CDF/quantile query from an O(mn) summation into at most
+ *    WILCOX_PFX_BLOCK additions on top of a checkpoint.  The frame is sized to
+ *    the largest groups seen and never shrinks, so its peak for a given stream
+ *    is no larger than the single largest frame upstream would have built.
+ *
+ * live_bytes is internal bookkeeping (sum of the table bytes the cache owns),
+ * not part of any public API: it lets tests assert the heap cap without an
+ * allocation interposer.  It counts only the coefficient/leaf and prefix
+ * tables, the allocations that actually dominate.
+ */
+
+struct signrank_entry {
+    double *w;		/* coefficient table, c+1 doubles, c = n(n+1)/4 */
+    int n;		/* key: the n this table was built for */
+};
 
 struct signrank_state {
-    double *w;
-    int allocated_n;
+    struct signrank_entry *entries;	/* [0] is most recently used */
+    int count;
+    int cap;
+    size_t live_bytes;
 };
 
 struct wilcox_state {
     double ***w;		/* to store  cwilcox(i,j,k) -> w[i][j][k] */
+    double ***pfx;		/* pfx[i][j]: block-prefix cumulative sums for w[i][j] */
     int allocated_m, allocated_n;
+    size_t live_bytes;
 };
 
 typedef struct {
