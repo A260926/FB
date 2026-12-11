@@ -1,0 +1,152 @@
+from pgmpy.causal_discovery import MMHC as _MMHC
+from pgmpy.ci_tests import get_ci_test
+from pgmpy.estimators import StructureEstimator
+from pgmpy.structure_score import BDeu
+from pgmpy.utils._warnings import _warn_external
+
+
+class MmhcEstimator(StructureEstimator):
+    """
+    Implements the MMHC hybrid structure estimation procedure for
+    learning BayesianNetworks from discrete data.
+
+    Parameters
+    ----------
+    data: pandas DataFrame object
+        dataframe object where each column represents one variable.
+
+    state_names: dict (optional)
+        A dict indicating, for each variable, the discrete set of states (or values)
+        that the variable can take. If unspecified, the observed values in the data set
+        are taken to be the only possible states.
+
+    References
+    ----------
+    Tsamardinos et al., The max-min hill-climbing Bayesian network structure learning algorithm (2005)
+    http://www.dsl-lab.org/supplements/mmhc_paper/paper_online.pdf
+    """
+
+    def __init__(self, data, **kwargs):
+        _warn_external(
+            "`pgmpy.estimators.MmhcEstimator` is deprecated and will be removed in v2.0. "
+            "Use `pgmpy.causal_discovery.MMHC` instead.",
+            FutureWarning,
+        )
+        super().__init__(data, **kwargs)
+
+    def estimate(self, scoring_method=None, tabu_length=10, significance_level=0.01):
+        """
+        Estimates a DiscreteBayesianNetwork for the data set, using MMHC. First estimates a
+        graph skeleton using MMPC and then orients the edges using score-based local
+        search (hill climbing).
+
+        Parameters
+        ----------
+        significance_level: float, default: 0.01
+            The significance level to use for conditional independence tests in the data set. See `mmpc`-method.
+
+        scoring_method: instance of a Scoring method (default: BDeu)
+            The method to use for scoring during Hill Climb Search. Can be an instance of any of the
+            scoring methods implemented in pgmpy.
+
+        tabu_length: int
+            If provided, the last `tabu_length` graph modifications cannot be reversed
+            during the search procedure. This serves to enforce a wider exploration
+            of the search space. Default value: 100.
+
+        Returns
+        -------
+        Estimated model: pgmpy.base.DAG
+            The estimated model without the parameterization.
+
+        References
+        ----------
+        Tsamardinos et al., The max-min hill-climbing Bayesian network structure learning algorithm (2005),
+        Algorithm 3
+        http://www.dsl-lab.org/supplements/mmhc_paper/paper_online.pdf
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> import numpy as np
+        >>> from pgmpy.estimators import MmhcEstimator
+        >>> rng = np.random.default_rng(42)
+        >>> data = pd.DataFrame(
+        ...     rng.integers(0, 2, size=(2500, 4)), columns=list("XYZW")
+        ... )
+        >>> data["sum"] = data.sum(axis=1)
+        >>> est = MmhcEstimator(data)
+        >>> model = est.estimate()
+        >>> print(model.edges())  # doctest: +NORMALIZE_WHITESPACE
+        [('X', 'sum'), ('Y', 'sum'), ('Z', 'sum'), ('W', 'sum')]
+        """
+        if scoring_method is None:
+            scoring_method = BDeu(self.data, equivalent_sample_size=10)
+
+        estimator = _MMHC(
+            ci_test="chi_square",
+            scoring_method=scoring_method,
+            tabu_length=tabu_length,
+            return_type="dag",
+            significance_level=significance_level,
+        )
+        return estimator.fit(self.data).causal_graph_
+
+    def mmpc(self, significance_level=0.01):
+        """Estimates a graph skeleton (UndirectedGraph) for the data set, using then
+        MMPC (max-min parents-and-children) algorithm.
+
+        Parameters
+        ----------
+        significance_level: float, default=0.01
+            The significance level to use for conditional independence tests in the data set.
+
+            `significance_level` is the desired Type 1 error probability of
+            falsely rejecting the null hypothesis that variables are independent,
+            given that they are. The lower `significance_level`, the less likely
+            we are to accept dependencies, resulting in a sparser graph.
+
+        Returns
+        -------
+        skeleton: pgmpy.base.UndirectedGraph
+            An estimate for the undirected graph skeleton of the BN underlying the data.
+
+        seperating_sets: dict
+            A dict containing for each pair of not directly connected nodes a
+            seperating set ("witnessing set") of variables that makes then
+            conditionally independent. (needed for edge orientation)
+
+        References
+        ----------
+        Tsamardinos et al., The max-min hill-climbing Bayesian network structure
+        learning algorithm (2005), Algorithm 1 & 2
+        http://www.dsl-lab.org/supplements/mmhc_paper/paper_online.pdf
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> import numpy as np
+        >>> from pgmpy.estimators import MmhcEstimator
+        >>> rng = np.random.default_rng(42)
+        >>> data = pd.DataFrame(
+        ...     rng.integers(0, 2, size=(5000, 5)), columns=list("ABCDE")
+        ... )
+        >>> data["F"] = data["A"] + data["B"] + data["C"]
+        >>> est = MmhcEstimator(data)
+        >>> skel = est.mmpc()
+        >>> sorted(skel.edges())
+        [('A', 'F'), ('B', 'F'), ('C', 'F')]
+        >>> data = pd.DataFrame(rng.integers(0, 2, size=(5000, 3)), columns=list("XYZ"))
+        >>> data["X"] += data["Z"]
+        >>> data["Y"] += data["Z"]
+        >>> est = MmhcEstimator(data)
+        >>> skel = est.mmpc()
+        >>> sorted(skel.edges())
+        [('X', 'Z'), ('Y', 'Z')]
+        """
+
+        return _MMHC()._learn_skeleton(
+            data=self.data,
+            ci_test=get_ci_test(test="chi_square", data=self.data),
+            significance_level=significance_level,
+        )
