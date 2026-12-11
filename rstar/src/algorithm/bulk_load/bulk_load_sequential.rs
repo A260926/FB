@@ -2,7 +2,7 @@ use crate::envelope::Envelope;
 use crate::node::{ParentNode, RTreeNode};
 use crate::object::RTreeObject;
 use crate::params::RTreeParams;
-use crate::point::Point;
+use crate::point::{Point, RTreeNum};
 
 #[cfg(not(test))]
 use alloc::{vec, vec::Vec};
@@ -118,12 +118,18 @@ impl<T: RTreeObject, Params: RTreeParams> Iterator for PartitioningTask<T, Param
                 // Partitioning finished successfully on all axis. The remaining cluster forms a new node
                 return Some(elements);
             } else {
-                // The cluster group needs to be partitioned further along the next axis
-                let iterator = ClusterGroupIterator::new(
-                    elements,
-                    self.number_of_clusters_on_axis,
-                    current_axis - 1,
-                );
+                // Partition the cluster along the axis it is spread the widest, rather than
+                // along a fixed sequence of axes. Splitting along an axis with little or no
+                // extent does not separate the elements, and where their coordinates on that
+                // axis are all equal the partition reorders them arbitrarily, scattering
+                // elements that are close along the other axes into different clusters.
+                // Collinear points (street vertices, zero duration intervals) hit that on
+                // every level, which made their bulk loaded trees much worse than those of
+                // scattered points. The number of clusters, and with it the fanout and depth,
+                // is unchanged.
+                let axis = widest_axis(&elements);
+                let iterator =
+                    ClusterGroupIterator::new(elements, self.number_of_clusters_on_axis, axis);
                 self.work_queue
                     .extend(iterator.map(|slab| PartitioningState {
                         elements: slab,
@@ -133,6 +139,50 @@ impl<T: RTreeObject, Params: RTreeParams> Iterator for PartitioningTask<T, Param
         }
         None
     }
+}
+
+/// Returns the axis along which the center points of `elements` span the most.
+///
+/// For point data the centers are the points themselves, so this is the point set's widest
+/// extent. Using centers keeps this independent of how much envelope an element covers.
+fn widest_axis<T>(elements: &[T]) -> usize
+where
+    T: RTreeObject,
+    <T::Envelope as Envelope>::Point: Point,
+{
+    type Scalar<T> = <<<T as RTreeObject>::Envelope as Envelope>::Point as Point>::Scalar;
+
+    let dimensions = <T::Envelope as Envelope>::Point::DIMENSIONS;
+    let mut best_axis = 0;
+    let mut best_extent: Option<Scalar<T>> = None;
+    for axis in 0..dimensions {
+        let mut lower: Option<Scalar<T>> = None;
+        let mut upper: Option<Scalar<T>> = None;
+        for element in elements {
+            let value = element.envelope().center().nth(axis);
+            lower = Some(match lower {
+                Some(l) if l.ord() <= value.ord() => l,
+                _ => value,
+            });
+            upper = Some(match upper {
+                Some(u) if u.ord() >= value.ord() => u,
+                _ => value,
+            });
+        }
+        let (Some(lower), Some(upper)) = (lower, upper) else {
+            continue;
+        };
+        let extent = upper - lower;
+        let wider = match &best_extent {
+            Some(best) => extent.ord() > best.ord(),
+            None => true,
+        };
+        if wider {
+            best_extent = Some(extent);
+            best_axis = axis;
+        }
+    }
+    best_axis
 }
 
 /// A multi dimensional implementation of the OMT bulk loading algorithm.

@@ -2,6 +2,7 @@
 
 ## Changed
 - The iterators returned by `iter`, `iter_mut`, `into_iter` and the `locate_*` methods visit the nodes of a tree in a different order, so `locate_at_point` and `locate_at_point_mut` may return another one of several elements that contain the point.
+- Insertion and bulk loading no longer collapse on data whose envelopes have no interior, such as collinear or axis aligned points (street vertices, zero duration time intervals). The R* heuristics only considered area and overlap, which are zero for such envelopes and made every candidate tie; insertion then always picked the first child, turning the tree into a long chain, and bulk loading split clusters along axes they had no extent on. Insertion now breaks those ties by perimeter, and bulk loading partitions along the widest axis of each cluster. Query results and the order of nearest neighbors at different distances are unchanged; which of several equally near neighbors is visited first may differ.
 
 ## Added
 - `RTree::root_mut` and `ParentNode::children_mut` provide mutable access to the internal structure of a tree, e.g. to sort the children of each node, which `iter`, `iter_mut` and the `locate_*` methods visit in order. Breaking the invariants of the tree through them is a logic error ([#276](https://github.com/georust/rstar/issues/276)).

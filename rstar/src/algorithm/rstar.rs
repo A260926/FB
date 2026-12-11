@@ -168,21 +168,24 @@ where
     let insertion_envelope = to_insert.envelope();
     let mut inclusion_count = 0;
     let mut min_area = Distance::<T>::max_value();
+    let mut min_perimeter = Distance::<T>::max_value();
     let mut min_index = 0;
     for (index, child) in node.children.iter().enumerate() {
         let envelope = child.envelope();
         if envelope.contains_envelope(&insertion_envelope) {
             inclusion_count += 1;
             let area = envelope.area();
-            if area.ord() < min_area.ord() {
+            let perimeter = envelope.perimeter_value();
+            if (area.ord(), perimeter.ord()) < (min_area.ord(), min_perimeter.ord()) {
                 min_area = area;
+                min_perimeter = perimeter;
                 min_index = index;
             }
         }
     }
     if inclusion_count == 0 {
         // No inclusion found, subtree depends on overlap and area increase
-        let mut min = (zero.ord(), zero.ord(), zero.ord());
+        let mut min = (zero.ord(), zero.ord(), zero.ord(), zero.ord(), zero.ord());
 
         for (index1, child1) in node.children.iter().enumerate() {
             let envelope = child1.envelope();
@@ -209,7 +212,22 @@ where
             // Calculate area increase and area
             let area = new_envelope.area();
             let area_increase = area - envelope.area();
-            let new_min = (overlap_increase.ord(), area_increase.ord(), area.ord());
+            // The R* heuristic is defined in terms of area and overlap. Both are identically
+            // zero for envelopes without an interior, which is what collinear or axis aligned
+            // points produce: every point envelope, and every envelope of points on one line,
+            // has zero area. With only area based keys such children tie, and the insertion
+            // would always pick the first of them, collapsing the tree into one long chain.
+            // Perimeter still distinguishes them, so it breaks those ties while leaving well
+            // spread data, where the area keys do not tie, unchanged.
+            let perimeter = new_envelope.perimeter_value();
+            let perimeter_increase = perimeter - envelope.perimeter_value();
+            let new_min = (
+                overlap_increase.ord(),
+                area_increase.ord(),
+                area.ord(),
+                perimeter_increase.ord(),
+                perimeter.ord(),
+            );
             if new_min < min || index1 == 0 {
                 min = new_min;
                 min_index = index1;
@@ -258,7 +276,7 @@ where
     debug_assert!(node.children.len() >= 2);
     // Sort along axis
     T::Envelope::sort_envelopes(axis, &mut node.children);
-    let mut best = (zero.ord(), zero.ord());
+    let mut best = (zero.ord(), zero.ord(), zero.ord());
     let min_size = Params::MIN_SIZE;
     let mut best_index = min_size;
 
@@ -275,7 +293,10 @@ where
 
         let overlap_value = first_envelope.intersection_area(&second_envelope);
         let area_value = first_envelope.area() + second_envelope.area();
-        let new_best = (overlap_value.ord(), area_value.ord());
+        // Perimeter breaks ties where overlap and area stay zero for every split point, as
+        // they do for collinear or axis aligned data.
+        let perimeter_value = first_envelope.perimeter_value() + second_envelope.perimeter_value();
+        let new_best = (overlap_value.ord(), area_value.ord(), perimeter_value.ord());
         if new_best < best || k == min_size {
             best = new_best;
             best_index = k;
