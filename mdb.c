@@ -219,6 +219,74 @@ typedef SSIZE_T	ssize_t;
 #include "lmdb.h"
 #include "midl.h"
 
+#ifdef MDB_PROF
+#include <time.h>
+static unsigned long long p_alloc_calls, p_alloc_ge2;
+static unsigned long long p_alloc_ns;
+static unsigned long long p_scan_iters, p_scan_hits, p_scan_exhaust;
+static unsigned long long p_fetch_recs, p_fetch_ids, p_merge_elems;
+static unsigned long long p_save_calls, p_save_ns;
+static unsigned long long p_fdb_del, p_fdb_putres, p_fdb_putcur, p_fill_recs;
+static unsigned long long p_ovfast_calls, p_ovfast_shift;
+static unsigned long long p_flush_ns, p_flush_calls;
+static unsigned long long p_ge2_hit, p_ge2_new, p_merge_calls;
+static unsigned long long p_runq_iters, p_runadd_elems, p_runadd_calls;
+static int p_hist_dumped;
+static void mdb_prof_runhist(size_t *mop, unsigned mop_len)
+{
+	unsigned hist[64] = {0};
+	unsigned i, run = 1;
+	if (p_hist_dumped || mop_len < 2000) return;
+	p_hist_dumped = 1;
+	for (i = mop_len; i > 1; i--) {
+		if (mop[i-1] == mop[i] + 1) run++;
+		else { if (run < 64) hist[run]++; else hist[63]++; run = 1; }
+	}
+	if (run < 64) hist[run]++; else hist[63]++;
+	fprintf(stderr, "PROF  runhist(mop_len=%u):", mop_len);
+	for (i = 1; i < 16; i++) if (hist[i]) fprintf(stderr, " L%u:%u", i, hist[i]);
+	fprintf(stderr, " L>=16:%u\n", hist[63]);
+}
+static uint64_t mdb_prof_now(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+}
+void mdb_prof_reset(void)
+{
+	p_alloc_calls = p_alloc_ge2 = p_alloc_ns = 0;
+	p_scan_iters = p_scan_hits = p_scan_exhaust = 0;
+	p_fetch_recs = p_fetch_ids = p_merge_elems = 0;
+	p_save_calls = p_save_ns = 0;
+	p_fdb_del = p_fdb_putres = p_fdb_putcur = p_fill_recs = 0;
+	p_ovfast_calls = p_ovfast_shift = 0;
+	p_flush_ns = p_flush_calls = 0;
+	p_ge2_hit = p_ge2_new = p_merge_calls = 0;
+	p_runq_iters = p_runadd_elems = p_runadd_calls = 0;
+	p_hist_dumped = 0;
+}
+void mdb_prof_dump(const char *tag)
+{
+	fprintf(stderr, "PROF[%s] alloc_calls=%llu ge2=%llu alloc_cpu_ms=%.3f\n",
+		tag ? tag : "", p_alloc_calls, p_alloc_ge2, p_alloc_ns / 1e6);
+	fprintf(stderr, "PROF  scan_iters=%llu hits=%llu exhaust=%llu avg_iters_per_hit=%.2f\n",
+		p_scan_iters, p_scan_hits, p_scan_exhaust,
+		p_scan_hits ? (double)p_scan_iters / p_scan_hits : 0.0);
+	fprintf(stderr, "PROF  fetch_recs=%llu fetch_ids=%llu merge_elems=%llu\n",
+		p_fetch_recs, p_fetch_ids, p_merge_elems);
+	fprintf(stderr, "PROF  save_calls=%llu save_cpu_ms=%.3f fdb_del=%llu putres=%llu putcur=%llu fill_recs=%llu\n",
+		p_save_calls, p_save_ns / 1e6, p_fdb_del, p_fdb_putres, p_fdb_putcur, p_fill_recs);
+	fprintf(stderr, "PROF  ovfast=%llu shift_iters=%llu flush_calls=%llu flush_cpu_ms=%.3f\n",
+		p_ovfast_calls, p_ovfast_shift, p_flush_calls, p_flush_ns / 1e6);
+	fprintf(stderr, "PROF  ge2_hit=%llu ge2_new=%llu merge_calls=%llu\n",
+		p_ge2_hit, p_ge2_new, p_merge_calls);
+	fprintf(stderr, "PROF  runq_iters=%llu runadd_calls=%llu runadd_elems=%llu\n",
+		p_runq_iters, p_runadd_calls, p_runadd_elems);
+}
+__attribute__((destructor)) static void mdb_prof_exit(void) { mdb_prof_dump("exit"); }
+#endif
+
 #if (BYTE_ORDER == LITTLE_ENDIAN) == (BYTE_ORDER == BIG_ENDIAN)
 # error "Unknown or unsupported endianness (BYTE_ORDER)"
 #elif (-6 & 5) || CHAR_BIT != 8 || UINT_MAX < 0xffffffff || ULONG_MAX % 0xFFFF
@@ -1310,10 +1378,17 @@ typedef struct MDB_xcursor {
 		(mc)->mc_xcursor->mx_cursor.mc_pg[0] = NODEDATA(xr_node); \
 } while (0)
 
-	/** State of FreeDB old pages, stored in the MDB_env */
+	/** State of FreeDB old pages, stored in the MDB_env and copied
+	 *  (with a deep copy of both arrays) for nested transactions.
+	 *  mf_bits is a per-transaction bitmap of free page numbers used
+	 *  by the fast contiguous-range allocator; it is flattened into
+	 *  mf_pghead (the descending IDL) once at commit. */
 typedef struct MDB_pgstate {
-	pgno_t		*mf_pghead;	/**< Reclaimed freeDB pages, or NULL before use */
-	txnid_t		mf_pglast;	/**< ID of last used record, or 0 if !mf_pghead */
+	pgno_t		*mf_pghead;	/**< Descending IDL of free pages, or NULL */
+	txnid_t		mf_pglast;	/**< ID of last used freeDB record */
+	uint64_t	*mf_bits;	/**< Free-page bitmap, bit pgno set if free */
+	unsigned	mf_words;	/**< Allocated uint64 words in mf_bits */
+	pgno_t		mf_bitmax;	/**< Highest page ever set in mf_bits */
 } MDB_pgstate;
 
 	/** The database environment. */
@@ -1356,6 +1431,9 @@ struct MDB_env {
 	MDB_pgstate	me_pgstate;		/**< state of old pages from freeDB */
 #	define		me_pglast	me_pgstate.mf_pglast
 #	define		me_pghead	me_pgstate.mf_pghead
+#	define		me_bits		me_pgstate.mf_bits
+#	define		me_bitswords	me_pgstate.mf_words
+#	define		me_bitmax	me_pgstate.mf_bitmax
 	MDB_page	*me_dpages;		/**< list of malloc'd blocks for re-use */
 	/** IDL of pages that became unused in a write txn */
 	MDB_IDL		me_free_pgs;
@@ -2212,23 +2290,232 @@ mdb_page_dirty(MDB_txn *txn, MDB_page *mp)
 	txn->mt_dirty_room--;
 }
 
-/** Allocate page numbers and memory for writing.  Maintain me_pglast,
- * me_pghead and mt_next_pgno.  Set #MDB_TXN_ERROR on failure.
+/* ---- Free-page bitmap allocator -----------------------------------
  *
- * If there are free pages available from older transactions, they
- * are re-used first. Otherwise allocate a new page at mt_next_pgno.
- * Do not modify the freedB, just merge freeDB records into me_pghead[]
- * and move me_pglast to say which records were consumed.  Only this
- * function can create me_pghead and move me_pglast/mt_next_pgno.
- * @param[in] mc cursor A cursor handle identifying the transaction and
- *	database for which we are allocating.
- * @param[in] num the number of pages to allocate.
- * @param[out] mp Address of the allocated page(s). Requests for multiple pages
- *  will always be satisfied by a single contiguous chunk of memory.
- * @return 0 on success, non-zero on failure.
+ * The transaction's reusable free pages are tracked in a bitmap indexed
+ * by page number (MDB_pgstate.mf_bits), sized by the environment map
+ * size rather than by the number of free pages.  Fetching a freeDB
+ * record only sets its page bits; allocating a contiguous run uses
+ * word-parallel first-fit with ctz/clz, so the search cost is bounded by
+ * the map size in machine words and does not grow with the tens of
+ * thousands of scattered free entries that made the original
+ * descending-IDL tail scan (repeated after every merge) quadratic in the
+ * deleted-object count.  The leftmost run long enough is exactly the
+ * tail-most fit the old scan selected, so allocation choices and page
+ * reuse are preserved.  At commit the bitmap is emitted once as the
+ * descending IDL (mf_pghead) consumed by mdb_freelist_save(); the
+ * on-disk freeDB format and the C API are unchanged.
  */
+
 static int
-mdb_page_alloc(MDB_cursor *mc, int num, MDB_page **mp)
+mdb_bm_ensure(MDB_env *env)
+{
+	if (env->me_bits)
+		return MDB_SUCCESS;
+	env->me_bitswords = (unsigned)((env->me_maxpg + 63) / 64);
+	if (!env->me_bitswords)
+		env->me_bitswords = 1;
+	env->me_bits = calloc(env->me_bitswords, sizeof(uint64_t));
+	if (!env->me_bits)
+		return ENOMEM;
+	env->me_bitmax = 0;
+	return MDB_SUCCESS;
+}
+
+static void
+mdb_bm_free(MDB_env *env)
+{
+	free(env->me_bits);
+	env->me_bits = NULL;
+	env->me_bitswords = 0;
+	env->me_bitmax = 0;
+}
+
+static void
+mdb_bm_set(MDB_env *env, pgno_t p)
+{
+	env->me_bits[p >> 6] |= (1ULL << (p & 63));
+	if (p > env->me_bitmax)
+		env->me_bitmax = p;
+}
+
+/* Fold a fetched freeDB record (descending per-page IDL) into the map. */
+static int
+mdb_bm_add_idl(MDB_env *env, MDB_IDL idl)
+{
+	unsigned n = idl[0], i;
+	int rc = mdb_bm_ensure(env);
+	if (rc)
+		return rc;
+	for (i = 1; i <= n; i++)
+		mdb_bm_set(env, (pgno_t)idl[i]);
+	return MDB_SUCCESS;
+}
+
+/* Highest word that may contain a free bit. */
+static unsigned
+mdb_bm_wmax(MDB_env *env)
+{
+	unsigned w = (unsigned)(env->me_bitmax >> 6);
+	return w < env->me_bitswords ? w : env->me_bitswords - 1;
+}
+
+/* Clear num consecutive set bits starting at page lo. */
+static void
+mdb_bm_clear_range(MDB_env *env, pgno_t lo, unsigned num)
+{
+	unsigned first = (unsigned)(lo & 63);
+	pgno_t wi = lo >> 6;
+	while (num) {
+		unsigned avail = 64 - first;
+		unsigned k = num < avail ? num : avail;
+		uint64_t mask = (k == 64) ? ~0ULL : (((1ULL << k) - 1) << first);
+		env->me_bits[wi] &= ~mask;
+		num -= k;
+		wi++;
+		first = 0;
+	}
+}
+
+/* First-fit contiguous run of num free pages (lowest page address).
+ * For num <= 64 the search is word-parallel; larger requests use a
+ * direct run scan (only for very large overflow values). */
+static int
+mdb_bm_take(MDB_env *env, unsigned num, pgno_t *lo, int *found)
+{
+	unsigned w;
+	*found = 0;
+	if (!env->me_bits || num == 0)
+		return MDB_SUCCESS;
+
+	if (num == 1) {
+		for (w = 0; w <= mdb_bm_wmax(env); w++) {
+			uint64_t x = env->me_bits[w];
+			if (x) {
+				unsigned b = (unsigned)__builtin_ctzll(x);
+				*lo = (pgno_t)w * 64 + b;
+				mdb_bm_clear_range(env, *lo, 1);
+				*found = 1;
+				return MDB_SUCCESS;
+			}
+		}
+		return MDB_SUCCESS;
+	}
+
+	if (num <= 64) {
+		for (w = 0; w <= mdb_bm_wmax(env); w++) {
+			uint64_t x = env->me_bits[w];
+			uint64_t m;
+			unsigned k;
+			if (!x)
+				continue;	/* no runs here; boundary handled at neighbour */
+			m = x;
+			for (k = 1; k < num; k++)
+				m &= (x >> k);
+			if (m) {
+				unsigned b = (unsigned)__builtin_ctzll(m);
+				pgno_t start = (pgno_t)w * 64 + b;
+				*lo = start;
+				mdb_bm_clear_range(env, start, num);
+				*found = 1;
+				return MDB_SUCCESS;
+			}
+			/* Run crossing the word boundary into the next word. */
+			if (w + 1 <= mdb_bm_wmax(env)) {
+				uint64_t nx = env->me_bits[w + 1];
+				unsigned tail = (x == ~0ULL) ? 64u
+					: (unsigned)__builtin_clzll(~x);
+				unsigned head = (nx == ~0ULL) ? 64u
+					: (unsigned)__builtin_ctzll(~nx);
+				if (tail + head >= num) {
+					pgno_t start = (pgno_t)w * 64 + (64 - tail);
+					*lo = start;
+					mdb_bm_clear_range(env, start, num);
+					*found = 1;
+					return MDB_SUCCESS;
+				}
+			}
+		}
+		return MDB_SUCCESS;
+	}
+
+	/* num > 64: enumerate set bits and track runs. */
+	{
+		pgno_t run_start = 0;
+		unsigned run_len = 0;
+		for (w = 0; w <= mdb_bm_wmax(env); w++) {
+			uint64_t x = env->me_bits[w];
+			while (x) {
+				unsigned b = (unsigned)__builtin_ctzll(x);
+				pgno_t p = (pgno_t)w * 64 + b;
+				if (run_len == 0 || p == run_start + run_len) {
+					if (run_len == 0)
+						run_start = p;
+					run_len++;
+				} else {
+					if (run_len >= num) {
+						*lo = run_start;
+						mdb_bm_clear_range(env, run_start, num);
+						*found = 1;
+						return MDB_SUCCESS;
+					}
+					run_start = p;
+					run_len = 1;
+				}
+				x &= x - 1;
+				if (run_len >= num) {
+					*lo = run_start;
+					mdb_bm_clear_range(env, run_start, num);
+					*found = 1;
+					return MDB_SUCCESS;
+				}
+			}
+		}
+		if (run_len >= num) {
+			*lo = run_start;
+			mdb_bm_clear_range(env, run_start, num);
+			*found = 1;
+		}
+		return MDB_SUCCESS;
+	}
+}
+
+/* Emit the bitmap's free pages as the descending IDL that
+ * mdb_freelist_save() expects in env->me_pghead. */
+static int
+mdb_bm_flatten(MDB_env *env)
+{
+	unsigned w, idx = 0;
+	size_t total = 0;
+	pgno_t *idl;
+
+	mdb_midl_free(env->me_pghead);
+	env->me_pghead = NULL;
+	if (!env->me_bits)
+		return MDB_SUCCESS;
+	for (w = 0; w < env->me_bitswords; w++)
+		total += (size_t)__builtin_popcountll(env->me_bits[w]);
+	if (!total)
+		return MDB_SUCCESS;
+	idl = mdb_midl_alloc((int)total);
+	if (!idl)
+		return ENOMEM;
+	for (w = env->me_bitswords; w-- > 0; ) {
+		uint64_t x = env->me_bits[w];
+		while (x) {
+			unsigned b = (unsigned)(63 - __builtin_clzll(x));
+			idl[++idx] = (pgno_t)w * 64 + b;
+			x &= ~(1ULL << b);
+		}
+	}
+	idl[0] = (MDB_ID)total;
+	env->me_pghead = idl;
+	return MDB_SUCCESS;
+}
+
+/* Original descending-IDL allocator, retained for the commit writeback path. */
+static int
+mdb_page_alloc_idl(MDB_cursor *mc, int num, MDB_page **mp)
 {
 #ifdef MDB_PARANOID	/* Seems like we can ignore this now */
 	/* Get at most <Max_retries> more freeDB records once me_pghead
@@ -2395,6 +2682,225 @@ search_done:
 	return MDB_SUCCESS;
 
 fail:
+	txn->mt_flags |= MDB_TXN_ERROR;
+	return rc;
+}
+
+/* Dispatcher: while the flattened descending IDL is the live free cache
+ * (inside mdb_freelist_save() after mdb_bm_flatten()), use the original
+ * IDL scan and in-place maintenance so the commit protocol is
+ * unchanged. During ordinary transaction operations the bitmap is the
+ * allocation authority. */
+static int mdb_page_alloc_runs(MDB_cursor *mc, int num, MDB_page **mp);
+static int
+mdb_page_alloc(MDB_cursor *mc, int num, MDB_page **mp)
+{
+	MDB_env *env = mc->mc_txn->mt_env;
+	if (env->me_pghead)
+		return mdb_page_alloc_idl(mc, num, mp);
+	return mdb_page_alloc_runs(mc, num, mp);
+}
+
+/** Allocate page numbers and memory for writing.  Maintain me_pglast,
+ * me_pghead and mt_next_pgno.  Set #MDB_TXN_ERROR on failure.
+ *
+ * If there are free pages available from older transactions, they
+ * are re-used first. Otherwise allocate a new page at mt_next_pgno.
+ * Do not modify the freedB, just merge freeDB records into me_pghead[]
+ * and move me_pglast to say which records were consumed.  Only this
+ * function can create me_pghead and move me_pglast/mt_next_pgno.
+ * @param[in] mc cursor A cursor handle identifying the transaction and
+ *	database for which we are allocating.
+ * @param[in] num the number of pages to allocate.
+ * @param[out] mp Address of the allocated page(s). Requests for multiple pages
+ *  will always be satisfied by a single contiguous chunk of memory.
+ * @return 0 on success, non-zero on failure.
+ */
+static int
+mdb_page_alloc_runs(MDB_cursor *mc, int num, MDB_page **mp)
+{
+#ifdef MDB_PARANOID	/* Seems like we can ignore this now */
+	/* Get at most <Max_retries> more freeDB records once me_pghead
+	 * has enough pages.  If not enough, use new pages from the map.
+	 * If <Paranoid> and mc is updating the freeDB, only get new
+	 * records if me_pghead is empty. Then the freelist cannot play
+	 * catch-up with itself by growing while trying to save it.
+	 */
+	enum { Paranoid = 1, Max_retries = 500 };
+#else
+	enum { Paranoid = 0, Max_retries = INT_MAX /*infinite*/ };
+#endif
+	int rc, retry = num * 60;
+	MDB_txn *txn = mc->mc_txn;
+	MDB_env *env = txn->mt_env;
+	pgno_t pgno;
+	unsigned i, j;
+	MDB_page *np;
+	txnid_t oldest = 0, last;
+	MDB_cursor_op op;
+	MDB_cursor m2;
+	int found_old = 0;
+	int from_runs = 0;
+#ifdef MDB_PROF
+	uint64_t pt0 = mdb_prof_now();
+	p_alloc_calls++;
+	if (num >= 2) p_alloc_ge2++;
+#endif
+
+	/* If there are any loose pages, just use them */
+	if (num == 1 && txn->mt_loose_pgs) {
+		np = txn->mt_loose_pgs;
+		txn->mt_loose_pgs = NEXT_LOOSE_PAGE(np);
+		txn->mt_loose_count--;
+		DPRINTF(("db %d use loose page %"Z"u", DDBI(mc),
+				np->mp_pgno));
+		*mp = np;
+#ifdef MDB_PROF
+		p_alloc_ns += mdb_prof_now() - pt0;
+#endif
+		return MDB_SUCCESS;
+	}
+
+	*mp = NULL;
+
+	/* If our dirty list is already full, we can't do anything */
+	if (txn->mt_dirty_room == 0) {
+		rc = MDB_TXN_FULL;
+		goto fail;
+	}
+
+	for (op = MDB_FIRST;; op = MDB_NEXT) {
+		MDB_val key, data;
+		MDB_node *leaf;
+		pgno_t *idl;
+		int found = 0;
+
+		/* Allocate from the coalesced run list first. This is the
+		 * same tail-most fit the old descending-IDL scan selected,
+		 * but walks compact runs instead of every free page and
+		 * never rescans the whole accumulated list. */
+		if ((rc = mdb_bm_take(env, (unsigned)num, &pgno, &found))
+			!= MDB_SUCCESS)
+			goto fail;
+		if (found) {
+			from_runs = 1;
+#ifdef MDB_PROF
+			p_scan_hits++;
+			if (num >= 2) p_ge2_hit++;
+#endif
+			goto search_done;
+		}
+#ifdef MDB_PROF
+		p_scan_exhaust++;
+#endif
+		if (--retry < 0)
+			break;
+
+		if (op == MDB_FIRST) {	/* 1st iteration */
+			/* Prepare to fetch more and coalesce */
+			last = env->me_pglast;
+			oldest = env->me_pgoldest;
+			mdb_cursor_init(&m2, txn, FREE_DBI, NULL);
+			if (last) {
+				op = MDB_SET_RANGE;
+				key.mv_data = &last; /* will look up last+1 */
+				key.mv_size = sizeof(last);
+			}
+			if (Paranoid && mc->mc_dbi == FREE_DBI)
+				retry = -1;
+		}
+		if (Paranoid && retry < 0 && env->me_bitswords)
+			break;
+
+		last++;
+		/* Do not fetch more if the record will be too recent */
+		if (oldest <= last) {
+			if (!found_old) {
+				oldest = mdb_find_oldest(txn);
+				env->me_pgoldest = oldest;
+				found_old = 1;
+			}
+			if (oldest <= last)
+				break;
+		}
+		rc = mdb_cursor_get(&m2, &key, NULL, op);
+		if (rc) {
+			if (rc == MDB_NOTFOUND)
+				break;
+			goto fail;
+		}
+		last = *(txnid_t*)key.mv_data;
+		if (oldest <= last) {
+			if (!found_old) {
+				oldest = mdb_find_oldest(txn);
+				env->me_pgoldest = oldest;
+				found_old = 1;
+			}
+			if (oldest <= last)
+				break;
+		}
+		np = m2.mc_pg[m2.mc_top];
+		leaf = NODEPTR(np, m2.mc_ki[m2.mc_top]);
+		if ((rc = mdb_node_read(&m2, leaf, &data)) != MDB_SUCCESS)
+			goto fail;
+
+		idl = (MDB_ID *) data.mv_data;
+		i = idl[0];
+#ifdef MDB_PROF
+		p_fetch_recs++;
+		p_fetch_ids += i;
+#endif
+		env->me_pglast = last;
+#if (MDB_DEBUG) > 1
+		DPRINTF(("IDL read txn %"Z"u root %"Z"u num %u",
+			last, txn->mt_dbs[FREE_DBI].md_root, i));
+		for (j = i; j; j--)
+			DPRINTF(("IDL %"Z"u", idl[j]));
+#endif
+		/* Fold this freeDB record's pages into the bitmap. */
+		if ((rc = mdb_bm_add_idl(env, idl)) != MDB_SUCCESS)
+			goto fail;
+	}
+
+	/* Use new pages from the map when nothing suitable in the freeDB */
+	pgno = txn->mt_next_pgno;
+#ifdef MDB_PROF
+	if (num >= 2) p_ge2_new++;
+#endif
+	if (pgno + num >= env->me_maxpg) {
+			DPUTS("DB size maxed out");
+			rc = MDB_MAP_FULL;
+			goto fail;
+	}
+
+search_done:
+	if (env->me_flags & MDB_WRITEMAP) {
+		np = (MDB_page *)(env->me_map + env->me_psize * pgno);
+	} else {
+		if (!(np = mdb_page_malloc(txn, num))) {
+			rc = ENOMEM;
+			goto fail;
+		}
+	}
+	if (!from_runs) {
+		/* New pages extend the high-water mark; pages taken from
+		 * the run list are already inside the existing file. */
+		txn->mt_next_pgno = pgno + num;
+	}
+	np->mp_pgno = pgno;
+	mdb_page_dirty(txn, np);
+	*mp = np;
+	(void)i; (void)j;	/* used by MDB_PROF / MDB_DEBUG builds */
+
+#ifdef MDB_PROF
+	p_alloc_ns += mdb_prof_now() - pt0;
+#endif
+	return MDB_SUCCESS;
+
+fail:
+#ifdef MDB_PROF
+	p_alloc_ns += mdb_prof_now() - pt0;
+#endif
 	txn->mt_flags |= MDB_TXN_ERROR;
 	return rc;
 }
@@ -2986,6 +3492,21 @@ mdb_txn_begin(MDB_env *env, MDB_txn *parent, unsigned int flags, MDB_txn **ret)
 			else
 				rc = ENOMEM;
 		}
+		/* Give the child its own deep copy of the free-page bitmap,
+		 * mirroring the mf_pghead copy above; the parent's bitmap is
+		 * retained in ntxn->mnt_pgstate for commit/abort transfer. */
+		if (env->me_bits && env->me_bitswords) {
+			size_t bsz = (size_t)env->me_bitswords * sizeof(uint64_t);
+			uint64_t *bb = malloc(bsz);
+			if (bb) {
+				memcpy(bb, env->me_bits, bsz);
+				env->me_bits = bb;
+			} else {
+				env->me_bits = NULL;
+				env->me_bitswords = 0;
+				rc = ENOMEM;
+			}
+		}
 		if (!rc)
 			rc = mdb_cursor_shadow(parent, txn);
 		if (rc)
@@ -3091,6 +3612,7 @@ mdb_txn_end(MDB_txn *txn, unsigned mode)
 
 	} else if (!F_ISSET(txn->mt_flags, MDB_TXN_FINISHED)) {
 		pgno_t *pghead = env->me_pghead;
+		uint64_t *bitshead = env->me_bits;
 
 		if (!(mode & MDB_END_UPDATE)) /* !(already closed cursors) */
 			mdb_cursors_close(txn, 0);
@@ -3105,9 +3627,13 @@ mdb_txn_end(MDB_txn *txn, unsigned mode)
 		if (!txn->mt_parent) {
 			mdb_midl_shrink(&txn->mt_free_pgs);
 			env->me_free_pgs = txn->mt_free_pgs;
-			/* me_pgstate: */
+			/* me_pgstate: detach the caches; the captured pointers
+			 * are released below (commit already released them). */
 			env->me_pghead = NULL;
 			env->me_pglast = 0;
+			env->me_bits = NULL;
+			env->me_bitswords = 0;
+			env->me_bitmax = 0;
 
 			env->me_txn = NULL;
 			mode = 0;	/* txn == env->me_txn0, do not free() it */
@@ -3118,12 +3644,16 @@ mdb_txn_end(MDB_txn *txn, unsigned mode)
 		} else {
 			txn->mt_parent->mt_child = NULL;
 			txn->mt_parent->mt_flags &= ~MDB_TXN_HAS_CHILD;
+			/* Restore the parent's pgstate (its IDL and bitmap);
+			 * the child's copies remain in pghead/bitshead and are
+			 * released below. */
 			env->me_pgstate = ((MDB_ntxn *)txn)->mnt_pgstate;
 			mdb_midl_free(txn->mt_free_pgs);
 			free(txn->mt_u.dirty_list);
 		}
 
 		mdb_midl_free(pghead);
+		free(bitshead);
 	}
 
 	if (mode & MDB_END_FREE)
@@ -3178,6 +3708,10 @@ mdb_freelist_save(MDB_txn *txn)
 	txnid_t	pglast = 0, head_id = 0;
 	pgno_t	freecnt = 0, *free_pgs, *mop;
 	ssize_t	head_room = 0, total_room = 0, mop_len, clean_limit;
+#ifdef MDB_PROF
+	uint64_t ps0 = mdb_prof_now();
+	p_save_calls++;
+#endif
 
 	mdb_cursor_init(&mc, txn, FREE_DBI, NULL);
 
@@ -3255,6 +3789,9 @@ mdb_freelist_save(MDB_txn *txn)
 			rc = _mdb_cursor_del(&mc, 0);
 			if (rc)
 				return rc;
+#ifdef MDB_PROF
+			p_fdb_del++;
+#endif
 		}
 
 		/* Save the IDL of pages freed by this txn, to a single record */
@@ -3275,6 +3812,9 @@ mdb_freelist_save(MDB_txn *txn)
 				rc = _mdb_cursor_put(&mc, &key, &data, MDB_RESERVE);
 				if (rc)
 					return rc;
+#ifdef MDB_PROF
+				p_fdb_putres++;
+#endif
 				/* Retry if mt_free_pgs[] grew during the Put() */
 				free_pgs = txn->mt_free_pgs;
 			} while (freecnt < free_pgs[0]);
@@ -3324,6 +3864,9 @@ mdb_freelist_save(MDB_txn *txn)
 		rc = _mdb_cursor_put(&mc, &key, &data, MDB_RESERVE);
 		if (rc)
 			return rc;
+#ifdef MDB_PROF
+		p_fdb_putres++;
+#endif
 		/* IDL is initially empty, zero out at least the length */
 		pgs = (pgno_t *)data.mv_data;
 		j = head_room > clean_limit ? head_room : 0;
@@ -3378,10 +3921,17 @@ mdb_freelist_save(MDB_txn *txn)
 			mop[0] = len;
 			rc = _mdb_cursor_put(&mc, &key, &data, MDB_CURRENT);
 			mop[0] = save;
+#ifdef MDB_PROF
+			p_fdb_putcur++;
+			p_fill_recs++;
+#endif
 			if (rc || !(mop_len -= len))
 				break;
 		}
 	}
+#ifdef MDB_PROF
+	p_save_ns += mdb_prof_now() - ps0;
+#endif
 	return rc;
 }
 
@@ -3390,7 +3940,7 @@ mdb_freelist_save(MDB_txn *txn)
  * @param[in] keep number of initial pages in dirty_list to keep dirty.
  * @return 0 on success, non-zero on failure.
  */
-static int
+	static int
 mdb_page_flush(MDB_txn *txn, int keep)
 {
 	MDB_env		*env = txn->mt_env;
@@ -3400,6 +3950,10 @@ mdb_page_flush(MDB_txn *txn, int keep)
 	size_t		size = 0, pos = 0;
 	pgno_t		pgno = 0;
 	MDB_page	*dp = NULL;
+#ifdef MDB_PROF
+	uint64_t pf0 = mdb_prof_now();
+	p_flush_calls++;
+#endif
 #ifdef _WIN32
 	OVERLAPPED	ov;
 	char *wdp;
@@ -3555,6 +4109,9 @@ done:
 	i--;
 	txn->mt_dirty_room += i - j;
 	dl[0].mid = j;
+#ifdef MDB_PROF
+	p_flush_ns += mdb_prof_now() - pf0;
+#endif
 	return MDB_SUCCESS;
 }
 
@@ -3718,6 +4275,7 @@ _mdb_txn_commit(MDB_txn *txn)
 
 		parent->mt_child = NULL;
 		mdb_midl_free(((MDB_ntxn *)txn)->mnt_pgstate.mf_pghead);
+		free(((MDB_ntxn *)txn)->mnt_pgstate.mf_bits);
 		free(txn);
 		return rc;
 	}
@@ -3759,6 +4317,16 @@ _mdb_txn_commit(MDB_txn *txn)
 			}
 		}
 	}
+
+	/* Materialize the bitmap as the descending page-IDL that
+	 * mdb_freelist_save() writes back to the freeDB. Once flattened
+	 * the IDL is the live free cache for the commit path (the
+	 * allocator dispatcher then uses the original IDL path), so the
+	 * bitmap is no longer needed. */
+	rc = mdb_bm_flatten(env);
+	if (rc)
+		goto fail;
+	mdb_bm_free(env);
 
 	rc = mdb_freelist_save(txn);
 	if (rc)
@@ -5222,6 +5790,7 @@ mdb_env_close0(MDB_env *env, int excl)
 	free(env->me_dirty_list);
 	free(env->me_txn0);
 	mdb_midl_free(env->me_free_pgs);
+	mdb_bm_free(env);
 
 	if (env->me_flags & MDB_ENV_TXKEY) {
 		pthread_key_delete(env->me_txkey);
@@ -5877,8 +6446,15 @@ release:
 		/* Insert in me_pghead */
 		mop = env->me_pghead;
 		j = mop[0] + ovpages;
-		for (i = mop[0]; i && mop[i] < pg; i--)
+#ifdef MDB_PROF
+		p_ovfast_calls++;
+#endif
+		for (i = mop[0]; i && mop[i] < pg; i--) {
 			mop[j--] = mop[i];
+#ifdef MDB_PROF
+			p_ovfast_shift++;
+#endif
+		}
 		while (j>i)
 			mop[j--] = pg++;
 		mop[0] += ovpages;
