@@ -1,0 +1,120 @@
+"""The groupby of the package on pandas objects, held against the groupby of pandas."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+import numpy_groupies as npg
+
+pd = pytest.importorskip("pandas")
+import numpy_groupies.pandas_flavor
+
+FUNCS = ["sum", "prod", "mean", "median", "std", "var", "min", "max", "first", "last", "count", "nunique"]
+
+
+def compose_frame(rng, rows=500):
+    floats = rng.standard_normal(rows).round(1)
+    floats[rng.random(rows) < 0.2] = np.nan
+    names = rng.choice(np.array(["a", "b", "c", None], dtype=object), rows)
+    return pd.DataFrame(
+        {
+            "name": names,
+            "num": rng.integers(0, 4, rows) * 2,
+            "fkey": rng.choice([0.5, 1.5, np.nan], rows),
+            "cat": pd.Categorical(rng.choice(["x", "y", "z"], rows), categories=["z", "y", "x", "unused"]),
+            "day": rng.choice(np.array(["2021-01-01", "2021-01-02", "NaT"], dtype="M8[ns]"), rows),
+            "x": floats,
+            "i": rng.integers(-5, 5, rows),
+            "nullable": pd.Series(rng.integers(0, 5, rows), dtype="Int64").where(rng.random(rows) > 0.1),
+        }
+    )
+
+
+@pytest.fixture(scope="module")
+def frame(rng_mod):
+    """The frame of the module, drawn once from the generator of the suite."""
+    return compose_frame(rng_mod)
+
+
+KEYS = ["name", "num", "fkey", "cat", "day", ["name", "num"], ["cat", "fkey", "num"]]
+
+
+def assert_same_answer(got, want):
+    """The answer of pandas: the values (as floats), the index and the names."""
+    if isinstance(want, pd.Series):
+        pd.testing.assert_series_equal(got.astype(float), want.astype(float), check_index_type=False)
+    else:
+        pd.testing.assert_frame_equal(got.astype(float), want.astype(float), check_index_type=False)
+
+
+@pytest.mark.parametrize("dropna", [True, False])
+@pytest.mark.parametrize("sort", [True, False])
+@pytest.mark.parametrize("label", [None, True], ids=["as needed", "labelled"])
+@pytest.mark.parametrize("by", KEYS, ids=str)
+@pytest.mark.parametrize("func", FUNCS)
+def test_groupby_matches_pandas(frame, func, by, label, sort, dropna):
+    values = ["x", "i", "nullable"]
+    got = getattr(frame.npg.groupby(by, sort=sort, dropna=dropna, label=label)[values], func)()
+    want = getattr(frame.groupby(by, sort=sort, dropna=dropna, observed=True)[values], func)()
+    assert_same_answer(got, want)
+
+
+@pytest.mark.parametrize("by", KEYS, ids=str)
+def test_groupby_size_matches_pandas(frame, by):
+    assert_same_answer(frame.npg.groupby(by).size(), frame.groupby(by, observed=True).size())
+
+
+def test_groupby_single_column_answers_series(frame):
+    got = npg.groupby(frame, "num")["x"].mean()
+    assert isinstance(got, pd.Series)
+    assert_same_answer(got, frame.groupby("num")["x"].mean())
+
+
+def test_groupby_all_numeric_columns(frame):
+    got = frame.npg.groupby("num").mean()
+    assert_same_answer(got, frame.groupby("num").mean(numeric_only=True))
+
+
+def test_groupby_poisons_without_skipna(frame):
+    got = frame.npg.groupby("num", skipna=False)["x"].sum()
+    assert_same_answer(got, frame.groupby("num")["x"].sum(skipna=False))
+
+
+def test_groupby_agg_forms(frame):
+    assert_same_answer(
+        frame.npg.groupby("num").agg({"x": "sum", "i": "max"}), frame.groupby("num").agg({"x": "sum", "i": "max"})
+    )
+    assert_same_answer(
+        frame.npg.groupby("num").agg(total=("x", "sum"), top=("i", "max")),
+        frame.groupby("num").agg(total=("x", "sum"), top=("i", "max")),
+    )
+    assert_same_answer(frame.npg.groupby("num")["x"].quantile(0.3), frame.groupby("num")["x"].quantile(0.3))
+
+
+def test_series_groupby(frame):
+    got = frame["x"].npg.groupby(frame["num"]).mean()
+    assert_same_answer(got, frame["x"].groupby(frame["num"]).mean())
+    got = npg.groupby(frame["x"], [frame["num"], frame["cat"]]).max()
+    assert_same_answer(got, frame["x"].groupby([frame["num"], frame["cat"]], observed=True).max())
+
+
+def test_groupby_keys_as_array(frame):
+    keys = frame["num"].to_numpy() % 2
+    assert_same_answer(frame.npg.groupby(keys)["i"].sum(), frame.groupby(keys)["i"].sum())
+
+
+def test_groupby_keeps_name_of_column_called_size():
+    """The row count of pandas has no name - a column called ``size`` has one."""
+    data = pd.DataFrame({"k": [1, 1, 2], "size": [10, 20, 30]})
+    assert data.npg.groupby("k")["size"].sum().name == "size"
+    pd.testing.assert_series_equal(data.npg.groupby("k")["size"].sum(), data.groupby("k")["size"].sum())
+
+
+def test_groupby_size_is_named_like_pandas_names_it():
+    """The row count has no name - but the one of the column the groupby was
+    narrowed to, where it was narrowed to one."""
+    data = pd.DataFrame({"k": [1, 1, 2], "x": [1.0, 2.0, 3.0], "size": [10, 20, 30]})
+    ours, theirs = data.npg.groupby("k"), data.groupby("k")
+    for narrow in (lambda g: g, lambda g: g["x"], lambda g: g["size"], lambda g: g[["x", "size"]]):
+        pd.testing.assert_series_equal(narrow(ours).size(), narrow(theirs).size())
