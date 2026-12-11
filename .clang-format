@@ -1,0 +1,30 @@
+---
+Language: Cpp
+BasedOnStyle: Mozilla
+
+# Basic Formatting
+AccessModifierOffset: -4
+ColumnLimit: 78
+ContinuationIndentWidth: 4
+IndentWidth: 4
+
+# Advanced Formatting
+AlignAfterOpenBracket: AlwaysBreak
+AlignOperands: false
+AlignTrailingComments: false
+BreakConstructorInitializers: BeforeColon
+IncludeCategories:
+  - Regex:           '<[[:alnum:]]+>'
+    Priority:        0
+# enter system/compiler/framework includes here
+  - Regex:           '<omp.h>|<cuda.h>'
+    Priority:        1
+  - Regex:           '^(<Eigen/|<unsupported/Eigen/)'
+    Priority:        2
+  - Regex:           '^(<mbsolve/)'
+    Priority:        3
+  - Regex:           '(.h>|.hpp>)$'
+    Priority:        2
+IndentCaseLabels: false
+SpaceAfterCStyleCast: true
+Standard: Cpp03

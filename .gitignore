@@ -1,0 +1,17 @@
+# general
+.*
+*~
+*#
+*.bak
+
+# build directories
+build*/
+
+# explicitly allow
+!.clang-format
+!.editorconfig
+!.github/
+!.gitignore
+!.gitlab/
+!.gitlab-ci.yml
+!.travis.yml
