@@ -418,6 +418,21 @@ if_alloc! {
                     let filesz = phdr.p_filesz as usize;
                     let size = Dyn::size_with(&ctx);
                     let count = filesz / size;
+                    // The whole dynamic array must fit inside the file, so that a
+                    // crafted `p_filesz` cannot drive an oversized allocation.
+                    let table_end = offset
+                        .checked_add(count.checked_mul(size).unwrap_or(usize::MAX))
+                        .ok_or_else(|| {
+                            crate::error::Error::Malformed(
+                                "PT_DYNAMIC range overflows".to_string(),
+                            )
+                        })?;
+                    if table_end > bytes.len() {
+                        return Err(crate::error::Error::BufferTooShort(
+                            count,
+                            "dynamic entries",
+                        ));
+                    }
                     let mut dyns = Vec::with_capacity(count);
                     for _ in 0..count {
                         let dynamic = bytes.gread_with::<Dyn>(&mut offset, ctx)?;

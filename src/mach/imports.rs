@@ -98,14 +98,28 @@ impl<'a> Import<'a> {
                 ))
             })?;
             (
-                segment.fileoff + bi.seg_offset,
-                segment.vmaddr + bi.seg_offset,
+                segment
+                    .fileoff
+                    .checked_add(bi.seg_offset)
+                    .ok_or_else(|| error::Error::Malformed("bind file offset overflow".into()))?,
+                segment
+                    .vmaddr
+                    .checked_add(bi.seg_offset)
+                    .ok_or_else(|| error::Error::Malformed("bind vm address overflow".into()))?,
             )
         };
+        // The library ordinal must name a loaded dylib, otherwise the index
+        // below would panic on a crafted bind stream.
+        let dylib = libs.get(bi.symbol_library_ordinal as usize).copied().ok_or_else(|| {
+            error::Error::Malformed(format!(
+                "invalid Mach-O bind library ordinal {}",
+                bi.symbol_library_ordinal
+            ))
+        })?;
         let size = if bi.is_lazy { 8 } else { 0 };
         Ok(Import {
             name: bi.symbol_name,
-            dylib: libs[bi.symbol_library_ordinal as usize],
+            dylib,
             is_lazy: bi.is_lazy,
             offset,
             size,
@@ -198,7 +212,9 @@ impl<'a> BindInterpreter<'a> {
                 // we do nothing, don't update our records, and add a new, fresh record
                 BIND_OPCODE_DONE => {
                     bind_info = BindInformation::new(is_lazy);
-                    start_of_sequence = offset - location.start;
+                    start_of_sequence = offset.checked_sub(location.start).ok_or_else(|| {
+                        error::Error::Malformed("bind offset underflow".to_string())
+                    })?;
                 }
                 BIND_OPCODE_SET_DYLIB_ORDINAL_IMM => {
                     let symbol_library_ordinal = opcode & BIND_IMMEDIATE_MASK;
@@ -217,7 +233,12 @@ impl<'a> BindInterpreter<'a> {
                 BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM => {
                     let symbol_flags = opcode & BIND_IMMEDIATE_MASK;
                     let symbol_name = self.data.pread::<&str>(offset)?;
-                    offset += symbol_name.len() + 1; // second time this \0 caused debug woes
+                    offset = offset
+                        .checked_add(symbol_name.len())
+                        .and_then(|o| o.checked_add(1))
+                        .ok_or_else(|| {
+                            error::Error::Malformed("bind symbol offset overflow".to_string())
+                        })?;
                     bind_info.symbol_name = symbol_name;
                     bind_info.symbol_flags = symbol_flags;
                 }
@@ -298,7 +319,19 @@ impl<'a> BindInterpreter<'a> {
                     // break;
                     let count = Uleb128::read(&self.data, &mut offset)?;
                     let skip = Uleb128::read(&self.data, &mut offset)?;
-                    let skip_plus_size = skip + ctx.size() as u64;
+                    let skip_plus_size = skip
+                        .checked_add(ctx.size() as u64)
+                        .ok_or_else(|| {
+                            error::Error::Malformed("bind skip overflow".to_string())
+                        })?;
+                    // Bound the number of bindings by the available byte range,
+                    // so a hostile `count` cannot force an unbounded vector.
+                    if count as usize > self.data.len() {
+                        return Err(error::Error::BufferTooShort(
+                            count as usize,
+                            "bind entries",
+                        ));
+                    }
                     for _i in 0..count {
                         imports.push(Import::new(&bind_info, libs, segments, start_of_sequence)?);
                         let seg_offset = bind_info.seg_offset.wrapping_add(skip_plus_size);

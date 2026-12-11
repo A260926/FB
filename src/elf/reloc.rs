@@ -483,13 +483,16 @@ if_alloc! {
             } else {
                 &[]
             };
+            let end = offset.checked_add(filesz).ok_or_else(|| {
+                crate::error::Error::Malformed("relocation section range overflows".into())
+            })?;
 
             Ok(RelocSection {
                 bytes,
                 count: filesz / Reloc::size(is_rela, ctx),
                 ctx: RelocCtx { is_rela, is_mips64el, ctx },
                 start: offset,
-                end: offset + filesz,
+                end,
             })
         }
 

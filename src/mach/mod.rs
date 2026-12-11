@@ -178,8 +178,22 @@ impl<'a> MachO<'a> {
         if ncmds > sizeofcmds / 8 || sizeofcmds > bytes.len() {
             return Err(error::Error::BufferTooShort(ncmds, "load commands"));
         }
+        // The declared load-command region must fit in the file after the
+        // header, and its end must not overflow.
+        let cmds_end = offset
+            .checked_add(sizeofcmds)
+            .ok_or_else(|| error::Error::Malformed("load command region overflows".into()))?;
+        if cmds_end > bytes.len() {
+            return Err(error::Error::BufferTooShort(ncmds, "load commands"));
+        }
+        // A parsed `LoadCommand` is a large enum, so size the upfront capacity
+        // from the file length rather than the declared count alone. This keeps
+        // a bogus `ncmds` from forcing an allocation many times the input size,
+        // while still pre-sizing fully for ordinary (small) command tables.
+        let entry_size = core::mem::size_of::<load_command::LoadCommand>().max(1);
+        let capacity = ncmds.min(bytes.len() / entry_size);
 
-        let mut cmds: Vec<load_command::LoadCommand> = Vec::with_capacity(ncmds);
+        let mut cmds: Vec<load_command::LoadCommand> = Vec::with_capacity(capacity);
         let mut symbols = None;
         let mut libs = vec!["self"];
         let mut rpaths = vec![];
@@ -277,16 +291,36 @@ impl<'a> MachO<'a> {
             let base_address = segments
                 .iter()
                 .filter(|s| &s.segname[0..7] == b"__TEXT\0")
-                .map(|s| s.vmaddr - s.fileoff)
+                .map(|s| s.vmaddr.checked_sub(s.fileoff))
                 .next()
                 .ok_or_else(|| {
                     error::Error::Malformed(format!(
                         "image specifies LC_MAIN offset {} but has no __TEXT segment",
                         offset
                     ))
+                })?
+                .ok_or_else(|| {
+                    error::Error::Malformed(format!(
+                        "__TEXT segment vmaddr ({:#x}) is smaller than fileoff ({:#x})",
+                        segments
+                            .iter()
+                            .find(|s| &s.segname[0..7] == b"__TEXT\0")
+                            .map(|s| s.vmaddr)
+                            .unwrap_or(0),
+                        segments
+                            .iter()
+                            .find(|s| &s.segname[0..7] == b"__TEXT\0")
+                            .map(|s| s.fileoff)
+                            .unwrap_or(0),
+                    ))
                 })?;
 
-            (base_address + offset, false)
+            (
+                base_address
+                    .checked_add(offset)
+                    .ok_or_else(|| error::Error::Malformed("entry point address overflows".into()))?,
+                false,
+            )
         } else if let Some(address) = unixthread_entry_address {
             (address, true)
         } else {

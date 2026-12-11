@@ -133,7 +133,11 @@ impl<'a> Member<'a> {
 
             // adjust the offset and size accordingly
             if header.size > len {
-                *offset = header_offset + SIZEOF_HEADER + len;
+                let data_off = header_offset
+                    .checked_add(SIZEOF_HEADER)
+                    .and_then(|o| o.checked_add(len))
+                    .ok_or_else(|| Error::Malformed("BSD name offset overflow".into()))?;
+                *offset = data_off;
                 header.size -= len;
 
                 // the name may have trailing NULs which we don't really want to keep
@@ -229,7 +233,14 @@ impl<'a> Index<'a> {
         for _ in 0..sizeof_table {
             indexes.push(buffer.gread_with::<u32>(offset, scroll::BE)?);
         }
-        let sizeof_strtab = buffer.len() - ((sizeof_table * 4) + 4);
+        let table_bytes = sizeof_table
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(4))
+            .ok_or_else(|| Error::Malformed("SysV index size overflow".into()))?;
+        let sizeof_strtab = buffer
+            .len()
+            .checked_sub(table_bytes)
+            .ok_or_else(|| Error::BufferTooShort(sizeof_table, "indices"))?;
         let strtab = strtab::Strtab::parse(buffer, *offset, sizeof_strtab, 0x0)?;
         Ok(Index {
             size: sizeof_table,
@@ -274,14 +285,19 @@ impl<'a> Index<'a> {
         let entries_bytes = buffer.pread_with::<u32>(0, scroll::LE)? as usize;
         let entries = entries_bytes / 8;
 
-        // Set up the string table, the length of which is recorded after the entire entries table,
-        // (`entries_bytes + 4`), and which starts immediately after that (`entries_bytes + 8`).
-        let strtab_bytes = buffer.pread_with::<u32>(entries_bytes + 4, scroll::LE)? as usize;
-        let strtab = strtab::Strtab::parse(buffer, entries_bytes + 8, strtab_bytes, 0x0)?;
-
         if entries_bytes > buffer.len() {
             return Err(Error::BufferTooShort(entries, "entries"));
         }
+        // The string-table length field sits after the entries table; guard the
+        // offset arithmetic against overflow.
+        let strtab_len_off = entries_bytes
+            .checked_add(4)
+            .ok_or_else(|| Error::Malformed("BSD symdef offset overflow".into()))?;
+        let strtab_bytes = buffer.pread_with::<u32>(strtab_len_off, scroll::LE)? as usize;
+        let strtab_off = entries_bytes
+            .checked_add(8)
+            .ok_or_else(|| Error::Malformed("BSD symdef offset overflow".into()))?;
+        let strtab = strtab::Strtab::parse(buffer, strtab_off, strtab_bytes, 0x0)?;
 
         // build the index
         let mut indexes = Vec::with_capacity(entries);
@@ -292,8 +308,15 @@ impl<'a> Index<'a> {
             //
             // Therefore, the `i`th entry starts at offset `(i*8)+4`. The first u32 is at that
             // address, and the second u32 follows 4 bytes later.
-            let string_offset: u32 = buffer.pread_with(i * 8 + 4, scroll::LE)?;
-            let archive_member: u32 = buffer.pread_with(i * 8 + 8, scroll::LE)?;
+            let entry_off = i
+                .checked_mul(8)
+                .and_then(|o| o.checked_add(4))
+                .ok_or_else(|| Error::Malformed("BSD symdef entry offset overflow".into()))?;
+            let string_offset: u32 = buffer.pread_with(entry_off, scroll::LE)?;
+            let archive_member: u32 = buffer
+                .pread_with(entry_off.checked_add(4).ok_or_else(|| {
+                    Error::Malformed("BSD symdef entry offset overflow".into())
+                })?, scroll::LE)?;
 
             let string = match strtab.get_at(string_offset as usize) {
                 Some(result) => Ok(result),
@@ -374,15 +397,22 @@ impl<'a> NameIndex<'a> {
     pub fn parse(buffer: &'a [u8], offset: &mut usize, size: usize) -> Result<NameIndex<'a>> {
         // This is a total hack, because strtab returns "" if idx == 0, need to change
         // but previous behavior might rely on this, as ELF strtab's have "" at 0th index...
-        let hacked_size = size + 1;
+        let hacked_size = size.checked_add(1).ok_or_else(|| {
+            Error::Malformed("name index size overflow".to_string())
+        })?;
         if hacked_size < 2 {
             return Err(Error::Malformed(format!(
                 "Size ({hacked_size:#x}) too small"
             )));
         }
-        let strtab = strtab::Strtab::parse(buffer, *offset - 1, hacked_size, b'\n')?;
+        let name_off = offset.checked_sub(1).ok_or_else(|| {
+            Error::Malformed("name index offset underflow".to_string())
+        })?;
+        let strtab = strtab::Strtab::parse(buffer, name_off, hacked_size, b'\n')?;
         // precious time was lost when refactoring because strtab::parse doesn't update the mutable seek...
-        *offset += hacked_size - 2;
+        *offset = offset
+            .checked_add(hacked_size - 2)
+            .ok_or_else(|| Error::Malformed("name index offset overflow".to_string()))?;
         Ok(NameIndex { strtab })
     }
 
@@ -465,7 +495,17 @@ impl<'a> Archive<'a> {
             let member = Member::parse(buffer, offset)?;
 
             // advance to the next record
-            *offset = member.offset as usize + member.size();
+            let next_offset = (member.offset as usize)
+                .checked_add(member.size())
+                .ok_or_else(|| Error::Malformed("archive member offset overflow".into()))?;
+            // Reject a member that does not move the cursor forward, which
+            // would otherwise make this loop spin forever.
+            if next_offset <= *offset {
+                return Err(Error::Malformed(
+                    "archive member does not advance parse offset".into(),
+                ));
+            }
+            *offset = next_offset;
 
             let name = member.raw_name();
             if name == INDEX_NAME {

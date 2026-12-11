@@ -1482,6 +1482,15 @@ impl<'a> ctx::TryFromCtx<'a, Endian> for CommandVariant {
         use self::CommandVariant::*;
         let lc = bytes.pread_with::<LoadCommandHeader>(0, le)?;
         let size = lc.cmdsize as usize;
+        // Every load command is at least the 8-byte (cmd, cmdsize) header.
+        if size < SIZEOF_LOAD_COMMAND {
+            return Err(error::Error::Malformed(format!(
+                "{} has cmdsize {} smaller than the minimum load command size {}",
+                &lc,
+                size,
+                SIZEOF_LOAD_COMMAND
+            )));
+        }
         //println!("offset {:#x} cmd: {:#x} size: {:?} ctx: {:?}", offset, lc.cmd, size, le);
         if size > bytes.len() {
             return Err(error::Error::Malformed(format!(
@@ -1851,7 +1860,9 @@ impl LoadCommand {
         let start = *offset;
         let command = bytes.pread_with::<CommandVariant>(start, le)?;
         let size = command.cmdsize();
-        *offset = start + size;
+        *offset = start.checked_add(size).ok_or_else(|| {
+            error::Error::Malformed("load command offset overflow".to_string())
+        })?;
         Ok(LoadCommand {
             offset: start,
             command,

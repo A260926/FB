@@ -487,6 +487,15 @@ impl<'a> Segment<'a> {
         ctx: container::Ctx,
         lossy: bool,
     ) -> Result<Self, error::Error> {
+        // The declared sections must physically fit inside this load command,
+        // so a bogus `nsects` cannot drive an oversized section collection.
+        let available = (segment.cmdsize as usize).saturating_sub(SIZEOF_SEGMENT_COMMAND_32);
+        if (segment.nsects as usize).saturating_mul(SIZEOF_SECTION_32) > available {
+            return Err(error::Error::BufferTooShort(
+                segment.nsects as usize,
+                "section entries",
+            ));
+        }
         Ok(Segment {
             cmd: segment.cmd,
             cmdsize: segment.cmdsize,
@@ -541,6 +550,14 @@ impl<'a> Segment<'a> {
         ctx: container::Ctx,
         lossy: bool,
     ) -> Result<Self, error::Error> {
+        // The declared sections must physically fit inside this load command.
+        let available = (segment.cmdsize as usize).saturating_sub(SIZEOF_SEGMENT_COMMAND_64);
+        if (segment.nsects as usize).saturating_mul(SIZEOF_SECTION_64) > available {
+            return Err(error::Error::BufferTooShort(
+                segment.nsects as usize,
+                "section entries",
+            ));
+        }
         Ok(Segment {
             cmd: segment.cmd,
             cmdsize: segment.cmdsize,

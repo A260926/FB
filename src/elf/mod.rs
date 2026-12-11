@@ -487,11 +487,24 @@ if_sylvan! {
             return Err(error::Error::Malformed(format!("Invalid DT_GNU_HASH: buckets_num={} min_chain={} bloom_size={}",
                                                        buckets_num, min_chain, bloom_size)));
         }
-        // Find the last bucket.
-        let buckets_offset = offset + 16 + bloom_size * if ctx.container.is_big() { 8 } else { 4 };
+        // Find the last bucket. All offset math is checked so a crafted header
+        // cannot trigger arithmetic overflow panics.
+        let bloom_width = if ctx.container.is_big() { 8 } else { 4 };
+        let bloom_bytes = bloom_size
+            .checked_mul(bloom_width)
+            .ok_or_else(|| error::Error::Malformed("DT_GNU_HASH bloom size overflow".into()))?;
+        let buckets_offset = offset
+            .checked_add(16)
+            .and_then(|o| o.checked_add(bloom_bytes))
+            .ok_or_else(|| error::Error::Malformed("DT_GNU_HASH offset overflow".into()))?;
         let mut max_chain = 0;
         for bucket in 0..buckets_num {
-            let chain = bytes.pread_with::<u32>(buckets_offset + bucket * 4, ctx.le)? as usize;
+            let bucket_off = buckets_offset
+                .checked_add(bucket.checked_mul(4).ok_or_else(|| {
+                    error::Error::Malformed("DT_GNU_HASH bucket offset overflow".into())
+                })?)
+                .ok_or_else(|| error::Error::Malformed("DT_GNU_HASH bucket offset overflow".into()))?;
+            let chain = bytes.pread_with::<u32>(bucket_off, ctx.le)? as usize;
             if max_chain < chain {
                 max_chain = chain;
             }
@@ -500,11 +513,22 @@ if_sylvan! {
             return Ok(0);
         }
         // Find the last chain within the bucket.
-        let mut chain_offset = buckets_offset + buckets_num * 4 + (max_chain - min_chain) * 4;
+        let mut chain_offset = buckets_offset
+            .checked_add(buckets_num.checked_mul(4).ok_or_else(|| {
+                error::Error::Malformed("DT_GNU_HASH chain offset overflow".into())
+            })?)
+            .and_then(|o| {
+                o.checked_add(
+                    (max_chain - min_chain).checked_mul(4)?,
+                )
+            })
+            .ok_or_else(|| error::Error::Malformed("DT_GNU_HASH chain offset overflow".into()))?;
         loop {
             let hash = bytes.pread_with::<u32>(chain_offset, ctx.le)?;
             max_chain += 1;
-            chain_offset += 4;
+            chain_offset = chain_offset.checked_add(4).ok_or_else(|| {
+                error::Error::Malformed("DT_GNU_HASH chain offset overflow".into())
+            })?;
             if hash & 1 != 0 {
                 return Ok(max_chain);
             }

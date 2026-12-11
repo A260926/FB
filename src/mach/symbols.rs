@@ -432,10 +432,22 @@ impl<'a> Symbols<'a> {
             .stroff
             .checked_sub(symtab.symoff)
             .ok_or_else(|| error::Error::Malformed("invalid symbol table offset".into()))?;
+        let nsyms = symtab.nsyms as usize;
+        let start = symtab.symoff as usize;
+        // The declared symbol entries must fit inside the file, so that a
+        // bogus `nsyms` cannot make a later `collect` allocate beyond the
+        // input size.
+        let needed = nsyms
+            .checked_mul(Nlist::size_with(&ctx))
+            .ok_or_else(|| error::Error::BufferTooShort(nsyms, "symbols"))?;
+        let available = bytes.len().saturating_sub(start);
+        if needed > available {
+            return Err(error::Error::BufferTooShort(nsyms, "symbols"));
+        }
         bytes.pread_with(
-            symtab.symoff as usize,
+            start,
             SymbolsCtx {
-                nsyms: symtab.nsyms as usize,
+                nsyms,
                 strtab: strtab as usize,
                 ctx,
             },

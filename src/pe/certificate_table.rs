@@ -108,7 +108,10 @@ impl<'a> AttributeCertificate<'a> {
                 )
             })?;
 
-        if let Some(bytes) = bytes.get(*current_offset..(*current_offset + cert_size)) {
+        let cert_end = current_offset.checked_add(cert_size).ok_or_else(|| {
+            error::Error::Malformed("certificate offset overflow".to_string())
+        })?;
+        if let Some(bytes) = bytes.get(*current_offset..cert_end) {
             let attr = Self {
                 length: header.length,
                 revision: header.revision.try_into()?,
@@ -119,7 +122,7 @@ impl<'a> AttributeCertificate<'a> {
             // Prevent the current_offset to wrap and ensure current_offset is strictly increasing.
             *current_offset = current_offset.saturating_add(cert_size);
             // Round to the next 8-bytes.
-            *current_offset = (*current_offset + 7) & !7;
+            *current_offset = current_offset.saturating_add(7) & !7;
             Ok(attr)
         } else {
             Err(error::Error::Malformed(format!(

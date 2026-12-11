@@ -457,6 +457,8 @@ if_alloc! {
         #[cfg(feature = "endian_fd")]
         pub fn parse_from(bytes: &[u8], mut offset: usize, mut count: usize, ctx: Ctx) -> error::Result<Vec<SectionHeader>> {
             use scroll::Pread;
+            let entry_size = Self::size(ctx);
+            let table_start = offset;
             let empty_sh = bytes.gread_with::<SectionHeader>(&mut offset, ctx)?;
             if count == 0 as usize {
                 // Zero count means either no section headers or the number of section headers
@@ -465,9 +467,16 @@ if_alloc! {
                 count = empty_sh.sh_size as usize;
             }
 
-            // Sanity check to avoid OOM: the whole table must fit in the file
-            let table_size = count * Self::size(ctx);
-            if offset - Self::size(ctx) + table_size > bytes.len() {
+            // Sanity check to avoid OOM: the whole table must fit in the file.
+            // Use checked arithmetic so a hostile count cannot overflow the
+            // multiplication or the table-end subtraction/addition.
+            let table_size = count.checked_mul(entry_size).ok_or_else(|| {
+                error::Error::BufferTooShort(count, "section headers")
+            })?;
+            let table_end = table_start.checked_add(table_size).ok_or_else(|| {
+                error::Error::BufferTooShort(count, "section headers")
+            })?;
+            if table_end > bytes.len() {
                 return Err(error::Error::BufferTooShort(count, "section headers"));
             }
             let mut section_headers = Vec::with_capacity(count);
