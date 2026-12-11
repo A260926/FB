@@ -11,14 +11,50 @@ import (
 	"time"
 )
 
-// readBufferSize is the size used for bufio.Reader's internal buffer.
+// readBufferSize is the size used for bufio.Reader's internal buffer for the
+// default configuration.
 //
-// This is kept low to reduce per-connection memory overhead. If the header is
-// larger than readBufferSize, the header will be decoded with multiple Read
-// calls. For v1 the header length is at most 108 bytes. For v2 the header
-// length is at most 52 bytes plus the length of the TLVs. We use 256 bytes to
-// accommodate for the most common cases.
+// Keeping it modest bounds per-connection memory, but it is not a header-size
+// limit: the parsers refill the buffer as needed, so a header (v1 or v2) split
+// across TCP segments parses exactly like one that arrived in a single segment.
+// With a one-shot header this size still lets detection consume it with a
+// single read of the underlying connection.
 const readBufferSize = 256
+
+// bufioReaderPool recycles the default bufio.Reader (and its 256-byte buffer)
+// across connections. A Conn has exclusive use of its reader, and the reader is
+// returned to the pool as soon as everything it buffered has been handed to the
+// caller (or the connection has failed), so no data or connection reference is
+// shared between pooled uses. Custom buffer sizes (WithBufferSize /
+// Listener.ReadBufferSize) are not pooled because they are not uniform.
+var bufioReaderPool = sync.Pool{
+	New: func() any {
+		return bufio.NewReaderSize(nil, readBufferSize)
+	},
+}
+
+func acquireBufioReader(conn net.Conn) *bufio.Reader {
+	br := bufioReaderPool.Get().(*bufio.Reader)
+	br.Reset(conn)
+	return br
+}
+
+// putBufioReader returns br to the pool. Only readers created by
+// acquireBufioReader (the default size) are pooled; a custom-size reader from
+// WithBufferSize is simply dropped so pooled readers stay uniform.
+func putBufioReader(br *bufio.Reader) {
+	if br == nil {
+		return
+	}
+	if br.Size() != readBufferSize {
+		return
+	}
+	// Drop the connection reference and any buffered bytes before pooling so
+	// the pool cannot keep a closed connection (or one connection's payload)
+	// alive on behalf of the next user.
+	br.Reset(nil)
+	bufioReaderPool.Put(br)
+}
 
 var (
 	// DefaultReadHeaderTimeout is how long header processing waits for header to
@@ -93,6 +129,9 @@ type Conn struct {
 	readErr      error
 	conn         net.Conn
 	bufReader    *bufio.Reader
+	// headerBuf backs header so a parsed header does not need its own
+	// allocation.
+	headerBuf Header
 	// bufferSize is set when the client overrides via WithBufferSize; nil means use default.
 	bufferSize        *int
 	header            *Header
@@ -130,11 +169,11 @@ func SetReadHeaderTimeout(t time.Duration) func(*Conn) {
 // effectively 16 due to bufio's minimum. The default is tuned for typical proxy
 // protocol header lengths.
 //
-// The buffer must be able to hold an entire v1 header line (up to 107 bytes):
-// v1 parsing requires the line to be available without refilling the buffer
-// (the slow-loris defense), so a smaller buffer rejects every v1 connection
-// with ErrCantReadVersion1Header even from well-behaved senders. v2 parsing
-// refills freely and works with any size.
+// A v1 header line (up to 107 bytes) must fit in this buffer, or every v1
+// connection is rejected with ErrCantReadVersion1Header even from well-behaved
+// senders. The line may still arrive across any number of TCP segments: the
+// parser refills the buffer transparently and tolerates a header split
+// arbitrarily. v2 parsing also refills freely and works with any size.
 func WithBufferSize(length int) func(*Conn) {
 	return func(c *Conn) {
 		if length <= 0 {
@@ -248,10 +287,7 @@ func (p *Listener) Addr() net.Addr {
 // If you need to enforce a specific ReadDeadline on the connection, be sure to call Conn.SetReadDeadline
 // again after NewConn returns, to restore your desired deadline.
 func NewConn(conn net.Conn, opts ...func(*Conn)) *Conn {
-	br := bufio.NewReaderSize(conn, readBufferSize)
-
 	pConn := &Conn{
-		bufReader:         br,
 		conn:              conn,
 		ProxyHeaderPolicy: DefaultPolicy,
 		readHeaderTimeout: DefaultReadHeaderTimeout,
@@ -259,6 +295,12 @@ func NewConn(conn net.Conn, opts ...func(*Conn)) *Conn {
 
 	for _, opt := range opts {
 		opt(pConn)
+	}
+
+	// Options that need the default reader (WithBufferSize installs its own)
+	// see bufReader == nil, so install the pooled default afterwards.
+	if pConn.bufReader == nil {
+		pConn.bufReader = acquireBufioReader(conn)
 	}
 
 	return pConn
@@ -284,7 +326,7 @@ func (p *Conn) Read(b []byte) (int, error) {
 			// Therefore, we use Buffered() == 0 to detect if we are done with the buffer.
 			if p.bufReader.Buffered() == 0 {
 				// Garbage collect the buffer.
-				p.bufReader = nil
+				p.releaseBufReader()
 			}
 
 			// Return immediately. Do not touch p.conn.
@@ -294,7 +336,7 @@ func (p *Conn) Read(b []byte) (int, error) {
 		}
 		// If buffer was empty to begin with (shouldn't happen with the >0 check
 		// but good for safety), clear it.
-		p.bufReader = nil
+		p.releaseBufReader()
 	}
 
 	// From now on, read directly from the underlying connection.
@@ -436,7 +478,10 @@ func (p *Conn) readHeader() error {
 		}
 	}
 
-	header, err := Read(p.bufReader)
+	// Parse into the Conn's embedded Header storage so a header costs no
+	// separate allocation. Only on success does p.header point at it; on error
+	// the buffered reader is abandoned.
+	header, err := readInto(&p.headerBuf, p.bufReader)
 
 	// If the connection's readHeaderTimeout is more than 0, undo the change to the
 	// deadline that we made above. Because we retain the readDeadline as part of our
@@ -498,6 +543,12 @@ func (p *Conn) readHeader() error {
 func (p *Conn) ensureHeaderProcessed() error {
 	p.once.Do(func() {
 		p.readErr = p.readHeader()
+		if p.readErr != nil {
+			// Header processing failed, so the buffered stream is in a state the
+			// caller cannot read from. Drop the reader (returning it to the pool)
+			// so it does not pin the connection on behalf of a dead Conn.
+			p.releaseBufReader()
+		}
 	})
 	if p.readErr != nil {
 		return p.readErr
@@ -537,34 +588,39 @@ func (p *Conn) WriteTo(w io.Writer) (int64, error) {
 		}
 
 		// Garbage collect the buffer.
-		p.bufReader = nil
+		p.releaseBufReader()
 
 		return io.Copy(w, p.conn)
 	}
 
-	b := make([]byte, p.bufReader.Buffered())
-	if _, err := io.ReadFull(p.bufReader, b); err != nil {
-		return 0, err // this should never happen as we read buffered data.
+	// Write the payload already sitting in the buffer, then stream the rest of
+	// the connection. Peek exposes the reader's internal buffer directly, so the
+	// buffered bytes are written without an intermediate copy (and without the
+	// allocation the previous make([]byte, Buffered()) needed).
+	buffered := p.bufReader.Buffered()
+	b, err := p.bufReader.Peek(buffered)
+	if err != nil {
+		// Cannot happen: Buffered() bytes are always peekable.
+		return 0, err
 	}
+	nn, err := w.Write(b)
+	n := int64(nn)
+	if err != nil {
+		return n, err
+	}
+	// Drop the bytes we just wrote so they are not written again; the reader is
+	// then released back to the pool.
+	if _, err := p.bufReader.Discard(buffered); err != nil {
+		return n, err
+	}
+	p.releaseBufReader()
 
-	// Garbage collect the buffer.
+	copied, err := io.Copy(w, p.conn)
+	return n + copied, err
+}
+
+func (p *Conn) releaseBufReader() {
+	br := p.bufReader
 	p.bufReader = nil
-
-	var n int64
-	{
-		nn, err := w.Write(b)
-		n += int64(nn)
-		if err != nil {
-			return n, err
-		}
-	}
-	{
-		nn, err := io.Copy(w, p.conn)
-		n += nn
-		if err != nil {
-			return n, err
-		}
-	}
-
-	return n, nil
+	putBufioReader(br)
 }

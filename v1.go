@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
-	"strings"
 )
 
 const (
@@ -37,15 +36,14 @@ const (
 // concurrently with parsing.
 var V1AcceptIPv4InTCP6 = false
 
-func initVersion1() *Header {
-	header := new(Header)
-	header.Version = 1
-	// Command doesn't exist in v1
-	header.Command = PROXY
-	return header
+func parseVersion1(reader *bufio.Reader) (*Header, error) {
+	return parseVersion1Into(new(Header), reader)
 }
 
-func parseVersion1(reader *bufio.Reader) (*Header, error) {
+// parseVersion1Into parses a v1 header into header, letting Conn reuse its
+// embedded Header storage instead of allocating one per connection. header is
+// overwritten; it must not alias reader.
+func parseVersion1Into(header *Header, reader *bufio.Reader) (*Header, error) {
 	//The header cannot be more than 107 bytes long. Per spec:
 	//
 	//   (...)
@@ -76,19 +74,18 @@ func parseVersion1(reader *bufio.Reader) (*Header, error) {
 	// header without being able to easily put the excess bytes back into the reader's
 	// buffer (with the current implementation's design).
 	//
-	// So we use a ReadByte loop, which solves the overflow problem and avoids
-	// reading beyond the end of the header. However, we need one more trick to harden
-	// against partial header attacks (slow loris) - per spec:
+	// So we use a ReadByte loop: it never reads past the end of the header, and
+	// it refills the buffer transparently when the line arrives across several
+	// TCP segments. That makes a split header parse exactly like one that
+	// arrived at once, which load balancers cannot be relied on to guarantee.
 	//
-	//    (..) The sender must always ensure that the header is sent at once, so that
-	//    the transport layer maintains atomicity along the path to the receiver. The
-	//    receiver may be tolerant to partial headers or may simply drop the connection
-	//    when receiving a partial header. Recommendation is to be tolerant, but
-	//    implementation constraints may not always easily permit this.
+	// Two bounds keep the loop safe against a peer that streams bytes forever
+	// without a LF:
 	//
-	// We are subject to such implementation constraints. So we return an error if
-	// the header cannot be fully extracted with a single read of the underlying
-	// reader.
+	//   - a legal line is at most 107 bytes (enforced below), and
+	//   - the line must fit the configured buffer (checked after the loop), so
+	//     an undersized WithBufferSize rejects v1 instead of buffering without
+	//     bound.
 	buf := make([]byte, 0, 107)
 	for {
 		b, err := reader.ReadByte()
@@ -104,12 +101,18 @@ func parseVersion1(reader *bufio.Reader) (*Header, error) {
 			// No delimiter in first 107 bytes
 			return nil, ErrVersion1HeaderTooLong
 		}
-		if reader.Buffered() == 0 {
-			// Header was not buffered in a single read. Since we can't
-			// differentiate between genuine slow writers and DoS agents,
-			// we abort. On healthy networks, this should never happen.
-			return nil, ErrCantReadVersion1Header
-		}
+		// If the buffer runs dry, ReadByte refills it transparently. That is
+		// the normal case for a header split across TCP segments (down to one
+		// byte per segment), so it is not itself an error: the 107-byte bound
+		// above still caps how much a peer can make us buffer.
+	}
+
+	// A header must fit in one buffer's worth of data. The default buffer holds
+	// every legal v1 line, so well-behaved senders are unaffected no matter how
+	// the line is segmented. This preserves the documented WithBufferSize
+	// contract: a buffer smaller than the line rejects v1 headers outright.
+	if len(buf) > reader.Size() {
+		return nil, ErrCantReadVersion1Header
 	}
 
 	// Check for CR before LF.
@@ -122,13 +125,29 @@ func parseVersion1(reader *bufio.Reader) (*Header, error) {
 	// be exactly "PROXY": per spec the line starts with "PROXY" followed by
 	// exactly one space, and anything else (e.g. "PROXYjunk TCP4 ...") is not a
 	// v1 header.
-	tokens := strings.Split(string(buf[:len(buf)-2]), separator)
-	if tokens[0] != "PROXY" {
+	//
+	// The line is split on single spaces without allocating: the tokens are
+	// substrings of one string conversion, so the header line costs one
+	// allocation rather than one per token.
+	line := string(buf[:len(buf)-2])
+	var tokens [6]string
+	count := 0
+	start := 0
+	for i := 0; i <= len(line); i++ {
+		if i == len(line) || line[i] == separator[0] {
+			if count < len(tokens) {
+				tokens[count] = line[start:i]
+			}
+			count++
+			start = i + 1
+		}
+	}
+	if count < 1 || tokens[0] != "PROXY" {
 		return nil, ErrCantReadVersion1Header
 	}
 
 	// Expect at least 2 tokens: "PROXY" and the transport protocol.
-	if len(tokens) < 2 {
+	if count < 2 {
 		return nil, ErrCantReadAddressFamilyAndProtocol
 	}
 
@@ -149,17 +168,14 @@ func parseVersion1(reader *bufio.Reader) (*Header, error) {
 	// line is "PROXY <proto> <src> <dst> <sport> <dport>"; trailing tokens are
 	// not permitted. (UNKNOWN is handled leniently below, per spec: the receiver
 	// must ignore anything up to the CRLF.)
-	if transportProtocol != UNSPEC && len(tokens) != 6 {
+	if transportProtocol != UNSPEC && count != 6 {
 		return nil, ErrCantReadAddressFamilyAndProtocol
 	}
 
-	// When a signature is found, allocate a v1 header with Command set to PROXY.
+	// When a signature is found, fill a v1 header with Command set to PROXY.
 	// Command doesn't exist in v1 but set it for other parts of this library
 	// to rely on it for determining connection details.
-	header := initVersion1()
-
-	// Transport protocol has been processed already.
-	header.TransportProtocol = transportProtocol
+	*header = Header{Version: 1, Command: PROXY, TransportProtocol: transportProtocol}
 
 	// When UNKNOWN, set the command to LOCAL and return early
 	if header.TransportProtocol == UNSPEC {
@@ -167,13 +183,19 @@ func parseVersion1(reader *bufio.Reader) (*Header, error) {
 		return header, nil
 	}
 
-	// Otherwise, continue to read addresses and ports
-	sourceIP, err := parseV1IPAddress(header.TransportProtocol, tokens[2])
-	if err != nil {
+	// Otherwise, continue to read addresses and ports. Both TCPAddr values and
+	// the bytes backing their IP fields come from a single allocation.
+	block := new(v1AddrBlock)
+	var src, dst []byte
+	if transportProtocol == TCPv4 {
+		src, dst = block.ip[:4], block.ip[4:8]
+	} else {
+		src, dst = block.ip[:16], block.ip[16:32]
+	}
+	if err := parseV1IPBytes(header.TransportProtocol, tokens[2], src); err != nil {
 		return nil, err
 	}
-	destIP, err := parseV1IPAddress(header.TransportProtocol, tokens[3])
-	if err != nil {
+	if err := parseV1IPBytes(header.TransportProtocol, tokens[3], dst); err != nil {
 		return nil, err
 	}
 	sourcePort, err := parseV1PortNumber(tokens[4])
@@ -184,16 +206,20 @@ func parseVersion1(reader *bufio.Reader) (*Header, error) {
 	if err != nil {
 		return nil, err
 	}
-	header.SourceAddr = &net.TCPAddr{
-		IP:   sourceIP,
-		Port: sourcePort,
-	}
-	header.DestinationAddr = &net.TCPAddr{
-		IP:   destIP,
-		Port: destPort,
-	}
+	block.src = net.TCPAddr{IP: src, Port: sourcePort}
+	block.dst = net.TCPAddr{IP: dst, Port: destPort}
+	header.SourceAddr = &block.src
+	header.DestinationAddr = &block.dst
 
 	return header, nil
+}
+
+// v1AddrBlock packs the two TCP addresses of a parsed v1 header and the bytes
+// backing their IP fields into one allocation, so a header costs a single
+// object for its addresses instead of one per address plus one per IP slice.
+type v1AddrBlock struct {
+	src, dst net.TCPAddr
+	ip       [32]byte
 }
 
 func (header *Header) formatVersion1() ([]byte, error) {
@@ -281,10 +307,30 @@ func parseV1PortNumber(portStr string) (int, error) {
 	return int(port), nil
 }
 
-func parseV1IPAddress(protocol AddressFamilyAndProtocol, addrStr string) (net.IP, error) {
+// parseV1IPBytes parses addrStr and copies the address into dst, which must be
+// 4 bytes for TCPv4 or 16 bytes for TCPv6. It writes into caller-provided
+// storage so a parsed header needs no per-IP allocation.
+func parseV1IPBytes(protocol AddressFamilyAndProtocol, addrStr string, dst []byte) error {
+	addr, err := parseV1Addr(protocol, addrStr)
+	if err != nil {
+		return err
+	}
+	if addr.Is4() {
+		a := addr.As4()
+		copy(dst, a[:])
+		return nil
+	}
+	a := addr.As16()
+	copy(dst, a[:])
+	return nil
+}
+
+// parseV1Addr parses and validates a v1 address literal according to the
+// declared transport protocol, returning its netip form.
+func parseV1Addr(protocol AddressFamilyAndProtocol, addrStr string) (netip.Addr, error) {
 	addr, err := netip.ParseAddr(addrStr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidAddress, err)
+		return netip.Addr{}, fmt.Errorf("%w: %w", ErrInvalidAddress, err)
 	}
 	// netip accepts zoned literals ("fe80::1%eth0"). The spec's address grammar
 	// does not (hex digits and colons only), and net.IP cannot carry a zone, so
@@ -292,25 +338,24 @@ func parseV1IPAddress(protocol AddressFamilyAndProtocol, addrStr string) (net.IP
 	// Per spec, "any sequence which does not exactly match the protocol must be
 	// discarded".
 	if addr.Zone() != "" {
-		return nil, ErrInvalidAddress
+		return netip.Addr{}, ErrInvalidAddress
 	}
 
 	switch protocol {
 	case TCPv4:
 		if addr.Is4() {
-			return net.IP(addr.AsSlice()), nil
+			return addr, nil
 		}
 	case TCPv6:
 		if addr.Is6() || addr.Is4In6() {
-			return net.IP(addr.AsSlice()), nil
+			return addr, nil
 		}
 		// Plain IPv4 in a TCP6 line is spec-invalid but emitted by some proxies;
 		// see V1AcceptIPv4InTCP6 for the compatibility trade-off.
 		if V1AcceptIPv4InTCP6 && addr.Is4() {
-			mapped := netip.AddrFrom16(addr.As16())
-			return net.IP(mapped.AsSlice()), nil
+			return netip.AddrFrom16(addr.As16()), nil
 		}
 	}
 
-	return nil, ErrInvalidAddress
+	return netip.Addr{}, ErrInvalidAddress
 }

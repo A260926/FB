@@ -23,9 +23,10 @@ import (
 func ParseUDPDatagram(datagram []byte) (*Header, []byte, error) {
 	byteReader := bytes.NewReader(datagram)
 	// Size the buffer to the whole datagram so the header is fully buffered up
-	// front: v1 parsing aborts if the header is not available in a single read,
-	// and a datagram, unlike a stream, can never deliver more bytes later.
-	// bufio enforces a minimum buffer size internally, covering len == 0.
+	// front: a datagram, unlike a stream, can never deliver more bytes later,
+	// and sizing to the datagram lets the v1 parser's buffer-must-hold-the-line
+	// check pass for any header that fits. bufio enforces a minimum buffer size
+	// internally, covering len == 0.
 	reader := bufio.NewReaderSize(byteReader, len(datagram))
 	header, err := Read(reader)
 	if err != nil {

@@ -55,39 +55,23 @@ var (
 	errUint16Overflow = errors.New("proxyproto: uint16 overflow")
 )
 
-type _ports struct {
-	SrcPort uint16
-	DstPort uint16
-}
-
-type _addr4 struct {
-	Src     [4]byte
-	Dst     [4]byte
-	SrcPort uint16
-	DstPort uint16
-}
-
-type _addr6 struct {
-	Src [16]byte
-	Dst [16]byte
-	_ports
-}
-
 type _addrUnix struct {
 	Src [108]byte
 	Dst [108]byte
 }
 
-func parseVersion2(reader *bufio.Reader) (header *Header, err error) {
+// parseVersion2Into parses a v2 header into header, letting Conn reuse its
+// embedded Header storage instead of allocating one per connection. header is
+// overwritten; it must not alias reader.
+func parseVersion2Into(header *Header, reader *bufio.Reader) (*Header, error) {
 	// Skip first 12 bytes (signature)
 	for range 12 {
-		if _, err = reader.ReadByte(); err != nil {
+		if _, err := reader.ReadByte(); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrCantReadProtocolVersionAndCommand, err)
 		}
 	}
 
-	header = new(Header)
-	header.Version = 2
+	*header = Header{Version: 2}
 
 	// Read the 13th byte, protocol version and command
 	b13, err := reader.ReadByte()
@@ -128,10 +112,11 @@ func parseVersion2(reader *bufio.Reader) (header *Header, err error) {
 	}
 
 	// Make sure there are bytes available as specified in length
-	var length uint16
-	if err := binary.Read(reader, binary.BigEndian, &length); err != nil {
+	var lengthBuf [2]byte
+	if _, err := io.ReadFull(reader, lengthBuf[:]); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCantReadLength, err)
 	}
+	length := binary.BigEndian.Uint16(lengthBuf[:])
 
 	if !header.validateLength(length) {
 		// A LOCAL connection is one the proxy opened itself (e.g. health
@@ -169,60 +154,112 @@ func parseVersion2(reader *bufio.Reader) (header *Header, err error) {
 		return nil, ErrInvalidLength
 	}
 
-	// Length-limited reader for payload section
-	payloadReader := io.LimitReader(reader, int64(length)).(*io.LimitedReader)
+	// Read addresses, ports and TLVs from the length-delimited payload. length
+	// has already been validated against the family's address-block size for
+	// every protocol that reaches here, so the address block never reads past
+	// the declared length.
+	remaining := int(length)
 
 	// Read addresses and ports for protocols other than UNSPEC.
 	// Ignore address information for UNSPEC, and skip straight to read TLVs,
 	// since the length is greater than zero.
 	if header.TransportProtocol != UNSPEC {
-		if header.TransportProtocol.IsIPv4() {
-			var addr _addr4
-			if err := binary.Read(payloadReader, binary.BigEndian, &addr); err != nil {
+		switch {
+		case header.TransportProtocol.IsIPv4():
+			// Layout: src[4] dst[4] srcPort[2] dstPort[2].
+			var block [12]byte
+			if _, err = io.ReadFull(reader, block[:]); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrInvalidAddress, err)
 			}
-			header.SourceAddr = newIPAddr(header.TransportProtocol, addr.Src[:], addr.SrcPort)
-			header.DestinationAddr = newIPAddr(header.TransportProtocol, addr.Dst[:], addr.DstPort)
-		} else if header.TransportProtocol.IsIPv6() {
-			var addr _addr6
-			if err := binary.Read(payloadReader, binary.BigEndian, &addr); err != nil {
+			header.SourceAddr, header.DestinationAddr = newV2IPAddrs(header.TransportProtocol, block[:8],
+				binary.BigEndian.Uint16(block[8:10]), binary.BigEndian.Uint16(block[10:12]))
+			remaining -= int(lengthV4)
+		case header.TransportProtocol.IsIPv6():
+			// Layout: src[16] dst[16] srcPort[2] dstPort[2].
+			var block [36]byte
+			if _, err = io.ReadFull(reader, block[:]); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrInvalidAddress, err)
 			}
-			header.SourceAddr = newIPAddr(header.TransportProtocol, addr.Src[:], addr.SrcPort)
-			header.DestinationAddr = newIPAddr(header.TransportProtocol, addr.Dst[:], addr.DstPort)
-		} else if header.TransportProtocol.IsUnix() {
+			header.SourceAddr, header.DestinationAddr = newV2IPAddrs(header.TransportProtocol, block[:32],
+				binary.BigEndian.Uint16(block[32:34]), binary.BigEndian.Uint16(block[34:36]))
+			remaining -= int(lengthV6)
+		case header.TransportProtocol.IsUnix():
 			var addr _addrUnix
-			if err := binary.Read(payloadReader, binary.BigEndian, &addr); err != nil {
+			if _, err = io.ReadFull(reader, addr.Src[:]); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrInvalidAddress, err)
 			}
+			if _, err = io.ReadFull(reader, addr.Dst[:]); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrInvalidAddress, err)
+			}
+			unixBlock := new(v2UnixAddrBlock)
 
 			network := networkUnix
 			if header.TransportProtocol.IsDatagram() {
 				network = networkUnixgram
 			}
-
-			header.SourceAddr = &net.UnixAddr{
-				Net:  network,
-				Name: parseUnixName(addr.Src[:]),
-			}
-			header.DestinationAddr = &net.UnixAddr{
-				Net:  network,
-				Name: parseUnixName(addr.Dst[:]),
-			}
+			unixBlock.src = net.UnixAddr{Net: network, Name: parseUnixName(addr.Src[:])}
+			unixBlock.dst = net.UnixAddr{Net: network, Name: parseUnixName(addr.Dst[:])}
+			header.SourceAddr = &unixBlock.src
+			header.DestinationAddr = &unixBlock.dst
+			remaining -= int(lengthUnix)
 		}
 	}
 
 	// Copy bytes for optional Type-Length-Value vector
-	header.rawTLVs = make([]byte, payloadReader.N) // Allocate minimum size slice
-	if _, err = io.ReadFull(payloadReader, header.rawTLVs); err != nil && err != io.EOF {
-		return nil, err
-	}
-
-	if payloadReader.N != 0 {
-		return nil, ErrInvalidLength
+	header.rawTLVs = make([]byte, remaining) // Allocate minimum size slice
+	if remaining > 0 {
+		n, err := io.ReadFull(reader, header.rawTLVs)
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		if n != remaining {
+			return nil, ErrInvalidLength
+		}
 	}
 
 	return header, nil
+}
+
+// newV2IPAddrs builds the source and destination addresses of a v2 IPv4/IPv6
+// TCP (stream) or UDP (datagram) header. block is the raw address block without
+// the two ports (8 bytes for IPv4, 32 for IPv6). Both addresses are packed into
+// a single allocation, with their IP fields backed by that same allocation.
+func newV2IPAddrs(transport AddressFamilyAndProtocol, block []byte, srcPort, dstPort uint16) (net.Addr, net.Addr) {
+	half := len(block) / 2
+	if transport.IsDatagram() {
+		pair := new(v2UDPAddrPair)
+		copy(pair.ip[:], block)
+		pair.src = net.UDPAddr{IP: pair.ip[:half], Port: int(srcPort)}
+		pair.dst = net.UDPAddr{IP: pair.ip[half : 2*half], Port: int(dstPort)}
+		return &pair.src, &pair.dst
+	}
+	pair := new(v2TCPAddrPair)
+	copy(pair.ip[:], block)
+	pair.src = net.TCPAddr{IP: pair.ip[:half], Port: int(srcPort)}
+	pair.dst = net.TCPAddr{IP: pair.ip[half : 2*half], Port: int(dstPort)}
+	return &pair.src, &pair.dst
+}
+
+// v2TCPAddrPair and v2UDPAddrPair pack both addresses of a v2 header and the
+// bytes backing their IP fields into one allocation, so parsing a header does
+// not allocate once per address plus once per IP slice. The IPv6 block is the
+// larger of the two families, so the backing array is sized for it.
+type v2TCPAddrPair struct {
+	ip  [32]byte
+	src net.TCPAddr
+	dst net.TCPAddr
+}
+
+type v2UDPAddrPair struct {
+	ip  [32]byte
+	src net.UDPAddr
+	dst net.UDPAddr
+}
+
+// v2UnixAddrBlock packs the two Unix addresses of a v2 header into one
+// allocation.
+type v2UnixAddrBlock struct {
+	src, dst net.UnixAddr
 }
 
 func (header *Header) formatVersion2() ([]byte, error) {

@@ -275,6 +275,13 @@ func (header *Header) SetTLVs(tlvs []TLV) error {
 // the remaining header, assume the reader buffer to be in a corrupt state.
 // Also, this operation will block until enough bytes are available for peeking.
 func Read(reader *bufio.Reader) (*Header, error) {
+	return readInto(new(Header), reader)
+}
+
+// readInto is Read's implementation, allowing Conn to pass its embedded Header
+// storage so parsing a header needs no Header allocation. header is overwritten
+// on success; on error it must be treated as scratch space.
+func readInto(header *Header, reader *bufio.Reader) (*Header, error) {
 	// In order to improve speed for small non-PROXYed packets, take a peek at the first byte alone.
 	b1, err := reader.Peek(1)
 	if err != nil {
@@ -293,7 +300,7 @@ func Read(reader *bufio.Reader) (*Header, error) {
 			return nil, err
 		}
 		if bytes.Equal(signature[:5], SIGV1) {
-			return parseVersion1(reader)
+			return parseVersion1Into(header, reader)
 		}
 
 		signature, err = reader.Peek(12)
@@ -304,7 +311,7 @@ func Read(reader *bufio.Reader) (*Header, error) {
 			return nil, err
 		}
 		if bytes.Equal(signature[:12], SIGV2) {
-			return parseVersion2(reader)
+			return parseVersion2Into(header, reader)
 		}
 	}
 

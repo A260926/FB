@@ -2869,9 +2869,10 @@ func TestNewConnSkipPolicyConsumesHeaderWithoutUsing(t *testing.T) {
 }
 
 // TestWithBufferSizeTooSmallForV1Header pins the interaction documented on
-// WithBufferSize: v1 parsing requires the whole line buffered from a single
-// read, so a buffer smaller than the line rejects even a well-behaved v1
-// sender. (v2 refills freely and is unaffected.)
+// WithBufferSize: a v1 header line must fit in one buffer, so a buffer smaller
+// than the line rejects even a well-behaved v1 sender. (A line that fits may
+// still be split across any number of TCP segments; v2 refills freely and is
+// unaffected either way.)
 func TestWithBufferSizeTooSmallForV1Header(t *testing.T) {
 	conn, peer := net.Pipe()
 	t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
