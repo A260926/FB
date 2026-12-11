@@ -381,17 +381,16 @@ void LoudsTrie::build_current_trie(Vector<T> &keys, Vector<uint32_t> *terminals,
 
     for (std::size_t i = 0; i < w_ranges.size(); ++i) {
       WeightedRange &w_range = w_ranges[i];
+      // The range is sorted, so its byte at any fixed depth is non-decreasing
+      // and the first element is no longer than any other member. The whole
+      // range therefore shares a byte exactly when its first and last members
+      // share it. This makes the uniform-run scan O(run length) instead of
+      // O(run length * range size), which matters for long shared prefixes.
+      const T &first_key = keys[w_range.begin()];
+      const T &last_key = keys[w_range.end() - 1];
       std::size_t key_pos = w_range.key_pos() + 1;
-      while (key_pos < keys[w_range.begin()].length()) {
-        std::size_t j;
-        for (j = w_range.begin() + 1; j < w_range.end(); ++j) {
-          if (keys[j - 1][key_pos] != keys[j][key_pos]) {
-            break;
-          }
-        }
-        if (j < w_range.end()) {
-          break;
-        }
+      while ((key_pos < first_key.length()) &&
+             (first_key[key_pos] == last_key[key_pos])) {
         ++key_pos;
       }
       cache<T>(node_id, bases_.size(), w_range.weight(),

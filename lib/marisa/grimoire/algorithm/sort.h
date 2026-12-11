@@ -76,12 +76,58 @@ std::size_t insertion_sort(Iterator l, Iterator r, std::size_t depth) {
   return count;
 }
 
+// When every item in [l, r) carries the same non-terminal label at `depth`,
+// the partition below leaves the bucket untouched and merely advances the
+// depth (it adds nothing to the count and does not move any item). Such
+// uniform depths repeat once per byte of a long common prefix, which dominates
+// the cost of building tries over long, heavily-shared keys. This helper
+// detects that case and returns the first depth where the bucket diverges, so
+// the whole uniform run is skipped in one pass. A non-uniform or terminal
+// bucket returns `depth` unchanged, leaving the standard partition in charge.
+template <typename Iterator>
+std::size_t common_prefix_depth(Iterator l, Iterator r, std::size_t depth) {
+  const int label = get_label(*l, depth);
+  for (Iterator i = l + 1; i < r; ++i) {
+    if (get_label(*i, depth) != label) {
+      return depth;
+    }
+  }
+  if (label == -1) {
+    return depth;
+  }
+
+  std::size_t common = (*l).length();
+  for (Iterator i = l + 1; i < r; ++i) {
+    std::size_t limit = (*i).length();
+    if (limit > common) {
+      limit = common;
+    }
+    std::size_t j = depth + 1;
+    while ((j < limit) && ((*l)[j] == (*i)[j])) {
+      ++j;
+    }
+    if (j < common) {
+      common = j;
+    }
+    if (common == depth + 1) {
+      break;
+    }
+  }
+  return common;
+}
+
 template <typename Iterator>
 std::size_t sort(Iterator l, Iterator r, std::size_t depth) {
   assert(l <= r);
 
   std::size_t count = 0;
   while ((r - l) > MARISA_INSERTION_SORT_THRESHOLD) {
+    const std::size_t common = common_prefix_depth(l, r, depth);
+    if (common > depth) {
+      depth = common;
+      continue;
+    }
+
     Iterator pl = l;
     Iterator pr = r;
     Iterator pivot_l = l;
