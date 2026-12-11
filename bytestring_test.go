@@ -1,0 +1,232 @@
+// Copyright (c) Faye Amacker. All rights reserved.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+package cbor
+
+import (
+	"bytes"
+	"io"
+	"testing"
+)
+
+func TestByteString(t *testing.T) {
+	type s1 struct {
+		A ByteString `cbor:"a"`
+	}
+	type s2 struct {
+		A *ByteString `cbor:"a"`
+	}
+	type s3 struct {
+		A ByteString `cbor:"a,omitempty"`
+	}
+	type s4 struct {
+		A *ByteString `cbor:"a,omitempty"`
+	}
+
+	emptybs := ByteString("")
+	bs := ByteString("\x01\x02\x03\x04")
+
+	testCases := []roundTripTestCase{
+		{
+			name: "empty",
+			v:    emptybs,
+			data: mustHexDecode("40"),
+		},
+		{
+			name: "not empty",
+			v:    bs,
+			data: mustHexDecode("4401020304"),
+		},
+		{
+			name: "array",
+			v:    []ByteString{bs},
+			data: mustHexDecode("814401020304"),
+		},
+		{
+			name: "map with ByteString key",
+			v:    map[ByteString]bool{bs: true},
+			data: mustHexDecode("a14401020304f5"),
+		},
+		{
+			name: "empty ByteString field",
+			v:    s1{},
+			data: mustHexDecode("a1616140"),
+		},
+		{
+			name: "not empty ByteString field",
+			v:    s1{A: bs},
+			data: mustHexDecode("a161614401020304"),
+		},
+		{
+			name: "nil *ByteString field",
+			v:    s2{},
+			data: mustHexDecode("a16161f6"),
+		},
+		{
+			name: "empty *ByteString field",
+			v:    s2{A: &emptybs},
+			data: mustHexDecode("a1616140"),
+		},
+		{
+			name: "not empty *ByteString field",
+			v:    s2{A: &bs},
+			data: mustHexDecode("a161614401020304"),
+		},
+		{
+			name: "empty ByteString field with omitempty option",
+			v:    s3{},
+			data: mustHexDecode("a0"),
+		},
+		{
+			name: "not empty ByteString field with omitempty option",
+			v:    s3{A: bs},
+			data: mustHexDecode("a161614401020304"),
+		},
+		{
+			name: "nil *ByteString field with omitempty option",
+			v:    s4{},
+			data: mustHexDecode("a0"),
+		},
+		{
+			name: "empty *ByteString field with omitempty option",
+			v:    s4{A: &emptybs},
+			data: mustHexDecode("a1616140"),
+		},
+		{
+			name: "not empty *ByteString field with omitempty option",
+			v:    s4{A: &bs},
+			data: mustHexDecode("a161614401020304"),
+		},
+	}
+
+	em := mustEncMode(t, EncOptions{})
+	dm := mustDecMode(t, DecOptions{})
+	testRoundTripCases(t, testCases, em, dm)
+}
+
+func TestUnmarshalByteStringOnBadData(t *testing.T) {
+	testCases := []struct {
+		name         string
+		data         []byte
+		wantErrorMsg string
+	}{
+		// Empty data
+		{
+			name:         "nil data",
+			data:         nil,
+			wantErrorMsg: io.EOF.Error(),
+		},
+		{
+			name:         "empty data",
+			data:         []byte{},
+			wantErrorMsg: io.EOF.Error(),
+		},
+
+		// Wrong CBOR types
+		{
+			name:         "uint type",
+			data:         mustHexDecode("01"),
+			wantErrorMsg: "cbor: cannot unmarshal positive integer into Go value of type cbor.ByteString",
+		},
+		{
+			name:         "int type",
+			data:         mustHexDecode("20"),
+			wantErrorMsg: "cbor: cannot unmarshal negative integer into Go value of type cbor.ByteString",
+		},
+		{
+			name:         "string type",
+			data:         mustHexDecode("60"),
+			wantErrorMsg: "cbor: cannot unmarshal UTF-8 text string into Go value of type cbor.ByteString",
+		},
+		{
+			name:         "array type",
+			data:         mustHexDecode("80"),
+			wantErrorMsg: "cbor: cannot unmarshal array into Go value of type cbor.ByteString",
+		},
+		{
+			name:         "map type",
+			data:         mustHexDecode("a0"),
+			wantErrorMsg: "cbor: cannot unmarshal map into Go value of type cbor.ByteString",
+		},
+		{
+			name:         "tag type",
+			data:         mustHexDecode("c074323031332d30332d32315432303a30343a30305a"),
+			wantErrorMsg: "cbor: cannot unmarshal tag into Go value of type cbor.ByteString",
+		},
+		{
+			name:         "float type",
+			data:         mustHexDecode("f90000"),
+			wantErrorMsg: "cbor: cannot unmarshal primitives into Go value of type cbor.ByteString",
+		},
+
+		// Truncated CBOR data
+		{
+			name:         "truncated head",
+			data:         mustHexDecode("18"),
+			wantErrorMsg: io.ErrUnexpectedEOF.Error(),
+		},
+
+		// Truncated CBOR byte string
+		{
+			name:         "truncated byte string",
+			data:         mustHexDecode("44010203"),
+			wantErrorMsg: io.ErrUnexpectedEOF.Error(),
+		},
+
+		// Extraneous CBOR data
+		{
+			name:         "extraneous data",
+			data:         mustHexDecode("c074323031332d30332d32315432303a30343a30305a00"),
+			wantErrorMsg: "cbor: 1 bytes of extraneous data starting at index 22",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Test ByteString.UnmarshalCBOR(data)
+			{
+				var v ByteString
+				err := v.UnmarshalCBOR(tc.data)
+				checkError[error](t, "UnmarshalCBOR", err, tc.wantErrorMsg)
+			}
+			// Test Unmarshal(data, *ByteString), which calls ByteString.unmarshalCBOR() under the hood
+			{
+				var v ByteString
+				err := unmarshal(t, tc.data, &v)
+				checkError[error](t, "Unmarshal", err, tc.wantErrorMsg)
+			}
+		})
+	}
+}
+
+func TestByteStringBytes(t *testing.T) {
+	testCases := []struct {
+		name string
+		bs   ByteString
+		want []byte
+	}{
+		{
+			name: "empty",
+			bs:   ByteString(""),
+			want: []byte{},
+		},
+		{
+			name: "non-empty",
+			bs:   ByteString("\x01\x02\x03\x04"),
+			want: []byte{0x01, 0x02, 0x03, 0x04},
+		},
+		{
+			name: "text content",
+			bs:   ByteString("hello"),
+			want: []byte("hello"),
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.bs.Bytes()
+			if !bytes.Equal(got, tc.want) {
+				t.Errorf("ByteString(%x).Bytes() = %x, want %x", string(tc.bs), got, tc.want)
+			}
+		})
+	}
+}
