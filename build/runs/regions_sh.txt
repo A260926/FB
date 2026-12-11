@@ -1,0 +1,16 @@
+== lulesh2.0 -s 10 -r 1
+   Iteration count     =  231
+   Final Origin Energy =  2.720531e+04
+        MaxRelDiff   = 4.035766e-14
+== lulesh2.0 -s 10 -r 11
+   Iteration count     =  231
+   Final Origin Energy =  2.720531e+04
+        MaxRelDiff   = 4.035766e-14
+== lulesh2.0 -s 16 -r 1
+   Iteration count     =  434
+   Final Origin Energy =  6.380125e+04
+        MaxRelDiff   = 1.365294e-12
+== lulesh2.0 -s 16 -r 11
+   Iteration count     =  434
+   Final Origin Energy =  6.380125e+04
+        MaxRelDiff   = 1.365294e-12

@@ -52,6 +52,23 @@ Domain::Domain(Int_t numRanks, Index_t colLoc,
 #endif
 {
 
+   // All raw work-array pointers start NULL so the lazy, persistent
+   // allocators (AllocateScratch/AllocateGradients/AllocateStrains) can
+   // detect first use.
+   m_dxx = m_dyy = m_dzz = NULL ;
+   m_delv_xi = m_delv_eta = m_delv_zeta = NULL ;
+   m_delx_xi = m_delx_eta = m_delx_zeta = NULL ;
+   m_sigxx = m_sigyy = m_sigzz = m_determ = NULL ;
+   m_vnewc = NULL ;
+   m_eos_e_old = m_eos_delvc = m_eos_p_old = m_eos_q_old = NULL ;
+   m_eos_compression = m_eos_compHalfStep = NULL ;
+   m_eos_qq_old = m_eos_ql_old = m_eos_work = NULL ;
+   m_eos_p_new = m_eos_e_new = m_eos_q_new = NULL ;
+   m_eos_bvc = m_eos_pbvc = m_eos_pHalfStep = NULL ;
+#if USE_MPI
+   commDataSend = commDataRecv = NULL ;
+#endif
+
    Index_t edgeElems = nx ;
    Index_t edgeNodes = edgeElems+1 ;
    this->cost() = cost;
@@ -191,12 +208,24 @@ Domain::Domain(Int_t numRanks, Index_t colLoc,
    //set initial deltatime base on analytic CFL calculation
    deltatime() = (Real_t(.5)*cbrt(volo(0)))/sqrt(Real_t(2.0)*einit);
 
+   // Allocate every per-timestep work array once, up front.  This matches
+   // the allElem sizing used in CalcQForElems (local elements plus the
+   // plane/row/column ghost slots) so the persistent gradient arrays have
+   // enough capacity.
+   Int_t allElem = numElem()
+         + 2*sizeX()*sizeY()
+         + 2*sizeX()*sizeZ()
+         + 2*sizeY()*sizeZ() ;
+   AllocateScratch(numElem(), allElem);
+
 } // End constructor
 
 
 ////////////////////////////////////////////////////////////////////////////////
 Domain::~Domain()
 {
+   DeallocateScratch();
+
    delete [] m_regNumList;
    delete [] m_nodeElemStart;
    delete [] m_nodeElemCornerList;
@@ -205,12 +234,101 @@ Domain::~Domain()
      delete [] m_regElemlist[i];
    }
    delete [] m_regElemlist;
-   
+
 #if USE_MPI
    delete [] commDataSend;
    delete [] commDataRecv;
 #endif
 } // End destructor
+
+
+////////////////////////////////////////////////////////////////////////////////
+void
+Domain::AllocateScratch(Int_t numElem, Int_t allElem)
+{
+   // Strains (3 x numElem)
+   m_dxx = Allocate<Real_t>(numElem) ;
+   m_dyy = Allocate<Real_t>(numElem) ;
+   m_dzz = Allocate<Real_t>(numElem) ;
+
+   // Monotonic-Q gradients (3 x numElem position, 3 x allElem velocity)
+   m_delx_xi   = Allocate<Real_t>(numElem) ;
+   m_delx_eta  = Allocate<Real_t>(numElem) ;
+   m_delx_zeta = Allocate<Real_t>(numElem) ;
+   m_delv_xi   = Allocate<Real_t>(allElem) ;
+   m_delv_eta  = Allocate<Real_t>(allElem) ;
+   m_delv_zeta = Allocate<Real_t>(allElem) ;
+
+   // Stress integration temporaries
+   m_sigxx  = Allocate<Real_t>(numElem) ;
+   m_sigyy  = Allocate<Real_t>(numElem) ;
+   m_sigzz  = Allocate<Real_t>(numElem) ;
+   m_determ = Allocate<Real_t>(numElem) ;
+
+   // No global hourglass arrays are allocated: in the serial build that
+   // computation is fused into a single element loop with stack-resident
+   // per-element intermediates.  The OpenMP multi-thread fallback allocates
+   // its own arrays inside lulesh.cc.
+
+   // Full-domain copy of vnew for material evaluation
+   m_vnewc = Allocate<Real_t>(numElem) ;
+
+   // EOS temporaries.  Full-domain capacity: any region element list is a
+   // subset, so the same storage is reused region by region.
+   m_eos_e_old        = Allocate<Real_t>(numElem) ;
+   m_eos_delvc        = Allocate<Real_t>(numElem) ;
+   m_eos_p_old        = Allocate<Real_t>(numElem) ;
+   m_eos_q_old        = Allocate<Real_t>(numElem) ;
+   m_eos_compression  = Allocate<Real_t>(numElem) ;
+   m_eos_compHalfStep = Allocate<Real_t>(numElem) ;
+   m_eos_qq_old       = Allocate<Real_t>(numElem) ;
+   m_eos_ql_old       = Allocate<Real_t>(numElem) ;
+   m_eos_work         = Allocate<Real_t>(numElem) ;
+   m_eos_p_new        = Allocate<Real_t>(numElem) ;
+   m_eos_e_new        = Allocate<Real_t>(numElem) ;
+   m_eos_q_new        = Allocate<Real_t>(numElem) ;
+   m_eos_bvc          = Allocate<Real_t>(numElem) ;
+   m_eos_pbvc         = Allocate<Real_t>(numElem) ;
+   m_eos_pHalfStep    = Allocate<Real_t>(numElem) ;
+}
+
+void
+Domain::DeallocateScratch()
+{
+   Release(&m_eos_pHalfStep) ;
+   Release(&m_eos_pbvc) ;
+   Release(&m_eos_bvc) ;
+   Release(&m_eos_q_new) ;
+   Release(&m_eos_e_new) ;
+   Release(&m_eos_p_new) ;
+   Release(&m_eos_work) ;
+   Release(&m_eos_ql_old) ;
+   Release(&m_eos_qq_old) ;
+   Release(&m_eos_compHalfStep) ;
+   Release(&m_eos_compression) ;
+   Release(&m_eos_q_old) ;
+   Release(&m_eos_p_old) ;
+   Release(&m_eos_delvc) ;
+   Release(&m_eos_e_old) ;
+
+   Release(&m_vnewc) ;
+
+   Release(&m_determ) ;
+   Release(&m_sigzz) ;
+   Release(&m_sigyy) ;
+   Release(&m_sigxx) ;
+
+   Release(&m_delv_zeta) ;
+   Release(&m_delv_eta) ;
+   Release(&m_delv_xi) ;
+   Release(&m_delx_zeta) ;
+   Release(&m_delx_eta) ;
+   Release(&m_delx_xi) ;
+
+   Release(&m_dzz) ;
+   Release(&m_dyy) ;
+   Release(&m_dxx) ;
+}
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -397,6 +515,66 @@ Domain::SetupCommBuffers(Int_t edgeNodes)
 
 
 ////////////////////////////////////////////////////////////////////////////////
+namespace {
+// Saturation bound for the region weights.  Region assignment only needs
+// well-defined relative bin weights, so clamping weights that would exceed
+// 64-bit range is harmless (it only affects how extremely skewed a huge
+// balance exponent is) while keeping every integer operation defined for
+// arbitrary -r/-b inputs.
+const Int8_t kWeightSaturation = static_cast<Int8_t>(INT64_MAX);
+
+Int8_t SaturatingAdd(Int8_t a, Int8_t b)
+{
+   __int128 sum = static_cast<__int128>(a) + static_cast<__int128>(b);
+   if (sum > static_cast<__int128>(kWeightSaturation))
+      return kWeightSaturation;
+   return static_cast<Int8_t>(sum);
+}
+
+// Integer exponentiation.  The region weight is (regionIndex+1)^balance; the
+// original code used libm pow() and accumulated the double result into an
+// int.  With many regions and/or a large balance exponent the weighted sum
+// exceeds INT_MAX, so the implicit double->int conversion is undefined
+// behavior (UBSan float-cast-overflow) and the wrapped value also made the
+// later rand()%denominator a modulo of a negative number.  Compute in 128-bit
+// integer arithmetic and saturate instead, so no input can trigger signed
+// integer overflow.  For every weight the old int code could represent (and
+// well beyond it, up to 2^63-1) the value is exact.
+Int8_t IntegerPow(Int_t base, Int_t exponent)
+{
+   __int128 result = 1;
+   __int128 factor = static_cast<__int128>(base);
+   const __int128 cap = static_cast<__int128>(kWeightSaturation);
+   while (exponent > 0) {
+      if (exponent & 1) {
+         result *= factor;
+         if (result > cap) result = cap;
+      }
+      exponent >>= 1;
+      if (exponent > 0) {
+         factor *= factor;
+         if (factor > cap) factor = cap;
+      }
+   }
+   return static_cast<Int8_t>(result);
+}
+
+// Draw a region-bin index in [0, denom).  For every denominator the original
+// int code could represent, this is bit-for-bit the old rand()%denom.  For
+// denominators beyond RAND_MAX (which overflowed the old int), assemble a
+// wider non-negative draw so the modulus stays well defined.
+Int8_t DrawRegionBin(Int8_t denom)
+{
+   if (denom <= static_cast<Int8_t>(RAND_MAX)) {
+      return static_cast<Int8_t>(rand() % static_cast<int>(denom));
+   }
+   Int8_t hi = static_cast<Int8_t>(static_cast<unsigned int>(rand()));
+   Int8_t lo = static_cast<Int8_t>(static_cast<unsigned int>(rand()));
+   return ((hi << 31) ^ lo) % denom;
+}
+} // namespace
+
+////////////////////////////////////////////////////////////////////////////////
 void
 Domain::CreateRegionIndexSets(Int_t nr, Int_t balance)
 {
@@ -425,23 +603,23 @@ Domain::CreateRegionIndexSets(Int_t nr, Int_t balance)
    //If we have more than one region distribute the elements.
    else {
       Int_t regionNum;
-      Int_t regionVar;
+      Int8_t regionVar;
       Int_t lastReg = -1;
       Int_t binSize;
       Index_t elements;
       Index_t runto = 0;
-      Int_t costDenominator = 0;
-      Int_t* regBinEnd = new Int_t[numReg()];
+      Int8_t costDenominator = 0;
+      Int8_t* regBinEnd = new Int8_t[numReg()];
       //Determine the relative weights of all the regions.  This is based off the -b flag.  Balance is the value passed into b.  
       for (Index_t i=0 ; i<numReg() ; ++i) {
          regElemSize(i) = 0;
-	 costDenominator += pow((i+1), balance);  //Total sum of all regions weights
+	 costDenominator = SaturatingAdd(costDenominator, IntegerPow(i+1, balance));  //Total sum of all regions weights
 	 regBinEnd[i] = costDenominator;  //Chance of hitting a given region is (regBinEnd[i] - regBinEdn[i-1])/costDenominator
       }
       //Until all elements are assigned
       while (nextIndex < numElem()) {
 	 //pick the region
-	 regionVar = rand() % costDenominator;
+	 regionVar = DrawRegionBin(costDenominator);
 	 Index_t i = 0;
          while(regionVar >= regBinEnd[i])
 	    i++;
@@ -450,7 +628,7 @@ Domain::CreateRegionIndexSets(Int_t nr, Int_t balance)
 	 regionNum = ((i + myRank) % numReg()) + 1;
 	 // make sure we don't pick the same region twice in a row
          while(regionNum == lastReg) {
-	    regionVar = rand() % costDenominator;
+	    regionVar = DrawRegionBin(costDenominator);
 	    i = 0;
             while(regionVar >= regBinEnd[i])
 	       i++;

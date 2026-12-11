@@ -1,0 +1,30 @@
+[OK ] s=10 r=2 b=0 c=1 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=2 b=0 c=2 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=2 b=1 c=1 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=2 b=1 c=2 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=3 b=0 c=1 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=3 b=0 c=2 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=3 b=1 c=1 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=3 b=1 c=2 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=5 b=0 c=1 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=5 b=0 c=2 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=5 b=1 c=1 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=10 r=5 b=1 c=2 i=25                  it=  25 E=1.377355e+05 MaxRelDiff=6.40e-13 bit-identical
+[OK ] s=14 r=2 b=0 c=1 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=2 b=0 c=2 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=2 b=1 c=1 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=2 b=1 c=2 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=3 b=0 c=1 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=3 b=0 c=2 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=3 b=1 c=1 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=3 b=1 c=2 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=5 b=0 c=1 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=5 b=0 c=2 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=5 b=1 c=1 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+[OK ] s=14 r=5 b=1 c=2 i=25                  it=  25 E=3.779463e+05 MaxRelDiff=3.01e-13 bit-identical
+
+================ SUMMARY ================
+cases checked        : 24
+bit-identical to ref : 24
+failures             : 0
+ALL CHECKS PASSED

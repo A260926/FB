@@ -1,0 +1,27 @@
+Running problem size 12^3 per domain until completion
+Num processors: 1
+Total number of elements: 1728 
+
+To run other sizes, use -s <integer>.
+To run a fixed number of iterations, use -i <integer>.
+To run a more or less balanced region set, use -b <integer>.
+To change the relative costs of regions, use -c <integer>.
+To print out progress, use -p
+To write an output file for VisIt, use -v
+See help (-h) for more options
+
+Run completed:
+   Problem size        =  12
+   MPI tasks           =  1
+   Iteration count     =  20
+   Final Origin Energy =  1.281874e+05
+   Testing Plane 0 of Energy Array on rank 0:
+        MaxAbsDiff   = 7.275958e-12
+        TotalAbsDiff = 1.129586e-11
+        MaxRelDiff   = 1.229296e-13
+
+Elapsed time         =     0.0066 (s)
+Grind time (us/z/c)  =  0.1901331 (per dom)  (  0.006571 overall)
+FOM                  =  5259.4734 (z/s)
+
+HEAPSTAT malloc=4550 calloc=67 realloc=1 free=4570 alloc_total=4618 live=10912 peak=1343584 maxrss=3768320

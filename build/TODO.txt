@@ -1,0 +1,8 @@
+1. Fix dt min-overwrite bug in CalcCourant/Hydro constraint (correctness)
+2. Fix float-cast UB in CreateRegionIndexSets (integer pow, Int64 weights)
+3. Persistent scratch: gradients, strains (no per-step malloc)
+4. Persistent scratch: stress arrays; fuse hourglass (remove 6x8N heap)
+5. Persistent scratch: EOS 14 arrays + vnewc, keep cost repetitions
+6. Build + functional verification matrix (steps/energy/MaxRelDiff vs single-region)
+7. ASan+UBSan zero-report on large r/b
+8. Alloc rate <=4/step independent of steps/regions/cost; peak <=85%

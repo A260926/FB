@@ -220,41 +220,46 @@ class Domain {
 
    void AllocateGradients(Int_t numElem, Int_t allElem)
    {
-      // Position gradients
-      m_delx_xi   = Allocate<Real_t>(numElem) ;
-      m_delx_eta  = Allocate<Real_t>(numElem) ;
-      m_delx_zeta = Allocate<Real_t>(numElem) ;
+      // Persistent for the life of the Domain: the backing store is created
+      // once (see AllocateScratch) and reused every timestep instead of being
+      // malloc/free'd on each cycle.
+      if (m_delx_xi == NULL) {
+         // Position gradients
+         m_delx_xi   = Allocate<Real_t>(numElem) ;
+         m_delx_eta  = Allocate<Real_t>(numElem) ;
+         m_delx_zeta = Allocate<Real_t>(numElem) ;
 
-      // Velocity gradients
-      m_delv_xi   = Allocate<Real_t>(allElem) ;
-      m_delv_eta  = Allocate<Real_t>(allElem);
-      m_delv_zeta = Allocate<Real_t>(allElem) ;
+         // Velocity gradients
+         m_delv_xi   = Allocate<Real_t>(allElem) ;
+         m_delv_eta  = Allocate<Real_t>(allElem);
+         m_delv_zeta = Allocate<Real_t>(allElem) ;
+      }
    }
 
    void DeallocateGradients()
    {
-      Release(&m_delx_zeta);
-      Release(&m_delx_eta) ;
-      Release(&m_delx_xi)  ;
-
-      Release(&m_delv_zeta);
-      Release(&m_delv_eta) ;
-      Release(&m_delv_xi)  ;
+      // Retained persistently; nothing to do per timestep.
    }
 
    void AllocateStrains(Int_t numElem)
    {
-      m_dxx = Allocate<Real_t>(numElem) ;
-      m_dyy = Allocate<Real_t>(numElem) ;
-      m_dzz = Allocate<Real_t>(numElem) ;
+      if (m_dxx == NULL) {
+         m_dxx = Allocate<Real_t>(numElem) ;
+         m_dyy = Allocate<Real_t>(numElem) ;
+         m_dzz = Allocate<Real_t>(numElem) ;
+      }
    }
 
    void DeallocateStrains()
    {
-      Release(&m_dzz) ;
-      Release(&m_dyy) ;
-      Release(&m_dxx) ;
+      // Retained persistently; nothing to do per timestep.
    }
+
+   // One-time allocation of every work array that used to be malloc/free'd
+   // inside the timestep loop.  Sized for the full domain so any region's
+   // element list (a subset) can reuse the same storage.
+   void AllocateScratch(Int_t numElem, Int_t allElem);
+   void DeallocateScratch();
    
    //
    // ACCESSORS
@@ -332,6 +337,30 @@ class Domain {
    Real_t& delx_xi(Index_t idx)    { return m_delx_xi[idx] ; }
    Real_t& delx_eta(Index_t idx)   { return m_delx_eta[idx] ; }
    Real_t& delx_zeta(Index_t idx)  { return m_delx_zeta[idx] ; }
+
+   // Persistent per-timestep scratch accessors
+   Real_t* scratchSigXX()          { return m_sigxx ; }
+   Real_t* scratchSigYY()          { return m_sigyy ; }
+   Real_t* scratchSigZZ()          { return m_sigzz ; }
+   Real_t* scratchDeterm()         { return m_determ ; }
+
+   Real_t* scratchVnewc()          { return m_vnewc ; }
+
+   Real_t* eosEOld()               { return m_eos_e_old ; }
+   Real_t* eosDelvc()              { return m_eos_delvc ; }
+   Real_t* eosPOld()               { return m_eos_p_old ; }
+   Real_t* eosQOld()               { return m_eos_q_old ; }
+   Real_t* eosCompression()        { return m_eos_compression ; }
+   Real_t* eosCompHalfStep()       { return m_eos_compHalfStep ; }
+   Real_t* eosQqOld()              { return m_eos_qq_old ; }
+   Real_t* eosQlOld()              { return m_eos_ql_old ; }
+   Real_t* eosWork()               { return m_eos_work ; }
+   Real_t* eosPNew()               { return m_eos_p_new ; }
+   Real_t* eosENew()               { return m_eos_e_new ; }
+   Real_t* eosQNew()               { return m_eos_q_new ; }
+   Real_t* eosBvc()                { return m_eos_bvc ; }
+   Real_t* eosPbvc()               { return m_eos_pbvc ; }
+   Real_t* eosPHalfStep()          { return m_eos_pHalfStep ; }
 
    // Energy
    Real_t& e(Index_t idx)          { return m_e[idx] ; }
@@ -583,7 +612,7 @@ class Domain {
    Index_t m_maxPlaneSize ;
    Index_t m_maxEdgeSize ;
 
-   // OMP hack 
+   // OMP hack
    Index_t *m_nodeElemStart ;
    Index_t *m_nodeElemCornerList ;
 
@@ -591,6 +620,36 @@ class Domain {
    Index_t m_rowMin, m_rowMax;
    Index_t m_colMin, m_colMax;
    Index_t m_planeMin, m_planeMax ;
+
+   // Persistent per-timestep work arrays (allocated once in AllocateScratch,
+   // reused every cycle).  m_*N arrays hold 8 values per element for the
+   // hourglass/force work; the rest hold one value per element or per region
+   // element.  All are sized for the full domain so every region's subset can
+   // share them.  Keeping them persistent removes all per-cycle heap traffic
+   // and shrinks peak heap usage versus the old allocate/free churn.
+   Real_t *m_sigxx ;
+   Real_t *m_sigyy ;
+   Real_t *m_sigzz ;
+   Real_t *m_determ ;
+
+   Real_t *m_vnewc ;     /* full-domain copy of vnew               */
+
+   // EOS temporaries (one value per region element, full-domain capacity)
+   Real_t *m_eos_e_old ;
+   Real_t *m_eos_delvc ;
+   Real_t *m_eos_p_old ;
+   Real_t *m_eos_q_old ;
+   Real_t *m_eos_compression ;
+   Real_t *m_eos_compHalfStep ;
+   Real_t *m_eos_qq_old ;
+   Real_t *m_eos_ql_old ;
+   Real_t *m_eos_work ;
+   Real_t *m_eos_p_new ;
+   Real_t *m_eos_e_new ;
+   Real_t *m_eos_q_new ;
+   Real_t *m_eos_bvc ;
+   Real_t *m_eos_pbvc ;
+   Real_t *m_eos_pHalfStep ;
 
 } ;
 
