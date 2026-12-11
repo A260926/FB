@@ -1,0 +1,5 @@
+U	(\d+\.\d+\.\d+\.\d+) - (\w+) \[([^\]]*)\] "(GET|POST|PUT) ([^ ?"]+)
+U	action=(\w+).*?took (\d+)ms
+S	ts=(\S+) (.*)level=(\w+)
+U	"status":"(\w+)".*level=(\w+)
+U	(?i)(error|warning)\s*:\s*(.*)$
