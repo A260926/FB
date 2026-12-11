@@ -31,12 +31,14 @@ struct _Header
   int       index;
   uint8_t*  data;
   size_t    size;
+  bool      mapped;      /* data points to a read-only mmap, not malloc'd memory */
   int       major_version;
 
   /* shortcuts */
   CommonHeader    common;
   CabDescriptor   cab;
   uint32_t*       file_table;
+  uint64_t        file_table_count;
   FileDescriptor** file_descriptors;
 
   int component_count;
@@ -54,6 +56,8 @@ struct _Unshield
   char* filename_pattern;
   const UnshieldIoCallbacks* io_callbacks;
   void* io_userdata;
+  /* true when io_callbacks is the built-in file/directory implementation */
+  bool default_io_callbacks;
 };
 
 /*
@@ -84,8 +88,44 @@ bool unshield_read_common_header(uint8_t** buffer, CommonHeader* common);
 
 const char* unshield_get_utf8_string(Header* header, const void* buffer);
 const char* unshield_header_get_string(Header* header, uint32_t offset);
+const char* unshield_header_get_string_at(Header* header, uint64_t absolute_offset);
 uint8_t* unshield_header_get_buffer(Header* header, uint32_t offset);
+/* True if [absolute_offset, absolute_offset+length) is inside header->data. */
+bool unshield_header_check(Header* header, uint64_t absolute_offset, uint64_t length);
+/* Like unshield_header_check but returns the pointer (or NULL). */
+uint8_t* unshield_header_check_buffer(Header* header, uint64_t absolute_offset, uint64_t length);
+/* Cheap validation that a string pointer (inside header->data) is terminated
+   within both the metadata and a sane maximum length. */
+bool unshield_header_string_is_valid(Header* header, const void* buffer);
 char *unshield_get_last_path_separator(char *path);
+
+/*
+   Bounds for data read from (possibly corrupt) headers. Real InstallShield
+   metadata never comes close to these; they only exist to keep a damaged
+   file from making us allocate or scan without limit.
+ */
+#define UNSHIELD_MAX_STRING_LENGTH   4096
+#define UNSHIELD_MAX_LIST_ENTRIES    10000
+#define UNSHIELD_MAX_COMPONENTS      4096
+#define UNSHIELD_MAX_FILE_GROUPS     4096
+/* Highest volume number we will ever try to open. InstallShield names its
+   volumes data1.cab .. dataN.cab, with N far below this. */
+#define UNSHIELD_MAX_VOLUME          4096
+/* Refuse headers describing more entries than this. Real InstallShield
+   cabinets are orders of magnitude smaller. */
+#define UNSHIELD_MAX_FILE_COUNT      2000000
+
+/*
+   File I/O helpers
+ */
+bool unshield_uses_default_io(Unshield* unshield);
+char* unshield_resolve_input_path(Unshield* unshield, int index, const char* suffix);
+
+/* Map a whole file read-only. Returns NULL (and leaves *mapped false) if the
+   platform or file does not allow it, in which case the caller must fall back
+   to reading the file. */
+uint8_t* unshield_map_file(const char* path, size_t* size, bool* mapped);
+void unshield_unmap_file(uint8_t* data, size_t size);
 
 static inline void* unshield_fopen(Unshield* unshield, const char *filename, const char *modes)
 {
@@ -153,17 +193,20 @@ static inline struct dirent* unshield_readdir(Unshield* unshield, void *dir)
 
 static inline uint16_t get_unaligned_le16(const uint8_t *p)
 {
-    return p[0] | p[1] << 8;
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
 
 static inline uint32_t get_unaligned_le32(const uint8_t *p)
 {
-    return p[0] | p[1] << 8 | p[2] << 16 | p[3] << 24;
+    return (uint32_t)p[0]
+         | ((uint32_t)p[1] << 8)
+         | ((uint32_t)p[2] << 16)
+         | ((uint32_t)p[3] << 24);
 }
 
 static inline uint64_t get_unaligned_le64(const uint8_t *p)
 {
-    return (uint64_t)get_unaligned_le32(p + 4) << 32 | get_unaligned_le32(p);
+    return ((uint64_t)get_unaligned_le32(p + 4) << 32) | get_unaligned_le32(p);
 }
 
 #define READ_UINT16(p)   get_unaligned_le16(p)

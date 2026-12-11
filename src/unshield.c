@@ -365,13 +365,22 @@ static bool handle_parameters(
 static bool extract_file(Unshield* unshield, const char* prefix, int index)
 {
   bool success = false;
-  char* dirname;
-  char* filename;
+  char* dirname = NULL;
+  char* filename = NULL;
   char* p;
   int directory = unshield_file_directory(unshield, index);
   long int path_max;
-  char* real_output_directory;
-  char* real_filename;
+  char* real_output_directory = NULL;
+  char* real_filename = NULL;
+  const char* base_name;
+
+  base_name = unshield_file_name(unshield, index);
+  if (!base_name)
+  {
+    fprintf(stderr, "Failed to extract file %i: invalid file name.\n", index);
+    exit_status = 1;
+    return false;
+  }
 
   #ifdef PATH_MAX
     path_max = PATH_MAX;
@@ -385,7 +394,8 @@ static bool extract_file(Unshield* unshield, const char* prefix, int index)
   real_filename = malloc(path_max);
   dirname = malloc(path_max);
   filename = malloc(path_max);
-  if (real_output_directory == NULL || real_filename == NULL)
+  if (real_output_directory == NULL || real_filename == NULL ||
+      dirname == NULL || filename == NULL)
   {
     fprintf(stderr,"Unable to allocate memory.");
     success=false;
@@ -460,11 +470,11 @@ static bool extract_file(Unshield* unshield, const char* prefix, int index)
 
       default:
         if (!raw_filename)
-        {  
-          if (!isprint(*p))
+        {
+          if (!isprint((unsigned char)*p))
             *p = '_';
           else if (make_lowercase)
-            *p = tolower(*p);
+            *p = tolower((unsigned char)*p);
         }
         break;;
     }
@@ -486,17 +496,21 @@ static bool extract_file(Unshield* unshield, const char* prefix, int index)
 
   make_sure_directory_exists(dirname);
 
-  snprintf(filename, path_max, "%s%s", 
-      dirname, unshield_file_name(unshield, index));
+  if (snprintf(filename, path_max, "%s%s", dirname, base_name) >= path_max)
+  {
+    fprintf(stderr, "\nFilename exceeds maximum path length.\n");
+    success = false;
+    goto exit;
+  }
 
   for (p = filename + strlen(dirname); *p != '\0'; p++)
   {
     if (!raw_filename)
     {
-      if (!isprint(*p))
+      if (!isprint((unsigned char)*p))
         *p = '_';
       else if (make_lowercase)
-        *p = tolower(*p);
+        *p = tolower((unsigned char)*p);
     }
   }
 
@@ -547,9 +561,10 @@ exit:
   if (!success)
   {
     fprintf(stderr, "Failed to extract file '%s'.%s\n",
-        unshield_file_name(unshield, index),
+        base_name,
         (log_level < 3) ? "Run unshield again with -D 3 for more information." : "");
-    unlink(filename);
+    if (filename)
+      unlink(filename);
     exit_status = 1;
   }
   free(real_filename);
@@ -562,17 +577,22 @@ exit:
 static bool should_process_file(Unshield* unshield, int index)
 {
   int i;
+  const char* name;
 
   if (path_name_count == 0)
     return true;
 
+  name = unshield_file_name(unshield, index);
+  if (!name)
+    return false;
+
   for (i = 0; i < path_name_count; i++)
   {
 #if HAVE_FNMATCH
-    if (fnmatch(path_names[i], unshield_file_name(unshield, index), 0) == 0)
+    if (fnmatch(path_names[i], name, 0) == 0)
       return true;
 #else
-    if (strcmp(path_names[i], unshield_file_name(unshield, index)) == 0)
+    if (strcmp(path_names[i], name) == 0)
       return true;
 #endif
   }
@@ -580,15 +600,35 @@ static bool should_process_file(Unshield* unshield, int index)
   return false;
 }
 
+static int clamp_file_range(Unshield* unshield, int* first, int* last)
+{
+  int file_count = unshield_file_count(unshield);
+
+  if (file_count < 0)
+    file_count = 0;
+
+  if (*first < 0)
+    *first = 0;
+  if (*last >= file_count)
+    *last = file_count - 1;
+  if (*last < *first)
+    return -1;
+
+  return 0;
+}
+
 static int extract_helper(Unshield* unshield, const char* prefix, int first, int last)/*{{{*/
 {
   int i;
   int count = 0;
-  
+
+  if (clamp_file_range(unshield, &first, &last) != 0)
+    return 0;
+
   for (i = first; i <= last; i++)
   {
-    if (unshield_file_is_valid(unshield, i) 
-        && should_process_file(unshield, i) 
+    if (unshield_file_is_valid(unshield, i)
+        && should_process_file(unshield, i)
         && extract_file(unshield, prefix, i))
       count++;
   }
@@ -601,7 +641,6 @@ static bool test_file(Unshield* unshield, int index)
   bool success = false;
 
   printf("  testing: %s\n", unshield_file_name(unshield, index));
-
     switch (format)
     {
         case FORMAT_NEW:
@@ -630,7 +669,12 @@ static int test_helper(Unshield* unshield, const char* prefix, int first, int la
 {
   int i;
   int count = 0;
-  
+
+  (void)prefix;
+
+  if (clamp_file_range(unshield, &first, &last) != 0)
+    return 0;
+
   for (i = first; i <= last; i++)
   {
     if (unshield_file_is_valid(unshield, i) && test_file(unshield, i))
@@ -650,7 +694,8 @@ static bool list_components(Unshield* unshield)
   
   for (i = 0; i < count; i++)
   {
-    printf("%s\n", unshield_component_name(unshield, i));
+    const char* name = unshield_component_name(unshield, i);
+    printf("%s\n", name ? name : "");
   }
 
   printf("-------\n%i components\n", count);
@@ -669,7 +714,8 @@ static bool list_file_groups(Unshield* unshield)
   
   for (i = 0; i < count; i++)
   {
-    printf("%s\n", unshield_file_group_name(unshield, i));
+    const char* name = unshield_file_group_name(unshield, i);
+    printf("%s\n", name ? name : "");
   }
 
   printf("-------\n%i file groups\n", count);
@@ -683,39 +729,53 @@ static int list_files_helper(Unshield* unshield, const char* prefix, int first, 
   int i;
   int valid_count = 0;
 
+  if (clamp_file_range(unshield, &first, &last) != 0)
+    return 0;
+
   for (i = first; i <= last; i++)
   {
     char dirname[4096];
+    const char* directory_name;
+    const char* file_name;
 
-    if (unshield_file_is_valid(unshield, i) && should_process_file(unshield, i))
+    if (!unshield_file_is_valid(unshield, i) || !should_process_file(unshield, i))
+      continue;
+
+    directory_name = unshield_directory_name(unshield, unshield_file_directory(unshield, i));
+    file_name = unshield_file_name(unshield, i);
+    if (!directory_name)
+      directory_name = "";
+    if (!file_name)
+      file_name = "";
+
+    valid_count++;
+
+    if (prefix && prefix[0])
     {
-      valid_count++;
+      if (snprintf(dirname, sizeof(dirname), "%s\\", prefix) >= (int)sizeof(dirname))
+        continue;
+    }
+    else
+      dirname[0] = '\0';
 
-      if (prefix && prefix[0])
-      {
-        strcpy(dirname, prefix);
-        strcat(dirname, "\\");
-      }
-      else
-        dirname[0] = '\0';
+    if (strlen(dirname) + strlen(directory_name) + 2 > sizeof(dirname))
+      continue;
 
-      strcat(dirname,
-          unshield_directory_name(unshield, unshield_file_directory(unshield, i)));
+    strcat(dirname, directory_name);
 
 #if 0
-      for (p = dirname + strlen(output_directory); *p != '\0'; p++)
-        if ('\\' == *p)
-          *p = '/';
+    for (p = dirname + strlen(output_directory); *p != '\0'; p++)
+      if ('\\' == *p)
+        *p = '/';
 #endif
 
-      if (dirname[strlen(dirname)-1] != '\\')
-        strcat(dirname, "\\");
+    if (dirname[0] && dirname[strlen(dirname)-1] != '\\')
+      strcat(dirname, "\\");
 
-      printf(" %8" SIZE_FORMAT "  %s%s\n",
-          unshield_file_size(unshield, i),
-          dirname,
-          unshield_file_name(unshield, i)); 
-    }
+    printf(" %8" SIZE_FORMAT "  %s%s\n",
+        unshield_file_size(unshield, i),
+        dirname,
+        file_name);
   }
 
   return valid_count;

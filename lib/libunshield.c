@@ -131,11 +131,26 @@ static bool unshield_get_common_header(Header* header)
 }
 
 static bool unshield_get_cab_descriptor(Header* header)
-{  
+{
   if (header->common.cab_descriptor_size)
   {
-    uint8_t* p = header->data + header->common.cab_descriptor_offset;
+    uint64_t descriptor_offset = header->common.cab_descriptor_offset;
+    uint8_t* p;
     int i;
+
+    /* The whole fixed part of the descriptor is 0x276 bytes: the fields read
+       below plus the file group and component offset tables. */
+    if (!unshield_header_check(header, descriptor_offset, 0x276))
+    {
+      unshield_error("CAB descriptor (offset 0x%lx, size %lu) is out of bounds "
+          "for header of %lu bytes",
+          (unsigned long)descriptor_offset,
+          (unsigned long)header->common.cab_descriptor_size,
+          (unsigned long)header->size);
+      return false;
+    }
+
+    p = header->data + descriptor_offset;
 
     p += 0xc;
     header->cab.file_table_offset   = READ_UINT32(p); p += 4;
@@ -189,7 +204,7 @@ static bool unshield_get_file_table(Header* header)
                    (uint64_t)header->cab.file_table_offset;
   uint64_t count = (uint64_t)header->cab.directory_count +
                    (uint64_t)header->cab.file_count;
-  uint64_t bytes = count * (uint64_t)sizeof(uint32_t);
+  uint64_t bytes;
   uint8_t* p;
   uint64_t i;
 
@@ -199,7 +214,24 @@ static bool unshield_get_file_table(Header* header)
     return false;
   }
 
-  if (start > header->size || bytes > (uint64_t)header->size - start)
+  if (count > UNSHIELD_MAX_FILE_COUNT)
+  {
+    unshield_error("File table claims %lu entries, which is implausible",
+        (unsigned long)count);
+    return false;
+  }
+
+  /* The file table is an array of 32 bit offsets, one per directory and one
+     per file. Refuse to even try if arithmetic would overflow. */
+  if (count > (uint64_t)-1 / sizeof(uint32_t))
+  {
+    unshield_error("File table size overflows");
+    return false;
+  }
+
+  bytes = count * (uint64_t)sizeof(uint32_t);
+
+  if (!unshield_header_check(header, start, bytes))
   {
     unshield_error("File table (offset %lu, %lu bytes) is out of bounds "
         "for header of %lu bytes",
@@ -210,100 +242,198 @@ static bool unshield_get_file_table(Header* header)
 
   p = header->data + start;
 
-  header->file_table = calloc(count, sizeof(uint32_t));
+  header->file_table = calloc((size_t)count, sizeof(uint32_t));
   if (!header->file_table)
   {
     unshield_error("Failed to allocate file table");
     return false;
   }
 
+  header->file_table_count = count;
+
   for (i = 0; i < count; i++)
   {
     header->file_table[i] = READ_UINT32(p); p += 4;
   }
-  
+
   return true;
-}  
+}
+
+/* Maximum size of a single offset list (file group or component) entry. */
+#define OFFSET_LIST_SIZE 12
+
+/*
+   Walk the offset list that starts at `list_offset` (relative to the CAB
+   descriptor), invoking the callback for every entry. The list is a singly
+   linked chain of {name_offset, descriptor_offset, next_offset} records; all
+   offsets are relative to the CAB descriptor. A corrupt chain could loop or
+   point anywhere, so both the record and a hard entry bound are enforced.
+ */
+static bool unshield_walk_offset_list(Header* header, uint32_t list_offset,
+    bool (*callback)(Header*, uint32_t, void*), void* userdata,
+    int limit, const char* what)
+{
+  uint32_t next = list_offset;
+  int visited = 0;
+
+  while (next)
+  {
+    uint64_t absolute = (uint64_t)header->common.cab_descriptor_offset + next;
+    uint8_t* p;
+
+    if (visited >= limit || visited >= UNSHIELD_MAX_LIST_ENTRIES)
+    {
+      unshield_error("Too many %s list entries", what);
+      return false;
+    }
+
+    p = unshield_header_check_buffer(header, absolute, OFFSET_LIST_SIZE);
+    if (!p)
+    {
+      unshield_error("%s list entry at 0x%lx is out of bounds for header of %lu bytes",
+          what, (unsigned long)absolute, (unsigned long)header->size);
+      return false;
+    }
+
+    {
+      uint32_t name_offset       = READ_UINT32(p);
+      uint32_t descriptor_offset = READ_UINT32(p + 4);
+      uint32_t following         = READ_UINT32(p + 8);
+
+      (void)name_offset;
+
+      if (!unshield_header_check(header,
+            (uint64_t)header->common.cab_descriptor_offset + descriptor_offset, 1))
+      {
+        unshield_error("%s descriptor at 0x%lx is out of bounds for header of %lu bytes",
+            what, (unsigned long)((uint64_t)header->common.cab_descriptor_offset + descriptor_offset),
+            (unsigned long)header->size);
+        return false;
+      }
+
+      if (!callback(header, descriptor_offset, userdata))
+        return false;
+
+      next = following;
+    }
+
+    visited++;
+  }
+
+  return true;
+}
+
+typedef struct
+{
+  void*** items;
+  int count;
+  int available;
+  int limit;
+} HeaderCollection;
+
+static bool unshield_collection_append(HeaderCollection* collection, void* item)
+{
+  if (collection->count >= collection->limit)
+    return false;
+
+  if (collection->count == collection->available)
+  {
+    int new_available = collection->available ? collection->available << 1 : 16;
+    void** resized;
+
+    if (new_available > collection->limit)
+      new_available = collection->limit;
+
+    if (new_available <= collection->available)
+      return false;
+
+    resized = realloc(*collection->items, (size_t)new_available * sizeof(void*));
+    if (!resized)
+      return false;
+
+    *collection->items = resized;
+    collection->available = new_available;
+  }
+
+  (*collection->items)[collection->count++] = item;
+  return true;
+}
+
+static bool unshield_component_list_entry(Header* header, uint32_t descriptor_offset, void* userdata)
+{
+  HeaderCollection* collection = userdata;
+  UnshieldComponent* component = unshield_component_new(header, descriptor_offset);
+
+  if (!component)
+    return false;
+
+  if (!unshield_collection_append(collection, component))
+  {
+    unshield_component_destroy(component);
+    return false;
+  }
+
+  return true;
+}
+
+static bool unshield_file_group_list_entry(Header* header, uint32_t descriptor_offset, void* userdata)
+{
+  HeaderCollection* collection = userdata;
+  UnshieldFileGroup* file_group = unshield_file_group_new(header, descriptor_offset);
+
+  if (!file_group)
+    return false;
+
+  if (!unshield_collection_append(collection, file_group))
+  {
+    unshield_file_group_destroy(file_group);
+    return false;
+  }
+
+  return true;
+}
 
 static bool unshield_header_get_components(Header* header)/*{{{*/
 {
-  int count = 0;
+  HeaderCollection collection = { (void***)&header->components, 0, 0, UNSHIELD_MAX_COMPONENTS };
   int i;
-	int available = 16;
-
-	header->components = malloc(available * sizeof(UnshieldComponent*));
 
   for (i = 0; i < MAX_COMPONENT_COUNT; i++)
   {
     if (header->cab.component_offsets[i])
     {
-      OffsetList list;
-
-      list.next_offset = header->cab.component_offsets[i];
-
-      while (list.next_offset)
-      {
-        uint8_t* p = unshield_header_get_buffer(header, list.next_offset);
-
-        list.name_offset       = READ_UINT32(p); p += 4;
-        list.descriptor_offset = READ_UINT32(p); p += 4;
-        list.next_offset       = READ_UINT32(p); p += 4;
-
-				if (count == available)
-				{
-					available <<= 1;
-					header->components = realloc(header->components, available * sizeof(UnshieldComponent*));
-				}
-
-        header->components[count++] = unshield_component_new(header, list.descriptor_offset);
-      }
+      if (!unshield_walk_offset_list(header, header->cab.component_offsets[i],
+            unshield_component_list_entry, &collection,
+            UNSHIELD_MAX_COMPONENTS, "component"))
+        return false;
     }
   }
 
-  header->component_count = count;
-
+  header->component_count = collection.count;
   return true;
 }  /*}}}*/
 
 static bool unshield_header_get_file_groups(Header* header)/*{{{*/
 {
-  int count = 0;
+  HeaderCollection collection = { (void***)&header->file_groups, 0, 0, UNSHIELD_MAX_FILE_GROUPS };
   int i;
-	int available = 16;
-
-	header->file_groups = malloc(available * sizeof(UnshieldFileGroup*));
 
   for (i = 0; i < MAX_FILE_GROUP_COUNT; i++)
   {
     if (header->cab.file_group_offsets[i])
     {
-      OffsetList list;
-
-      list.next_offset = header->cab.file_group_offsets[i];
-
-      while (list.next_offset)
-      {
-        uint8_t* p = unshield_header_get_buffer(header, list.next_offset);
-
-        list.name_offset       = READ_UINT32(p); p += 4;
-				list.descriptor_offset = READ_UINT32(p); p += 4;
-				list.next_offset       = READ_UINT32(p); p += 4;
-
-				if (count == available)
-				{
-					available <<= 1;
-					header->file_groups = realloc(header->file_groups, available * sizeof(UnshieldFileGroup*));
-				}
-
-				header->file_groups[count++] = unshield_file_group_new(header, list.descriptor_offset);
-			}
+      if (!unshield_walk_offset_list(header, header->cab.file_group_offsets[i],
+            unshield_file_group_list_entry, &collection,
+            UNSHIELD_MAX_FILE_GROUPS, "file group"))
+        return false;
     }
   }
 
-  header->file_group_count = count;
-
+  header->file_group_count = collection.count;
   return true;
 }  /*}}}*/
+
+static void unshield_free_string_buffers(Header* header);
 
 /**
   Read all header files
@@ -322,8 +452,10 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
 
   for (i = 1; iterate; i++)
   {
+    const char* suffix = HEADER_SUFFIX;
     FILE* file = unshield_fopen_for_reading(unshield, i, HEADER_SUFFIX);
-    
+    Header* header = NULL;
+
     if (file)
     {
       unshield_trace("Reading header from .hdr file %i.", i);
@@ -331,42 +463,82 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
     }
     else
     {
-      unshield_trace("Could not open .hdr file %i. Reading header from .cab file %i instead.", 
+      unshield_trace("Could not open .hdr file %i. Reading header from .cab file %i instead.",
           i, i);
+      suffix = CABINET_SUFFIX;
       file = unshield_fopen_for_reading(unshield, i, CABINET_SUFFIX);
     }
 
     if (file)
     {
       size_t bytes_read;
-      Header* header = NEW1(Header);
+      long long file_size;
+
+      header = NEW1(Header);
+      if (!header)
+      {
+        unshield_error("Failed to allocate header for file %i", i);
+        FCLOSE(unshield, file);
+        goto error;
+      }
+
       header->index = i;
 
-      header->size = FSIZE(unshield, file);
-      if (header->size < 4)
+      file_size = FSIZE(unshield, file);
+      if (file_size < 4 || (unsigned long long)file_size > (unsigned long long)SIZE_MAX)
       {
-        unshield_error("Header file %i too small", i);
+        unshield_error("Header file %i too small or too large", i);
         FCLOSE(unshield, file);
         goto error;
       }
 
-      header->data = malloc(header->size);
+      header->size = (size_t)file_size;
+
+      if (unshield_uses_default_io(unshield) && !unshield->io_userdata)
+      {
+        /* Avoid keeping a private heap copy of the whole header: map it and
+           let the operating system page it in. The already-open stream is
+           left alone so the regular read path below still has a fallback if
+           mapping is not possible on this filesystem. */
+        char* path = unshield_resolve_input_path(unshield, i, suffix);
+
+        if (path)
+        {
+          header->data = unshield_map_file(path, &header->size, &header->mapped);
+          free(path);
+        }
+      }
+
       if (!header->data)
       {
-        unshield_error("Failed to allocate memory for header file %i", i);
-        FCLOSE(unshield, file);
-        goto error;
+        header->data = malloc(header->size);
+        if (!header->data)
+        {
+          unshield_error("Failed to allocate memory for header file %i", i);
+          FCLOSE(unshield, file);
+          goto error;
+        }
+
+        if (file)
+        {
+          bytes_read = unshield_fread(unshield, header->data, 1, header->size, file);
+
+          if (bytes_read != header->size)
+          {
+            unshield_error("Failed to read from header file %i. Expected = %lu, read = %lu",
+                i, (unsigned long)header->size, (unsigned long)bytes_read);
+            FCLOSE(unshield, file);
+            goto error;
+          }
+        }
+        else
+        {
+          unshield_error("Failed to read header file %i", i);
+          goto error;
+        }
       }
 
-      bytes_read = unshield_fread(unshield, header->data, 1, header->size, file);
       FCLOSE(unshield, file);
-
-      if (bytes_read != header->size)
-      {
-        unshield_error("Failed to read from header file %i. Expected = %i, read = %i", 
-            i, header->size, bytes_read);
-        goto error;
-      }
 
       if (!unshield_get_common_header(header))
       {
@@ -432,8 +604,31 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
 
 error:
       if (header)
-        FREE(header->data);
-      FREE(header);
+      {
+        int j;
+
+        if (header->components)
+        {
+          for (j = 0; j < header->component_count; j++)
+            unshield_component_destroy(header->components[j]);
+          free(header->components);
+        }
+
+        if (header->file_groups)
+        {
+          for (j = 0; j < header->file_group_count; j++)
+            unshield_file_group_destroy(header->file_groups[j]);
+          free(header->file_groups);
+        }
+
+        unshield_free_string_buffers(header);
+        FREE(header->file_table);
+        if (header->mapped)
+          unshield_unmap_file(header->data, header->size);
+        else
+          FREE(header->data);
+        FREE(header);
+      }
       iterate = false;
     }
     else
@@ -469,6 +664,7 @@ Unshield* unshield_open2_force_version(const char* filename, int version, const 
 
   unshield->io_callbacks = callbacks == NULL ? &unshield_default_io_callbacks : callbacks;
   unshield->io_userdata = userdata;
+  unshield->default_io_callbacks = (callbacks == NULL);
 
   if (!unshield_create_filename_pattern(unshield, filename))
   {
@@ -539,8 +735,11 @@ void unshield_close(Unshield* unshield)/*{{{*/
       }
 
       FREE(header->file_table);
-      
-      FREE(header->data);
+
+      if (header->mapped)
+        unshield_unmap_file(header->data, header->size);
+      else
+        FREE(header->data);
       FREE(header);
 
       header = next;
@@ -553,7 +752,7 @@ void unshield_close(Unshield* unshield)/*{{{*/
 
 bool unshield_is_unicode(Unshield* unshield)
 {
-  if (unshield)
+  if (unshield && unshield->header_list)
   {
     Header* header = unshield->header_list;
 

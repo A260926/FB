@@ -9,6 +9,7 @@
 #include "log.h"
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #if !defined(_MSC_VER)
 #include <sys/param.h>    /* for MIN(a,b) */
@@ -32,6 +33,11 @@
 
 static const uint8_t END_OF_CHUNK[4] = { 0x00, 0x00, 0xff, 0xff };
 
+/* Upper bound for a single compressed chunk. Real InstallShield chunks are
+   far smaller; this only stops a damaged size field from forcing a giant
+   allocation or an endless loop. */
+#define UNSHIELD_MAX_CHUNK_SIZE (64U * 1024U * 1024U)
+
 static FileDescriptor* unshield_read_file_descriptor(Unshield* unshield, int index)
 {
   /* XXX: multi-volume support... */
@@ -39,25 +45,50 @@ static FileDescriptor* unshield_read_file_descriptor(Unshield* unshield, int ind
   uint8_t* p = NULL;
   uint8_t* saved_p = NULL;
   FileDescriptor* fd = NEW1(FileDescriptor);
+  uint64_t descriptor_offset;
+  size_t descriptor_size;
+
+  if (!fd || !header)
+  {
+    free(fd);
+    return NULL;
+  }
 
   switch (header->major_version)
   {
     case 0:
     case 5:
-      saved_p = p = header->data +
-          header->common.cab_descriptor_offset +
-          header->cab.file_table_offset +
-          header->file_table[header->cab.directory_count + index];
+      if ((uint64_t)header->cab.directory_count + (uint64_t)index >= header->file_table_count)
+      {
+        unshield_error("File descriptor index %i is outside the file table", index);
+        free(fd);
+        return NULL;
+      }
+
+      descriptor_offset = (uint64_t)header->common.cab_descriptor_offset +
+          (uint64_t)header->cab.file_table_offset +
+          (uint64_t)header->file_table[header->cab.directory_count + index];
+      descriptor_size = header->major_version == 5 ? 0x3a : 0x2a;
+
+      saved_p = p = unshield_header_check_buffer(header, descriptor_offset, descriptor_size);
+      if (!p)
+      {
+        unshield_error("File descriptor %i at 0x%lx is out of bounds for header of %lu bytes",
+            index, (unsigned long)descriptor_offset, (unsigned long)header->size);
+        free(fd);
+        return NULL;
+      }
 
 #if VERBOSE
       unshield_trace("File descriptor offset %i: %08x", index, p - header->data);
 #endif
- 
+
       fd->volume            = header->index;
 
       fd->name_offset       = READ_UINT32(p); p += 4;
       fd->directory_index   = READ_UINT16(p); p += 2;
-      UNSHIELD_ASSERT(fd->directory_index < unshield_directory_count(unshield));
+      if (fd->directory_index >= (uint32_t)unshield_directory_count(unshield))
+        unshield_warning("File %i has invalid directory index %u", index, fd->directory_index);
 
       p += 2;
       fd->flags             = READ_UINT16(p); p += 2;
@@ -66,7 +97,7 @@ static FileDescriptor* unshield_read_file_descriptor(Unshield* unshield, int ind
       fd->compressed_size   = READ_UINT32(p); p += 4;
       p += 0x14;
       fd->data_offset       = READ_UINT32(p); p += 4;
-      
+
 #if VERBOSE >= 2
       unshield_trace("Name offset:      %08x", fd->name_offset);
       unshield_trace("Directory index:  %08x", fd->directory_index);
@@ -93,12 +124,21 @@ static FileDescriptor* unshield_read_file_descriptor(Unshield* unshield, int ind
     case 12:
     case 13:
     default:
-      saved_p = p = header->data +
-          header->common.cab_descriptor_offset +
-          header->cab.file_table_offset +
-          header->cab.file_table_offset2 +
-          index * 0x57;
-      
+      descriptor_offset = (uint64_t)header->common.cab_descriptor_offset +
+          (uint64_t)header->cab.file_table_offset +
+          (uint64_t)header->cab.file_table_offset2 +
+          (uint64_t)index * 0x57;
+      descriptor_size = 0x57;
+
+      saved_p = p = unshield_header_check_buffer(header, descriptor_offset, descriptor_size);
+      if (!p)
+      {
+        unshield_error("File descriptor %i at 0x%lx is out of bounds for header of %lu bytes",
+            index, (unsigned long)descriptor_offset, (unsigned long)header->size);
+        free(fd);
+        return NULL;
+      }
+
 #if VERBOSE
       unshield_trace("File descriptor offset: %08x", p - header->data);
 #endif
@@ -110,10 +150,11 @@ static FileDescriptor* unshield_read_file_descriptor(Unshield* unshield, int ind
       p += 0x10;
       fd->name_offset       = READ_UINT32(p); p += 4;
       fd->directory_index   = READ_UINT16(p); p += 2;
-      UNSHIELD_ASSERT(fd->directory_index < unshield_directory_count(unshield));
+      if (fd->directory_index >= (uint32_t)unshield_directory_count(unshield))
+        unshield_warning("File %i has invalid directory index %u", index, fd->directory_index);
 
       UNSHIELD_ASSERT((p - saved_p) == 0x40);
-      
+
       p += 0xc;
       fd->link_previous     = READ_UINT32(p); p += 4;
       fd->link_next         = READ_UINT32(p); p += 4;
@@ -126,7 +167,7 @@ static FileDescriptor* unshield_read_file_descriptor(Unshield* unshield, int ind
             fd->link_previous, fd->link_next, fd->link_flags);
       }
 #endif
-      
+
       fd->volume            = READ_UINT16(p); p += 2;
 
       UNSHIELD_ASSERT((p - saved_p) == 0x57);
@@ -146,16 +187,20 @@ static FileDescriptor* unshield_read_file_descriptor(Unshield* unshield, int ind
 static FileDescriptor* unshield_get_file_descriptor(Unshield* unshield, int index)
 {
   /* XXX: multi-volume support... */
-  Header* header = unshield->header_list;
+  Header* header = unshield ? unshield->header_list : NULL;
 
-  if (index < 0 || index >= (int)header->cab.file_count)
+  if (!header || index < 0 || index >= (int)header->cab.file_count)
   {
     unshield_error("Invalid index");
     return NULL;
   }
 
   if (!header->file_descriptors)
+  {
     header->file_descriptors = calloc(header->cab.file_count, sizeof(FileDescriptor*));
+    if (!header->file_descriptors)
+      return NULL;
+  }
 
   if (!header->file_descriptors[index])
     header->file_descriptors[index] = unshield_read_file_descriptor(unshield, index);
@@ -165,12 +210,15 @@ static FileDescriptor* unshield_get_file_descriptor(Unshield* unshield, int inde
 
 int unshield_file_count (Unshield* unshield)/*{{{*/
 {
-  if (unshield)
+  if (unshield && unshield->header_list)
   {
     /* XXX: multi-volume support... */
     Header* header = unshield->header_list;
 
-    return header->cab.file_count;
+    if ((uint64_t)header->cab.file_count > INT_MAX)
+      return INT_MAX;
+
+    return (int)header->cab.file_count;
   }
   else
     return -1;
@@ -184,14 +232,15 @@ const char* unshield_file_name (Unshield* unshield, int index)/*{{{*/
   {
     /* XXX: multi-volume support... */
     Header* header = unshield->header_list;
+    uint64_t offset = (uint64_t)header->common.cab_descriptor_offset +
+        (uint64_t)header->cab.file_table_offset +
+        (uint64_t)fd->name_offset;
 
-    return unshield_get_utf8_string(header, 
-        header->data +
-        header->common.cab_descriptor_offset +
-        header->cab.file_table_offset +
-        fd->name_offset);
+    const char* name = unshield_header_get_string_at(header, offset);
+    if (name)
+      return name;
   }
-    
+
   unshield_warning("Failed to get file descriptor %i", index);
   return NULL;
 }/*}}}*/
@@ -228,6 +277,9 @@ static int unshield_uncompress (Byte *dest, uLong* destLen, Byte *source, uLong 
     z_stream stream;
     int err;
 
+    if (*sourceLen > UINT_MAX || *destLen > UINT_MAX)
+      return Z_BUF_ERROR;
+
     stream.next_in = source;
     stream.avail_in = (uInt)*sourceLen;
 
@@ -259,6 +311,9 @@ static int unshield_uncompress_old(Byte *dest, uLong *destLen, Byte *source, uLo
     z_stream stream;
     int err;
 
+    if (*sourceLen > UINT_MAX || *destLen > UINT_MAX)
+      return Z_BUF_ERROR;
+
     stream.next_in = source;
     stream.avail_in = (uInt)*sourceLen;
 
@@ -278,12 +333,16 @@ static int unshield_uncompress_old(Byte *dest, uLong *destLen, Byte *source, uLo
 
     while (stream.avail_in > 1)
     {
+      uInt before = stream.avail_in;
       err = inflate(&stream, Z_BLOCK);
       if (err != Z_OK)
       {
         inflateEnd(&stream);
         return err;
       }
+      /* A block boundary that consumes no input would loop forever. */
+      if (stream.avail_in == before)
+        break;
     }
 
     *destLen = stream.total_out;
@@ -300,8 +359,9 @@ typedef struct
   FileDescriptor*   file_descriptor;
   int               volume;
   FILE*             volume_file;
+  size_t            volume_size;
   VolumeHeader      volume_header;
-  unsigned          volume_bytes_left;
+  uint64_t          volume_bytes_left;
   unsigned          obfuscation_offset;
 } UnshieldReader;
 
@@ -329,6 +389,16 @@ static bool unshield_reader_open_volume(UnshieldReader* reader, int volume)/*{{{
   {
     uint8_t tmp[COMMON_HEADER_SIZE];
     uint8_t* p = tmp;
+    long long volume_size;
+
+    volume_size = unshield_fsize(reader->unshield, reader->volume_file);
+    if (volume_size < COMMON_HEADER_SIZE ||
+        (unsigned long long)volume_size > (unsigned long long)SIZE_MAX)
+    {
+      unshield_error("Input cabinet file %i is too small", volume);
+      goto exit;
+    }
+    reader->volume_size = (size_t)volume_size;
 
     if (COMMON_HEADER_SIZE != unshield_fread(reader->unshield, &tmp, 1, COMMON_HEADER_SIZE, reader->volume_file))
       goto exit;
@@ -487,7 +557,14 @@ static bool unshield_reader_open_volume(UnshieldReader* reader, int volume)/*{{{
   else
     reader->volume_bytes_left = volume_bytes_left_expanded;
 
-  unshield_fseek(reader->unshield, reader->volume_file, data_offset, SEEK_SET);
+  if (data_offset > (uint64_t)LONG_MAX)
+  {
+    unshield_error("Data offset 0x%lx is too large for cabinet file %i",
+        (unsigned long)data_offset, volume);
+    goto exit;
+  }
+
+  (void)unshield_fseek(reader->unshield, reader->volume_file, (long)data_offset, SEEK_SET);
 
   reader->volume = volume;
   success = true;
@@ -519,20 +596,23 @@ static bool unshield_reader_read(UnshieldReader* reader, void* buffer, size_t si
   uint8_t* p = buffer;
   size_t bytes_left = size;
 
+  if (size && !buffer)
+    return false;
+
 #if VERBOSE >= 3
-    unshield_trace("unshield_reader_read start: bytes_left = 0x%x, volume_bytes_left = 0x%x", 
+    unshield_trace("unshield_reader_read start: bytes_left = 0x%x, volume_bytes_left = 0x%x",
         bytes_left, reader->volume_bytes_left);
 #endif
 
   for (;;)
   {
-    /* 
+    /*
        Read as much as possible from this volume
      */
-    size_t bytes_to_read = MIN(bytes_left, reader->volume_bytes_left);
+    size_t bytes_to_read = (size_t)MIN((uint64_t)bytes_left, reader->volume_bytes_left);
 
 #if VERBOSE >= 3
-    unshield_trace("Trying to read 0x%x bytes from offset %08x in volume %i", 
+    unshield_trace("Trying to read 0x%x bytes from offset %08x in volume %i",
         bytes_to_read, unshield_ftell(reader->unshield, reader->volume_file), reader->volume);
 #endif
     if (bytes_to_read == 0)
@@ -543,10 +623,10 @@ static bool unshield_reader_read(UnshieldReader* reader, void* buffer, size_t si
 
     if (bytes_to_read != unshield_fread(reader->unshield, p, 1, bytes_to_read, reader->volume_file))
     {
-      unshield_error("Failed to read 0x%08x bytes of file %i (%s) from volume %i. Current offset = 0x%08x",
-          bytes_to_read, reader->index, 
+      unshield_error("Failed to read 0x%08lx bytes of file %i (%s) from volume %i. Current offset = 0x%08lx",
+          (unsigned long)bytes_to_read, reader->index,
           unshield_file_name(reader->unshield, reader->index), reader->volume,
-          unshield_ftell(reader->unshield, reader->volume_file));
+          (unsigned long)unshield_ftell(reader->unshield, reader->volume_file));
       goto exit;
     }
 
@@ -554,7 +634,7 @@ static bool unshield_reader_read(UnshieldReader* reader, void* buffer, size_t si
     reader->volume_bytes_left -= bytes_to_read;
 
 #if VERBOSE >= 3
-    unshield_trace("bytes_left = %i, volume_bytes_left = %i", 
+    unshield_trace("bytes_left = %i, volume_bytes_left = %i",
         bytes_left, reader->volume_bytes_left);
 #endif
 
@@ -567,7 +647,8 @@ static bool unshield_reader_read(UnshieldReader* reader, void* buffer, size_t si
        Open next volume
      */
 
-    if (!unshield_reader_open_volume(reader, reader->volume + 1))
+    if (reader->volume >= UNSHIELD_MAX_VOLUME ||
+        !unshield_reader_open_volume(reader, reader->volume + 1))
     {
       unshield_error("Failed to open volume %i to read %i more bytes",
           reader->volume + 1, bytes_to_read);
@@ -604,12 +685,28 @@ static UnshieldReader* unshield_reader_create_external(/*{{{*/
 {
     bool success = false;
     const char* file_name = unshield_file_name(unshield, index);
-    const char* directory_name = unshield_directory_name(unshield, file_descriptor->directory_index);
-    char* base_directory_name = unshield_get_base_directory_name(unshield);
+    const char* directory_name;
+    char* base_directory_name = NULL;
     long int path_max = unshield_get_path_max(unshield);
-    char* directory_and_filename = malloc(path_max);
+    char* directory_and_filename = NULL;
+    UnshieldReader* reader = NULL;
 
-    UnshieldReader* reader = NEW1(UnshieldReader);
+    if (!file_name)
+        goto exit;
+
+    if (file_descriptor->directory_index >= unshield_directory_count(unshield))
+        goto exit;
+
+    directory_name = unshield_directory_name(unshield, file_descriptor->directory_index);
+    if (!directory_name)
+        directory_name = "";
+
+    base_directory_name = unshield_get_base_directory_name(unshield);
+    directory_and_filename = malloc(path_max);
+    if (!base_directory_name || !directory_and_filename)
+        goto exit;
+
+    reader = NEW1(UnshieldReader);
     if (!reader)
         goto exit;
 
@@ -617,7 +714,11 @@ static UnshieldReader* unshield_reader_create_external(/*{{{*/
     reader->index             = index;
     reader->file_descriptor   = file_descriptor;
 
-    snprintf(directory_and_filename, path_max, "%s/%s/%s", base_directory_name, directory_name, file_name);
+    if (snprintf(directory_and_filename, path_max, "%s/%s/%s", base_directory_name, directory_name, file_name) >= path_max)
+    {
+        unshield_error("Pathname exceeds system limits.\n");
+        goto exit;
+    }
 
     reader->volume_file = fopen(directory_and_filename, "rb");
     if (!reader->volume_file)
@@ -626,8 +727,15 @@ static UnshieldReader* unshield_reader_create_external(/*{{{*/
         goto exit;
     }
 
+    {
+        long long file_size = FSIZE(unshield, reader->volume_file);
+        if (file_size < 0)
+            goto exit;
+        reader->volume_size = (size_t)file_size;
+    }
+
     if (file_descriptor->flags & UNSHIELD_FILE_COMPRESSED) {
-        long file_size = FSIZE(unshield, reader->volume_file);
+        size_t file_size = reader->volume_size;
         FILE *temporary_file = NULL;
 
         /*
@@ -636,18 +744,22 @@ static UnshieldReader* unshield_reader_create_external(/*{{{*/
          * Workaround: Create a temporary file with the correct end of chunk.
          */
 
-        long diff = file_descriptor->compressed_size - file_size;
-        if (diff > 0) {
-            diff = MIN(sizeof(END_OF_CHUNK), diff);
+        if (file_descriptor->compressed_size > file_size) {
+            size_t missing = (size_t)MIN((uint64_t)(file_descriptor->compressed_size - file_size),
+                (uint64_t)sizeof(END_OF_CHUNK));
             temporary_file = tmpfile();
+            if (!temporary_file)
+                goto exit;
+
             copy_file(reader->unshield, reader->volume_file, temporary_file);
-            fwrite(END_OF_CHUNK + sizeof(END_OF_CHUNK) - diff, 1, diff, temporary_file);
+            fwrite(END_OF_CHUNK + sizeof(END_OF_CHUNK) - missing, 1, missing, temporary_file);
             fseek(temporary_file, 0, SEEK_SET);
 
             fclose(reader->volume_file);
             reader->volume_file = temporary_file;
 
-            reader->volume_bytes_left = file_size + diff;
+            reader->volume_size = file_size + missing;
+            reader->volume_bytes_left = file_size + missing;
         }
         else {
             reader->volume_bytes_left = file_descriptor->compressed_size;
@@ -666,7 +778,12 @@ exit:
     if (success)
         return reader;
 
-    FREE(reader);
+    if (reader)
+    {
+        if (reader->volume_file)
+            fclose(reader->volume_file);
+        free(reader);
+    }
     return NULL;
 }
 
@@ -687,6 +804,13 @@ static UnshieldReader* unshield_reader_create(/*{{{*/
 
   for (;;)
   {
+    if (file_descriptor->volume > UNSHIELD_MAX_VOLUME)
+    {
+      unshield_error("Invalid volume number %u for file %i",
+          file_descriptor->volume, index);
+      goto exit;
+    }
+
     if (!unshield_reader_open_volume(reader, file_descriptor->volume))
     {
       unshield_error("Failed to open volume %i",
@@ -698,12 +822,15 @@ static UnshieldReader* unshield_reader_create(/*{{{*/
     if (reader->unshield->header_list->major_version <= 5 &&
         index > (int)reader->volume_header.last_file_index)
     {
+      if (file_descriptor->volume >= UNSHIELD_MAX_VOLUME)
+        goto exit;
+
       unshield_trace("Trying next volume...");
       file_descriptor->volume++;
       continue;
     }
-      
-    break;  
+
+    break;
   };
 
   success = true;
@@ -727,16 +854,29 @@ static void unshield_reader_destroy(UnshieldReader* reader)/*{{{*/
 
 #define BUFFER_SIZE (64*1024)
 
+/* Maximum depth when following file link chains. A damaged header can point
+   a file at itself (or in a cycle), so bound the recursion. */
+#define UNSHIELD_MAX_LINK_DEPTH 64
+
+static bool unshield_file_save_depth(Unshield* unshield, int index, const char* filename, int depth);
+static bool unshield_file_save_raw_depth(Unshield* unshield, int index, const char* filename, int depth);
+static bool unshield_file_save_old_depth(Unshield* unshield, int index, const char* filename, int depth);
+
 /*
  * If filename is NULL, just throw away the result
  */
-bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{{{*/
+bool unshield_file_save (Unshield* unshield, int index, const char* filename)
+{
+  return unshield_file_save_depth(unshield, index, filename, 0);
+}
+
+static bool unshield_file_save_depth (Unshield* unshield, int index, const char* filename, int depth)/*{{{*/
 {
   bool success = false;
   FILE* output = NULL;
   unsigned char* input_buffer   = (unsigned char*)malloc(BUFFER_SIZE+1);
   unsigned char* output_buffer  = (unsigned char*)malloc(BUFFER_SIZE);
-  unsigned int bytes_left;
+  uint64_t bytes_left;
   uLong total_written = 0;
   UnshieldReader* reader = NULL;
   FileDescriptor* file_descriptor;
@@ -746,12 +886,21 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
   MD5Init(&md5);
 #else
   EVP_MD_CTX *md5 = EVP_MD_CTX_new();
-  EVP_MD_CTX_init(md5);
-  EVP_DigestInit_ex(md5, EVP_md5(), NULL);
+  if (md5)
+  {
+    EVP_MD_CTX_init(md5);
+    EVP_DigestInit_ex(md5, EVP_md5(), NULL);
+  }
 #endif
 
-  if (!unshield)
+  if (!unshield || !input_buffer || !output_buffer)
     goto exit;
+
+  if (depth > UNSHIELD_MAX_LINK_DEPTH)
+  {
+    unshield_error("Too many linked files while saving file %i", index);
+    goto exit;
+  }
 
   if (!(file_descriptor = unshield_get_file_descriptor(unshield, index)))
   {
@@ -767,7 +916,7 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
 
   if (file_descriptor->link_flags & LINK_PREV)
   {
-    success = unshield_file_save(unshield, file_descriptor->link_previous, filename);
+    success = unshield_file_save_depth(unshield, file_descriptor->link_previous, filename, depth + 1);
     goto exit;
   }
 
@@ -784,7 +933,7 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
     goto exit;
   }
 
-  if (filename) 
+  if (filename)
   {
     output = unshield_fopen(unshield, filename, "wb");
     if (!output)
@@ -812,6 +961,12 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
       uint16_t bytes_to_read = 0;
       uint8_t bytes_to_read_bytes[2];
 
+      if (bytes_left < 2)
+      {
+        unshield_error("Truncated compressed file %i", index);
+        goto exit;
+      }
+
       if (!unshield_reader_read(reader, bytes_to_read_bytes, sizeof(bytes_to_read_bytes)))
       {
         unshield_error("Failed to read %i bytes of file %i (%s) from input cabinet file %i",
@@ -827,6 +982,13 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
         goto exit;
       }
 
+      if ((uint64_t)bytes_to_read > bytes_left - 2)
+      {
+        unshield_error("Compressed chunk of %i bytes does not fit file %i",
+            bytes_to_read, index);
+        goto exit;
+      }
+
       if (!unshield_reader_read(reader, input_buffer, bytes_to_read))
       {
 #if VERBOSE
@@ -838,6 +1000,18 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
 
       /* add a null byte to make inflate happy */
       input_buffer[bytes_to_read] = 0;
+
+      /* Never decompress more than the file is declared to expand to. */
+      {
+        uint64_t expected = file_descriptor->expanded_size;
+        uint64_t already = total_written;
+        uLong cap = BUFFER_SIZE;
+
+        if (already < expected && expected - already < (uint64_t)cap)
+          cap = (uLong)(expected - already);
+
+        bytes_to_write = cap;
+      }
       read_bytes = bytes_to_read+1;
       result = unshield_uncompress(output_buffer, &bytes_to_write, input_buffer, &read_bytes);
 
@@ -862,7 +1036,7 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
     }
     else
     {
-      bytes_to_write = MIN(bytes_left, BUFFER_SIZE);
+      bytes_to_write = (uLong)MIN(bytes_left, (uint64_t)BUFFER_SIZE);
 
       if (!unshield_reader_read(reader, output_buffer, bytes_to_write))
       {
@@ -901,7 +1075,7 @@ bool unshield_file_save (Unshield* unshield, int index, const char* filename)/*{
     goto exit;
   }
 
-  if (unshield->header_list->major_version >= 6)
+  if (unshield->header_list && unshield->header_list->major_version >= 6)
   {
     unsigned char md5result[16];
 #if USE_OUR_OWN_MD5
@@ -937,7 +1111,6 @@ int unshield_file_directory(Unshield* unshield, int index)/*{{{*/
   FileDescriptor* fd = unshield_get_file_descriptor(unshield, index);
   if (fd)
   {
-    UNSHIELD_ASSERT(fd->directory_index < unshield_directory_count(unshield));
     return fd->directory_index;
   }
   else
@@ -975,16 +1148,24 @@ uint16_t unshield_file_flags_raw(Unshield* unshield, int index)/*{{{*/
 
 bool unshield_file_save_raw(Unshield* unshield, int index, const char* filename)
 {
+  return unshield_file_save_raw_depth(unshield, index, filename, 0);
+}
+
+static bool unshield_file_save_raw_depth(Unshield* unshield, int index, const char* filename, int depth)
+{
   /* XXX: Thou Shalt Not Cut & Paste... */
   bool success = false;
   FILE* output = NULL;
   unsigned char* input_buffer   = (unsigned char*)malloc(BUFFER_SIZE);
   unsigned char* output_buffer  = (unsigned char*)malloc(BUFFER_SIZE);
-  unsigned int bytes_left;
+  uint64_t bytes_left;
   UnshieldReader* reader = NULL;
   FileDescriptor* file_descriptor;
 
-  if (!unshield)
+  if (!unshield || !input_buffer || !output_buffer)
+    goto exit;
+
+  if (depth > UNSHIELD_MAX_LINK_DEPTH)
     goto exit;
 
   if (!(file_descriptor = unshield_get_file_descriptor(unshield, index)))
@@ -1001,7 +1182,7 @@ bool unshield_file_save_raw(Unshield* unshield, int index, const char* filename)
 
   if (file_descriptor->link_flags & LINK_PREV)
   {
-    success = unshield_file_save_raw(unshield, file_descriptor->link_previous, filename);
+    success = unshield_file_save_raw_depth(unshield, file_descriptor->link_previous, filename, depth + 1);
     goto exit;
   }
 
@@ -1037,7 +1218,7 @@ bool unshield_file_save_raw(Unshield* unshield, int index, const char* filename)
 
   while (bytes_left > 0)
   {
-    uLong bytes_to_write = MIN(bytes_left, BUFFER_SIZE);
+    uLong bytes_to_write = (uLong)MIN(bytes_left, (uint64_t)BUFFER_SIZE);
 
     if (!unshield_reader_read(reader, output_buffer, bytes_to_write))
     {
@@ -1069,21 +1250,25 @@ exit:
 }
 
 static uint8_t* find_bytes(
-    const uint8_t* buffer, size_t bufferSize, 
+    const uint8_t* buffer, size_t bufferSize,
     const uint8_t* pattern, size_t patternSize)
 {
   const unsigned char *p = buffer;
-  size_t buffer_left = bufferSize;
-  while ((p = memchr(p, pattern[0], buffer_left)) != NULL)
+  const unsigned char *end = buffer + bufferSize;
+
+  while (patternSize && p + patternSize <= end)
   {
-    if (patternSize > buffer_left)
+    p = memchr(p, pattern[0], (size_t)(end - p));
+    if (!p)
+      break;
+
+    if (patternSize > (size_t)(end - p))
       break;
 
     if (memcmp(p, pattern, patternSize) == 0)
       return (uint8_t*)p;
 
     ++p;
-    --buffer_left;
   }
 
   return NULL;
@@ -1091,19 +1276,30 @@ static uint8_t* find_bytes(
 
 bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)/*{{{*/
 {
+  return unshield_file_save_old_depth(unshield, index, filename, 0);
+}
+
+static bool unshield_file_save_old_depth(Unshield* unshield, int index, const char* filename, int depth)/*{{{*/
+{
   /* XXX: Thou Shalt Not Cut & Paste... */
   bool success = false;
   FILE* output = NULL;
   size_t input_buffer_size = BUFFER_SIZE;
   unsigned char* input_buffer   = (unsigned char*)malloc(BUFFER_SIZE);
   unsigned char* output_buffer  = (unsigned char*)malloc(BUFFER_SIZE);
-  unsigned int bytes_left;
+  uint64_t bytes_left;
   uLong total_written = 0;
   UnshieldReader* reader = NULL;
   FileDescriptor* file_descriptor;
 
-  if (!unshield)
+  if (!unshield || !input_buffer || !output_buffer)
     goto exit;
+
+  if (depth > UNSHIELD_MAX_LINK_DEPTH)
+  {
+    unshield_error("Too many linked files while saving file %i", index);
+    goto exit;
+  }
 
   if (!(file_descriptor = unshield_get_file_descriptor(unshield, index)))
   {
@@ -1119,7 +1315,7 @@ bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)
 
   if (file_descriptor->link_flags & LINK_PREV)
   {
-    success = unshield_file_save_old(unshield, file_descriptor->link_previous, filename);
+    success = unshield_file_save_old_depth(unshield, file_descriptor->link_previous, filename, depth + 1);
     goto exit;
   }
 
@@ -1163,7 +1359,9 @@ bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)
     uLong bytes_to_write = 0;
     int result;
 
-    if (reader->volume_bytes_left == 0 && !unshield_reader_open_volume(reader, reader->volume + 1))
+    if (reader->volume_bytes_left == 0 &&
+        (reader->volume >= UNSHIELD_MAX_VOLUME ||
+         !unshield_reader_open_volume(reader, reader->volume + 1)))
     {
       unshield_error("Failed to open volume %i to read %i more bytes",
                      reader->volume + 1, bytes_left);
@@ -1173,24 +1371,56 @@ bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)
     if (file_descriptor->flags & UNSHIELD_FILE_COMPRESSED)
     {
       uLong read_bytes;
-      size_t input_size = reader->volume_bytes_left;
+      size_t input_size;
       uint8_t* chunk_buffer;
 
-      while (input_size > input_buffer_size) 
       {
-        input_buffer_size *= 2;
+        uint64_t volume_left = reader->volume_bytes_left;
+        if (volume_left > (uint64_t)SIZE_MAX)
+        {
+          unshield_error("Compressed chunk is too large for file %i", index);
+          goto exit;
+        }
+        input_size = (size_t)volume_left;
+      }
+
+      if (input_size > UNSHIELD_MAX_CHUNK_SIZE)
+      {
+        unshield_error("Compressed chunk of 0x%lx bytes is too large for file %i",
+            (unsigned long)input_size, index);
+        goto exit;
+      }
+
+      while (input_size > input_buffer_size)
+      {
+        size_t new_size = input_buffer_size * 2;
+        unsigned char* resized;
+
+        if (new_size <= input_buffer_size)
+        {
+          unshield_error("Failed to grow input buffer");
+          goto exit;
+        }
+
 #if VERBOSE >= 3
-        unshield_trace("increased input_buffer_size to 0x%x", input_buffer_size);
+        unshield_trace("increased input_buffer_size to 0x%x", new_size);
 #endif
 
-        input_buffer = realloc(input_buffer, input_buffer_size);
-        UNSHIELD_ASSERT(input_buffer);
+        resized = realloc(input_buffer, new_size);
+        if (!resized)
+        {
+          unshield_error("Failed to grow input buffer");
+          goto exit;
+        }
+
+        input_buffer = resized;
+        input_buffer_size = new_size;
       }
 
       if (!unshield_reader_read(reader, input_buffer, input_size))
       {
 #if VERBOSE
-        unshield_error("Failed to read 0x%x bytes of file %i (%s) from input cabinet file %i", 
+        unshield_error("Failed to read 0x%x bytes of file %i (%s) from input cabinet file %i",
             input_size, index, unshield_file_name(unshield, index), file_descriptor->volume);
 #endif
         goto exit;
@@ -1226,6 +1456,9 @@ bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)
         {
           unshield_warning("It seems like we have an end of chunk marker inside of a chunk.");
           chunk_size += sizeof(END_OF_CHUNK);
+          if (chunk_size >= input_size)
+            break;
+
           match = find_bytes(chunk_buffer + chunk_size, input_size - chunk_size, END_OF_CHUNK, sizeof(END_OF_CHUNK));
           if (!match)
           {
@@ -1234,6 +1467,12 @@ bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)
             goto exit;
           }
           chunk_size = match - chunk_buffer;
+        }
+
+        if (chunk_size + sizeof(END_OF_CHUNK) > input_size)
+        {
+          unshield_error("Truncated end of chunk marker for file %i", index);
+          goto exit;
         }
 
 #if VERBOSE >= 3
@@ -1264,21 +1503,27 @@ bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)
         input_size -= chunk_size;
         input_size -= sizeof(END_OF_CHUNK);
 
-          bytes_left -= bytes_to_write;
+        if ((uint64_t)bytes_to_write > bytes_left)
+        {
+          unshield_error("Decompressed data exceeds the declared size of file %i", index);
+          goto exit;
+        }
 
-          if (output) {
-              if (bytes_to_write != unshield_fwrite(unshield, output_buffer, 1, bytes_to_write, output)) {
-                  unshield_error("Failed to write %i bytes to file '%s'", bytes_to_write, filename);
-                  goto exit;
-              }
-          }
+        bytes_left -= bytes_to_write;
+
+        if (output) {
+            if (bytes_to_write != unshield_fwrite(unshield, output_buffer, 1, bytes_to_write, output)) {
+                unshield_error("Failed to write %i bytes to file '%s'", bytes_to_write, filename);
+                goto exit;
+            }
+        }
 
         total_written += bytes_to_write;
       }
     }
     else
     {
-      bytes_to_write = MIN(bytes_left, BUFFER_SIZE);
+      bytes_to_write = (uLong)MIN(bytes_left, (uint64_t)BUFFER_SIZE);
 
       if (!unshield_reader_read(reader, output_buffer, bytes_to_write))
       {
@@ -1286,6 +1531,12 @@ bool unshield_file_save_old(Unshield* unshield, int index, const char* filename)
         unshield_error("Failed to read %i bytes from input cabinet file %i", 
             bytes_to_write, file_descriptor->volume);
 #endif
+        goto exit;
+      }
+
+      if ((uint64_t)bytes_to_write > bytes_left)
+      {
+        unshield_error("Decompressed data exceeds the declared size of file %i", index);
         goto exit;
       }
 
