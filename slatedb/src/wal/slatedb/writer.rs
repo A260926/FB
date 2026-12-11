@@ -81,6 +81,22 @@ struct SlateDbWalWriterInner {
     flush_task_exited_reason: Option<WalError>,
     /// The channel to send the flush work to the background worker.
     flush_tx: SafeSender<WalFlushWork>,
+    /// Callers of [`WalWriter::request_flush`] that are waiting for a flush.
+    ///
+    /// Each entry records the WAL id that must be durable for the waiter to be
+    /// satisfied (`next_wal_id` when the current WAL is non-empty, otherwise
+    /// `next_wal_id - 1`). Any flush run — ticker, size-triggered, eager
+    /// [`WalWriter::flush`], or the shared `FreezeAndFlush` queued for these
+    /// waiters — resolves every waiter whose target id it has uploaded, so one
+    /// WAL upload can make many concurrent commits durable (group commit).
+    pending_flush_waiters: Vec<(u64, oneshot::Sender<Result<(), WalError>>)>,
+    /// True while a `FreezeAndFlush` message queued on behalf of
+    /// [`WalWriter::request_flush`] is still waiting to be handled. New waiters
+    /// piggyback on that message instead of queueing one each. The flush handler
+    /// clears this flag in the same critical section in which it freezes the
+    /// current WAL, so a waiter that registers after the freeze queues a new
+    /// message for the next run.
+    flush_pending: bool,
 }
 
 /// Stores entries to the write-ahead log (WAL) in memory.
@@ -130,6 +146,8 @@ impl SlateDbWalWriter {
             last_flushed_seq: None,
             flush_task_exited_reason: None,
             flush_tx,
+            pending_flush_waiters: Vec::new(),
+            flush_pending: false,
         };
         let inner = Arc::new(parking_lot::RwLock::new(inner));
         let stats = Arc::new(WalBufferStats::new(recorder));
@@ -179,7 +197,7 @@ impl SlateDbWalWriter {
                     .compare_exchange(last, flush_epoch, Ordering::Relaxed, Ordering::Relaxed)
                     .is_ok()
             {
-                self.send_flush_request(None)?;
+                self.request_flush_run()?;
             }
         }
 
@@ -190,15 +208,59 @@ impl SlateDbWalWriter {
         Ok(())
     }
 
-    /// Send a flush request to the background flush worker.
+    /// Queue a `FreezeAndFlush` run without registering a waiter, unless an
+    /// equivalent run is already queued.
+    fn request_flush_run(&self) -> Result<(), WalError> {
+        let mut inner = self.inner.write();
+        inner.check_exited()?;
+        if !inner.flush_pending {
+            self.stats.flush_requests.increment(1);
+            // Only mark pending once the message is actually queued, so a send
+            // failure cannot leave `flush_pending` set with no run coming.
+            inner.send_flush_msg(WalFlushWork::FreezeAndFlush)?;
+            inner.flush_pending = true;
+        }
+        Ok(())
+    }
+
+    /// Schedule a flush of the current WAL for the background worker, coalescing
+    /// concurrent requests.
+    ///
+    /// The caller's `result_tx` is registered as a waiter for the WAL id that
+    /// contains its writes. A single shared `FreezeAndFlush` message is queued
+    /// while any waiter is outstanding, so concurrent commits share one WAL
+    /// object and one object-store round trip (group commit). Waiters are
+    /// resolved by whichever flush run first uploads their target WAL and are
+    /// notified when that run completes.
     fn send_flush_request(
         &self,
-        result_tx: Option<oneshot::Sender<Result<(), WalError>>>,
+        result_tx: oneshot::Sender<Result<(), WalError>>,
     ) -> Result<(), WalError> {
-        self.stats.flush_requests.increment(1);
-        self.inner
-            .read()
-            .send_flush_msg(WalFlushWork::FreezeAndFlush { result_tx })
+        let mut inner = self.inner.write();
+        inner.check_exited()?;
+        // Rows appended before this call are in the current WAL, which will be
+        // assigned `next_wal_id` when a later flush freezes it. If the current
+        // WAL is empty (e.g. a concurrent flush just froze it), everything up to
+        // `next_wal_id - 1` is enough.
+        let target_wal_id = if inner.current_wal.is_empty() {
+            inner.next_wal_id.saturating_sub(1)
+        } else {
+            inner.next_wal_id
+        };
+        // The target may already be durable (e.g. a concurrent flush uploaded the
+        // frozen WAL that holds these rows just before this call). No flush run
+        // will upload it again, so resolve immediately instead of hanging.
+        if target_wal_id <= inner.last_flushed_wal_id {
+            let _ = result_tx.send(Ok(()));
+            return Ok(());
+        }
+        if !inner.flush_pending {
+            self.stats.flush_requests.increment(1);
+            inner.send_flush_msg(WalFlushWork::FreezeAndFlush)?;
+            inner.flush_pending = true;
+        }
+        inner.pending_flush_waiters.push((target_wal_id, result_tx));
+        Ok(())
     }
 }
 
@@ -253,7 +315,7 @@ impl WalWriter for SlateDbWalWriter {
 
     async fn request_flush(&mut self) -> Result<FlushResultFuture, WalError> {
         let (result_tx, result_rx) = oneshot::channel();
-        self.send_flush_request(Some(result_tx))?;
+        self.send_flush_request(result_tx)?;
         Ok(async {
             result_rx
                 .await
@@ -383,6 +445,25 @@ impl SlateDbWalWriterInner {
         next_wal_id
     }
 
+    /// Removes and returns the waiters whose target WAL id is now durable
+    /// (`<= flushed_wal_id`), preserving the order of the remaining waiters.
+    fn take_waiters_through(
+        &mut self,
+        flushed_wal_id: u64,
+    ) -> Vec<oneshot::Sender<Result<(), WalError>>> {
+        let mut satisfied = Vec::new();
+        let mut remaining = Vec::with_capacity(self.pending_flush_waiters.len());
+        for (target_wal_id, waiter) in self.pending_flush_waiters.drain(..) {
+            if target_wal_id <= flushed_wal_id {
+                satisfied.push(waiter);
+            } else {
+                remaining.push((target_wal_id, waiter));
+            }
+        }
+        self.pending_flush_waiters = remaining;
+        satisfied
+    }
+
     fn record_flushed_wal(&mut self, flushed_wal_id: u64, flushed_wal: &Arc<WalBuffer>) {
         let (front_wal_id, front_wal_buffer) = self
             .immutable_wals
@@ -470,11 +551,11 @@ impl WalBufferIterator {
 
 enum WalFlushWork {
     /// Freeze the current WAL when this message runs, then flush all frozen WALs.
-    /// Sent by the ticker, when the current WAL exceeds its size limit, and by
-    /// plain flush requests that do not need a frozen WAL ID up front.
-    FreezeAndFlush {
-        result_tx: Option<oneshot::Sender<Result<(), WalError>>>,
-    },
+    /// Sent by the ticker, when the current WAL exceeds its size limit, and to
+    /// serve `request_flush` waiters. Any waiters registered before the run
+    /// freezes the current WAL are covered by this run and notified when it
+    /// completes, so one WAL upload can serve many concurrent commits.
+    FreezeAndFlush,
     /// Flush the already-frozen WALs without freezing the current one. The caller
     /// must freeze the current WAL first if it wants it included in the flush.
     FlushFrozen {
@@ -488,7 +569,7 @@ enum WalFlushWork {
 impl Debug for WalFlushWork {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            WalFlushWork::FreezeAndFlush { .. } => f.write_str("FreezeAndFlush"),
+            WalFlushWork::FreezeAndFlush => f.write_str("FreezeAndFlush"),
             WalFlushWork::FlushFrozen { .. } => f.write_str("FlushFrozen"),
             WalFlushWork::Subscribe { .. } => f.write_str("Subscribe"),
         }
@@ -505,16 +586,43 @@ struct WalFlushHandler {
 
 impl WalFlushHandler {
     /// Writes all frozen WALs. If `freeze` is set, the current WAL is frozen first.
+    ///
+    /// Every waiter whose target WAL is uploaded by this run is notified with
+    /// the run's result; waiters targeting later WALs remain registered for a
+    /// later run.
     #[instrument(level = "trace", skip_all, err(level = tracing::Level::DEBUG))]
     async fn do_flush(&self, freeze: bool) -> Result<(), SlateDBError> {
         let flushing_wals = {
             let mut inner = self.inner.write();
             if freeze {
+                // Clear the flag under the same lock that freezes the WAL, so a
+                // waiter registering after this point queues a new run instead
+                // of relying on the one in flight.
+                inner.flush_pending = false;
                 inner.freeze_current_wal();
             }
             inner.flushing_wals()
         };
 
+        let result = self.flush_wals(flushing_wals).await;
+        if result.is_err() {
+            // A failed run may leave waiters that this run covered (and any that
+            // targeted WALs in it) unresolved. Surface the error to all of them;
+            // the writer enters a fatal state, so they cannot make progress.
+            let error = result
+                .clone()
+                .err()
+                .map(WalError::from)
+                .unwrap_or(WalError::Closed);
+            self.fail_pending_waiters(error);
+        }
+        result
+    }
+
+    async fn flush_wals(
+        &self,
+        flushing_wals: Vec<(u64, Arc<WalBuffer>)>,
+    ) -> Result<(), SlateDBError> {
         for (wal_id, wal) in flushing_wals {
             let result = self.do_flush_one_wal(wal_id, wal.clone()).await;
             if let Err(e) = &result {
@@ -526,20 +634,42 @@ impl WalFlushHandler {
             }
 
             // increment the last flushed wal id, and last flushed seq
-            let status = {
+            let (status, satisfied_waiters) = {
                 let mut inner = self.inner.write();
                 inner.record_flushed_wal(wal_id, &wal);
-                inner.compute_status(&self.table_store)
+                let satisfied = inner.take_waiters_through(wal_id);
+                (inner.compute_status(&self.table_store), satisfied)
             };
 
             if Arc::strong_count(&wal) > 1 {
                 warn!("outstanding references to wal id {} after flushing", wal_id);
             }
             drop(wal);
+            // Notify the listener *before* waking waiters: the listener advances
+            // the published durable sequence, and a woken waiter (possibly on
+            // another worker thread) must only observe durability once that
+            // sequence has caught up.
             self.notify_listener(WalEvent::WalFlushed(status));
+            // Waiters covered by this upload may now be released.
+            for waiter in satisfied_waiters {
+                let _ = waiter.send(Ok(()));
+            }
         }
 
         Ok(())
+    }
+
+    /// Sends `error` to every registered flush waiter. Used when a flush run
+    /// fails: the writer becomes unusable, so the waiters cannot progress.
+    fn fail_pending_waiters(&self, error: WalError) {
+        let waiters = {
+            let mut inner = self.inner.write();
+            inner.flush_pending = false;
+            std::mem::take(&mut inner.pending_flush_waiters)
+        };
+        for (_, waiter) in waiters {
+            let _ = waiter.send(Err(error.clone()));
+        }
     }
 
     async fn do_flush_one_wal(&self, wal_id: u64, wal: Arc<WalBuffer>) -> Result<(), SlateDBError> {
@@ -573,7 +703,7 @@ impl MessageHandler<WalFlushWork> for WalFlushHandler {
         if let Some(max_flush_interval) = self.max_flush_interval {
             return vec![MessageTickerDef::new(
                 max_flush_interval,
-                Box::new(|| WalFlushWork::FreezeAndFlush { result_tx: None }),
+                Box::new(|| WalFlushWork::FreezeAndFlush),
             )];
         }
         vec![]
@@ -581,13 +711,7 @@ impl MessageHandler<WalFlushWork> for WalFlushHandler {
 
     async fn handle(&mut self, message: WalFlushWork) -> Result<(), SlateDBError> {
         match message {
-            WalFlushWork::FreezeAndFlush { result_tx } => {
-                let result = self.do_flush(true).await;
-                if let Some(result_tx) = result_tx {
-                    let _ = result_tx.send(result.clone().map_err(WalError::from));
-                }
-                Ok(result?)
-            }
+            WalFlushWork::FreezeAndFlush => self.do_flush(true).await,
             WalFlushWork::FlushFrozen { result_tx } => {
                 let result = self.do_flush(false).await;
                 let _ = result_tx.send(result.clone().map_err(WalError::from));
@@ -613,20 +737,23 @@ impl MessageHandler<WalFlushWork> for WalFlushHandler {
             .map(WalError::from)
             .unwrap_or(WalError::Closed);
 
-        let final_status = self
-            .inner
-            .write()
-            .mark_closed(error.clone(), &self.table_store);
+        let (final_status, pending_waiters) = {
+            let mut inner = self.inner.write();
+            let status = inner.mark_closed(error.clone(), &self.table_store);
+            inner.flush_pending = false;
+            (status, std::mem::take(&mut inner.pending_flush_waiters))
+        };
+        // Waiters that were never picked up by a flush run must not hang; they
+        // observe the terminal error instead.
+        for (_, waiter) in pending_waiters {
+            let _ = waiter.send(Err(error.clone()));
+        }
         self.notify_listener(WalEvent::WalClosed(final_status.clone()));
 
         // drain remaining messages
         while let Some(msg) = messages.next().await {
             match msg {
-                WalFlushWork::FreezeAndFlush { result_tx } => {
-                    if let Some(result_tx) = result_tx {
-                        let _ = result_tx.send(Err(error.clone()));
-                    }
-                }
+                WalFlushWork::FreezeAndFlush => {}
                 WalFlushWork::FlushFrozen { result_tx } => {
                     let _ = result_tx.send(Err(error.clone()));
                 }
@@ -865,6 +992,19 @@ mod tests {
         Arc<DbStatusManager>,
         Arc<DefaultMetricsRecorder>,
     ) {
+        setup_wal_buffer_with_size_and_args(flush_interval, 1000, listener).await
+    }
+
+    async fn setup_wal_buffer_with_size_and_args(
+        flush_interval: Option<Duration>,
+        max_wal_bytes_size: usize,
+        listener: wal::WalStatusListener,
+    ) -> (
+        SlateDbWalWriter,
+        Arc<WalTableStore>,
+        Arc<DbStatusManager>,
+        Arc<DefaultMetricsRecorder>,
+    ) {
         let object_store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
         let table_store = Arc::new(WalTableStore::new(
             object_store,
@@ -886,7 +1026,7 @@ mod tests {
             &helper,
             0, // recent_flushed_wal_id
             table_store.clone(),
-            1000,           // max_wal_bytes_size
+            max_wal_bytes_size,
             4096,           // max_wal_flushes_before_l0_flush
             flush_interval, // max_flush_interval
             task_executor.clone(),
@@ -1054,6 +1194,76 @@ mod tests {
         writer.request_flush().await.unwrap().await.unwrap();
         assert_eq!(writer.status().unwrap().last_flushed_wal_id, 1);
         assert_eq!(lookup_metric(&recorder, stats::WAL_BUFFER_FLUSHES), Some(1));
+        writer.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_concurrent_request_flushes_share_one_wal_object() {
+        // Many callers request a flush before the background handler gets to
+        // run (single-threaded runtime: registration never yields). Their
+        // waiters must all be satisfied by one run, and the writes must
+        // coalesce into a single WAL object rather than one upload per caller.
+        let (mut writer, table_store, _, recorder) =
+            setup_wal_buffer_with_size_and_args(None, usize::MAX, Arc::new(|_status| {})).await;
+
+        const CALLERS: u64 = 32;
+        for seq in 1..=CALLERS {
+            writer
+                .append(&[make_entry(&format!("key{seq}"), "v", seq, None)])
+                .await
+                .unwrap();
+        }
+
+        let mut completions = Vec::new();
+        for _ in 0..CALLERS {
+            completions.push(writer.request_flush().await.unwrap());
+        }
+        for completion in completions {
+            completion.await.unwrap();
+        }
+
+        let status = writer.status().unwrap();
+        assert_eq!(status.last_flushed_wal_id, 1);
+        assert_eq!(status.last_flushed_seq, Some(CALLERS));
+        assert_eq!(status.buffered_wal_entries_count, 0);
+        assert_eq!(lookup_metric(&recorder, stats::WAL_BUFFER_FLUSHES), Some(1));
+        assert_eq!(
+            lookup_metric(&recorder, stats::WAL_BUFFER_FLUSH_REQUESTS),
+            Some(1)
+        );
+
+        // Every appended row is in that single WAL object.
+        let table = table_store.open_sst(1.into()).await.unwrap();
+        let mut iter =
+            WalSstIterator::new(table, table_store.clone(), WalSstIteratorOptions::default())
+                .await
+                .unwrap();
+        for seq in 1..=CALLERS {
+            assert_eq!(iter.next().await.unwrap().unwrap().seq, seq);
+        }
+        assert!(iter.next().await.unwrap().is_none());
+
+        writer.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_request_flush_after_wal_already_flushed_resolves_immediately() {
+        // A request_flush whose target WAL became durable before it was
+        // registered (e.g. an eager flush raced ahead) must complete instead of
+        // waiting for another upload.
+        let (mut writer, _, _, _) = setup_wal_buffer_with_args(None, Arc::new(|_status| {})).await;
+        writer
+            .append(&[make_entry("k1", "v1", 1, None)])
+            .await
+            .unwrap();
+        writer.flush().await.unwrap().completion.await.unwrap();
+
+        // Current WAL is empty and everything appended so far is durable.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            writer.request_flush().await.unwrap().await.unwrap();
+        })
+        .await
+        .expect("request_flush after durable write should not block");
         writer.close().await.unwrap();
     }
 

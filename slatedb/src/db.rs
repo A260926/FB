@@ -2188,8 +2188,14 @@ impl DbWalObserver {
             .subscribe(Arc::new(move |event| {
                 let status: Result<WalStatus, WalStatus> = match event {
                     WalEvent::WalFlushed(status) => {
-                        if status.last_flushed_seq.is_some() {
-                            oracle.advance_durable_seq(oracle.last_committed_seq());
+                        // Only the sequence number actually written to object
+                        // storage may be reported as durable. `last_committed_seq`
+                        // can run ahead of `last_flushed_seq` while writes are
+                        // still buffered in a not-yet-uploaded WAL, so using it
+                        // here would acknowledge writes that a restart could
+                        // lose.
+                        if let Some(flushed_seq) = status.last_flushed_seq {
+                            oracle.advance_durable_seq(flushed_seq);
                         }
                         Ok(status)
                     }
@@ -7272,6 +7278,70 @@ mod tests {
         db.flush().await.unwrap();
         durability_wait.await.unwrap().unwrap();
         db.close().await.unwrap();
+    }
+
+    #[test]
+    fn test_wal_flush_event_only_advances_durable_to_flushed_seq() {
+        // Regression: the WAL listener used to advance the durable sequence to
+        // `last_committed_seq` whenever *any* WAL flushed. That acknowledges
+        // writes still buffered in a later, not-yet-uploaded WAL, which a crash
+        // would lose. The listener must advance only to the sequence actually
+        // uploaded.
+        use crate::wal::WalStatusListener;
+
+        struct CapturingObserver {
+            listener: Arc<std::sync::Mutex<Option<WalStatusListener>>>,
+        }
+        impl WalObserver for CapturingObserver {
+            fn status(&self) -> Result<WalStatus, WalStatus> {
+                Ok(WalStatus {
+                    closed_reason: None,
+                    estimated_bytes: 0,
+                    last_flushed_wal_id: 0,
+                    last_flushed_seq: None,
+                    buffered_wal_entries_count: 0,
+                })
+            }
+            fn subscribe(&self, listener: WalStatusListener) -> Result<(), WalError> {
+                *self.listener.lock().unwrap() = Some(listener);
+                Ok(())
+            }
+        }
+
+        let status_manager = Arc::new(DbStatusManager::new(0));
+        let oracle = Arc::new(DbOracle::new(0, 0, 0, status_manager.clone()));
+        // Two writes are committed, but only seq 1 is covered by the WAL that
+        // just flushed.
+        oracle.advance_last_seq(2);
+        oracle.advance_committed_seq(2);
+
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let _observer = DbWalObserver::new(
+            Box::new(CapturingObserver {
+                listener: slot.clone(),
+            }),
+            oracle.clone(),
+            status_manager.clone(),
+        );
+        let listener = slot.lock().unwrap().clone().expect("listener installed");
+
+        (*listener)(WalEvent::WalFlushed(WalStatus {
+            closed_reason: None,
+            estimated_bytes: 0,
+            last_flushed_wal_id: 1,
+            last_flushed_seq: Some(1),
+            buffered_wal_entries_count: 1,
+        }));
+
+        assert_eq!(
+            oracle.last_remote_persisted_seq(),
+            1,
+            "durable sequence must not run ahead of the uploaded WAL"
+        );
+        assert_eq!(status_manager.status().durable_seq, 1);
+        // The wait for the second (still buffered) write must not be satisfied:
+        // durable_seq is 1, so a waiter for seq 2 is still parked.
+        assert!(status_manager.status().durable_seq < 2);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
