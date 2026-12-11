@@ -45,6 +45,22 @@ func (g *GaussLegendreRule) Weights(a float64, b float64) []float64 {
 	return weights
 }
 
+// evaluate computes the Gauss-Legendre sum for f over [a, b] directly from
+// the stored abscissae and weight coefficients, without allocating the scaled
+// Points and Weights slices that the Rule interface returns.
+func (g *GaussLegendreRule) evaluate(f func(float64) float64, a float64, b float64) float64 {
+	halfWidth := (b - a) / 2
+	midpoint := (b + a) / 2
+
+	sum := 0.0
+	for i := range g.abscissae {
+		x := g.abscissae[i]*halfWidth + midpoint
+		w := g.weightCoeffs[i] * halfWidth
+		sum += w * f(x)
+	}
+	return sum
+}
+
 // Points returns the quadrature sampling points to use for the interval [a, b].
 // The number of points returned depends on the degree of the rule.
 func (g GaussLegendreRule) Points(a float64, b float64) []float64 {
