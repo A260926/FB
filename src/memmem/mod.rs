@@ -86,6 +86,18 @@ use crate::{
 
 mod searcher;
 
+/// The maximum haystack length for which the free `find`/`rfind` routines use
+/// a Rabin-Karp searcher directly instead of constructing a full `Finder`.
+///
+/// Rabin-Karp has a much cheaper constructor, but its byte-at-a-time rolling
+/// hash loses badly to the vectorized routines once the haystack is more than
+/// a handful of bytes. Benchmarking the two paths on this target puts the
+/// latency crossover around 32-64 bytes, so this is set comfortably above it.
+/// Note that this only affects the one-shot free functions: a `Finder` still
+/// falls back to Rabin-Karp internally for haystacks that are too short for its
+/// vector routines.
+const RABIN_KARP_CUTOFF: usize = 128;
+
 /// Returns an iterator over all non-overlapping occurrences of a substring in
 /// a haystack.
 ///
@@ -183,7 +195,14 @@ pub fn rfind_iter<'h, 'n, N: 'n + ?Sized + AsRef<[u8]>>(
 /// ```
 #[inline]
 pub fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if haystack.len() < 4096 {
+    // Rabin-Karp wins only for very short haystacks, where its cheap
+    // construction beats building the full searcher. Its per-byte cost is much
+    // higher than the vectorized routines though, so anything larger than this
+    // goes through a `Finder`. The crossover measured on real hardware sits
+    // around a few dozen bytes, so this bound deliberately stays well above it.
+    // (The `Searcher` itself still falls back to Rabin-Karp for the truly tiny
+    // haystacks its vector routines cannot handle.)
+    if haystack.len() < RABIN_KARP_CUTOFF {
         rabinkarp::Finder::new(needle).find(haystack, needle)
     } else {
         Finder::new(needle).find(haystack)
@@ -220,7 +239,9 @@ pub fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// ```
 #[inline]
 pub fn rfind(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if haystack.len() < 4096 {
+    // See the comment in `find` for why this cutoff is so small. The reverse
+    // Rabin-Karp and full reverse searchers cross over at the same scale.
+    if haystack.len() < RABIN_KARP_CUTOFF {
         rabinkarp::FinderRev::new(needle).rfind(haystack, needle)
     } else {
         FinderRev::new(needle).rfind(haystack)

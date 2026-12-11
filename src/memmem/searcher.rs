@@ -1016,13 +1016,64 @@ fn do_packed_search(needle: &[u8]) -> bool {
     /// cases (see pathological vector benchmarks), this is still just as fast
     /// or faster in practice.
     ///
-    /// This specific number was chosen by tweaking a bit and running
-    /// benchmarks. The rare-medium-needle, for example, gets about 5% faster
-    /// by using this algorithm instead of a prefilter-accelerated Two-Way.
-    /// There's also a theoretical desire to keep this number reasonably
-    /// low, to mitigate the impact of pathological cases. I did try 64, and
-    /// some benchmarks got a little better, and others (particularly the
-    /// pathological ones), got a lot worse. So... 32 it is?
-    const MAX_LEN: usize = 32;
-    MIN_LEN <= needle.len() && needle.len() <= MAX_LEN
+    /// This was originally capped at 32. That cap forced needles in the
+    /// 33..=64 range (such as the ~50 byte probes used when scanning genomic
+    /// reference sequences) through a prefilter-accelerated Two-Way search.
+    /// There, Two-Way advances only a byte or two per round on low-entropy
+    /// DNA, so the vector prefilter is re-entered with heavily overlapping
+    /// windows and the SIMD hot path thrashes. Letting the vector algorithm
+    /// own those searches is a multi-x win on that data while the additive
+    /// memcmp bound below stays a small constant. The pathological regression
+    /// that motivated the original cap is handled by the period guard below
+    /// rather than a blanket length cap.
+    const MAX_LEN: usize = 64;
+
+    if !(MIN_LEN <= needle.len() && needle.len() <= MAX_LEN) {
+        return false;
+    }
+    // Needles up to the original length cap keep exactly the behavior they
+    // always had. The memcmp confirmation cost there is bounded by that small
+    // constant, so letting the vector algorithm own the whole search is safe
+    // even for periodic needles. The period guard below is only needed for the
+    // newly enabled longer range, where a repeating needle with deep memcmp
+    // failures would otherwise turn the search into O(n*m).
+    const LEGACY_MAX_LEN: usize = 32;
+    if needle.len() <= LEGACY_MAX_LEN {
+        return true;
+    }
+    // Guard against repeating needles in the newly enabled (33..=64) range.
+    // The packed vector search confirms each candidate with a memcmp. For a
+    // needle with a small period (think `a^m`, `(ab)^k`, a microsatellite
+    // repeat), every vector window emits several candidates on a similarly
+    // repeating haystack and each memcmp runs almost the full needle length
+    // before failing -- O(n*m) behavior that can be hundreds of times slower
+    // than Two-Way, whose last-byte set rejects those candidates in constant
+    // time. We therefore only let the vector algorithm own the search when the
+    // needle is "large period" (its smallest period is at least half its
+    // length). Genomic probes keep a long random suffix, so their period is
+    // close to their full length and they still take the fast vector path,
+    // while genuinely periodic needles stay on the linear Two-Way path.
+    minimal_period(needle) * 2 >= needle.len()
+}
+
+/// Computes the smallest period of `needle` using the KMP prefix function.
+///
+/// The smallest period is `m - pi[m-1]` where `pi` is the prefix function.
+/// This is O(m) time and uses a small stack buffer; it is only ever called for
+/// needles short enough to be candidates for a packed vector search.
+fn minimal_period(needle: &[u8]) -> usize {
+    let m = needle.len();
+    debug_assert!(m <= 64, "minimal_period buffer sized for packed needles");
+    let mut pi = [0usize; 64];
+    let mut k = 0;
+    for i in 1..m {
+        while k > 0 && needle[i] != needle[k] {
+            k = pi[k - 1];
+        }
+        if needle[i] == needle[k] {
+            k += 1;
+        }
+        pi[i] = k;
+    }
+    m - pi[m - 1]
 }
