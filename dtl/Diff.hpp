@@ -1,25 +1,25 @@
 /**
    dtl -- Diff Template Library
-   
+
    In short, Diff Template Library is distributed under so called "BSD license",
-   
+
    Copyright (c) 2015 Tatsuhiko Kubo <cubicdaiya@gmail.com>
    All rights reserved.
-   
+
    Redistribution and use in source and binary forms, with or without modification,
    are permitted provided that the following conditions are met:
-   
+
    * Redistributions of source code must retain the above copyright notice,
    this list of conditions and the following disclaimer.
-   
+
    * Redistributions in binary form must reproduce the above copyright notice,
    this list of conditions and the following disclaimer in the documentation
    and/or other materials provided with the distribution.
-   
+
    * Neither the name of the authors nor the names of its contributors
-   may be used to endorse or promote products derived from this software 
+   may be used to endorse or promote products derived from this software
    without specific prior written permission.
-   
+
    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
@@ -39,7 +39,7 @@
 #define DTL_DIFF_H
 
 namespace dtl {
-    
+
     /**
      * diff class template
      * sequence must support random_access_iterator.
@@ -55,12 +55,9 @@ namespace dtl {
         size_t             N;
         size_t             delta;
         size_t             offset;
-        long long          *fp;
         long long          editDistance;
         Lcs< elem >        lcs;
         Ses< elem >        ses;
-        editPath           path;
-        editPathCordinates pathCordinates;
         bool               swapped;
         bool               huge;
         bool               trivial;
@@ -69,113 +66,124 @@ namespace dtl {
         comparator         cmp;
         long long          ox;
         long long          oy;
+
+        /**
+         * Memory budget for the O(NP) route, expressed as the maximum number
+         * of recorded route coordinates.  Inputs whose shortest route fits are
+         * solved with the historical O(NP) implementation (whose output is
+         * unchanged); denser inputs fall back to the linear-space Myers engine.
+         * Keeping the coordinate table bounded is what caps peak memory on
+         * large and heavily edited inputs.
+         */
+        static const unsigned long long ONP_COORD_BUDGET = MAX_CORDINATES_SIZE;
+
     public :
         Diff () {}
-        
-        Diff (const sequence& a, 
+
+        Diff (const sequence& a,
               const sequence& b) : A(a), B(b), ses(false) {
             init();
         }
-        
+
         Diff (const sequence& a,
               const sequence& b,
               bool deletesFirst) : A(a), B(b), ses(deletesFirst) {
             init();
         }
-        
+
         Diff (const sequence& a,
-              const sequence& b, 
+              const sequence& b,
               const comparator& comp) : A(a), B(b), ses(false), cmp(comp) {
             init();
         }
-        
-        Diff (const sequence& a, 
-              const sequence& b, 
+
+        Diff (const sequence& a,
+              const sequence& b,
               bool deleteFirst,
               const comparator& comp) : A(a), B(b), ses(deleteFirst), cmp(comp) {
             init();
         }
-        
+
         ~Diff() {}
-        
+
         long long getEditDistance () const {
             return editDistance;
         }
-        
+
         Lcs< elem > getLcs () const {
             return lcs;
         }
-        
+
         elemVec getLcsVec () const {
             return lcs.getSequence();
         }
-        
+
         Ses< elem > getSes () const {
             return ses;
         }
-        
+
         uniHunkVec getUniHunks () const {
             return uniHunks;
         }
-        
+
         /* These should be deprecated */
         bool isHuge () const {
             return huge;
         }
-        
+
         void onHuge () {
             this->huge = true;
         }
-        
+
         void offHuge () {
             this->huge = false;
         }
-        
+
         bool isUnserious () const {
             return trivial;
         }
-        
+
         void onUnserious () {
             this->trivial = true;
         }
-        
+
         void offUnserious () {
             this->trivial = false;
         }
-        
+
         void onOnlyEditDistance () {
             this->editDistanceOnly = true;
         }
-        
+
         /* These are the replacements for the above */
         bool hugeEnabled () const {
             return huge;
         }
-        
+
         void enableHuge () {
             this->huge = true;
         }
-        
+
         void disableHuge () {
             this->huge = false;
         }
-        
+
         bool trivialEnabled () const {
             return trivial;
         }
-        
+
         void enableTrivial () {
             this->trivial = true;
         }
-        
+
         void disableTrivial () {
             this->trivial = false;
         }
-        
+
         void editDistanceOnlyEnabled () {
             this->editDistanceOnly = true;
         }
-        
+
         /**
          * patching with Unified Format Hunks
          */
@@ -220,19 +228,30 @@ namespace dtl {
                 }
                 shunk.clear();
             }
-            
-            sequence patchedSeq(seqLst.begin(), seqLst.end());
+
+            // Move (rather than copy) the patched elements into the result and
+            // reserve its exact size up front: this avoids both a second full
+            // copy of every element and geometric reallocation, so the patch
+            // step no longer doubles the transient footprint.  The moved-from
+            // list is discarded immediately afterwards.
+            sequence patchedSeq;
+            patchedSeq.reserve(seqLst.size());
+            for (elemList_iter it = seqLst.begin(); it != seqLst.end(); ++it) {
+                patchedSeq.push_back(std::move(*it));
+            }
             return patchedSeq;
         }
-        
+
         /**
          * patching with Shortest Edit Script (SES)
          */
         sequence patch (const sequence& seq) const {
-            sesElemVec    sesSeq = ses.getSequence();
+            // bind the SES by reference (the returned temporary's lifetime is
+            // extended) to avoid copying the whole script.
+            const sesElemVec& sesSeq = ses.getSequence();
             elemList      seqLst(seq.begin(), seq.end());
             elemList_iter lstIt  = seqLst.begin();
-            for (sesElemVec_iter sesIt=sesSeq.begin();sesIt!=sesSeq.end();++sesIt) {
+            for (typename sesElemVec::const_iterator sesIt=sesSeq.begin();sesIt!=sesSeq.end();++sesIt) {
                 switch (sesIt->second.type) {
                 case SES_ADD :
                     seqLst.insert(lstIt, sesIt->first);
@@ -248,65 +267,49 @@ namespace dtl {
                     break;
                 }
             }
-            sequence patchedSeq(seqLst.begin(), seqLst.end());
+            sequence patchedSeq;
+            patchedSeq.reserve(seqLst.size());
+            for (elemList_iter it = seqLst.begin(); it != seqLst.end(); ++it) {
+                patchedSeq.push_back(std::move(*it));
+            }
             return patchedSeq;
         }
-        
+
         /**
          * compose Longest Common Subsequence and Shortest Edit Script.
-         * The algorithm implemented here is based on "An O(NP) Sequence Comparison Algorithm"
-         * described by Sun Wu, Udi Manber and Gene Myers
+         *
+         * The historical O(NP) implementation ("An O(NP) Sequence Comparison
+         * Algorithm", Sun Wu, Udi Manber and Gene Myers) is retained verbatim
+         * for inputs whose route fits inside a bounded coordinate table, so the
+         * established output is reproduced exactly.  When the route would grow
+         * beyond that table -- large and/or densely edited inputs -- a linear
+         * space Myers divide-and-conquer engine takes over.  Both routes produce
+         * a shortest edit script; only the fallback route's scratch memory is
+         * linear rather than quadratic in the number of recorded vertices.
          */
         void compose() {
-            
-            if (isHuge()) {
-                pathCordinates.reserve(MAX_CORDINATES_SIZE);
-            }
-            ox = 0;
-            oy = 0;
-            long long p = -1;
-            fp = new long long[M + N + 3];
-            fill(&fp[0], &fp[M + N + 3], -1);
-            path = editPath(M + N + 3);
-            fill(path.begin(), path.end(), -1);
-        ONP:
-            do {
-                ++p;
-                for (long long k=-p;k<=static_cast<long long>(delta)-1;++k) {
-                    fp[k+offset] = snake(k, fp[k-1+offset]+1, fp[k+1+offset]);
-                }
-                for (long long k=static_cast<long long>(delta)+p;k>=static_cast<long long>(delta)+1;--k) {
-                    fp[k+offset] = snake(k, fp[k-1+offset]+1, fp[k+1+offset]);
-                }
-                fp[delta+offset] = snake(static_cast<long long>(delta), fp[delta-1+offset]+1, fp[delta+1+offset]);
-            } while (fp[delta+offset] != static_cast<long long>(N) && pathCordinates.size() < MAX_CORDINATES_SIZE);
-            
-            editDistance += static_cast<long long>(delta) + 2 * p;
-            long long r = path[delta+offset];
-            P cordinate;
-            editPathCordinates epc(0);
-            
-            // recording edit distance only
             if (editDistanceOnly) {
-                delete[] this->fp;
+                // one counting-only pass; no route table is ever allocated
+                if (composeOnp(0, false)) {
+                    return;
+                }
+                // unreachable for distance-only mode, kept for safety
+                composeLinear(static_cast<long long>(M) + static_cast<long long>(N));
                 return;
             }
-            
-            while(r != -1) {
-                cordinate.x = pathCordinates[(size_t)r].x;
-                cordinate.y = pathCordinates[(size_t)r].y;
-                epc.push_back(cordinate);
-                r = pathCordinates[(size_t)r].k;
+            // Full SES/LCS.  A counting-only feeler first decides whether the
+            // route fits the bounded coordinate table, so densely edited inputs
+            // never allocate that table (keeping peak memory linear).
+            OnpFeeler feeler = runOnpFeeler();
+            if (feeler.coordCount <= ONP_COORD_BUDGET &&
+                composeOnp(feeler.coordCount, true)) {
+                return;
             }
-            
-            // record Longest Common Subsequence & Shortest Edit Script
-            if (!recordSequence(epc)) {
-                pathCordinates.resize(0);
-                epc.resize(0);
-                p = -1;
-                goto ONP;
-            }
-            delete[] this->fp;
+            // route too large to keep in bounded memory: linear-space engine.
+            // the feeler's exact edit distance bounds every subproblem and lets
+            // the Myers working arrays be sized to the distance rather than the
+            // full sequence length.
+            composeLinear(feeler.distance);
         }
 
         /**
@@ -317,11 +320,11 @@ namespace dtl {
             sesElemVec ses_v = ses.getSequence();
             for_each(ses_v.begin(), ses_v.end(), ChangePrinter< sesElem, stream >(out));
         }
-        
+
         void printSES (ostream& out = cout) const {
             printSES< ostream >(out);
         }
-        
+
         /**
          * print differences given an SES
          */
@@ -330,7 +333,7 @@ namespace dtl {
             sesElemVec ses_v = s.getSequence();
             for_each(ses_v.begin(), ses_v.end(), ChangePrinter< sesElem, stream >(out));
         }
-        
+
         static void printSES (const Ses< elem >& s, ostream& out = cout) {
             printSES< ostream >(s, out);
         }
@@ -352,7 +355,7 @@ namespace dtl {
             sesElemVec ses_v = ses.getSequence();
             for_each(ses_v.begin(), ses_v.end(), ST < sesElem, storedData >(sd));
         }
-        
+
         /**
          * print difference between A and B in the Unified Format
          */
@@ -360,11 +363,11 @@ namespace dtl {
         void printUnifiedFormat (stream& out) const {
             for_each(uniHunks.begin(), uniHunks.end(), UniHunkPrinter< sesElem, stream >(out));
         }
-        
+
         void printUnifiedFormat (ostream& out = cout) const {
             printUnifiedFormat< ostream >(out);
         }
-        
+
         /**
          * print unified format difference with given unified format hunks
          */
@@ -394,10 +397,10 @@ namespace dtl {
             uniHunk< sesElem > hunk;
             sesElemVec         adds;
             sesElemVec         deletes;
-            
+
             isMiddle = isAfter = false;
             a = b = c = d = 0;
-            
+
             for (sesElemVec_iter it=ses_v.begin();it!=ses_v.end();++it, ++l_cnt) {
                 einfo = it->second;
                 switch (einfo.type) {
@@ -479,8 +482,8 @@ namespace dtl {
                     }
                     if (static_cast<long long>(common[0].size()) >= DTL_SEPARATE_SIZE) {
                         long long c0size = static_cast<long long>(common[0].size());
-                        rotate(common[0].begin(), 
-                               common[0].begin() + (size_t)c0size - DTL_SEPARATE_SIZE, 
+                        rotate(common[0].begin(),
+                               common[0].begin() + (size_t)c0size - DTL_SEPARATE_SIZE,
                                common[0].end());
                         for (long long i=0;i<c0size - DTL_SEPARATE_SIZE;++i) {
                             common[0].pop_back();
@@ -511,7 +514,7 @@ namespace dtl {
                 }
             }
         }
-        
+
         /**
          * compose ses from stream
          */
@@ -539,7 +542,7 @@ namespace dtl {
             }
             return ret;
         }
-        
+
     private :
         /**
          * initialize
@@ -560,31 +563,186 @@ namespace dtl {
             huge             = false;
             trivial          = false;
             editDistanceOnly = false;
-            fp               = NULL;
+            ox               = 0;
+            oy               = 0;
         }
-        
+
         /**
-         * search shortest path and record the path
+         * element equality honoring the comparator and the swap performed in
+         * init(); x and y index the (possibly swapped) stored A and B.
          */
-        long long snake(const long long& k, const long long& above, const long long& below) {
-            long long r = above > below ? path[(size_t)k-1+offset] : path[(size_t)k+1+offset];
+        bool inline equalAt (long long x, long long y) const {
+            return swapped ? cmp.impl(B[(size_t)y], A[(size_t)x])
+                           : cmp.impl(A[(size_t)x], B[(size_t)y]);
+        }
+
+        /* -----------------------------------------------------------------
+         * Historical O(NP) route.  The search and SES/LCS recording are
+         * unchanged from the original implementation except that the route
+         * coordinate table is bounded: once it would exceed the memory budget
+         * the route aborts and returns false so the caller can use the
+         * linear-space engine.  All scratch storage is local and is released as
+         * soon as this function returns.
+         * ----------------------------------------------------------------- */
+
+        struct OnpFeeler {
+            long long          distance;
+            unsigned long long coordCount;
+        };
+
+        /**
+         * Counting-only O(NP) pass using only an O(M+N) row.  It yields the
+         * edit distance and the number of route vertices a full run would
+         * record, letting the caller choose the bounded O(NP) route or the
+         * linear-space engine without allocating a route coordinate table.
+         */
+        OnpFeeler runOnpFeeler () {
+            long long          p = -1;
+            vector<long long>  fp(M + N + 3, -1);
+            unsigned long long coordCount = 0;
+            const long long    d   = static_cast<long long>(delta);
+            const long long    off = static_cast<long long>(offset);
+            do {
+                ++p;
+                for (long long k=-p;k<=d-1;++k) {
+                    fp[k+off] = feelerSnake(k, fp, off);
+                    ++coordCount;
+                }
+                for (long long k=d+p;k>=d+1;--k) {
+                    fp[k+off] = feelerSnake(k, fp, off);
+                    ++coordCount;
+                }
+                fp[d+off] = feelerSnake(d, fp, off);
+                ++coordCount;
+            } while (fp[d+off] != static_cast<long long>(N));
+            OnpFeeler result;
+            result.distance   = d + 2 * p;
+            result.coordCount = coordCount;
+            return result;
+        }
+
+        long long feelerSnake (long long k, const vector<long long>& fp, long long off) {
+            long long above = fp[k-1+off] + 1;
+            long long below = fp[k+1+off];
             long long y = max(above, below);
             long long x = y - k;
-            while ((size_t)x < M && (size_t)y < N && (swapped ? cmp.impl(B[(size_t)y], A[(size_t)x]) : cmp.impl(A[(size_t)x], B[(size_t)y]))) {
+            while ((size_t)x < M && (size_t)y < N && equalAt(x, y)) {
                 ++x;++y;
-            }
-            
-            path[(size_t)k+offset] = static_cast<long long>(pathCordinates.size());
-            if (!editDistanceOnly) {
-                P p;
-                p.x = x;p.y = y;p.k = r;
-                pathCordinates.push_back(p);      
             }
             return y;
         }
-        
+
         /**
-         * record SES and LCS
+         * Bounded O(NP) run.  This is the historical algorithm; the only change
+         * is that the route coordinate table is capped to a memory budget.
+         * Inputs whose route fits are solved here (with the exact, unchanged
+         * output).  When recording the route would exceed the budget, the run
+         * stops early and returns false so compose() can use the linear-space
+         * engine.  Edit-distance-only mode records nothing and always completes.
+         */
+        bool composeOnp (unsigned long long reserveCount, bool recordRoute) {
+            ox = 0;
+            oy = 0;
+            long long                p = -1;
+            long long *              fp = new long long[M + N + 3];
+            fill(&fp[0], &fp[M + N + 3], -1);
+            editPath                 path(M + N + 3);
+            fill(path.begin(), path.end(), -1);
+            editPathCordinates       pathCordinates;
+            // Pre-size the route table to exactly what the feeler measured so
+            // it neither reallocates nor over-reserves on sparse inputs.
+            if (recordRoute) {
+                pathCordinates.reserve((size_t)reserveCount);
+            }
+
+        ONP:
+            do {
+                ++p;
+                for (long long k=-p;k<=static_cast<long long>(delta)-1;++k) {
+                    if (!onpSnake(k, fp, path, pathCordinates)) goto failed;
+                }
+                for (long long k=static_cast<long long>(delta)+p;k>=static_cast<long long>(delta)+1;--k) {
+                    if (!onpSnake(k, fp, path, pathCordinates)) goto failed;
+                }
+                if (!onpSnake(static_cast<long long>(delta), fp, path, pathCordinates)) goto failed;
+            } while (fp[delta+offset] != static_cast<long long>(N) &&
+                     (editDistanceOnly ||
+                      pathCordinates.size() < ONP_COORD_BUDGET));
+
+            if (fp[delta+offset] != static_cast<long long>(N)) {
+                // route table budget exhausted before the end: fall back.
+                goto failed;
+            }
+
+            editDistance += static_cast<long long>(delta) + 2 * p;
+
+            // recording edit distance only
+            if (editDistanceOnly) {
+                delete[] fp;
+                return true;
+            }
+
+            {
+                long long             r = path[delta+offset];
+                P                     cordinate;
+                editPathCordinates    epc(0);
+                while (r != -1) {
+                    cordinate.x = pathCordinates[(size_t)r].x;
+                    cordinate.y = pathCordinates[(size_t)r].y;
+                    cordinate.k = pathCordinates[(size_t)r].k;
+                    epc.push_back(cordinate);
+                    r = pathCordinates[(size_t)r].k;
+                }
+                if (!recordSequence(epc)) {
+                    // residual sub-alignment: rerun ONP on the remaining suffix,
+                    // exactly as the original implementation did.
+                    pathCordinates.resize(0);
+                    epc.resize(0);
+                    p = -1;
+                    delete[] fp;
+                    fp = new long long[M + N + 3];
+                    fill(&fp[0], &fp[M + N + 3], -1);
+                    fill(path.begin(), path.end(), -1);
+                    goto ONP;
+                }
+            }
+            delete[] fp;
+            return true;
+
+        failed:
+            delete[] fp;
+            return false;
+        }
+
+        bool onpSnake (long long k, long long* fp, editPath& path,
+                       editPathCordinates& pathCordinates) {
+            long long above = fp[k-1+(long long)offset]+1;
+            long long below = fp[k+1+(long long)offset];
+            long long y = max(above, below);
+            long long x = y - k;
+            while ((size_t)x < M && (size_t)y < N && equalAt(x, y)) {
+                ++x;++y;
+            }
+            fp[k+offset] = y;
+
+            // distance-only mode records no route and cannot overflow
+            if (editDistanceOnly) {
+                return true;
+            }
+            if (pathCordinates.size() >= ONP_COORD_BUDGET) {
+                return false;
+            }
+            long long r = above > below ? path[(size_t)k-1+offset]
+                                        : path[(size_t)k+1+offset];
+            path[(size_t)k+offset] = static_cast<long long>(pathCordinates.size());
+            P pt;
+            pt.x = x;pt.y = y;pt.k = r;
+            pathCordinates.push_back(pt);
+            return true;
+        }
+
+        /**
+         * record SES and LCS from an O(NP) route (original implementation).
          */
         bool recordSequence (const editPathCordinates& v) {
             sequence_const_iter x(A.begin());
@@ -632,7 +790,7 @@ namespace dtl {
                 }
                 if (i == 0) complete = true;
             }
-            
+
             if (x_idx > static_cast<long long>(M) && y_idx > static_cast<long long>(N)) {
                 // all recording succeeded
             } else {
@@ -647,8 +805,8 @@ namespace dtl {
                     }
                     return true;
                 }
-                
-                // nontrivial difference
+
+                // nontrivial difference: continue ONP on the remaining suffix
                 sequence A_(A.begin() + (size_t)x_idx - 1, A.end());
                 sequence B_(B.begin() + (size_t)y_idx - 1, B.end());
                 A        = A_;
@@ -657,17 +815,13 @@ namespace dtl {
                 N        = distance(B.begin(), B.end());
                 delta    = N - M;
                 offset   = M + 1;
-                delete[] fp;
-                fp = new long long[M + N + 3];
-                fill(&fp[0], &fp[M + N + 3], -1);
-                fill(path.begin(), path.end(), -1);
-                ox = x_idx - 1;
-                oy = y_idx - 1;
+                ox       = x_idx - 1;
+                oy       = y_idx - 1;
                 return false;
             }
             return true;
         }
-        
+
         /**
          * record odd sequence in SES
          */
@@ -681,7 +835,290 @@ namespace dtl {
             ses.addSequence(*it, idx, 0, et);
             ++editDistance;
         }
-        
+
+        /* -----------------------------------------------------------------
+         * Linear-space Myers divide-and-conquer route.
+         *
+         * Computes a longest common subsequence in O((M+N)*D) time and
+         * O(M+N) scratch space (D is the edit distance), then derives the SES
+         * and LCS from the matching points.  Used only when the O(NP) route
+         * would exceed its coordinate budget, i.e. large or densely edited
+         * inputs.  It always yields a shortest edit script.
+         * ----------------------------------------------------------------- */
+
+        struct LcsPoint {
+            long long x;
+            long long y;
+        };
+
+        struct LinearTask {
+            bool        isMatch;
+            long long   ax, ay;     // subproblem origin (SUB) or match point
+            long long   m, n;       // subproblem size (SUB)
+        };
+
+        // equality inside a subproblem rooted at (ax, ay)
+        bool equalAtRel (long long ax, long long ay, long long rx, long long ry) const {
+            return equalAt(ax + rx, ay + ry);
+        }
+
+        // find a middle snake of subproblem A[ax..ax+m-1], B[ay..ay+n-1].
+        // dcap is an upper bound on this subproblem's edit distance.  Vf and Vr
+        // are reusable scratch arrays owned by the caller so only the largest
+        // required size is ever allocated across the whole divide-and-conquer.
+        bool myersMiddle (long long ax, long long ay, long long m, long long n,
+                          long long dcap,
+                          vector<long long>& Vf, vector<long long>& Vr,
+                          LcsPoint& start, LcsPoint& end) {
+            const long long delta = n - m;
+            const bool      odd   = (delta & 1) != 0;
+            // furthest-reaching paths only reach diagonals |k| <= D, and D never
+            // exceeds dcap/2, so size the working arrays by the distance bound
+            // rather than the full sequence length.
+            const long long fullD = (m + n) / 2 + 1;
+            const long long Dmax  = fullD < dcap / 2 + 1 ? fullD : dcap / 2 + 1;
+            const long long off   = Dmax + 2;
+            const long long SZ    = 2 * off + 2;
+            Vf.assign((size_t)SZ, -1);
+            Vr.assign((size_t)SZ, -1);
+
+            const comparator& c = cmp;
+            const bool sw = swapped;
+            const sequence& sA = A;
+            const sequence& sB = B;
+            // equality on the point-mirrored subproblem for the reverse pass
+            auto eqRev = [&](long long i, long long j) -> bool {
+                long long gx = ax + (m - 1 - i);
+                long long gy = ay + (n - 1 - j);
+                return sw ? c.impl(sB[(size_t)gy], sA[(size_t)gx])
+                          : c.impl(sA[(size_t)gx], sB[(size_t)gy]);
+            };
+            auto fwdEq = [&](long long i, long long j) -> bool {
+                long long gx = ax + i, gy = ay + j;
+                return sw ? c.impl(sB[(size_t)gy], sA[(size_t)gx])
+                          : c.impl(sA[(size_t)gx], sB[(size_t)gy]);
+            };
+
+            for (long long D = 0; D <= Dmax; ++D) {
+                // forward furthest reaching paths
+                for (long long k = -D; k <= D; k += 2) {
+                    LcsPoint edge, sn;
+                    long long x = myersStepLocal(fwdEq, m, n, Vf, off, D, k, edge, sn);
+                    if (odd && D >= 1) {
+                        long long kp = -delta - k;           // mirrored diagonal
+                        if (kp >= -(D-1) && kp <= D-1) {
+                            long long xp = Vr[kp+off];
+                            if (xp >= 0) {
+                                long long yp = xp - kp;
+                                long long px = m - xp, py = n - yp;   // point mirror
+                                if (px >= 0 && py >= 0 && px <= m && py <= n &&
+                                    sn.x <= m && sn.y <= n && x >= px) {
+                                    start = edge; end = sn;
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                // reverse furthest reaching paths (forward step on mirror)
+                for (long long kp = -D; kp <= D; kp += 2) {
+                    LcsPoint edge, sn;
+                    myersStepLocal(eqRev, m, n, Vr, off, D, kp, edge, sn);
+                    if (!odd) {
+                        long long k = -delta - kp;
+                        if (k >= -D && k <= D) {
+                            long long xf = Vf[k+off];
+                            long long px = m - sn.x, py = n - sn.y;
+                            if (xf >= 0 && px >= 0 && py >= 0 && px <= m && py <= n &&
+                                xf <= m && xf >= px) {
+                                start.x = m - sn.x; start.y = n - sn.y;
+                                end.x   = m - edge.x; end.y = n - edge.y;
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        template <typename Eq>
+        static long long myersStepLocal (const Eq& e, long long m, long long n,
+                                         vector<long long>& V, long long off,
+                                         long long D, long long k,
+                                         LcsPoint& edge, LcsPoint& snakeEnd) {
+            long long x;
+            if (k == -D || (k != D && V[k-1+off] < V[k+1+off])) {
+                x = V[k+1+off];
+            } else {
+                x = V[k-1+off] + 1;
+            }
+            if (x < 0) x = 0;
+            long long y = x - k;
+            edge.x = x; edge.y = y;
+            while (x < m && y < n && e(x, y)) { ++x; ++y; }
+            snakeEnd.x = x; snakeEnd.y = y;
+            V[k+off] = x;
+            return x;
+        }
+
+        // DP LCS for small subproblems; appends global match points.
+        void lcsDp (long long ax, long long ay, long long m, long long n,
+                    vector<LcsPoint>& out) const {
+            vector<vector<long long> > L((size_t)m+1, vector<long long>((size_t)n+1, 0));
+            for (long long i = 1; i <= m; ++i) {
+                for (long long j = 1; j <= n; ++j) {
+                    if (equalAtRel(ax, ay, i-1, j-1)) {
+                        L[(size_t)i][(size_t)j] = L[(size_t)i-1][(size_t)j-1] + 1;
+                    } else {
+                        L[(size_t)i][(size_t)j] =
+                            max(L[(size_t)i-1][(size_t)j], L[(size_t)i][(size_t)j-1]);
+                    }
+                }
+            }
+            long long i = m, j = n;
+            vector<LcsPoint> rev;
+            while (i > 0 && j > 0) {
+                if (equalAtRel(ax, ay, i-1, j-1)) {
+                    rev.push_back(LcsPoint{ax + i - 1, ay + j - 1});
+                    --i; --j;
+                } else if (L[(size_t)i-1][(size_t)j] >= L[(size_t)i][(size_t)j-1]) {
+                    --i;
+                } else {
+                    --j;
+                }
+            }
+            for (typename vector<LcsPoint>::reverse_iterator it = rev.rbegin();
+                 it != rev.rend(); ++it) {
+                out.push_back(*it);
+            }
+        }
+
+        // compute the full LCS as ordered global match points using an explicit
+        // work stack so recursion depth cannot blow the call stack.
+        void computeLcsLinear (vector<LcsPoint>& matches, long long dcap) {
+            matches.reserve((M < N ? (size_t)M : (size_t)N));
+            // One pair of scratch arrays sized for the (largest) root subproblem;
+            // every deeper divide-and-conquer step reuses them.
+            const long long rootFullD = ((long long)M + (long long)N) / 2 + 1;
+            const long long rootDmax  = rootFullD < dcap / 2 + 1 ? rootFullD : dcap / 2 + 1;
+            const long long rootSZ    = 2 * (rootDmax + 2) + 2;
+            vector<long long> Vf((size_t)rootSZ, -1);
+            vector<long long> Vr((size_t)rootSZ, -1);
+            vector<LinearTask> stack;
+            stack.reserve(64);
+            stack.push_back(LinearTask{false, 0, 0, (long long)M, (long long)N});
+            const long long DP_LIMIT = 256;
+            while (!stack.empty()) {
+                LinearTask t = stack.back();
+                stack.pop_back();
+                if (t.isMatch) {
+                    matches.push_back(LcsPoint{t.ax, t.ay});
+                    continue;
+                }
+                long long ax = t.ax, ay = t.ay, m = t.m, n = t.n;
+                if (m == 0 || n == 0) continue;
+                if (m * n <= DP_LIMIT) {
+                    lcsDp(ax, ay, m, n, matches);
+                    continue;
+                }
+                // strip common prefix
+                long long p = 0;
+                while (p < m && p < n && equalAtRel(ax, ay, p, p)) ++p;
+                for (long long q = 0; q < p; ++q) {
+                    matches.push_back(LcsPoint{ax + q, ay + q});
+                }
+                ax += p; ay += p; m -= p; n -= p;
+                if (m == 0 || n == 0) continue;
+                // strip common suffix (emitted only after the inner core)
+                long long s = 0;
+                while (s < m && s < n &&
+                       equalAtRel(ax, ay, m - 1 - s, n - 1 - s)) ++s;
+                long long im = m - s, in = n - s;
+                if (im == 0 || in == 0) {
+                    for (long long q = 0; q < s; ++q) {
+                        matches.push_back(LcsPoint{ax + im + q, ay + in + q});
+                    }
+                    continue;
+                }
+                LcsPoint ms, me;
+                // the global distance bounds every subproblem's distance; the
+                // min inside myersMiddle also caps by the subproblem's own size.
+                if (!myersMiddle(ax, ay, im, in, dcap, Vf, Vr, ms, me)) {
+                    // should be unreachable; fall back to a direct DP solve
+                    lcsDp(ax, ay, m, n, matches);
+                    continue;
+                }
+                // push in reverse execution order: suffix, right core, snake, left core
+                for (long long q = s - 1; q >= 0; --q) {
+                    stack.push_back(LinearTask{true, ax + im + q, ay + in + q, 0, 0});
+                }
+                stack.push_back(LinearTask{false, ax + me.x, ay + me.y, im - me.x, in - me.y});
+                for (long long q = (me.x - ms.x) - 1; q >= 0; --q) {
+                    stack.push_back(LinearTask{true, ax + ms.x + q, ay + ms.y + q, 0, 0});
+                }
+                stack.push_back(LinearTask{false, ax, ay, ms.x, ms.y});
+            }
+        }
+
+        void composeLinear (long long dcap) {
+            vector<LcsPoint> matches;
+            computeLcsLinear(matches, dcap);
+
+            // final sizes are known exactly, so pre-size the retained result
+            // containers to avoid geometric reallocation transients.
+            ses.reserve((size_t)M + (size_t)N - matches.size());
+            lcs.reserve(matches.size());
+
+            long long x = 0, y = 0;
+            for (size_t i = 0; i < matches.size(); ++i) {
+                long long mx = matches[i].x;
+                long long my = matches[i].y;
+                // elements skipped by both sequences before this match
+                while (x < mx) {
+                    emitLinear(x, y, true);    // A-only element
+                    ++x;
+                }
+                while (y < my) {
+                    emitLinear(x, y, false);   // B-only element
+                    ++y;
+                }
+                // common element
+                if (!wasSwapped()) {
+                    lcs.addSequence(A[(size_t)x]);
+                    ses.addSequence(A[(size_t)x], x + 1, y + 1, SES_COMMON);
+                } else {
+                    lcs.addSequence(B[(size_t)y]);
+                    ses.addSequence(B[(size_t)y], y + 1, x + 1, SES_COMMON);
+                }
+                ++x; ++y;
+            }
+            // trailing elements
+            while (x < (long long)M) { emitLinear(x, y, true); ++x; }
+            while (y < (long long)N) { emitLinear(x, y, false); ++y; }
+
+            editDistance = static_cast<long long>(M + N) -
+                           2 * static_cast<long long>(matches.size());
+        }
+
+        // emit one non-matching element.  fromA true -> stored A (x) element,
+        // otherwise stored B (y) element; swap handling mirrors recordSequence.
+        void emitLinear (long long x, long long y, bool fromA) {
+            if (fromA) {
+                if (!wasSwapped()) {
+                    ses.addSequence(A[(size_t)x], x + 1, 0, SES_DELETE);
+                } else {
+                    ses.addSequence(A[(size_t)x], 0, x + 1, SES_ADD);
+                }
+            } else {
+                if (!wasSwapped()) {
+                    ses.addSequence(B[(size_t)y], 0, y + 1, SES_ADD);
+                } else {
+                    ses.addSequence(B[(size_t)y], y + 1, 0, SES_DELETE);
+                }
+            }
+        }
+
         /**
          * join SES vectors
          */
@@ -690,9 +1127,9 @@ namespace dtl {
                 for (sesElemVec_iter vit=s2.begin();vit!=s2.end();++vit) {
                     s1.push_back(*vit);
                 }
-            }      
+            }
         }
-        
+
         /**
          * check if the sequences have been swapped
          */

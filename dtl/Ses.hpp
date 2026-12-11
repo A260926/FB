@@ -119,6 +119,9 @@ namespace dtl {
         sesElemVec getSequence () const {
             return sequence;
         }
+        void reserve (size_t n) {
+            sequence.reserve(n);
+        }
     private :
         sesElemVec sequence;
         bool       onlyAdd;

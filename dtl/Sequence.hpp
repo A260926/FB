@@ -57,6 +57,9 @@ namespace dtl {
         void addSequence (elem e) {
             sequence.push_back(e);
         }
+        void reserve (size_t n) {
+            sequence.reserve(n);
+        }
     protected :
         elemVec sequence;
     };
