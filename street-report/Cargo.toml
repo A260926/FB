@@ -1,0 +1,8 @@
+[package]
+name = "street-report"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rstar = { path = "../rstar" }
