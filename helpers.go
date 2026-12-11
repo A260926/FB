@@ -46,12 +46,12 @@ func (self *UnicodeString) DebugString() string {
 func (self *RegistryProfile) UnicodeString(reader io.ReaderAt, offset int64) *UnicodeString {
 	result := UnicodeString{""}
 	buff := make([]byte, 256)
-	_, err := reader.ReadAt(buff, offset)
+	n, err := reader.ReadAt(buff, offset)
 	if err != nil {
 		return &result
 	}
 
-	utf8 := UTF16BytesToUTF8(buff, binary.LittleEndian)
+	utf8 := UTF16BytesToUTF8(buff[:n], binary.LittleEndian)
 	var i int
 	var c rune
 	for i, c = range utf8 {
@@ -82,7 +82,15 @@ func (self *HCELL) NextCell() *HCELL {
 	if self.Allocated() {
 		next = -self.Next()
 	}
-	return self.Profile.HCELL(self.Reader, self.Offset+int64(next))
+	nextOff := self.Offset + int64(next)
+	// A damaged size field must not send us outside the file.
+	if nextOff <= self.Offset {
+		return nil
+	}
+	if size := readerSize(self.Reader); size >= 0 && nextOff+4 > size {
+		return nil
+	}
+	return self.Profile.HCELL(self.Reader, nextOff)
 }
 
 // Cells may be allocated or not.
@@ -98,6 +106,9 @@ func (self *HCELL) DataSize() uint32 {
 	// is allocated
 	cell_size := self.Next()
 	cell_size = -cell_size - 4
+	if cell_size < 4 {
+		return 0
+	}
 	cell_size -= cell_size % 8
 	return cell_size
 }
@@ -107,9 +118,24 @@ func (self *HCELL) Payload() int64 {
 	return self.Offset + self.Profile.Off_HCELL_Data
 }
 
+// offsetInFile reports whether abs points at a readable location that
+// still has room for the cell signature.
+func (self *HCELL) offsetInFile(abs int64) bool {
+	if abs < 0 {
+		return false
+	}
+	if size := readerSize(self.Reader); size >= 0 && abs+6 > size {
+		return false
+	}
+	return true
+}
+
 // If the HCELL contains a CM_KEY_NODE (nk node) then this method
 // returns it. Otherwise it returns nil.
 func (self *HCELL) KeyNode() *CM_KEY_NODE {
+	if !self.offsetInFile(self.Offset) {
+		return nil
+	}
 	if self.Signature() == 0x6b6e /* nk */ {
 		return self.Profile.CM_KEY_NODE(self.Reader, self.Offset+4)
 	}
@@ -120,6 +146,9 @@ func (self *HCELL) KeyNode() *CM_KEY_NODE {
 // If the HCELL contains a CM_KEY_INDEX (ri or li node) then this method
 // returns it. Otherwise it returns nil.
 func (self *HCELL) KeyIndex() *CM_KEY_INDEX {
+	if !self.offsetInFile(self.Offset) {
+		return nil
+	}
 	switch self.Signature() {
 	case 0x6972 /* ri */, 0x696c /* li */ :
 		return self.Profile.CM_KEY_INDEX(self.Reader, self.Offset+4)
@@ -131,6 +160,9 @@ func (self *HCELL) KeyIndex() *CM_KEY_INDEX {
 // If the HCELL contains a CM_KEY_INDEX_FAST (lf or lh node) then this
 // method returns it. Otherwise it returns nil.
 func (self *HCELL) KeyIndexFast() *CM_KEY_INDEX_FAST {
+	if !self.offsetInFile(self.Offset) {
+		return nil
+	}
 	switch self.Signature() {
 	case 0x666c /* lf */, 0x686c /* lh */ :
 		return self.Profile.CM_KEY_INDEX_FAST(self.Reader, self.Offset+4)
@@ -141,6 +173,9 @@ func (self *HCELL) KeyIndexFast() *CM_KEY_INDEX_FAST {
 // If the HCELL contains a CM_KEY_VALUE (vk node) then this method
 // returns it. Otherwise it returns nil.
 func (self *HCELL) KeyValue() *CM_KEY_VALUE {
+	if !self.offsetInFile(self.Offset) {
+		return nil
+	}
 	switch self.Signature() {
 	case 0x6b76 /* vk */ :
 		return self.Profile.CM_KEY_VALUE(self.Reader, self.Offset+4)
@@ -149,52 +184,139 @@ func (self *HCELL) KeyValue() *CM_KEY_VALUE {
 	return nil
 }
 
+// cellFromRelative builds the HCELL for a hive-relative cell offset
+// (offsets in index/value lists are relative to the 0x1000 hbin base).
+// It returns nil for offsets that cannot name a real cell, which keeps
+// corrupted pointers from escaping into the parser.
+func cellFromRelative(profile *RegistryProfile, reader io.ReaderAt, rel uint32) *HCELL {
+	abs, ok := validCellOffset(reader, rel)
+	if !ok {
+		return nil
+	}
+	return profile.HCELL(reader, abs)
+}
+
 // This is a convenience method for enumerating the subkeys of a
 // CM_KEY_NODE. Each _CM_KEY_NODE can point to a number of different
 // types of index nodes. This method deals with the different types of
 // indexes and just returns a list of subkeys regardless of the type
 // of indexes.
+//
+// The index graph is expanded iteratively with a visited set so that
+// damaged hives containing loops or shared index cells can neither
+// overflow the stack nor expand without bound. On a well formed hive
+// every cell is visited exactly once and the ordering is unchanged.
 func (self *CM_KEY_NODE) Subkeys() []*CM_KEY_NODE {
 	DebugPrint("_CM_KEY_NODE.Subkeys %x @ %x", self.Signature(), self.Offset)
-	child := self.Profile.HCELL(
-		self.Reader, 4096+int64(self.SubKeyLists()[0]))
 
-	if child.Signature() == 0 {
+	lists := self.SubKeyLists()
+	if len(lists) == 0 || lists[0] == 0xFFFFFFFF {
 		return nil
 	}
 
-	// It can point to a fast index of its subkeys.
-	if fl := child.KeyIndexFast(); fl != nil {
-		return fl.Subkeys()
-
-		// Or one of the regular indexes.
-	} else if fi := child.KeyIndex(); fi != nil {
-		return fi.Subkeys()
-
-	} else {
-		DebugPrint("Unknown KeyNode child %x @ %x",
-			child.Signature(), child.Offset)
+	root := cellFromRelative(self.Profile, self.Reader, lists[0])
+	if root == nil || root.Signature() == 0 {
+		return nil
 	}
 
-	return nil
+	result := []*CM_KEY_NODE{}
+
+	// Cells (indexes and key nodes) already emitted or expanded.
+	visited := map[int64]bool{}
+
+	// Stack of hive-relative cell offsets awaiting expansion, held in
+	// DFS order so output ordering matches the historical recursive
+	// implementation on valid hives.
+	stack := []uint32{lists[0]}
+
+	for len(stack) > 0 {
+		last := len(stack) - 1
+		rel := stack[last]
+		stack = stack[:last]
+
+		abs, ok := validCellOffset(self.Reader, rel)
+		if !ok {
+			continue
+		}
+		if visited[abs] {
+			continue
+		}
+		visited[abs] = true
+
+		cell := self.Profile.HCELL(self.Reader, abs)
+
+		if nk := cell.KeyNode(); nk != nil {
+			result = append(result, nk)
+			continue
+		}
+
+		if fl := cell.KeyIndexFast(); fl != nil {
+			for _, childRel := range fl.childOffsets() {
+				child := cellFromRelative(self.Profile, self.Reader, childRel)
+				if child == nil {
+					continue
+				}
+				childAbs, _ := validCellOffset(self.Reader, childRel)
+				if visited[childAbs] {
+					continue
+				}
+				if childKey := child.KeyNode(); childKey != nil {
+					visited[childAbs] = true
+					result = append(result, childKey)
+				} else {
+					DebugPrint("%x: Unknown %x @ %x", fl.Signature(),
+						child.Signature(), child.Offset)
+				}
+			}
+			continue
+		}
+
+		if fi := cell.KeyIndex(); fi != nil {
+			children := fi.childOffsets()
+			// Reverse push so the first child is processed first.
+			for i := len(children) - 1; i >= 0; i-- {
+				childAbs, ok := validCellOffset(self.Reader, children[i])
+				if ok && !visited[childAbs] {
+					stack = append(stack, children[i])
+				}
+			}
+			continue
+		}
+
+		DebugPrint("Unknown KeyNode child %x @ %x",
+			cell.Signature(), cell.Offset)
+	}
+
+	return result
 }
 
 // A convenience method for extracting the Values contained under a
-// key.
+// key. Values whose cells are damaged are simply omitted, but a value
+// whose cell is intact is always returned even if its data later fails
+// to parse.
 func (self *CM_KEY_NODE) Values() []*CM_KEY_VALUE {
 	result := []*CM_KEY_VALUE{}
-	count := self.ValueList().Count()
 
-	value_list_cell := self.Profile.HCELL(
-		self.Reader,
-		4096+int64(self.ValueList().List()))
+	count := self.ValueList().Count()
+	listRel := self.ValueList().List()
+	if listRel == 0xFFFFFFFF {
+		return result
+	}
+
+	value_list_cell := cellFromRelative(
+		self.Profile, self.Reader, listRel)
+	if value_list_cell == nil {
+		return result
+	}
 
 	value_offsets := ParseSafeArray_uint32(
-		self.Reader,
-		value_list_cell.Payload(), int(count))
+		self.Reader, value_list_cell.Payload(), int(count))
 
 	for _, offset := range value_offsets {
-		node := self.Profile.HCELL(self.Reader, 4096+int64(offset))
+		node := cellFromRelative(self.Profile, self.Reader, offset)
+		if node == nil {
+			continue
+		}
 
 		if value_node := node.KeyValue(); value_node != nil {
 			result = append(result, value_node)
@@ -207,33 +329,47 @@ func (self *CM_KEY_NODE) Values() []*CM_KEY_VALUE {
 // The name of the a key. This does not include the full path through
 // its parents.
 func (self *CM_KEY_NODE) Name() string {
-	// NameLength is potentially corrupt, but since it is a uint16, this can
-	// at worst lead to a 64 KB allocation, which is acceptable.
-	buff := make([]byte, self.NameLength())
-	n, err := self.Reader.ReadAt(
-		buff, self.Profile.Off_CM_KEY_NODE__Name+self.Offset)
-	if err == nil {
-		return string(buff[:n])
+	// NameLength is potentially corrupt; the read is clamped to the
+	// bytes actually present in the file.
+	off := self.Profile.Off_CM_KEY_NODE__Name + self.Offset
+	buff := readBulk(self.Reader, off, int(self.NameLength()))
+	return string(buff)
+}
+
+// childOffsets returns the hive-relative node offsets stored in a fast
+// (lf/lh) index. Each element is an 8 byte record whose first dword is
+// the node offset.
+func (self *CM_KEY_INDEX_FAST) childOffsets() []uint32 {
+	count := int(self.Count())
+	if count <= 0 {
+		return nil
 	}
-	return ""
+	off := self.Offset + self.Profile.Off_CM_KEY_INDEX_FAST_List
+	raw := readBulk(self.Reader, off, count*8)
+	n := len(raw) / 8
+	out := make([]uint32, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, binary.LittleEndian.Uint32(raw[i*8:]))
+	}
+	return out
 }
 
 // Extract all subkeys stored in the fast index.
 func (self *CM_KEY_INDEX_FAST) Subkeys() []*CM_KEY_NODE {
 	DebugPrint("_CM_KEY_INDEX_FAST.Subkeys %x @ %x", self.Signature(), self.Offset)
 	result := []*CM_KEY_NODE{}
+	seen := map[int64]bool{}
 
-	for _, element := range ParseSafeArray_CM_KEY_INDEX_FAST_ELEMENT(
-		self.Profile,
-		self.Reader,
-		self.Offset+self.Profile.Off_CM_KEY_INDEX_FAST_List,
-		int(self.Count())) {
-		child := self.Profile.HCELL(self.Reader, 4096+int64(
-			element.NodeOffset()))
-
+	for _, rel := range self.childOffsets() {
+		child := cellFromRelative(self.Profile, self.Reader, rel)
+		if child == nil {
+			continue
+		}
 		if child_key := child.KeyNode(); child_key != nil {
-			result = append(result, child_key)
-
+			if !seen[child.Offset] {
+				seen[child.Offset] = true
+				result = append(result, child_key)
+			}
 		} else {
 			DebugPrint("%x: Unknown %x @ %x", self.Signature(),
 				child.Signature(), child.Offset)
@@ -243,29 +379,65 @@ func (self *CM_KEY_INDEX_FAST) Subkeys() []*CM_KEY_NODE {
 	return result
 }
 
-// Extract subkeys from the index.
+// childOffsets returns the hive-relative offsets stored in a regular
+// (li/ri) index (4 bytes per entry).
+func (self *CM_KEY_INDEX) childOffsets() []uint32 {
+	count := int(self.Count())
+	if count <= 0 {
+		return nil
+	}
+	off := self.Offset + self.Profile.Off_CM_KEY_INDEX_List
+	return ParseSafeArray_uint32(self.Reader, off, count)
+}
+
+// Extract subkeys from the index. The index graph is walked
+// iteratively to survive loops and shared cells.
 func (self *CM_KEY_INDEX) Subkeys() []*CM_KEY_NODE {
 	DebugPrint("_CM_KEY_INDEX.Subkeys %x @ %x", self.Signature(), self.Offset)
 
 	result := []*CM_KEY_NODE{}
+	visited := map[int64]bool{}
 
-	for _, offset := range ParseSafeArray_uint32(
-		self.Reader,
-		self.Offset+self.Profile.Off_CM_KEY_INDEX_List,
-		int(self.Count())) {
-		child := self.Profile.HCELL(self.Reader, 4096+int64(offset))
+	stack := []uint32{}
+	if rels := self.childOffsets(); len(rels) > 0 {
+		for i := len(rels) - 1; i >= 0; i-- {
+			stack = append(stack, rels[i])
+		}
+	}
+
+	for len(stack) > 0 {
+		last := len(stack) - 1
+		rel := stack[last]
+		stack = stack[:last]
+
+		abs, ok := validCellOffset(self.Reader, rel)
+		if !ok || visited[abs] {
+			continue
+		}
+		visited[abs] = true
+
+		child := self.Profile.HCELL(self.Reader, abs)
 		if child_key := child.KeyNode(); child_key != nil {
 			result = append(result, child_key)
+			continue
+		}
 
-		} else if child_idx := child.KeyIndex(); child_idx != nil {
-			result = append(result, child_idx.Subkeys()...)
-
+		var nested []uint32
+		if child_idx := child.KeyIndex(); child_idx != nil {
+			nested = child_idx.childOffsets()
 		} else if child_idx := child.KeyIndexFast(); child_idx != nil {
-			result = append(result, child_idx.Subkeys()...)
-
+			nested = child_idx.childOffsets()
 		} else {
 			DebugPrint("%x: Unknown %x @ %x", self.Signature(),
 				child.Signature(), child.Offset)
+			continue
+		}
+
+		for i := len(nested) - 1; i >= 0; i-- {
+			childAbs, ok := validCellOffset(self.Reader, nested[i])
+			if ok && !visited[childAbs] {
+				stack = append(stack, nested[i])
+			}
 		}
 	}
 
@@ -274,15 +446,11 @@ func (self *CM_KEY_INDEX) Subkeys() []*CM_KEY_NODE {
 
 // The name of this value (empty string means default value).
 func (self *CM_KEY_VALUE) ValueName() string {
-	// NameLength is potentially corrupt, but since it is a uint16, this can
-	// at worst lead to a 64 KB allocation, which is acceptable.
-	buff := make([]byte, self.NameLength())
-	n, err := self.Reader.ReadAt(
-		buff, self.Profile.Off_CM_KEY_VALUE_Name+self.Offset)
-	if err == nil {
-		return string(buff[:n])
-	}
-	return ""
+	// NameLength is potentially corrupt; the read is clamped to the
+	// bytes actually present in the file.
+	off := self.Profile.Off_CM_KEY_VALUE_Name + self.Offset
+	buff := readBulk(self.Reader, off, int(self.NameLength()))
+	return string(buff)
 }
 
 // A Registry Value may represent a number of different data types
@@ -329,78 +497,64 @@ func (self *CM_KEY_VALUE) DataSize() int64 {
 	return int64(data_size)
 }
 
-// Parse out the data from the value into a Go ValueData type.
+var (
+	errDataTruncated  = errors.New("value data is truncated")
+	errDataTooLarge   = errors.New("declared value data length exceeds the file size")
+	errInvalidBigData = errors.New("invalid CM_BIG_DATA cell")
+	errIntegerSize    = errors.New("Data is of incorrect size")
+)
+
+// Parse out the data from the value into a Go ValueData type. Damaged
+// data never panics: the problem is reported through ValueData.Error
+// while every byte that could be recovered is still returned.
 func (self *CM_KEY_VALUE) ValueData() *ValueData {
 	result := &ValueData{Type: self.Type()}
 
-	data_size := self.DataLength()
+	raw_length := self.DataLength()
+	data_size := raw_length & 0x7FFFFFFF
 
-	if data_size&0x80000000 > 0 {
+	// The declared length cannot name more bytes than the file holds.
+	if size := readerSize(self.Reader); size >= 0 && int64(data_size) > size {
+		result.Error = errDataTooLarge
+		data_size = uint32(size)
+	}
+	if data_size > maxArrayBytes {
+		if result.Error == nil {
+			result.Error = errDataTooLarge
+		}
+		data_size = maxArrayBytes
+	}
+
+	if raw_length&0x80000000 > 0 {
 		// Data is so short it can be stored in the Data()
 		// field itself. In this case Data() is not a pointer
-		// but the actual data value.
-		data_size ^= 0x80000000
-		result.Data = ParseSafeArray_byte(
-			self.Reader,
+		// but the actual data value. Historically the full
+		// four byte field is always read.
+		result.Data = readBulk(self.Reader,
 			self.Offset+self.Profile.Off_CM_KEY_VALUE_Data, 4)
 	} else {
 		// Handle BIG_DATA values. The Data field is a pointer
 		// to the cell that contains the CM_BIG_DATA object.
-		cell := self.Profile.HCELL(self.Reader,
-			0x1000+int64(self.Data()))
+		cell := cellFromRelative(self.Profile, self.Reader, self.Data())
 
-		if cell.Signature() == 0x6264 /* db */ {
-			big_data := self.Profile.CM_BIG_DATA(
-				self.Reader, cell.Payload())
-
-			// Big data's List member is a pointer to the
-			// CELL that contains the segment list.
-			list_cell := self.Profile.HCELL(
-				self.Reader, 0x1000+int64(big_data.List()))
-
-			// Extract the segment offset list.
-			segment_list := ParseSafeArray_uint32(
-				self.Reader,
-				list_cell.Payload(),
-				int(big_data.Count()))
-
-			for _, offset := range segment_list {
-				// Each segment offset is a pointer to
-				// the cell that contains the value's
-				// data.
-				segment_cell := self.Profile.HCELL(self.Reader,
-					0x1000+int64(offset))
-
-				// Unallocated cells are probably
-				// deleted values.
-				if !segment_cell.Allocated() {
-					continue
-				}
-
-				// There isnt an actual header for
-				// these segments, the data is just
-				// stored in the cell's payload.
-				segment_cell_size := segment_cell.DataSize()
-				if segment_cell_size > data_size {
-					segment_cell_size = data_size
-				}
-
-				result.Data = append(result.Data,
-					ParseSafeArray_byte(
-						self.Reader,
-						segment_cell.Payload(),
-						int(segment_cell_size))...)
-
-				// Keep reading more segments until we
-				// have all the required length.
-				data_size -= segment_cell_size
+		if cell != nil && cell.Signature() == 0x6264 /* db */ {
+			self.readBigData(cell, data_size, result)
+		} else if cell != nil {
+			// Data is stored directly in a single cell.
+			result.Data = readBulk(self.Reader,
+				cell.Payload(), int(data_size))
+			if int64(len(result.Data)) < int64(data_size) {
+				result.Error = errDataTruncated
 			}
 		} else {
-			// Data is stored directly in a single cell.
-			result.Data = ParseSafeArray_byte(
-				self.Reader,
-				cell.Payload(), int(data_size))
+			result.Error = errDataTruncated
 		}
+	}
+
+	// A truncated inline value (the common tampered integer case) is
+	// flagged before the type specific decoding runs.
+	if int64(len(result.Data)) < int64(data_size) && result.Error == nil {
+		result.Error = errDataTruncated
 	}
 
 	switch result.Type {
@@ -431,22 +585,22 @@ func (self *CM_KEY_VALUE) ValueData() *ValueData {
 		// Leave the raw data as is in the ValueData struct.
 
 	case REG_DWORD:
-		if data_size != 4 {
-			result.Error = errors.New("Data is of incorrect size")
+		if data_size != 4 || len(result.Data) < 4 {
+			result.Error = errIntegerSize
 		} else {
 			result.Uint64 = uint64(binary.LittleEndian.Uint32(result.Data))
 		}
 
 	case REG_DWORD_BIG_ENDIAN:
-		if data_size != 4 {
-			result.Error = errors.New("Data is of incorrect size")
+		if data_size != 4 || len(result.Data) < 4 {
+			result.Error = errIntegerSize
 		} else {
 			result.Uint64 = uint64(binary.BigEndian.Uint32(result.Data))
 		}
 
 	case REG_QWORD:
-		if data_size != 8 {
-			result.Error = errors.New("Data is of incorrect size")
+		if data_size != 8 || len(result.Data) < 8 {
+			result.Error = errIntegerSize
 		} else {
 			result.Uint64 = binary.LittleEndian.Uint64(result.Data)
 		}
@@ -458,6 +612,69 @@ func (self *CM_KEY_VALUE) ValueData() *ValueData {
 	}
 
 	return result
+}
+
+// readBigData assembles the payload of a CM_BIG_DATA (db) value. The
+// total number of bytes returned never exceeds the declared value
+// length or the size of the file.
+func (self *CM_KEY_VALUE) readBigData(cell *HCELL, declared uint32,
+	result *ValueData) {
+	big_data := self.Profile.CM_BIG_DATA(self.Reader, cell.Payload())
+
+	// Big data's List member is a pointer to the CELL that
+	// contains the segment list.
+	list_cell := cellFromRelative(
+		self.Profile, self.Reader, big_data.List())
+	if list_cell == nil {
+		result.Error = errInvalidBigData
+		return
+	}
+
+	// Extract the segment offset list.
+	segment_list := ParseSafeArray_uint32(
+		self.Reader, list_cell.Payload(), int(big_data.Count()))
+
+	remaining := declared
+	for _, offset := range segment_list {
+		if remaining == 0 {
+			break
+		}
+
+		// Each segment offset is a pointer to the cell that
+		// contains the value's data.
+		segment_cell := cellFromRelative(
+			self.Profile, self.Reader, offset)
+		if segment_cell == nil {
+			result.Error = errDataTruncated
+			continue
+		}
+
+		// Unallocated cells are probably deleted values.
+		if !segment_cell.Allocated() {
+			continue
+		}
+
+		// There isnt an actual header for these segments, the
+		// data is just stored in the cell's payload.
+		segment_cell_size := segment_cell.DataSize()
+		if segment_cell_size > remaining {
+			segment_cell_size = remaining
+		}
+
+		buf := readBulk(self.Reader,
+			segment_cell.Payload(), int(segment_cell_size))
+		if len(buf) < int(segment_cell_size) {
+			result.Error = errDataTruncated
+		}
+		result.Data = append(result.Data, buf...)
+		remaining -= uint32(len(buf))
+
+		// A damaged segment table that does not advance must not
+		// be able to loop forever.
+		if len(buf) == 0 {
+			break
+		}
+	}
 }
 
 func (self *ValueData) GoString() string {
@@ -479,52 +696,47 @@ func (self *ValueData) GoString() string {
 	return spew.Sdump(self)
 }
 
+// ParseSafeArray_uint32 reads count little endian uint32 values in a
+// single bounded read. Truncated input yields only the complete values
+// that are actually present in the file.
 func ParseSafeArray_uint32(reader io.ReaderAt, offset int64, count int) []uint32 {
-	result := []uint32{}
-	data := make([]byte, 4)
-	for i := 0; i < count; i++ {
-		_, err := reader.ReadAt(data, offset)
-		if err == io.EOF {
-			break
-		} else if err != nil {
-			continue
-		}
-		result = append(result, binary.LittleEndian.Uint32(data))
-		offset += 4
+	if count <= 0 || offset < 0 {
+		return []uint32{}
+	}
+	raw := readBulk(reader, offset, count*4)
+	n := len(raw) / 4
+	result := make([]uint32, 0, n)
+	for i := 0; i < n; i++ {
+		result = append(result, binary.LittleEndian.Uint32(raw[i*4:]))
 	}
 	return result
 }
 
+// ParseSafeArray_byte reads count bytes in a single bounded read. On a
+// truncated file it returns only the bytes available.
 func ParseSafeArray_byte(reader io.ReaderAt, offset int64, count int) []byte {
-	result := []byte{}
-	var data [1]byte
-	for i := 0; i < count; i++ {
-		_, err := reader.ReadAt(data[:], offset)
-		if err == io.EOF {
-			break
-		} else if err != nil {
-			continue
-		}
-		result = append(result, data[0])
-		offset += 1
+	if count <= 0 || offset < 0 {
+		return []byte{}
 	}
-	return result
+	buf := readBulk(reader, offset, count)
+	if buf == nil {
+		return []byte{}
+	}
+	return buf
 }
 
+// ParseSafeArray_CM_KEY_INDEX_FAST_ELEMENT returns the element records
+// of a fast index, bounded by the actual file size.
 func ParseSafeArray_CM_KEY_INDEX_FAST_ELEMENT(profile *RegistryProfile, reader io.ReaderAt, offset int64, count int) []*CM_KEY_INDEX_FAST_ELEMENT {
 	result := []*CM_KEY_INDEX_FAST_ELEMENT{}
-	var probe [1]byte
-	for i := 0; i < count; i++ {
-		// Do a single byte read to probe whether we are still at a valid position
-		_, err := reader.ReadAt(probe[:], offset)
-		if err == io.EOF {
-			break
-		} else if err != nil {
-			continue
-		}
-		value := profile.CM_KEY_INDEX_FAST_ELEMENT(reader, offset)
-		result = append(result, value)
-		offset += int64(value.Size())
+	if count <= 0 || offset < 0 {
+		return result
+	}
+	raw := readBulk(reader, offset, count*8)
+	n := len(raw) / 8
+	for i := 0; i < n; i++ {
+		result = append(result,
+			profile.CM_KEY_INDEX_FAST_ELEMENT(reader, offset+int64(i)*8))
 	}
 	return result
 }

@@ -19,11 +19,17 @@ type Registry struct {
 }
 
 func NewRegistry(reader io.ReaderAt) (*Registry, error) {
+	// All access goes through a bounded, caching wrapper. This keeps
+	// the number of calls into the underlying reader small even for a
+	// full walk, and gives every parser a known file size to validate
+	// offsets and lengths against.
+	cached := newCachedReaderAt(reader)
+
 	self := &Registry{
-		Reader:  reader,
+		Reader:  cached,
 		Profile: NewRegistryProfile(),
 	}
-	self.BaseBlock = self.Profile.HBASE_BLOCK(reader, 0)
+	self.BaseBlock = self.Profile.HBASE_BLOCK(cached, 0)
 	if self.BaseBlock.Signature() != 0x66676572 {
 		return nil, errors.New("File does not have registry magic.")
 	}
@@ -145,6 +151,7 @@ func RecoverHive(hive *os.File, logFiles ...*os.File) (*os.File, error) {
 	// iterate log entries and write dirty pages to base Hive
 	for _, logRegistry := range logRegistries {
 		logEntryOffset := int64(0x200) // hard-coded offset, always 0x200
+		prevOffset := logEntryOffset
 
 		var hbinsSize, sequenceNumber, hiveFlags uint32
 
@@ -185,6 +192,15 @@ func RecoverHive(hive *os.File, logFiles ...*os.File) (*os.File, error) {
 			hiveFlags = logEntry.Flags()
 
 			logEntryOffset += int64(logEntry.LogEntrySize())
+
+			// A zero or negative (wrapped) entry size would otherwise
+			// make this loop spin forever on a damaged log file.
+			if logEntry.LogEntrySize() == 0 || logEntryOffset <= prevOffset ||
+				(readerSize(logRegistry.Reader) >= 0 &&
+					logEntryOffset >= readerSize(logRegistry.Reader)) {
+				break
+			}
+			prevOffset = logEntryOffset
 		}
 
 		if headerUpdateNeeded {
