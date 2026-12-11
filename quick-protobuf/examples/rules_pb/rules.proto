@@ -1,0 +1,31 @@
+syntax = "proto2";
+
+package rules;
+
+// Source location of a rule node, filled by the rule compiler.
+message Span {
+    optional uint32 line = 1;
+    optional uint32 col = 2;
+    optional string file = 3;
+}
+
+// One node of a compiled rule expression tree.
+message Expr {
+    optional string op = 1;
+    optional sint64 ival = 2;
+    optional bytes literal = 3;
+    repeated Expr args = 4;
+    optional Expr guard = 5;
+    repeated int32 refs = 6 [packed = true];
+    repeated double weights = 7 [packed = true];
+    optional Span span = 8;
+}
+
+// A tenant's rule bundle; the relay receives a stream of these,
+// each prefixed by its varint length.
+message RuleSet {
+    optional string tenant = 1;
+    optional fixed64 version = 2;
+    repeated Expr rules = 3;
+    repeated string labels = 4;
+}

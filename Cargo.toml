@@ -1,0 +1,3 @@
+[workspace]
+members = ["quick-protobuf"]
+resolver = "2"
