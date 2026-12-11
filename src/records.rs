@@ -844,7 +844,12 @@ impl Record {
 
         Ok(total_size)
     }
-    fn decode_new<B: ByteBuf>(
+    /// Decode one v2 record whose complete size-delimited body is available in
+    /// `buf` (the buffer starts at the record's zigzag-encoded size varint).
+    ///
+    /// Used by the incremental [`crate::stream`] decoder so that records are
+    /// parsed with exactly the same logic as the whole-batch path.
+    pub(crate) fn decode_new<B: ByteBuf>(
         buf: &mut B,
         batch_decode_info: &BatchDecodeInfo,
         _version: i8,
