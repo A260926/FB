@@ -4,10 +4,18 @@
 ### Fixed
 - fixed negative shift in levenshtein causing undefined behavior
 - fixed strict aliasing in simd vectors
+- fixed banded LCS / Indel underestimating the score when `score_cutoff` equals the true LCS
+  length: the last block of the Ukkonen band was skipped when its highest relevant pattern index
+  fell on a block boundary
 
 ### Performance
 - improve performance for non char string types
 - added simd backend for arm neon
+- LCS / Indel scored comparisons no longer allocate on the heap per call
+- cached LCS / Indel / ratio scorers reject dissimilar strings with an O(n) character count
+  upper bound and stop the bit-parallel sweep early once the cutoff is unreachable
+- cached LCS scorers store one contiguous pattern row per character, which removes the per
+  character hash lookup from the hot loop
 
 ## [3.3.5] - 2026-11-26
 ### Fixed

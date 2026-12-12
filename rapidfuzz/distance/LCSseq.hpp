@@ -209,8 +209,11 @@ struct CachedLCSseq
     {}
 
     template <typename InputIt1>
-    CachedLCSseq(InputIt1 first1, InputIt1 last1) : s1(first1, last1), PM(detail::make_range(first1, last1))
-    {}
+    CachedLCSseq(InputIt1 first1, InputIt1 last1) : s1(first1, last1), flat_PM(), char_count_bound()
+    {
+        flat_PM.build(s1.begin(), s1.end());
+        char_count_bound.insert(s1.begin(), s1.end());
+    }
 
 private:
     friend detail::CachedSimilarityBase<CachedLCSseq<CharT1>, size_t, 0, std::numeric_limits<int64_t>::max()>;
@@ -225,11 +228,17 @@ private:
     template <typename InputIt2>
     size_t _similarity(const detail::Range<InputIt2>& s2, size_t score_cutoff, size_t) const
     {
-        return detail::lcs_seq_similarity(PM, detail::make_range(s1), s2, score_cutoff);
+        /* Cheap sound upper bound on the LCS: if even it is below the cutoff, the exact
+         * similarity is 0 and the expensive bit-parallel sweep can be skipped entirely.
+         * The bound only over-approximates, so it never changes the result. */
+        if (score_cutoff > 0 && char_count_bound.upper_bound(s2.begin(), s2.end()) < score_cutoff) return 0;
+
+        return detail::lcs_seq_similarity_flat(flat_PM, detail::make_range(s1), s2, score_cutoff);
     }
 
     std::vector<CharT1> s1;
-    detail::BlockPatternMatchVector PM;
+    detail::LCSseqFlatPatternMap<CharT1> flat_PM;
+    detail::LCSseqCharacterCountBound char_count_bound;
 };
 
 #ifdef RAPIDFUZZ_DEDUCTION_GUIDES
