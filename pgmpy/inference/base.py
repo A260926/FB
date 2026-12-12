@@ -177,16 +177,17 @@ class Inference:
         variables = list(self.model.nodes()) if len(variables) == 0 else list(variables)
 
         # Step 1: Remove all the variables that are d-separated from `variables` when conditioned
-        #         on `evidence`
+        #         on `evidence`.
         d_connected = self.model.active_trail_nodes(
             variables=variables, observed=list(evidence.keys()), include_latents=True
         )
         d_connected = set.union(*d_connected.values())
-        evidence = {
-            var: state
-            for var, state in evidence.items()
-            if any(node in d_connected for node in chain(self.model.predecessors(var), self.model.successors(var)))
-        }
+        # Every hard-evidence variable must stay in the reduced model and be
+        # conditioned on. Note that `active_trail_nodes` excludes observed nodes
+        # from the returned active set, so filtering evidence by checking
+        # whether its neighbours are in `d_connected` would silently drop
+        # relevant evidence (e.g. a parent of an observed child that is only
+        # reached through the opened collider), producing wrong posteriors.
         d_connected = d_connected.union(evidence.keys())
         bn = self.model.subgraph(d_connected)
 

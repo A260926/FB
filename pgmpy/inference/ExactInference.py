@@ -10,12 +10,13 @@ from opt_einsum import contract
 from tqdm.auto import tqdm
 
 from pgmpy import config
-from pgmpy.factors import factor_product
-from pgmpy.factors.discrete import DiscreteFactor
+from pgmpy.factors import factor_product, factor_sum_product
+from pgmpy.factors.discrete import DiscreteFactor, TabularCPD
 from pgmpy.inference import Inference
 from pgmpy.inference.EliminationOrder import ELIMINATION_HEURISTICS
 from pgmpy.models import (
     DiscreteBayesianNetwork,
+    DiscreteMarkovNetwork,
     DynamicBayesianNetwork,
     FactorGraph,
     FunctionalBayesianNetwork,
@@ -202,6 +203,117 @@ class VariableElimination(Inference):
                     query_var_factor[query_var] = phi.marginalize(list(set(variables) - {query_var}), inplace=False)
             return query_var_factor
 
+    def _query_multiple_marginals(
+        self,
+        variables,
+        evidence,
+        model_reduced,
+        factors,
+        elimination_order="greedy",
+        show_progress=True,
+    ):
+        """
+        Computes the normalized marginal of every variable in `variables` with a
+        single shared variable-elimination pass.
+
+        All variables that are neither query targets nor hard-evidence variables
+        are eliminated once. The residual factors (whose scopes are subsets of
+        the query variables) are then projected onto each target separately via
+        `factor_sum_product`. This never materializes the joint distribution
+        over all query variables, which keeps both peak memory and runtime low
+        when many monitor nodes are requested at once.
+
+        Parameters
+        ----------
+        variables: list
+            Variables whose individual marginals are requested.
+        evidence: dict
+            Hard evidence as ``{var: state}``.
+        model_reduced:
+            The (possibly pruned) model the factors belong to.
+        factors: list
+            The factor objects of `model_reduced` (CPDs for a Bayesian network,
+            factors otherwise). They are converted to plain `DiscreteFactor`
+            instances so that the TabularCPD conditional-specific operations do
+            not apply during elimination.
+        elimination_order: str or list
+            Same meaning as in `query`. The default ``"greedy"`` uses a MinFill
+            order for the shared factor pass; an explicit heuristic/list order
+            is resolved by `_get_elimination_order`.
+        show_progress: bool
+            Whether to show the elimination progress bar.
+
+        Returns
+        -------
+        dict
+            Mapping ``{query_var: normalized DiscreteFactor over query_var}``.
+        """
+        evidence = evidence if evidence is not None else {}
+        target_set = set(variables)
+        evidence_set = set(evidence.keys())
+
+        # Work on plain factors (TabularCPD.marginalize rejects the CPD's own
+        # child and renormalizes columns; VE treats CPDs as generic factors).
+        working_factors = [
+            phi.to_factor() if isinstance(phi, TabularCPD) else phi.copy() for phi in factors
+        ]
+
+        # Apply hard evidence to every factor that contains an evidence var.
+        if evidence:
+            reduced_factors = []
+            for phi in working_factors:
+                evidence_values = [
+                    (var, evidence[var]) for var in evidence if var in phi.variables
+                ]
+                if evidence_values:
+                    phi = phi.reduce(evidence_values, inplace=False)
+                reduced_factors.append(phi)
+            working_factors = reduced_factors
+
+        # Resolve the order of the shared elimination pass.
+        reduced_ve = VariableElimination(model_reduced)
+        to_eliminate = set(reduced_ve.variables) - target_set - evidence_set
+
+        if isinstance(elimination_order, str) and elimination_order.lower() == "greedy":
+            if isinstance(model_reduced, (DiscreteBayesianNetwork, DiscreteMarkovNetwork)):
+                order = ELIMINATION_HEURISTICS["minfill"](model_reduced).get_elimination_order(
+                    nodes=to_eliminate, show_progress=show_progress
+                )
+            else:
+                order = sorted(to_eliminate, key=lambda var: str(var))
+        else:
+            order = reduced_ve._get_elimination_order(
+                variables, evidence, elimination_order, show_progress=show_progress
+            )
+            order = list(order)
+
+        if show_progress and config.SHOW_PROGRESS:
+            pbar = tqdm(order)
+        else:
+            pbar = order
+
+        # One shared elimination pass over the non-target variables. A simple
+        # live-factor list is used instead of the (factor, origin) set
+        # bookkeeping so that content-based factor hashing is never triggered.
+        for var in pbar:
+            involved = [phi for phi in working_factors if var in phi.variables]
+            if not involved:
+                continue
+            involved_ids = {id(phi) for phi in involved}
+            working_factors = [phi for phi in working_factors if id(phi) not in involved_ids]
+            phi = factor_product(*involved)
+            phi = phi.marginalize([var], inplace=False)
+            working_factors.append(phi)
+
+        # Project the residual target factors onto each requested variable.
+        # Each projection is a small sum-product over the target set; the full
+        # joint over all targets is never built.
+        query_var_factor = {}
+        for query_var in variables:
+            phi = factor_sum_product([query_var], working_factors)
+            query_var_factor[query_var] = phi.normalize(inplace=False)
+        return query_var_factor
+
     def query(
         self,
         variables: list[Hashable],
@@ -295,6 +407,19 @@ class VariableElimination(Inference):
         else:
             model_reduced = self.model
             factors = self.model.factors
+
+        # A batch of per-variable marginals is computed with one shared
+        # elimination pass so that the joint over all query variables is never
+        # materialized (memory/time scaling with the number of targets).
+        if not joint and len(variables) > 1:
+            return self._query_multiple_marginals(
+                variables=variables,
+                evidence=evidence,
+                model_reduced=model_reduced,
+                factors=factors,
+                elimination_order=elimination_order,
+                show_progress=show_progress,
+            )
 
         # Step 4: If elimination_order is greedy, do a tensor contraction approach
         #         else do the classic Variable Elimination.
