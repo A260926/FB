@@ -1,0 +1,85 @@
+/*
+ * Copyright (C) 2016 Gleb Balykov
+ *
+ * This file is part of fdtd3d.
+ *
+ * fdtd3d is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * fdtd3d is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with fdtd3d; if not, write to the Free Software Foundation, Inc.,
+ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ */
+
+#ifndef FUNCTION
+#define FUNCTION(X)
+#endif
+
+/**
+ * Parallel buffers/directions
+ */
+
+#if defined (PARALLEL_BUFFER_DIMENSION_1D_X) || defined (PARALLEL_BUFFER_DIMENSION_2D_XY) || \
+    defined (PARALLEL_BUFFER_DIMENSION_2D_XZ) || defined (PARALLEL_BUFFER_DIMENSION_3D_XYZ)
+  FUNCTION(LEFT) \
+  FUNCTION (RIGHT)
+#endif /* PARALLEL_BUFFER_DIMENSION_1D_X || PARALLEL_BUFFER_DIMENSION_2D_XY
+          PARALLEL_BUFFER_DIMENSION_2D_XZ || PARALLEL_BUFFER_DIMENSION_3D_XYZ */
+
+#if defined (PARALLEL_BUFFER_DIMENSION_1D_Y) || defined (PARALLEL_BUFFER_DIMENSION_2D_XY) || \
+    defined (PARALLEL_BUFFER_DIMENSION_2D_YZ) || defined (PARALLEL_BUFFER_DIMENSION_3D_XYZ)
+  FUNCTION (DOWN) \
+  FUNCTION (UP)
+#endif /* PARALLEL_BUFFER_DIMENSION_1D_Y || PARALLEL_BUFFER_DIMENSION_2D_XY
+          PARALLEL_BUFFER_DIMENSION_2D_YZ || PARALLEL_BUFFER_DIMENSION_3D_XYZ */
+
+#if defined (PARALLEL_BUFFER_DIMENSION_1D_Z) || defined (PARALLEL_BUFFER_DIMENSION_2D_YZ) || \
+    defined (PARALLEL_BUFFER_DIMENSION_2D_XZ) || defined (PARALLEL_BUFFER_DIMENSION_3D_XYZ)
+  FUNCTION (BACK) \
+  FUNCTION (FRONT)
+#endif /* PARALLEL_BUFFER_DIMENSION_1D_Z || PARALLEL_BUFFER_DIMENSION_2D_YZ
+          PARALLEL_BUFFER_DIMENSION_2D_XZ || PARALLEL_BUFFER_DIMENSION_3D_XYZ */
+
+#if defined (PARALLEL_BUFFER_DIMENSION_2D_XY) || defined (PARALLEL_BUFFER_DIMENSION_3D_XYZ)
+  FUNCTION (LEFT_DOWN) \
+  FUNCTION (LEFT_UP) \
+  FUNCTION (RIGHT_DOWN) \
+  FUNCTION (RIGHT_UP)
+#endif /* PARALLEL_BUFFER_DIMENSION_2D_XY || PARALLEL_BUFFER_DIMENSION_3D_XYZ */
+
+#if defined (PARALLEL_BUFFER_DIMENSION_2D_YZ) || defined (PARALLEL_BUFFER_DIMENSION_3D_XYZ)
+  FUNCTION (DOWN_BACK) \
+  FUNCTION (DOWN_FRONT) \
+  FUNCTION (UP_BACK) \
+  FUNCTION (UP_FRONT)
+#endif /* PARALLEL_BUFFER_DIMENSION_2D_YZ || PARALLEL_BUFFER_DIMENSION_3D_XYZ */
+
+#if defined (PARALLEL_BUFFER_DIMENSION_2D_XZ) || defined (PARALLEL_BUFFER_DIMENSION_3D_XYZ)
+  FUNCTION (LEFT_BACK) \
+  FUNCTION (LEFT_FRONT) \
+  FUNCTION (RIGHT_BACK) \
+  FUNCTION (RIGHT_FRONT)
+#endif /* PARALLEL_BUFFER_DIMENSION_2D_XZ || PARALLEL_BUFFER_DIMENSION_3D_XYZ */
+
+#ifdef PARALLEL_BUFFER_DIMENSION_3D_XYZ
+  FUNCTION (LEFT_DOWN_BACK) \
+  FUNCTION (LEFT_DOWN_FRONT) \
+  FUNCTION (LEFT_UP_BACK) \
+  FUNCTION (LEFT_UP_FRONT) \
+  FUNCTION (RIGHT_DOWN_BACK) \
+  FUNCTION (RIGHT_DOWN_FRONT) \
+  FUNCTION (RIGHT_UP_BACK) \
+  FUNCTION (RIGHT_UP_FRONT)
+#endif /* PARALLEL_BUFFER_DIMENSION_3D_XYZ */
+
+  FUNCTION (BUFFER_COUNT)
+  FUNCTION (BUFFER_NONE)
+
+#undef FUNCTION

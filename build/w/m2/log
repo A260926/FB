@@ -1,0 +1,14 @@
+Setup blocks:
+blockCount:
+Coord (1.000000, 1.000000 ).
+blockSize:
+Coord (4000.000000, 20.000000 ).
+Total time = 31.664875 seconds
+Dimension: 2D
+Grid size: Coord (4000.000000, 20.000000 ).
+Number of time steps: 2000
+
+Value type: double
+
+-------- Details --------
+Parallel grid: 0

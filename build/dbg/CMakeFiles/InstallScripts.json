@@ -1,0 +1,21 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Third-party/EasyBMP/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Helpers/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Kernels/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Settings/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Coordinate/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Grid/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Layout/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/File-Management/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/File-Management/Loader/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/File-Management/Dumper/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Scheme/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/Tools/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS893CE199AB2EU70492R12123B154A8E0/attempts/20261211T164214691647Z/repo/build/dbg/Source/UnitTests/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

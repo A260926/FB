@@ -98,12 +98,38 @@ InternalSchemeHelper::allocateGrids (InternalScheme<Type, TCoord, layout_type> *
 
 template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>
 CUDA_HOST
+FPValue
+InternalSchemeHelper::getIncidentLineLength (YeeGridLayout<Type, TCoord, layout_type> *layout)
+{
+  /*
+   * The incident wave is sampled at the distance from the incident-wave origin along the
+   * direction of propagation. That distance never exceeds the length of the domain diagonal
+   * (in grid steps), so the auxiliary line only needs to be as long as the diagonal. This is
+   * what keeps the TF/SF memory overhead proportional to the number of grid points that can
+   * actually be queried, instead of the former 500x padding.
+   */
+  TCoord<grid_coord, true> size = layout->getSize ();
+  FPValue diag = sqrt (SQR (FPValue (size.get1 ()))
+                       + SQR (FPValue (size.get2 ()))
+                       + SQR (FPValue (size.get3 ())));
+  return diag;
+}
+
+template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>
+CUDA_HOST
 void
 InternalSchemeHelper::allocateGridsInc (InternalScheme<Type, TCoord, layout_type> *intScheme, YeeGridLayout<Type, TCoord, layout_type> *layout)
 {
-  // TODO: allocate considering number of time steps
-  intScheme->EInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(layout->getSize ().get1 ()), CoordinateType::X), 2, "EInc");
-  intScheme->HInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(layout->getSize ().get1 ()), CoordinateType::X), 2, "HInc");
+  /*
+   * Length of the auxiliary incident line: the domain diagonal plus a margin, with a small
+   * minimum so that dumping the incident wave always has samples to write.
+   */
+  FPValue incLength = InternalSchemeHelper::getIncidentLineLength<Type, TCoord, layout_type> (layout);
+  grid_coord size = (grid_coord) (incLength) + 2;
+  if (size < INCIDENT_DUMP_SIZE) { size = INCIDENT_DUMP_SIZE; }
+
+  intScheme->EInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (size, CoordinateType::X), 2, "EInc");
+  intScheme->HInc = new Grid<GridCoordinate1D> (GRID_COORDINATE_1D (size, CoordinateType::X), 2, "HInc");
 }
 
 #ifdef PARALLEL_GRID
@@ -219,8 +245,8 @@ InternalSchemeHelperGPU::allocateGridsFromCPU (InternalSchemeGPU<Type, TCoord, l
   if (SOLVER_SETTINGS.getDoUseTFSF ())
   {
     GridCoordinate1D zero = GRID_COORDINATE_1D (0, CoordinateType::X);
-    intScheme->EInc = new CudaGrid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(cpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X), zero, cpuScheme->EInc);
-    intScheme->HInc = new CudaGrid<GridCoordinate1D> (GRID_COORDINATE_1D (500*(cpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X), zero, cpuScheme->HInc);
+    intScheme->EInc = new CudaGrid<GridCoordinate1D> (cpuScheme->EInc->getSize (), zero, cpuScheme->EInc);
+    intScheme->HInc = new CudaGrid<GridCoordinate1D> (cpuScheme->HInc->getSize (), zero, cpuScheme->HInc);
   }
 }
 
@@ -329,8 +355,8 @@ InternalSchemeHelperGPU::copyGridsFromCPU (InternalSchemeGPU<Type, TCoord, layou
   if (SOLVER_SETTINGS.getDoUseTFSF ())
   {
     GridCoordinate1D zero = GRID_COORDINATE_1D (0, CoordinateType::X);
-    gpuScheme->EInc->copyFromCPU (zero, GRID_COORDINATE_1D (500*(gpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X));
-    gpuScheme->HInc->copyFromCPU (zero, GRID_COORDINATE_1D (500*(gpuScheme->yeeLayout->getSize ().get1 ()), CoordinateType::X));
+    gpuScheme->EInc->copyFromCPU (zero, gpuScheme->EInc->getSize ());
+    gpuScheme->HInc->copyFromCPU (zero, gpuScheme->HInc->getSize ());
   }
 }
 

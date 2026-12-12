@@ -2594,14 +2594,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMz), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle2), ct1, ct2))
+, zeroIncCoordFP (GRID_COORDINATE_FP_2D (
+    (cos (incWaveAngle2) >= 0 ? leftBorderTotalField.get1 () : rightBorderTotalField.get1 ())
+      - 2.5 * cos (incWaveAngle2),
+    (sin (incWaveAngle2) >= 0 ? leftBorderTotalField.get2 () : rightBorderTotalField.get2 ())
+      - 2.5 * sin (incWaveAngle2), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle1 == PhysicsConst::Pi / 2 && incWaveAngle3 == PhysicsConst::Pi / 2);
-
-  // TODO: add other angles
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
 }
 template <>
 CUDA_DEVICE CUDA_HOST
@@ -2619,14 +2619,14 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim2_TMz), GridCoordinate2D
 , ct3 (CoordinateType::NONE)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_2D (leftBorderTotalField.get1 () - 2.5 * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle2), ct1, ct2))
+, zeroIncCoordFP (GRID_COORDINATE_FP_2D (
+    (cos (incWaveAngle2) >= 0 ? leftBorderTotalField.get1 () : rightBorderTotalField.get1 ())
+      - 2.5 * cos (incWaveAngle2),
+    (sin (incWaveAngle2) >= 0 ? leftBorderTotalField.get2 () : rightBorderTotalField.get2 ())
+      - 2.5 * sin (incWaveAngle2), ct1, ct2))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0);
   ASSERT (incWaveAngle1 == PhysicsConst::Pi / 2 && incWaveAngle3 == PhysicsConst::Pi / 2);
-
-  // TODO: add other angles
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
 }
 #endif /* MODE_TMZ */
 
@@ -2647,15 +2647,16 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim3), GridCoordinate3DTemp
 , ct3 (CoordinateType::Z)
 , DEFAULT_VALS_LIST_E_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_3D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1) * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle1) * sin (incWaveAngle2),
-                                         leftBorderTotalField.get3 () - 2.5 * cos (incWaveAngle1), ct1, ct2, ct3))
+, zeroIncCoordFP (GRID_COORDINATE_FP_3D (
+    (sin (incWaveAngle1) * cos (incWaveAngle2) >= 0 ? leftBorderTotalField.get1 () : rightBorderTotalField.get1 ())
+      - 2.5 * sin (incWaveAngle1) * cos (incWaveAngle2),
+    (sin (incWaveAngle1) * sin (incWaveAngle2) >= 0 ? leftBorderTotalField.get2 () : rightBorderTotalField.get2 ())
+      - 2.5 * sin (incWaveAngle1) * sin (incWaveAngle2),
+    (cos (incWaveAngle1) >= 0 ? leftBorderTotalField.get3 () : rightBorderTotalField.get3 ())
+      - 2.5 * cos (incWaveAngle1), ct1, ct2, ct3))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0 && size.get3 () > 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
   ASSERT (incWaveAngle3 >= 0 && incWaveAngle3 <= PhysicsConst::Pi / 2);
 }
 template <>
@@ -2674,15 +2675,16 @@ YeeGridLayout<static_cast<SchemeType_t> (SchemeType::Dim3), GridCoordinate3DTemp
 , ct3 (CoordinateType::Z)
 , DEFAULT_VALS_LIST_H_CENTERED
 // TODO: check this, only one angle should be used!
-, zeroIncCoordFP (GRID_COORDINATE_FP_3D (leftBorderTotalField.get1 () - 2.5 * sin (incWaveAngle1) * cos (incWaveAngle2),
-                                         leftBorderTotalField.get2 () - 2.5 * sin (incWaveAngle1) * sin (incWaveAngle2),
-                                         leftBorderTotalField.get3 () - 2.5 * cos (incWaveAngle1), ct1, ct2, ct3))
+, zeroIncCoordFP (GRID_COORDINATE_FP_3D (
+    (sin (incWaveAngle1) * cos (incWaveAngle2) >= 0 ? leftBorderTotalField.get1 () : rightBorderTotalField.get1 ())
+      - 2.5 * sin (incWaveAngle1) * cos (incWaveAngle2),
+    (sin (incWaveAngle1) * sin (incWaveAngle2) >= 0 ? leftBorderTotalField.get2 () : rightBorderTotalField.get2 ())
+      - 2.5 * sin (incWaveAngle1) * sin (incWaveAngle2),
+    (cos (incWaveAngle1) >= 0 ? leftBorderTotalField.get3 () : rightBorderTotalField.get3 ())
+      - 2.5 * cos (incWaveAngle1), ct1, ct2, ct3))
 {
   ASSERT (size.get1 () > 0 && size.get2 () > 0 && size.get3 () > 0);
 
-  // TODO: add other angles
-  ASSERT (incWaveAngle1 >= 0 && incWaveAngle1 <= PhysicsConst::Pi / 2);
-  ASSERT (incWaveAngle2 >= 0 && incWaveAngle2 <= PhysicsConst::Pi / 2);
   ASSERT (incWaveAngle3 >= 0 && incWaveAngle3 <= PhysicsConst::Pi / 2);
 }
 #endif /* MODE_DIM3 */

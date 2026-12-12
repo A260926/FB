@@ -1,0 +1,72 @@
+=================================================================
+==78702==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x0001033b07f8 at pc 0x000102a222d4 bp 0x00016d7b3090 sp 0x00016d7b3088
+READ of size 8 at 0x0001033b07f8 thread T0
+    #0 0x000102a222d0 in InternalSchemeHelper::approximateIncidentWaveHelper(double, Grid<GridCoordinate1DTemplate<int, true>>*) InternalScheme.inc.h:511
+    #1 0x0001026cef3c in double InternalSchemeHelper::approximateIncidentWaveH<(unsigned char)12, GridCoordinate2DTemplate>(GridCoordinate2DTemplate<double, true>, GridCoordinate2DTemplate<double, true>, Grid<GridCoordinate1DTemplate<int, true>>*, double, double) InternalScheme.inc.h:535
+    #2 0x0001026ce9e8 in InternalScheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::approximateIncidentWaveH(GridCoordinate2DTemplate<double, true>) InternalScheme.inc.h:1163
+    #3 0x000102861a34 in void InternalScheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::calculateTFSF<(unsigned char)3>(GridCoordinate2DTemplate<int, true>, double&, double&, double&, double&, GridCoordinate2DTemplate<int, true>, GridCoordinate2DTemplate<int, true>, GridCoordinate2DTemplate<int, true>, GridCoordinate2DTemplate<int, true>) InternalScheme.inc.h:1743
+    #4 0x00010285f164 in void InternalScheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::calculateFieldStepIteration<(unsigned char)3, false>(double, GridCoordinate2DTemplate<int, true>, GridCoordinate2DTemplate<int, true>, GridCoordinate2DTemplate<int, false>, GridCoordinate2DTemplate<int, false>, GridCoordinate2DTemplate<int, false>, GridCoordinate2DTemplate<int, false>, Grid<GridCoordinate2DTemplate<int, true>>*, GridCoordinate2DTemplate<double, true>, Grid<GridCoordinate2DTemplate<int, true>>*, Grid<GridCoordinate2DTemplate<int, true>>*, double (*)(GridCoordinate3DTemplate<double, true>, double), Grid<GridCoordinate2DTemplate<int, true>>*, Grid<GridCoordinate2DTemplate<int, true>>*, bool, GridType, Grid<GridCoordinate2DTemplate<int, true>>*, GridType, double) InternalScheme.inc.h:2407
+    #5 0x000102854ce8 in void Scheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::calculateFieldStep<(unsigned char)3, true, false>(unsigned int, GridCoordinate2DTemplate<int, true>, GridCoordinate2DTemplate<int, true>) Scheme.inc.h:1161
+    #6 0x000102824c5c in void Scheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::performFieldSteps<(unsigned char)3>(unsigned int, GridCoordinate2DTemplate<int, true>, GridCoordinate2DTemplate<int, true>) Scheme.inc.h:800
+    #7 0x00010281e7bc in Scheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::performNStepsForBlock(unsigned int, unsigned int, GridCoordinate2DTemplate<int, true>) Scheme.inc.h:158
+    #8 0x00010281686c in void SchemeHelper::performNSteps2D<(unsigned char)12, (LayoutType)0>(Scheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>*, unsigned int, unsigned int) SchemeHelper.h:143
+    #9 0x00010264df0c in Scheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::performSteps() Scheme.h:192
+    #10 0x00010264aff4 in int runMode<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>(int, char const* const*) main.cpp:1189
+    #11 0x00010264aa4c in main main.cpp:1500
+    #12 0x000189e9be7c in start+0x1a1c (dyld:arm64e+0x31e7c)
+
+0x0001033b07f8 is located 8 bytes before 320000-byte region [0x0001033b0800,0x0001033fea00)
+allocated by thread T0 here:
+    #0 0x000103494268 in _Znam+0x74 (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x50268)
+    #1 0x000102661c90 in VectorFieldValues<GridCoordinate1DTemplate<int, true>>::alloc() Grid.h:66
+    #2 0x00010265e9e4 in VectorFieldValues<GridCoordinate1DTemplate<int, true>>::VectorFieldValues(GridCoordinate1DTemplate<int, true> const&) Grid.h:203
+    #3 0x00010265e9e4 in VectorFieldValues<GridCoordinate1DTemplate<int, true>>::VectorFieldValues(GridCoordinate1DTemplate<int, true> const&) Grid.h:202
+    #4 0x00010265e9e4 in Grid<GridCoordinate1DTemplate<int, true>>::Grid(GridCoordinate1DTemplate<int, true> const&, int, char const*) Grid.h:1023
+    #5 0x00010265e4d0 in Grid<GridCoordinate1DTemplate<int, true>>::Grid(GridCoordinate1DTemplate<int, true> const&, int, char const*) Grid.h:1018
+    #6 0x00010265e4d0 in void InternalSchemeHelper::allocateGridsInc<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>(InternalScheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>*, YeeGridLayout<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>*) InternalScheme.specific.h:106
+    #7 0x00010265264c in InternalScheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::allocateGridsInc() InternalScheme.inc.h:738
+    #8 0x00010265264c in InternalScheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::init(YeeGridLayout<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>*, bool) InternalScheme.specific.h:63
+    #9 0x00010264e9d4 in Scheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::Scheme(YeeGridLayout<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>*, bool, GridCoordinate2DTemplate<int, true> const&, unsigned int) Scheme.inc.h:1886
+    #10 0x00010264af68 in Scheme<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>::Scheme(YeeGridLayout<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>*, bool, GridCoordinate2DTemplate<int, true> const&, unsigned int) Scheme.inc.h:1863
+    #11 0x00010264af68 in int runMode<(unsigned char)12, GridCoordinate2DTemplate, (LayoutType)0>(int, char const* const*) main.cpp:1180
+    #12 0x00010264aa4c in main main.cpp:1500
+    #13 0x000189e9be7c in start+0x1a1c (dyld:arm64e+0x31e7c)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow InternalScheme.inc.h:511 in InternalSchemeHelper::approximateIncidentWaveHelper(double, Grid<GridCoordinate1DTemplate<int, true>>*)
+Shadow bytes around the buggy address:
+  0x0001033b0500: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x0001033b0580: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x0001033b0600: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x0001033b0680: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x0001033b0700: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x0001033b0780: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa[fa]
+  0x0001033b0800: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x0001033b0880: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x0001033b0900: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x0001033b0980: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x0001033b0a00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==78702==ABORTING
+Setup blocks:
+blockCount:
+Coord (1.000000, 1.000000 ).
+blockSize:
+Coord (80.000000, 80.000000 ).

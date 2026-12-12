@@ -1,0 +1,2 @@
+/usr/bin/ar qc libGrid.a CMakeFiles/Grid.dir/Grid.cpp.o CMakeFiles/Grid.dir/ParallelBuffer2D.cpp.o CMakeFiles/Grid.dir/ParallelBuffer3D.cpp.o CMakeFiles/Grid.dir/ParallelGrid.cpp.o CMakeFiles/Grid.dir/ParallelGrid1D.cpp.o CMakeFiles/Grid.dir/ParallelGrid2D.cpp.o CMakeFiles/Grid.dir/ParallelGrid3D.cpp.o CMakeFiles/Grid.dir/ParallelGridCore.cpp.o CMakeFiles/Grid.dir/ParallelGridCoreDynamic.cpp.o CMakeFiles/Grid.dir/ParallelGridDynamic.cpp.o CMakeFiles/Grid.dir/ParallelGridGroup.cpp.o
+/usr/bin/ranlib libGrid.a

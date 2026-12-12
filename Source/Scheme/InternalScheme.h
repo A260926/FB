@@ -32,6 +32,13 @@
  */
 
 /*
+ * Minimum number of samples of the auxiliary incident line. The line is sized from the
+ * domain diagonal (the furthest distance the TF/SF corrections can query); this minimum
+ * guarantees that dumping the incident wave always has samples to write.
+ */
+#define INCIDENT_DUMP_SIZE 4096
+
+/*
  * Forward declaration of both CPU and GPU internal schemes
  */
 template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>

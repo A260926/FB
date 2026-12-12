@@ -1,0 +1,2 @@
+/usr/bin/ar qc libDumper.a CMakeFiles/Dumper.dir/BMPDumper.cpp.o CMakeFiles/Dumper.dir/TXTDumper.cpp.o
+/usr/bin/ranlib libDumper.a

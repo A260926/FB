@@ -1,0 +1,2 @@
+/usr/bin/ar qc libScheme.a CMakeFiles/Scheme.dir/Scheme.cpp.o CMakeFiles/Scheme.dir/SchemeHelper.cpp.o
+/usr/bin/ranlib libScheme.a

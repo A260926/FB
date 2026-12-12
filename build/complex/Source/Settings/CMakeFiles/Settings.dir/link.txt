@@ -1,0 +1,2 @@
+/usr/bin/ar qc libSettings.a CMakeFiles/Settings.dir/Settings.cpp.o
+/usr/bin/ranlib libSettings.a

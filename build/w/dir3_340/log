@@ -1,0 +1,20 @@
+Setup blocks:
+blockCount:
+Coord (1.000000, 1.000000 ).
+blockSize:
+Coord (80.000000, 80.000000 ).
+Saving grid 'Ez' to text. Time step: 1. Size: 6400 (from startCoord to endCoord). 
+Saved. 
+Saving grid 'Hx' to text. Time step: 1. Size: 6400 (from startCoord to endCoord). 
+Saved. 
+Saving grid 'Hy' to text. Time step: 1. Size: 6400 (from startCoord to endCoord). 
+Saved. 
+Total time = 0.291889 seconds
+Dimension: 2D
+Grid size: Coord (80.000000, 80.000000 ).
+Number of time steps: 300
+
+Value type: double
+
+-------- Details --------
+Parallel grid: 0

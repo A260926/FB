@@ -1,0 +1,1 @@
+/usr/bin/c++  -D_FORCE_INLINES   -Wformat=2 -Wformat-security -Wuninitialized -Winit-self -Wno-stack-protector -O2 -g -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names "CMakeFiles/unit-test-clock.dir/unit-test-clock.cpp.o" -o unit-test-clock  ../Settings/libSettings.a ../Kernels/libKernels.a ../Helpers/libHelpers.a

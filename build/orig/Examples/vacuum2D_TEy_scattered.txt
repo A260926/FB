@@ -1,0 +1,27 @@
+# Plane wave launched in vacuum, TEy
+# NOTE! THIS CONFIG IS USED FOR TESTING PURPOSES. CHANGE TESTS IF THIS CONFIG IS CHANGED.
+
+--time-steps 100
+
+--size x:40,z:40
+
+--2d-tey
+
+--angle-teta 0
+--angle-phi 0
+--angle-psi 90
+
+--dx 0.0005
+--wavelength 0.02
+
+--log-level 2
+
+--save-res
+--save-as-bmp
+--save-scattered-field-res
+--orth-axis-y
+--palette-rgb
+
+--use-tfsf
+--tfsf-size-left x:12,z:12
+--tfsf-size-right x:12,z:12

@@ -1,0 +1,1 @@
+/usr/bin/c++  -D_FORCE_INLINES   -Wformat=2 -Wformat-security -Wuninitialized -Winit-self -Wno-stack-protector -O3 -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names "CMakeFiles/unit-test-coordinate.dir/unit-test-coordinate.cpp.o" -o unit-test-coordinate  ../Settings/libSettings.a ../Coordinate/libCoordinate.a ../Helpers/libHelpers.a

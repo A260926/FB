@@ -495,11 +495,28 @@ public:
   ICUDA_HOST
   static void allocateGridsInc (InternalScheme<Type, TCoord, layout_type> *intScheme, YeeGridLayout<Type, TCoord, layout_type> *layout);
 
+  /**
+   * Maximum distance from the incident-wave origin to a TF/SF border point, in grid steps.
+   * Bounds the number of auxiliary-line samples that take part in the computation.
+   */
+  template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>
+  ICUDA_HOST
+  static FPValue getIncidentLineLength (YeeGridLayout<Type, TCoord, layout_type> *layout);
+
 #endif /* !GPU_INTERNAL_SCHEME */
 
   ICUDA_DEVICE
   static FieldValue approximateIncidentWaveHelper (FPValue d, IGRID<GridCoordinate1D> *FieldInc)
   {
+    /*
+     * The incident wave exists only for non-negative distance from its origin; outside the
+     * sampled range there is nothing to interpolate (the auxiliary line is zero there).
+     */
+    if (d < 0)
+    {
+      return FieldValueHelpers::getFieldValueRealOnly (FPValue (0));
+    }
+
     FPValue coordD1 = (FPValue) ((grid_coord) d);
     FPValue coordD2 = coordD1 + 1;
     FPValue proportionD2 = d - coordD1;
@@ -507,6 +524,16 @@ public:
 
     grid_coord coord1 = (grid_coord) coordD1;
     grid_coord coord2 = (grid_coord) coordD2;
+
+    grid_coord maxCoord = FieldInc->getSize ().get1 () - 1;
+    if (coord1 > maxCoord)
+    {
+      return FieldValueHelpers::getFieldValueRealOnly (FPValue (0));
+    }
+    if (coord2 > maxCoord)
+    {
+      coord2 = maxCoord;
+    }
 
     FieldValue val1 = *FieldInc->getFieldValue (GRID_COORDINATE_1D (coord1, FieldInc->getSize ().getType1 ()), 1);
     FieldValue val2 = *FieldInc->getFieldValue (GRID_COORDINATE_1D (coord2, FieldInc->getSize ().getType1 ()), 1);
@@ -3318,8 +3345,25 @@ INTERNAL_SCHEME_BASE<Type, TCoord, layout_type>::performPlaneWaveESteps (time_st
     //printf ("EInc[0] %f \n", valE->getCurValue ());
   }
 
-  ASSERT (*EInc->getFieldValue (GRID_COORDINATE_1D (EInc->getSize ().get1 () - 1, EInc->getSize ().getType1 ()), 0)
-          == FieldValueHelpers::getFieldValueRealOnly (0.0));
+  /*
+   * First-order Mur absorbing boundary at the far end of the auxiliary line. Without it the
+   * line behaves as a resonant cavity: the wave reflected from the hard end travels back and
+   * slowly pumps the line, so the incident amplitude drifts away from unity on long runs.
+   * Slot 1 holds the previous time step, slot 0 the one being computed.
+   */
+  if (end.get1 () == EInc->getSize ().get1 ())
+  {
+    grid_coord last = EInc->getSize ().get1 () - 1;
+    grid_coord lastPrev = last - 1;
+
+    FieldValue eLastPrev = *EInc->getFieldValue (GRID_COORDINATE_1D (last, start.getType1 ()), 1);
+    FieldValue ePrevLastPrev = *EInc->getFieldValue (GRID_COORDINATE_1D (lastPrev, start.getType1 ()), 1);
+    FieldValue eCurLastPrev = *EInc->getFieldValue (GRID_COORDINATE_1D (lastPrev, start.getType1 ()), 0);
+
+    FPValue murCoef = (courantNum * relPhaseVelocity - 1) / (courantNum * relPhaseVelocity + 1);
+    FieldValue val = ePrevLastPrev + (eCurLastPrev - eLastPrev) * FIELDVALUE (murCoef, 0);
+    EInc->setFieldValue (val, GRID_COORDINATE_1D (last, start.getType1 ()), 0);
+  }
 }
 
 template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>
@@ -3351,9 +3395,6 @@ INTERNAL_SCHEME_BASE<Type, TCoord, layout_type>::performPlaneWaveHSteps (time_st
     FieldValue val = valH + (valE1 - valE2) * modifier;
     HInc->setFieldValue (val, pos, 0);
   }
-
-  ASSERT (*HInc->getFieldValue (GRID_COORDINATE_1D (HInc->getSize ().get1 () - 2, HInc->getSize ().getType1 ()), 0)
-          == FieldValueHelpers::getFieldValueRealOnly (0.0));
 }
 
 template <SchemeType_t Type, template <typename, bool> class TCoord, LayoutType layout_type>

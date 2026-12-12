@@ -1,0 +1,72 @@
+=================================================================
+==62646==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x62d00001e3f8 at pc 0x0001006a21b4 bp 0x00016fb32970 sp 0x00016fb32968
+READ of size 8 at 0x62d00001e3f8 thread T0
+    #0 0x0001006a21b0 in InternalSchemeHelper::approximateIncidentWaveHelper(double, Grid<GridCoordinate1DTemplate<int, true>>*) InternalScheme.inc.h:518
+    #1 0x000100413ce0 in double InternalSchemeHelper::approximateIncidentWaveH<(unsigned char)13, GridCoordinate3DTemplate>(GridCoordinate3DTemplate<double, true>, GridCoordinate3DTemplate<double, true>, Grid<GridCoordinate1DTemplate<int, true>>*, double, double) InternalScheme.inc.h:542
+    #2 0x000100413764 in InternalScheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::approximateIncidentWaveH(GridCoordinate3DTemplate<double, true>) InternalScheme.inc.h:1230
+    #3 0x0001005ba49c in void InternalScheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::calculateTFSF<(unsigned char)1>(GridCoordinate3DTemplate<int, true>, double&, double&, double&, double&, GridCoordinate3DTemplate<int, true>, GridCoordinate3DTemplate<int, true>, GridCoordinate3DTemplate<int, true>, GridCoordinate3DTemplate<int, true>) InternalScheme.inc.h:1703
+    #4 0x0001005b5ae4 in void InternalScheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::calculateFieldStepIteration<(unsigned char)1, false>(double, GridCoordinate3DTemplate<int, true>, GridCoordinate3DTemplate<int, true>, GridCoordinate3DTemplate<int, false>, GridCoordinate3DTemplate<int, false>, GridCoordinate3DTemplate<int, false>, GridCoordinate3DTemplate<int, false>, Grid<GridCoordinate3DTemplate<int, true>>*, GridCoordinate3DTemplate<double, true>, Grid<GridCoordinate3DTemplate<int, true>>*, Grid<GridCoordinate3DTemplate<int, true>>*, double (*)(GridCoordinate3DTemplate<double, true>, double), Grid<GridCoordinate3DTemplate<int, true>>*, Grid<GridCoordinate3DTemplate<int, true>>*, bool, GridType, Grid<GridCoordinate3DTemplate<int, true>>*, GridType, double) InternalScheme.inc.h:2474
+    #5 0x0001005ac300 in void Scheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::calculateFieldStep<(unsigned char)1, true, false>(unsigned int, GridCoordinate3DTemplate<int, true>, GridCoordinate3DTemplate<int, true>) Scheme.inc.h:1161
+    #6 0x0001005a5d5c in void Scheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::performFieldSteps<(unsigned char)1>(unsigned int, GridCoordinate3DTemplate<int, true>, GridCoordinate3DTemplate<int, true>) Scheme.inc.h:800
+    #7 0x0001005a08ec in Scheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::performNStepsForBlock(unsigned int, unsigned int, GridCoordinate3DTemplate<int, true>) Scheme.inc.h:148
+    #8 0x0001004983e0 in void SchemeHelper::performNSteps3D<(unsigned char)13, (LayoutType)0>(Scheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>*, unsigned int, unsigned int) SchemeHelper.h:209
+    #9 0x0001003ac810 in Scheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::performSteps() Scheme.h:192
+    #10 0x0001002cc698 in int runMode<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>(int, char const* const*) main.cpp:1189
+    #11 0x0001002caa5c in main main.cpp:1525
+    #12 0x000189e9be7c in start+0x1a1c (dyld:arm64e+0x31e7c)
+
+0x62d00001e3f8 is located 8 bytes before 32768-byte region [0x62d00001e400,0x62d000026400)
+allocated by thread T0 here:
+    #0 0x000101304268 in _Znam+0x74 (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x50268)
+    #1 0x0001002e1c9c in VectorFieldValues<GridCoordinate1DTemplate<int, true>>::alloc() Grid.h:66
+    #2 0x0001002de9f0 in VectorFieldValues<GridCoordinate1DTemplate<int, true>>::VectorFieldValues(GridCoordinate1DTemplate<int, true> const&) Grid.h:203
+    #3 0x0001002de9f0 in VectorFieldValues<GridCoordinate1DTemplate<int, true>>::VectorFieldValues(GridCoordinate1DTemplate<int, true> const&) Grid.h:202
+    #4 0x0001002de9f0 in Grid<GridCoordinate1DTemplate<int, true>>::Grid(GridCoordinate1DTemplate<int, true> const&, int, char const*) Grid.h:1023
+    #5 0x0001003bc978 in Grid<GridCoordinate1DTemplate<int, true>>::Grid(GridCoordinate1DTemplate<int, true> const&, int, char const*) Grid.h:1018
+    #6 0x0001003bc978 in void InternalSchemeHelper::allocateGridsInc<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>(InternalScheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>*, YeeGridLayout<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>*) InternalScheme.specific.h:134
+    #7 0x0001003b0e3c in InternalScheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::allocateGridsInc() InternalScheme.inc.h:764
+    #8 0x0001003b0e3c in InternalScheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::init(YeeGridLayout<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>*, bool) InternalScheme.specific.h:63
+    #9 0x0001003ad34c in Scheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::Scheme(YeeGridLayout<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>*, bool, GridCoordinate3DTemplate<int, true> const&, unsigned int) Scheme.inc.h:1886
+    #10 0x0001002cc60c in Scheme<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>::Scheme(YeeGridLayout<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>*, bool, GridCoordinate3DTemplate<int, true> const&, unsigned int) Scheme.inc.h:1863
+    #11 0x0001002cc60c in int runMode<(unsigned char)13, GridCoordinate3DTemplate, (LayoutType)0>(int, char const* const*) main.cpp:1180
+    #12 0x0001002caa5c in main main.cpp:1525
+    #13 0x000189e9be7c in start+0x1a1c (dyld:arm64e+0x31e7c)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow InternalScheme.inc.h:518 in InternalSchemeHelper::approximateIncidentWaveHelper(double, Grid<GridCoordinate1DTemplate<int, true>>*)
+Shadow bytes around the buggy address:
+  0x62d00001e100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62d00001e180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62d00001e200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62d00001e280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x62d00001e300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x62d00001e380: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa[fa]
+  0x62d00001e400: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62d00001e480: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62d00001e500: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62d00001e580: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x62d00001e600: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==62646==ABORTING
+Setup blocks:
+blockCount:
+Coord (1.000000, 1.000000, 1.000000 ).
+blockSize:
+Coord (30.000000, 30.000000, 30.000000 ).
