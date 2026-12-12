@@ -61,6 +61,7 @@ lxb_selectors_opt_t;
 typedef struct lxb_selectors lxb_selectors_t;
 typedef struct lxb_selectors_entry lxb_selectors_entry_t;
 typedef struct lxb_selectors_nested lxb_selectors_nested_t;
+typedef struct lxb_selectors_nth_cache lxb_selectors_nth_cache_t;
 
 typedef lxb_status_t
 (*lxb_selectors_cb_f)(lxb_dom_node_t *node,
@@ -98,12 +99,52 @@ struct lxb_selectors_nested {
     bool                     forward;
 };
 
+/*
+ * Positional index cache for :nth-child(), :nth-last-child(),
+ * :nth-of-type() and :nth-last-of-type().
+ *
+ * For one parent element, keys[] stores the qualifying element children in
+ * document order (all elements, or only elements of one type) and fwd[]/rev[]
+ * hold their 1-based positions counted from the left and from the right.
+ * map[] is an open-addressing index from a node pointer to its slot so a
+ * lookup is O(1).
+ *
+ * The cache never outlives a single lxb_selectors_find() or
+ * lxb_selectors_match_node() call and it never outlives the tree it was
+ * filled from, so every call recomputes the values against the current,
+ * possibly mutated, document tree.
+ */
+struct lxb_selectors_nth_cache {
+    lxb_dom_node_t             *parent;
+    lxb_dom_node_t             **keys;
+    size_t                     *fwd;
+    size_t                     *rev;
+    size_t                     *map;
+    size_t                     length;
+    size_t                     cap;
+    size_t                     map_cap;
+    uintptr_t                  local_name;
+    uintptr_t                  ns;
+    const void                 *of_list; /* :nth-child(An+B of S), else NULL */
+    bool                       same_type;
+    bool                       filled;
+    lxb_selectors_nth_cache_t  *next;
+    lxb_selectors_nth_cache_t  *free_next;
+};
+
 struct lxb_selectors {
     lxb_selectors_state_cb_f state;
     lexbor_dobject_t         *objs;
     lexbor_dobject_t         *nested;
 
     lxb_selectors_nested_t   *current;
+
+    /* Positional pseudo-class caches, see lxb_selectors_nth_cache_t. */
+    lxb_selectors_nth_cache_t *nth_caches; /* owner chain, for destruction */
+    lxb_selectors_nth_cache_t *nth_free;   /* recycled cache objects */
+    lxb_selectors_nth_cache_t **nth_map;   /* parent/type -> cache */
+    size_t                   nth_map_cap;
+    size_t                   nth_count;
 
     lxb_selectors_opt_t      options;
     lxb_status_t             status;

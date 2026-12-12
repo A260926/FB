@@ -15,6 +15,12 @@ lxb_selectors_tree(lxb_selectors_t *selectors, lxb_dom_node_t *root);
 static lxb_status_t
 lxb_selectors_run(lxb_selectors_t *selectors, lxb_dom_node_t *node);
 
+static lxb_status_t
+lxb_selectors_match_node_impl(lxb_selectors_t *selectors,
+                              lxb_dom_node_t *node,
+                              const lxb_css_selector_list_t *list,
+                              lxb_selectors_cb_f cb, void *ctx);
+
 static lxb_selectors_entry_t *
 lxb_selectors_state_find(lxb_selectors_t *selectors,
                          lxb_selectors_entry_t *entry);
@@ -71,14 +77,6 @@ static lxb_selectors_entry_t *
 lxb_selectors_state_after_not(lxb_selectors_t *selectors,
                               lxb_selectors_entry_t *entry);
 
-static lxb_selectors_entry_t *
-lxb_selectors_state_after_nth_child(lxb_selectors_t *selectors,
-                                    lxb_selectors_entry_t *entry);
-
-static lxb_selectors_entry_t *
-lxb_selectors_state_nth_child_found(lxb_selectors_t *selectors,
-                                    lxb_selectors_entry_t *entry);
-
 static bool
 lxb_selectors_match(lxb_selectors_t *selectors, lxb_selectors_entry_t *entry,
                     lxb_dom_node_t *node);
@@ -103,7 +101,8 @@ lxb_selectors_match_attribute_html_case_insensitive(lxb_dom_node_t *node,
                                                    lxb_dom_attr_id_t attr_id);
 
 static bool
-lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
+lxb_selectors_pseudo_class(lxb_selectors_t *selectors,
+                           const lxb_css_selector_t *selector,
                            const lxb_dom_node_t *node);
 
 static bool
@@ -119,16 +118,20 @@ static bool
 lxb_selectors_pseudo_class_disabled(const lxb_dom_node_t *node);
 
 static bool
-lxb_selectors_pseudo_class_first_child(const lxb_dom_node_t *node);
+lxb_selectors_pseudo_class_first_child(lxb_selectors_t *selectors,
+                                       const lxb_dom_node_t *node);
 
 static bool
-lxb_selectors_pseudo_class_first_of_type(const lxb_dom_node_t *node);
+lxb_selectors_pseudo_class_first_of_type(lxb_selectors_t *selectors,
+                                         const lxb_dom_node_t *node);
 
 static bool
-lxb_selectors_pseudo_class_last_child(const lxb_dom_node_t *node);
+lxb_selectors_pseudo_class_last_child(lxb_selectors_t *selectors,
+                                      const lxb_dom_node_t *node);
 
 static bool
-lxb_selectors_pseudo_class_last_of_type(const lxb_dom_node_t *node);
+lxb_selectors_pseudo_class_last_of_type(lxb_selectors_t *selectors,
+                                        const lxb_dom_node_t *node);
 
 static bool
 lxb_selectors_pseudo_class_read_write(const lxb_dom_node_t *node);
@@ -143,10 +146,6 @@ lxb_selectors_cb_ok(lxb_dom_node_t *node,
 static lxb_status_t
 lxb_selectors_cb_not(lxb_dom_node_t *node,
                      lxb_css_selector_specificity_t spec, void *ctx);
-
-static lxb_status_t
-lxb_selectors_cb_nth_ok(lxb_dom_node_t *node,
-                        lxb_css_selector_specificity_t spec, void *ctx);
 
 
 lxb_selectors_t *
@@ -178,6 +177,11 @@ lxb_selectors_init(lxb_selectors_t *selectors)
         return status;
     }
 
+    selectors->nth_caches = NULL;
+    selectors->nth_free = NULL;
+    selectors->nth_map = NULL;
+    selectors->nth_map_cap = 0;
+    selectors->nth_count = 0;
     selectors->options = LXB_SELECTORS_OPT_DEFAULT;
 
     return LXB_STATUS_OK;
@@ -186,19 +190,68 @@ lxb_selectors_init(lxb_selectors_t *selectors)
 void
 lxb_selectors_clean(lxb_selectors_t *selectors)
 {
+    lxb_selectors_nth_cache_t *cache;
+
     lexbor_dobject_clean(selectors->objs);
     lexbor_dobject_clean(selectors->nested);
+
+    /*
+     * The positional caches are per-call.  Detach every cache from the
+     * lookup map and park the objects on the free list for the next call;
+     * their backing arrays are kept so they do not have to regrow.
+     */
+    if (selectors->nth_map != NULL) {
+        memset(selectors->nth_map, 0,
+               selectors->nth_map_cap * sizeof(lxb_selectors_nth_cache_t *));
+    }
+
+    selectors->nth_count = 0;
+    selectors->nth_free = NULL;
+
+    cache = selectors->nth_caches;
+
+    while (cache != NULL) {
+        cache->parent = NULL;
+        cache->length = 0;
+        cache->filled = false;
+        cache->free_next = selectors->nth_free;
+        selectors->nth_free = cache;
+
+        cache = cache->next;
+    }
 }
 
 lxb_selectors_t *
 lxb_selectors_destroy(lxb_selectors_t *selectors, bool self_destroy)
 {
+    lxb_selectors_nth_cache_t *cache, *next;
+
     if (selectors == NULL) {
         return NULL;
     }
 
     selectors->objs = lexbor_dobject_destroy(selectors->objs, true);
     selectors->nested = lexbor_dobject_destroy(selectors->nested, true);
+
+    cache = selectors->nth_caches;
+
+    while (cache != NULL) {
+        next = cache->next;
+        lexbor_free(cache->keys);
+        lexbor_free(cache->fwd);
+        lexbor_free(cache->rev);
+        lexbor_free(cache->map);
+        lexbor_free(cache);
+        cache = next;
+    }
+
+    lexbor_free(selectors->nth_map);
+
+    selectors->nth_caches = NULL;
+    selectors->nth_free = NULL;
+    selectors->nth_map = NULL;
+    selectors->nth_map_cap = 0;
+    selectors->nth_count = 0;
 
     if (self_destroy) {
         return lexbor_free(selectors);
@@ -307,6 +360,529 @@ lxb_selectors_entry_make_first(lxb_selectors_t *selectors,
     while (true);
 
     return entry;
+}
+
+lxb_inline bool
+lxb_selectors_node_is_element(const lxb_dom_node_t *node)
+{
+    return node->type == LXB_DOM_NODE_TYPE_ELEMENT;
+}
+
+/*
+ * Whether a sibling takes part in positional indexing.
+ *
+ * :nth-child() counts every node except text and comment nodes (so a
+ * document type declaration before the root element is counted, matching
+ * the original prev/next walk); :nth-of-type() counts only elements of the
+ * requested type.
+ */
+lxb_inline bool
+lxb_selectors_nth_counts(const lxb_selectors_nth_cache_t *cache,
+                         const lxb_dom_node_t *node)
+{
+    if (cache->same_type) {
+        return lxb_selectors_node_is_element(node)
+               && node->local_name == cache->local_name
+               && node->ns == cache->ns;
+    }
+
+    return node->local_name != LXB_TAG__TEXT
+           && node->local_name != LXB_TAG__EM_COMMENT;
+}
+
+lxb_inline size_t
+lxb_selectors_nth_map_hash(const lxb_dom_node_t *parent, bool same_type,
+                           uintptr_t local_name, uintptr_t ns,
+                           const void *of_list, size_t cap)
+{
+    uintptr_t h = (uintptr_t) parent;
+
+    h ^= h >> 16;
+    h *= 0x7feb352dU;
+    h ^= h >> 15;
+
+    if (same_type) {
+        h ^= (local_name + 1u) * 0x9e3779b1U;
+        h ^= (ns + 1u) * 0x85ebca77U;
+    }
+
+    if (of_list != NULL) {
+        h ^= (uintptr_t) of_list * 0xc2b2ae35U;
+    }
+
+    return (size_t) (h & (cap - 1));
+}
+
+static lxb_status_t
+lxb_selectors_nth_map_resize(lxb_selectors_t *selectors, size_t new_cap)
+{
+    lxb_selectors_nth_cache_t **map, *cache;
+    size_t slot;
+
+    map = lexbor_malloc(new_cap * sizeof(lxb_selectors_nth_cache_t *));
+    if (map == NULL) {
+        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+    }
+
+    memset(map, 0, new_cap * sizeof(lxb_selectors_nth_cache_t *));
+
+    /* Recycled objects have parent == NULL and are not part of the map. */
+    cache = selectors->nth_caches;
+
+    while (cache != NULL) {
+        if (cache->parent != NULL) {
+            slot = lxb_selectors_nth_map_hash(cache->parent,
+                                              cache->same_type,
+                                              cache->local_name, cache->ns,
+                                              cache->of_list, new_cap);
+            while (map[slot] != NULL) {
+                slot = (slot + 1) & (new_cap - 1);
+            }
+
+            map[slot] = cache;
+        }
+
+        cache = cache->next;
+    }
+
+    lexbor_free(selectors->nth_map);
+
+    selectors->nth_map = map;
+    selectors->nth_map_cap = new_cap;
+
+    return LXB_STATUS_OK;
+}
+
+static lxb_selectors_nth_cache_t *
+lxb_selectors_nth_cache_get(lxb_selectors_t *selectors,
+                            lxb_dom_node_t *parent, bool same_type,
+                            uintptr_t local_name, uintptr_t ns,
+                            const void *of_list)
+{
+    size_t slot, cap;
+    lxb_selectors_nth_cache_t *cache;
+
+    if (selectors->nth_map == NULL) {
+        selectors->nth_map = lexbor_malloc(
+            64 * sizeof(lxb_selectors_nth_cache_t *));
+        if (selectors->nth_map == NULL) {
+            selectors->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+            return NULL;
+        }
+
+        memset(selectors->nth_map, 0,
+               64 * sizeof(lxb_selectors_nth_cache_t *));
+
+        selectors->nth_map_cap = 64;
+    }
+
+    /* Keep the table at most half full. */
+    if ((selectors->nth_count + 1) * 2 >= selectors->nth_map_cap) {
+        if (lxb_selectors_nth_map_resize(selectors,
+                                         selectors->nth_map_cap * 2)
+            != LXB_STATUS_OK)
+        {
+            selectors->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+            return NULL;
+        }
+    }
+
+    cap = selectors->nth_map_cap;
+    slot = lxb_selectors_nth_map_hash(parent, same_type, local_name, ns,
+                                      of_list, cap);
+
+    while ((cache = selectors->nth_map[slot]) != NULL) {
+        if (cache->parent == parent && cache->same_type == same_type
+            && cache->of_list == of_list
+            && (!same_type
+                || (cache->local_name == local_name && cache->ns == ns)))
+        {
+            return cache;
+        }
+
+        slot = (slot + 1) & (cap - 1);
+    }
+
+    /* No cache for this parent/type yet: recycle an old object or make one. */
+    cache = selectors->nth_free;
+
+    if (cache != NULL) {
+        selectors->nth_free = cache->free_next;
+    }
+    else {
+        cache = lexbor_calloc(1, sizeof(lxb_selectors_nth_cache_t));
+        if (cache == NULL) {
+            selectors->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+            return NULL;
+        }
+
+        cache->next = selectors->nth_caches;
+        selectors->nth_caches = cache;
+    }
+
+    cache->parent = parent;
+    cache->same_type = same_type;
+    cache->local_name = local_name;
+    cache->ns = ns;
+    cache->of_list = of_list;
+    cache->filled = false;
+    cache->length = 0;
+
+    selectors->nth_map[slot] = cache;
+    selectors->nth_count++;
+
+    return cache;
+}
+
+static lxb_status_t
+lxb_selectors_nth_cache_grow(lxb_selectors_nth_cache_t *cache, size_t need)
+{
+    size_t cap, map_cap;
+    lxb_dom_node_t **keys;
+    size_t *fwd, *rev, *map;
+
+    cap = cache->cap ? cache->cap : 8;
+
+    while (cap < need) {
+        cap <<= 1;
+    }
+
+    /* Keep the open-addressing table at most half full. */
+    map_cap = cache->map_cap ? cache->map_cap : 16;
+
+    while (map_cap < cap * 2) {
+        map_cap <<= 1;
+    }
+
+    keys = lexbor_realloc(cache->keys, cap * sizeof(lxb_dom_node_t *));
+    if (keys == NULL) {
+        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+    }
+
+    fwd = lexbor_realloc(cache->fwd, cap * sizeof(size_t));
+    if (fwd == NULL) {
+        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+    }
+
+    rev = lexbor_realloc(cache->rev, cap * sizeof(size_t));
+    if (rev == NULL) {
+        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+    }
+
+    map = lexbor_realloc(cache->map, map_cap * sizeof(size_t));
+    if (map == NULL) {
+        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+    }
+
+    cache->keys = keys;
+    cache->fwd = fwd;
+    cache->rev = rev;
+    cache->map = map;
+    cache->cap = cap;
+    cache->map_cap = map_cap;
+
+    return LXB_STATUS_OK;
+}
+
+lxb_inline size_t
+lxb_selectors_nth_cache_hash(const lxb_dom_node_t *node, size_t map_cap)
+{
+    uintptr_t h = (uintptr_t) node;
+
+    h ^= h >> 16;
+    h *= 0x7feb352dU;
+    h ^= h >> 15;
+
+    return (size_t) (h & (map_cap - 1));
+}
+
+/*
+ * Builds the keys/fwd/rev arrays and the node->slot map for a cache whose
+ * member set is described by cache->same_type/cache->local_name/cache->ns
+ * (the :nth-child / :nth-of-type case without an "of S" filter).
+ */
+static bool
+lxb_selectors_nth_cache_fill(lxb_selectors_t *selectors,
+                             lxb_selectors_nth_cache_t *cache)
+{
+    lxb_dom_node_t *cur;
+    size_t total, i, pos, slot;
+
+    /*
+     * Total number of siblings that take part in indexing.  For
+     * :nth-child() this includes non-element nodes (e.g. a doctype); only
+     * text and comment nodes are excluded.
+     */
+    total = 0;
+    cur = cache->parent->first_child;
+
+    while (cur != NULL) {
+        if (lxb_selectors_nth_counts(cache, cur)) {
+            total++;
+        }
+
+        cur = cur->next;
+    }
+
+    /* Count the element nodes we will actually key. */
+    i = 0;
+    cur = cache->parent->first_child;
+
+    while (cur != NULL) {
+        if (lxb_selectors_nth_counts(cache, cur)
+            && lxb_selectors_node_is_element(cur))
+        {
+            i++;
+        }
+
+        cur = cur->next;
+    }
+
+    if (i != 0
+        && lxb_selectors_nth_cache_grow(cache, i) != LXB_STATUS_OK)
+    {
+        selectors->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+        return false;
+    }
+
+    if (i != 0) {
+        /* Empty map: zero means "no slot", slots are 1-based. */
+        memset(cache->map, 0, cache->map_cap * sizeof(size_t));
+
+        i = 0;
+        pos = 0;
+        cur = cache->parent->first_child;
+
+        while (cur != NULL) {
+            if (lxb_selectors_nth_counts(cache, cur)) {
+                pos++;
+
+                if (lxb_selectors_node_is_element(cur)) {
+                    cache->keys[i] = cur;
+                    cache->fwd[i] = pos;
+                    cache->rev[i] = total - pos + 1;
+
+                    slot = lxb_selectors_nth_cache_hash(cur, cache->map_cap);
+
+                    while (cache->map[slot] != 0) {
+                        slot = (slot + 1) & (cache->map_cap - 1);
+                    }
+
+                    cache->map[slot] = i + 1;
+                    i++;
+                }
+            }
+
+            cur = cur->next;
+        }
+    }
+
+    cache->length = i;
+    cache->filled = true;
+
+    return true;
+}
+
+/*
+ * Looks up a node in a filled cache and returns its 1-based position.
+ * Returns false when the node is not part of the cached sibling set (for
+ * example a text node, or a type not covered by a same-type cache).
+ */
+static bool
+lxb_selectors_nth_cache_lookup(const lxb_selectors_nth_cache_t *cache,
+                               const lxb_dom_node_t *node, bool reverse,
+                               size_t *index_out)
+{
+    size_t i, slot;
+
+    if (cache->length == 0) {
+        return false;
+    }
+
+    slot = lxb_selectors_nth_cache_hash(node, cache->map_cap);
+
+    while (cache->map[slot] != 0) {
+        i = cache->map[slot] - 1;
+
+        if (cache->keys[i] == node) {
+            *index_out = reverse ? cache->rev[i] : cache->fwd[i];
+            return true;
+        }
+
+        slot = (slot + 1) & (cache->map_cap - 1);
+    }
+
+    return false;
+}
+
+/*
+ * Membership callback for the "of S" filter: a sibling counts once even when
+ * several selectors in the of-selector list match it.
+ */
+static lxb_status_t
+lxb_selectors_nth_of_cb(lxb_dom_node_t *node,
+                        lxb_css_selector_specificity_t spec, void *ctx)
+{
+    (*(size_t *) ctx)++;
+
+    return LXB_STATUS_OK;
+}
+
+/*
+ * Tests a single element against an of-selector list using an isolated
+ * sub-machine, without disturbing the surrounding search.  All selector
+ * lists are evaluated (MATCH_FIRST is ignored) so the result is "matches any
+ * selector in the list".
+ */
+static bool
+lxb_selectors_node_matches_list(lxb_selectors_t *selectors,
+                                lxb_dom_node_t *node,
+                                const lxb_css_selector_list_t *list)
+{
+    lxb_status_t status;
+    size_t hit = 0;
+    lxb_selectors_nested_t nested;
+    lxb_selectors_nested_t *saved;
+    lxb_selectors_state_cb_f saved_state;
+    lxb_selectors_opt_t saved_options;
+
+    saved = selectors->current;
+    saved_state = selectors->state;
+    saved_options = selectors->options;
+
+    selectors->options = saved_options & ~LXB_SELECTORS_OPT_MATCH_FIRST;
+
+    nested.parent = NULL;
+    nested.return_state = NULL;
+    nested.cb = lxb_selectors_nth_of_cb;
+    nested.ctx = &hit;
+    nested.root = node;
+    nested.forward = false;
+    nested.index = 0;
+
+    selectors->current = &nested;
+
+    status = lxb_selectors_match_node_impl(selectors, node, list,
+                                           lxb_selectors_nth_of_cb, &hit);
+
+    selectors->current = saved;
+    selectors->state = saved_state;
+    selectors->options = saved_options;
+
+    if (status != LXB_STATUS_OK) {
+        selectors->status = LXB_STATUS_ERROR;
+        return false;
+    }
+
+    return hit != 0;
+}
+
+/*
+ * Builds an "of S" positional cache: the qualifying element siblings of
+ * cache->parent are exactly those matching the of-selector list.  Each
+ * sibling is tested once; the results are reused for every later query
+ * against the same parent.
+ */
+static bool
+lxb_selectors_nth_cache_fill_of(lxb_selectors_t *selectors,
+                                lxb_selectors_nth_cache_t *cache,
+                                const lxb_css_selector_list_t *of_list)
+{
+    lxb_dom_node_t *cur;
+    lxb_dom_node_t **keys;
+    size_t cap, count, i, slot;
+
+    cap = 8;
+    count = 0;
+
+    keys = lexbor_malloc(cap * sizeof(lxb_dom_node_t *));
+    if (keys == NULL) {
+        selectors->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+        return false;
+    }
+
+    cur = cache->parent->first_child;
+
+    while (cur != NULL) {
+        if (lxb_selectors_node_is_element(cur)
+            && lxb_selectors_node_matches_list(selectors, cur, of_list))
+        {
+            if (selectors->status != LXB_STATUS_OK) {
+                lexbor_free(keys);
+                return false;
+            }
+
+            if (count == cap) {
+                lxb_dom_node_t **tmp;
+
+                cap <<= 1;
+                tmp = lexbor_realloc(keys, cap * sizeof(lxb_dom_node_t *));
+                if (tmp == NULL) {
+                    lexbor_free(keys);
+                    selectors->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+                    return false;
+                }
+
+                keys = tmp;
+            }
+
+            keys[count++] = cur;
+        }
+
+        cur = cur->next;
+    }
+
+    if (count != 0
+        && lxb_selectors_nth_cache_grow(cache, count) != LXB_STATUS_OK)
+    {
+        lexbor_free(keys);
+        selectors->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+        return false;
+    }
+
+    if (count != 0) {
+        memset(cache->map, 0, cache->map_cap * sizeof(size_t));
+
+        for (i = 0; i < count; i++) {
+            cache->keys[i] = keys[i];
+            cache->fwd[i] = i + 1;
+            cache->rev[i] = count - i;
+
+            slot = lxb_selectors_nth_cache_hash(keys[i], cache->map_cap);
+
+            while (cache->map[slot] != 0) {
+                slot = (slot + 1) & (cache->map_cap - 1);
+            }
+
+            cache->map[slot] = i + 1;
+        }
+    }
+
+    lexbor_free(keys);
+
+    cache->length = count;
+    cache->filled = true;
+
+    return true;
+}
+
+/*
+ * Fills the positional cache for one parent and answers the query for node.
+ *
+ * The whole sibling list is walked exactly once; every further positional
+ * query against the same parent is an O(1) lookup.
+ */
+static bool
+lxb_selectors_nth_indexed(lxb_selectors_t *selectors,
+                          lxb_selectors_nth_cache_t *cache,
+                          const lxb_dom_node_t *node, bool reverse,
+                          size_t *index_out)
+{
+    if (!cache->filled && !lxb_selectors_nth_cache_fill(selectors, cache)) {
+        return false;
+    }
+
+    return lxb_selectors_nth_cache_lookup(cache, node, reverse, index_out);
 }
 
 lxb_inline lxb_dom_node_t *
@@ -607,18 +1183,14 @@ lxb_selectors_find(lxb_selectors_t *selectors, lxb_dom_node_t *root,
     return lxb_selectors_tree(selectors, root);
 }
 
-lxb_status_t
-lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
-                         const lxb_css_selector_list_t *list,
-                         lxb_selectors_cb_f cb, void *ctx)
+static lxb_status_t
+lxb_selectors_match_node_impl(lxb_selectors_t *selectors,
+                              lxb_dom_node_t *node,
+                              const lxb_css_selector_list_t *list,
+                              lxb_selectors_cb_f cb, void *ctx)
 {
-    lxb_status_t status;
     lxb_selectors_entry_t *entry;
     lxb_selectors_nested_t nested;
-
-    if (node->type != LXB_DOM_NODE_TYPE_ELEMENT) {
-        return LXB_STATUS_OK;
-    }
 
     entry = lxb_selectors_entry_make_first(selectors, list->last);
     if (entry == NULL) {
@@ -636,7 +1208,21 @@ lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
     selectors->current = &nested;
     selectors->status = LXB_STATUS_OK;
 
-    status = lxb_selectors_run(selectors, node);
+    return lxb_selectors_run(selectors, node);
+}
+
+lxb_status_t
+lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
+                         const lxb_css_selector_list_t *list,
+                         lxb_selectors_cb_f cb, void *ctx)
+{
+    lxb_status_t status;
+
+    if (node->type != LXB_DOM_NODE_TYPE_ELEMENT) {
+        return LXB_STATUS_OK;
+    }
+
+    status = lxb_selectors_match_node_impl(selectors, node, list, cb, ctx);
 
     lxb_selectors_clean(selectors);
 
@@ -778,14 +1364,8 @@ lxb_selectors_state_find(lxb_selectors_t *selectors,
          * of the entries on the right only move them up or to preceding
          * siblings, so they cannot give it an ancestor it has not tried:
          * this selector does not match, go to the next one in the list.
-         *
-         * Keep the existing retry path while :nth-child(An+B of S)
-         * counts siblings.
          */
-        if (entry->combinator == LXB_CSS_SELECTOR_COMBINATOR_DESCENDANT
-            && (selectors->current->cb != lxb_selectors_cb_nth_ok
-                || selectors->current->index == 0))
-        {
+        if (entry->combinator == LXB_CSS_SELECTOR_COMBINATOR_DESCENDANT) {
             return lxb_selectors_next_list(selectors,
                                            selectors->current->first);
         }
@@ -1226,117 +1806,6 @@ lxb_selectors_state_after_not(lxb_selectors_t *selectors,
     return selectors->current->entry;
 }
 
-lxb_inline lxb_dom_node_t *
-lxb_selectors_state_nth_child_node(const lxb_css_selector_pseudo_t *pseudo,
-                                   lxb_dom_node_t *node)
-{
-    if (pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD) {
-        node = node->prev;
-
-        while (node != NULL) {
-            if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
-                break;
-            }
-
-            node = node->prev;
-        }
-    }
-    else {
-        node = node->next;
-
-        while (node != NULL) {
-            if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
-                break;
-            }
-
-            node = node->next;
-        }
-    }
-
-    return node;
-}
-
-lxb_inline lxb_selectors_entry_t *
-lxb_selectors_state_nth_child_done(lxb_selectors_t *selectors,
-                                   const lxb_css_selector_pseudo_t *pseudo,
-                                   size_t index)
-{
-    if (lxb_selectors_anb_calc(pseudo->data, index)) {
-        lxb_selectors_switch_to_found_check(selectors, selectors->current);
-    }
-    else {
-        lxb_selectors_switch_to_not_found(selectors, selectors->current);
-    }
-
-    return selectors->current->entry;
-}
-
-static lxb_selectors_entry_t *
-lxb_selectors_state_after_nth_child(lxb_selectors_t *selectors,
-                                    lxb_selectors_entry_t *entry)
-{
-    lxb_dom_node_t *node;
-    lxb_selectors_nested_t *current;
-    const lxb_css_selector_pseudo_t *pseudo;
-
-    current = selectors->current;
-
-    if (current->index == 0) {
-        selectors->current = selectors->current->parent;
-        lxb_selectors_switch_to_not_found(selectors, selectors->current);
-
-        return selectors->current->entry;
-    }
-
-    pseudo = &current->parent->entry->selector->u.pseudo;
-    node = lxb_selectors_state_nth_child_node(pseudo, current->root);
-
-    if (node == NULL) {
-        selectors->current = selectors->current->parent;
-
-        return lxb_selectors_state_nth_child_done(selectors, pseudo,
-                                                  current->index);
-    }
-
-    entry = current->top;
-    current->root = node;
-    current->entry = entry;
-    current->first = entry;
-    entry->node = node;
-
-    selectors->state = lxb_selectors_state_find;
-
-    return entry;
-}
-
-static lxb_selectors_entry_t *
-lxb_selectors_state_nth_child_found(lxb_selectors_t *selectors,
-                                    lxb_selectors_entry_t *entry)
-{
-    lxb_dom_node_t *node;
-    lxb_selectors_nested_t *current;
-    const lxb_css_selector_pseudo_t *pseudo;
-
-    current = entry->nested;
-    pseudo = &entry->selector->u.pseudo;
-    node = lxb_selectors_state_nth_child_node(pseudo, current->root);
-
-    if (node == NULL) {
-        return lxb_selectors_state_nth_child_done(selectors, pseudo,
-                                                  current->index);
-    }
-
-    current->root = node;
-    current->entry = current->top;
-    current->first = current->top;
-    current->entry->node = node;
-
-    selectors->current = current;
-    selectors->state = lxb_selectors_state_find;
-
-    return current->entry;
-}
-
 static bool
 lxb_selectors_match(lxb_selectors_t *selectors, lxb_selectors_entry_t *entry,
                     lxb_dom_node_t *node)
@@ -1371,7 +1840,8 @@ lxb_selectors_match(lxb_selectors_t *selectors, lxb_selectors_entry_t *entry,
             return lxb_selectors_match_attribute(entry->selector, node, entry);
 
         case LXB_CSS_SELECTOR_TYPE_PSEUDO_CLASS:
-            return lxb_selectors_pseudo_class(entry->selector, node);
+            return lxb_selectors_pseudo_class(selectors, entry->selector,
+                                              node);
 
         case LXB_CSS_SELECTOR_TYPE_PSEUDO_CLASS_FUNCTION:
             return lxb_selectors_pseudo_class_function(selectors,
@@ -1705,7 +2175,8 @@ lxb_selectors_match_attribute_html_case_insensitive(lxb_dom_node_t *node,
 }
 
 static bool
-lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
+lxb_selectors_pseudo_class(lxb_selectors_t *selectors,
+                           const lxb_css_selector_t *selector,
                            const lxb_dom_node_t *node)
 {
     lexbor_str_t *str;
@@ -1826,10 +2297,10 @@ lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
             return !lxb_selectors_pseudo_class_disabled(node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FIRST_CHILD:
-            return lxb_selectors_pseudo_class_first_child(node);
+            return lxb_selectors_pseudo_class_first_child(selectors, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FIRST_OF_TYPE:
-            return lxb_selectors_pseudo_class_first_of_type(node);
+            return lxb_selectors_pseudo_class_first_of_type(selectors, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FOCUS:
             attr = lxb_dom_element_attr_by_id(lxb_dom_interface_element(node),
@@ -1863,10 +2334,10 @@ lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
             break;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_LAST_CHILD:
-            return lxb_selectors_pseudo_class_last_child(node);
+            return lxb_selectors_pseudo_class_last_child(selectors, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_LAST_OF_TYPE:
-            return lxb_selectors_pseudo_class_last_of_type(node);
+            return lxb_selectors_pseudo_class_last_of_type(selectors, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_LINK:
             if (node->local_name == LXB_TAG_A
@@ -1884,12 +2355,12 @@ lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
             break;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_ONLY_CHILD:
-            return lxb_selectors_pseudo_class_first_child(node)
-            && lxb_selectors_pseudo_class_last_child(node);
+            return lxb_selectors_pseudo_class_first_child(selectors, node)
+            && lxb_selectors_pseudo_class_last_child(selectors, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_ONLY_OF_TYPE:
-            return lxb_selectors_pseudo_class_first_of_type(node)
-            && lxb_selectors_pseudo_class_last_of_type(node);
+            return lxb_selectors_pseudo_class_first_of_type(selectors, node)
+            && lxb_selectors_pseudo_class_last_of_type(selectors, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_OPTIONAL:
             if (node->local_name == LXB_TAG_INPUT
@@ -1966,6 +2437,124 @@ lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
     return false;
 }
 
+static bool
+lxb_selectors_nth_position(lxb_selectors_t *selectors, lxb_dom_node_t *node,
+                           bool reverse, bool same_type, size_t *index)
+{
+    lxb_selectors_nth_cache_t *cache;
+
+    /*
+     * A node without a parent has no siblings: it is the first and the last
+     * child (and the first and last of its type), position 1 in either
+     * direction.  A removed node has its sibling links cleared, so this
+     * matches counting from node->prev/node->next directly.
+     */
+    if (node->parent == NULL) {
+        *index = 1;
+        return true;
+    }
+
+    cache = lxb_selectors_nth_cache_get(selectors, node->parent, same_type,
+                                        node->local_name, node->ns, NULL);
+    if (cache == NULL) {
+        return false;
+    }
+
+    return lxb_selectors_nth_indexed(selectors, cache, node, reverse, index);
+}
+
+/*
+ * Answers an :nth-child()/:nth-of-type() query through the per-call
+ * positional cache.  The first query for a parent walks that parent's
+ * children once; all later queries against that parent are O(1) lookups,
+ * which keeps whole-document searches linear in the number of nodes.
+ */
+static bool
+lxb_selectors_nth_match(lxb_selectors_t *selectors,
+                        const lxb_css_selector_pseudo_t *pseudo,
+                        lxb_dom_node_t *node)
+{
+    bool reverse, same_type;
+    size_t index;
+
+    switch (pseudo->type) {
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_CHILD:
+            reverse = true;
+            same_type = false;
+            break;
+
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE:
+            reverse = false;
+            same_type = true;
+            break;
+
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_OF_TYPE:
+            reverse = true;
+            same_type = true;
+            break;
+
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD:
+        default:
+            reverse = false;
+            same_type = false;
+            break;
+    }
+
+    if (!lxb_selectors_nth_position(selectors, node, reverse, same_type,
+                                    &index))
+    {
+        return false;
+    }
+
+    return lxb_selectors_anb_calc(pseudo->data, index);
+}
+
+/*
+ * :nth-child(An+B of S) / :nth-last-child(An+B of S).  The element
+ * siblings matching S are enumerated once per parent (see
+ * lxb_selectors_nth_cache_fill_of()) and reused for every query.
+ */
+static bool
+lxb_selectors_nth_of_match(lxb_selectors_t *selectors,
+                           const lxb_css_selector_pseudo_t *pseudo,
+                           const lxb_css_selector_anb_of_t *anb,
+                           lxb_dom_node_t *node)
+{
+    bool reverse;
+    size_t index;
+    lxb_selectors_nth_cache_t *cache;
+
+    /*
+     * A node without a parent is its only sibling.  It matches when it
+     * satisfies the of-filter, at position 1 from either direction.
+     */
+    if (node->parent == NULL) {
+        return lxb_selectors_node_matches_list(selectors, node, anb->of)
+               && lxb_selectors_anb_calc(pseudo->data, 1);
+    }
+
+    cache = lxb_selectors_nth_cache_get(selectors, node->parent, false,
+                                        0, 0, anb->of);
+    if (cache == NULL) {
+        return false;
+    }
+
+    if (!cache->filled
+        && !lxb_selectors_nth_cache_fill_of(selectors, cache, anb->of))
+    {
+        return false;
+    }
+
+    reverse = pseudo->type
+              == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_CHILD;
+
+    if (!lxb_selectors_nth_cache_lookup(cache, node, reverse, &index)) {
+        return false;
+    }
+
+    return lxb_selectors_anb_calc(pseudo->data, index);
+}
+
 static lxb_selectors_nested_t *
 lxb_selectors_nested_make(lxb_selectors_t *selectors, lxb_dom_node_t *node,
                           lxb_css_selector_t *selector, bool forward)
@@ -2022,8 +2611,6 @@ lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
                                     lxb_dom_node_t *node)
 {
     bool is;
-    size_t index;
-    lxb_dom_node_t *base;
     lxb_selectors_nested_t *current;
     const lexbor_str_t *str;
     const lxb_dom_text_t *text;
@@ -2087,76 +2674,15 @@ lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
             anb = pseudo->data;
 
             if (anb->of != NULL) {
-                current = lxb_selectors_nested_make(selectors, node,
-                                                    anb->of->last, false);
-                if (current == NULL) {
-                    goto failed;
-                }
-
-                current->return_state = lxb_selectors_state_after_nth_child;
-                current->cb = lxb_selectors_cb_nth_ok;
-                current->index = 0;
-                selectors->state = lxb_selectors_state_find;
-
-                return true;
+                return lxb_selectors_nth_of_match(selectors, pseudo, anb,
+                                                  node);
             }
 
-            index = 0;
-
-            if (pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD) {
-                while (node != NULL) {
-                    if (node->local_name != LXB_TAG__TEXT
-                        && node->local_name != LXB_TAG__EM_COMMENT)
-                    {
-                        index++;
-                    }
-
-                    node = node->prev;
-                }
-            }
-            else {
-                while (node != NULL) {
-                    if (node->local_name != LXB_TAG__TEXT
-                        && node->local_name != LXB_TAG__EM_COMMENT)
-                    {
-                        index++;
-                    }
-
-                    node = node->next;
-                }
-            }
-
-            return lxb_selectors_anb_calc(pseudo->data, index);
+            return lxb_selectors_nth_match(selectors, pseudo, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_OF_TYPE:
-            index = 0;
-            base = node;
-
-            if (pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE) {
-                while (node != NULL) {
-                    if(node->local_name == base->local_name
-                       && node->ns == base->ns)
-                    {
-                        index++;
-                    }
-
-                    node = node->prev;
-                }
-            }
-            else {
-                while (node != NULL) {
-                    if(node->local_name == base->local_name
-                       && node->ns == base->ns)
-                    {
-                        index++;
-                    }
-
-                    node = node->next;
-                }
-            }
-
-            return lxb_selectors_anb_calc(pseudo->data, index);
+            return lxb_selectors_nth_match(selectors, pseudo, node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_LEXBOR_CONTAINS:
             contains = pseudo->data;
@@ -2266,77 +2792,63 @@ lxb_selectors_pseudo_class_disabled(const lxb_dom_node_t *node)
 }
 
 static bool
-lxb_selectors_pseudo_class_first_child(const lxb_dom_node_t *node)
+lxb_selectors_pseudo_class_first_child(lxb_selectors_t *selectors,
+                                       const lxb_dom_node_t *node)
 {
-    node = node->prev;
+    size_t index;
 
-    while (node != NULL) {
-        if (node->local_name != LXB_TAG__TEXT
-            && node->local_name != LXB_TAG__EM_COMMENT)
-        {
-            return false;
-        }
-
-        node = node->prev;
+    if (!lxb_selectors_nth_position(selectors, (lxb_dom_node_t *) node,
+                                    false, false, &index))
+    {
+        return false;
     }
 
-    return true;
+    return index == 1;
 }
 
 static bool
-lxb_selectors_pseudo_class_first_of_type(const lxb_dom_node_t *node)
+lxb_selectors_pseudo_class_first_of_type(lxb_selectors_t *selectors,
+                                         const lxb_dom_node_t *node)
 {
-    const lxb_dom_node_t *root = node;
-    node = node->prev;
+    size_t index;
 
-    while (node) {
-        if (node->local_name == root->local_name
-            && node->ns == root->ns)
-        {
-            return false;
-        }
-
-        node = node->prev;
+    if (!lxb_selectors_nth_position(selectors, (lxb_dom_node_t *) node,
+                                    false, true, &index))
+    {
+        return false;
     }
 
-    return true;
+    return index == 1;
 }
 
 static bool
-lxb_selectors_pseudo_class_last_child(const lxb_dom_node_t *node)
+lxb_selectors_pseudo_class_last_child(lxb_selectors_t *selectors,
+                                      const lxb_dom_node_t *node)
 {
-    node = node->next;
+    size_t index;
 
-    while (node != NULL) {
-        if (node->local_name != LXB_TAG__TEXT
-            && node->local_name != LXB_TAG__EM_COMMENT)
-        {
-            return false;
-        }
-
-        node = node->next;
+    if (!lxb_selectors_nth_position(selectors, (lxb_dom_node_t *) node,
+                                    true, false, &index))
+    {
+        return false;
     }
 
-    return true;
+    return index == 1;
 }
 
 static bool
-lxb_selectors_pseudo_class_last_of_type(const lxb_dom_node_t *node)
+lxb_selectors_pseudo_class_last_of_type(lxb_selectors_t *selectors,
+                                        const lxb_dom_node_t *node)
 {
-    const lxb_dom_node_t *root = node;
-    node = node->next;
+    size_t index;
 
-    while (node) {
-        if (node->local_name == root->local_name
-            && node->ns == root->ns)
-        {
-            return false;
-        }
-
-        node = node->next;
+    if (!lxb_selectors_nth_position(selectors, (lxb_dom_node_t *) node,
+                                    true, true, &index))
+    {
+        return false;
     }
 
-    return true;
+    return index == 1;
 }
 
 static bool
@@ -2398,18 +2910,6 @@ lxb_selectors_cb_not(lxb_dom_node_t *node,
     lxb_selectors_t *selectors = ctx;
 
     lxb_selectors_switch_to_not_found(selectors, selectors->current->parent);
-
-    return LXB_STATUS_OK;
-}
-
-static lxb_status_t
-lxb_selectors_cb_nth_ok(lxb_dom_node_t *node,
-                        lxb_css_selector_specificity_t spec, void *ctx)
-{
-    lxb_selectors_t *selectors = ctx;
-
-    selectors->current->index += 1;
-    selectors->state = lxb_selectors_state_nth_child_found;
 
     return LXB_STATUS_OK;
 }
