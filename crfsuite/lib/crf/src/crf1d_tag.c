@@ -57,6 +57,7 @@ typedef struct {
     int num_labels;         /**< Number of distinct output labels (L). */
     int num_attributes;     /**< Number of distinct attributes (A). */
     int level;
+    int exp_transition_ready; /**< Whether exp(trans) has been computed. */
 } crf1dt_t;
 
 static void crf1dt_state_score(crf1dt_t *crf1dt, const crfsuite_instance_t *inst)
@@ -97,6 +98,37 @@ static void crf1dt_state_score(crf1dt_t *crf1dt, const crfsuite_instance_t *inst
     }
 }
 
+static int crf1dt_accumulate_attribute(
+    crf1dt_t *crf1dt,
+    int t,
+    int aid,
+    floatval_t value)
+{
+    int r, fid, l;
+    crf1dm_feature_t f;
+    feature_refs_t attr;
+    floatval_t *state;
+    crf1dm_t* model = crf1dt->model;
+    crf1d_context_t* ctx = crf1dt->ctx;
+
+    /* Unknown attributes are ignored, mirroring Tagger::set(). */
+    if (aid < 0) {
+        return 0;
+    }
+
+    crf1dm_get_attrref(model, aid, &attr);
+    state = STATE_SCORE(ctx, t);
+
+    /* Loop over the state features associated with the attribute. */
+    for (r = 0;r < attr.num_features;++r) {
+        fid = crf1dm_get_featureid(&attr, r);
+        crf1dm_get_feature(model, fid, &f);
+        l = f.dst;
+        state[l] += f.weight * value;
+    }
+    return 0;
+}
+
 static void crf1dt_transition_score(crf1dt_t* crf1dt)
 {
     int i, r, fid;
@@ -120,18 +152,26 @@ static void crf1dt_transition_score(crf1dt_t* crf1dt)
     }
 }
 
-static void crf1dt_set_level(crf1dt_t *crf1dt, int level)
+static int crf1dt_set_level(crf1dt_t *crf1dt, int level)
 {
     int prev = crf1dt->level;
     crf1d_context_t* ctx = crf1dt->ctx;
 
     if (level <= LEVEL_ALPHABETA && prev < LEVEL_ALPHABETA) {
+        if (crf1dc_ensure_marginals(ctx) != 0) {
+            return CRFSUITEERR_OUTOFMEMORY;
+        }
+        if (!crf1dt->exp_transition_ready) {
+            crf1dc_exp_transition(ctx);
+            crf1dt->exp_transition_ready = 1;
+        }
         crf1dc_exp_state(ctx);
         crf1dc_alpha_score(ctx);
         crf1dc_beta_score(ctx);
     }
 
     crf1dt->level = level;
+    return 0;
 }
 
 static void crf1dt_delete(crf1dt_t* crf1dt)
@@ -157,7 +197,8 @@ static crf1dt_t *crf1dt_new(crf1dm_t* crf1dm)
         if (crf1dt->ctx != NULL) {
             crf1dc_reset(crf1dt->ctx, RF_TRANS);
             crf1dt_transition_score(crf1dt);
-            crf1dc_exp_transition(crf1dt->ctx);
+            /* exp(trans) and the marginals work arrays are computed
+               lazily on the first probability/marginal request. */
         } else {
             crf1dt_delete(crf1dt);
             crf1dt = NULL;
@@ -193,13 +234,87 @@ static int tagger_release(crfsuite_tagger_t* tagger)
 
 static int tagger_set(crfsuite_tagger_t* tagger, crfsuite_instance_t *inst)
 {
+    int ret;
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
     crf1d_context_t* ctx = crf1dt->ctx;
-    crf1dc_set_num_items(ctx, inst->num_items);
+
+    ret = crf1dc_set_num_items(ctx, inst->num_items);
+    if (ret != 0) {
+        return ret;
+    }
     crf1dc_reset(crf1dt->ctx, RF_STATE);
     crf1dt_state_score(crf1dt, inst);
     crf1dt->level = LEVEL_SET;
     return 0;
+}
+
+static int tagger_begin_set(crfsuite_tagger_t* tagger, int num_items)
+{
+    int ret;
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+
+    ret = crf1dc_set_num_items(crf1dt->ctx, num_items);
+    if (ret != 0) {
+        return ret;
+    }
+    crf1dc_reset(crf1dt->ctx, RF_STATE);
+    crf1dt->level = LEVEL_SET;
+    return 0;
+}
+
+static int tagger_set_attribute(
+    crfsuite_tagger_t* tagger,
+    int t,
+    int aid,
+    floatval_t value)
+{
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+    return crf1dt_accumulate_attribute(crf1dt, t, aid, value);
+}
+
+static int tagger_end_set(crfsuite_tagger_t* tagger)
+{
+    /* All state scores were accumulated directly via tagger_set_attribute. */
+    return 0;
+}
+
+/* Direct, non-virtual entry points so the C++ wrapper can stream
+   attributes without an indirect call per attribute. */
+int crfsuite_tagger_begin_set(crfsuite_tagger_t* tagger, int num_items)
+{
+    return tagger_begin_set(tagger, num_items);
+}
+
+int crfsuite_tagger_set_attribute(
+    crfsuite_tagger_t* tagger,
+    int t,
+    int aid,
+    floatval_t value)
+{
+    return tagger_set_attribute(tagger, t, aid, value);
+}
+
+int crfsuite_tagger_set_item(
+    crfsuite_tagger_t* tagger,
+    int t,
+    const int* aids,
+    const floatval_t* values,
+    int n)
+{
+    crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
+    int i;
+    for (i = 0; i < n; ++i) {
+        int ret = crf1dt_accumulate_attribute(crf1dt, t, aids[i], values[i]);
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    return 0;
+}
+
+int crfsuite_tagger_end_set(crfsuite_tagger_t* tagger)
+{
+    return tagger_end_set(tagger);
 }
 
 static int tagger_length(crfsuite_tagger_t* tagger)
@@ -237,24 +352,36 @@ static int tagger_score(crfsuite_tagger_t* tagger, int *path, floatval_t *ptr_sc
 
 static int tagger_lognorm(crfsuite_tagger_t* tagger, floatval_t *ptr_norm)
 {
+    int ret;
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
-    crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    ret = crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    if (ret != 0) {
+        return ret;
+    }
     *ptr_norm = crf1dc_lognorm(crf1dt->ctx);
     return 0;
 }
 
 static int tagger_marginal_point(crfsuite_tagger_t *tagger, int l, int t, floatval_t *ptr_prob)
 {
+    int ret;
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
-    crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    ret = crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    if (ret != 0) {
+        return ret;
+    }
     *ptr_prob = crf1dc_marginal_point(crf1dt->ctx, l, t);
     return 0;
 }
 
 static int tagger_marginal_path(crfsuite_tagger_t *tagger, const int *path, int begin, int end, floatval_t *ptr_prob)
 {
+    int ret;
     crf1dt_t* crf1dt = (crf1dt_t*)tagger->internal;
-    crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    ret = crf1dt_set_level(crf1dt, LEVEL_ALPHABETA);
+    if (ret != 0) {
+        return ret;
+    }
     *ptr_prob = crf1dc_marginal_path(crf1dt->ctx, path, begin, end);
     return 0;
 }
@@ -417,6 +544,9 @@ static int model_get_tagger(crfsuite_model_t* model, crfsuite_tagger_t** ptr_tag
     tagger->addref = tagger_addref;
     tagger->release = tagger_release;
     tagger->set = tagger_set;
+    tagger->begin_set = tagger_begin_set;
+    tagger->set_attribute = tagger_set_attribute;
+    tagger->end_set = tagger_end_set;
     tagger->length = tagger_length;
     tagger->viterbi = tagger_viterbi;
     tagger->score = tagger_score;

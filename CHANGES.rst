@@ -1,6 +1,21 @@
 Changes
 =======
 
+(unreleased)
+------------
+
+* Tagging performance and memory usage were reworked. Feature dicts are
+  now streamed straight into the native tagger instead of being copied
+  into intermediate C++ containers, and the forward-backward work arrays
+  are allocated lazily so plain Viterbi tagging keeps only the buffers it
+  needs. Label sequences, sequence probabilities and marginal
+  probabilities are unchanged.
+* Invalid features (non-string keys, non-numeric/non-string values,
+  integers inside feature lists, or a whole token passed as a number)
+  now raise ``TypeError`` directly instead of leaking a confusing
+  ``SystemError``; the tagger (or ``ItemSequence`` builder) remains
+  usable after such an error.
+
 0.9.12 (2025-12-23)
 -------------------
 

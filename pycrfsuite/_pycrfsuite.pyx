@@ -36,21 +36,58 @@ class CRFSuiteError(Exception):
 
 cdef string _SEP = b':'
 
-cdef extern crfsuite_api.Item to_item(x) except+:
+
+cdef inline string _encode_key(object key) except *:
+    """Encode a feature key into a byte string.
+
+    Only ``str`` and ``bytes`` keys are supported; anything else is a
+    caller bug and must surface as a plain TypeError (previously the
+    implicit C++ conversion failed with a confusing SystemError).
+    """
+    cdef string c_key
+    if isinstance(key, unicode):
+        c_key = (<unicode>key).encode('utf8')
+    elif isinstance(key, bytes):
+        c_key = key
+    else:
+        raise TypeError(
+            "feature keys must be str or bytes, got %s" % type(key).__name__
+        )
+    return c_key
+
+
+cdef inline double _as_weight(object value) except *:
+    """Convert a scalar feature value into a float weight.
+
+    Mirrors the implicit object-to-double conversion Cython used to do
+    (PyFloat_AsDouble, i.e. ints, floats and any object exposing
+    __float__), but rejects everything else with a plain TypeError.
+    """
+    if isinstance(value, bool):
+        return 1.0 if (<bint>value) else 0.0
+    try:
+        return float(value)
+    except TypeError:
+        raise TypeError(
+            "feature values must be numeric, str or bytes, got %s"
+            % type(value).__name__
+        )
+    except ValueError:
+        # e.g. a NaN/Inf-shaped string; keep the ValueError type.
+        raise
+
+
+cdef extern crfsuite_api.Item to_item(x) except +:
     """ Convert a Python object to an Item. """
     cdef crfsuite_api.Item c_item
     cdef double c_value
     cdef string c_key
-    cdef bint is_dict, is_nested_value
+    cdef bint is_dict = isinstance(x, dict)
 
-    is_dict = isinstance(x, dict)
     c_item = crfsuite_api.Item()
     c_item.reserve(len(x))  # at least this amount is required
     for key in x:
-        if isinstance(key, unicode):
-            c_key = (<unicode>key).encode('utf8')
-        else:
-            c_key = key
+        c_key = _encode_key(key)
 
         if not is_dict:
             # "string_key"
@@ -79,14 +116,14 @@ cdef extern crfsuite_api.Item to_item(x) except+:
                 else:
                     # {"string_key": float_value}
                     # {"string_key": bool}
-                    c_value = value
+                    c_value = _as_weight(value)
 
                 c_item.push_back(crfsuite_api.Attribute(c_key, c_value))
 
     return c_item
 
 
-cdef extern crfsuite_api.ItemSequence to_seq(pyseq) except+:
+cdef extern crfsuite_api.ItemSequence to_seq(pyseq) except +:
     """
     Convert an iterable to an ItemSequence.
     Elements of an iterable could be:
@@ -108,6 +145,74 @@ cdef extern crfsuite_api.ItemSequence to_seq(pyseq) except+:
         for x in pyseq:
             c_seq.push_back(to_item(x))
     return c_seq
+
+
+cdef extern void _stream_container(
+    crfsuite_api.Tagger* c_tagger,
+    int t,
+    string prefix,
+    object x,
+) except *:
+    """Stream the attributes of one nested dict/list/set value."""
+    cdef string c_key, full_key
+    cdef double c_value
+
+    if not isinstance(x, dict):
+        # Lists and sets hold bare feature keys with unit weight.
+        for key in x:
+            c_key = _encode_key(key)
+            c_tagger.set_named_attribute(t, prefix + _SEP + c_key, 1.0)
+        return
+
+    for key in x:
+        c_key = _encode_key(key)
+        full_key = prefix + _SEP + c_key
+        value = (<dict>x)[key]
+
+        if isinstance(value, (dict, list, set)):
+            _stream_container(c_tagger, t, full_key, value)
+        elif isinstance(value, unicode):
+            c_tagger.set_named_attribute(
+                t, full_key + _SEP + <string>(<unicode>value).encode('utf8'), 1.0
+            )
+        elif isinstance(value, bytes):
+            c_tagger.set_named_attribute(t, full_key + _SEP + <string>value, 1.0)
+        else:
+            c_value = _as_weight(value)
+            c_tagger.set_named_attribute(t, full_key, c_value)
+
+
+cdef extern void _stream_item(
+    crfsuite_api.Tagger* c_tagger,
+    int t,
+    object x,
+) except *:
+    """Stream all attributes of one token straight into the C tagger."""
+    cdef string c_key
+    cdef double c_value
+
+    if not isinstance(x, dict):
+        # A bare iterable of feature keys, each with unit weight.
+        for key in x:
+            c_key = _encode_key(key)
+            c_tagger.set_named_attribute(t, c_key, 1.0)
+        return
+
+    for key in x:
+        c_key = _encode_key(key)
+        value = (<dict>x)[key]
+
+        if isinstance(value, (dict, list, set)):
+            _stream_container(c_tagger, t, c_key, value)
+        elif isinstance(value, unicode):
+            c_tagger.set_named_attribute(
+                t, c_key + _SEP + <string>(<unicode>value).encode('utf8'), 1.0
+            )
+        elif isinstance(value, bytes):
+            c_tagger.set_named_attribute(t, c_key + _SEP + <string>value, 1.0)
+        else:
+            c_value = _as_weight(value)
+            c_tagger.set_named_attribute(t, c_key, c_value)
 
 
 cdef class ItemSequence(object):
@@ -685,7 +790,30 @@ cdef class Tagger(object):
             in :class:`~ItemSequence` docs.
 
         """
-        self.c_tagger.set(to_seq(xseq))
+        cdef int t = 0
+
+        if isinstance(xseq, ItemSequence):
+            # The features were converted already; reuse the stored sequence.
+            self.c_tagger.set((<ItemSequence>xseq).c_seq)
+            return
+
+        # Generators and other unsized iterables are materialized so that
+        # the C layer knows the sequence length up front.
+        if not hasattr(xseq, '__len__'):
+            xseq = list(xseq)
+
+        self.c_tagger.begin_set(<int>len(xseq))
+        try:
+            for item in xseq:
+                _stream_item(&self.c_tagger, t, item)
+                self.c_tagger.flush_item(t)
+                t += 1
+            self.c_tagger.end_set()
+        except BaseException:
+            # Release the attribute dictionary and leave the tagger in a
+            # clean state: the next set() call resets the state scores.
+            self.c_tagger.abort_set()
+            raise
 
     def dump(self, filename=None):
         """

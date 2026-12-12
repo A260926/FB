@@ -46,6 +46,30 @@ def test_bad():
         print(seq.items())
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [{1: 1.0}],          # integer key
+        [{"k": None}],       # None value
+        [{"k": [1, 2]}],     # integer inside a list
+        [1.5],               # a whole token passed as a float
+        [[1]],               # integer inside a bare list
+        [{"k": {3: 1.0}}],   # integer key in a nested dict
+    ],
+)
+def test_invalid_features_raise_typeerror(bad):
+    with pytest.raises(TypeError):
+        ItemSequence(bad)
+
+
+def test_item_sequence_usable_after_typeerror():
+    with pytest.raises(TypeError):
+        ItemSequence([{"k": None}])
+    # Building another sequence afterwards must keep working.
+    seq = ItemSequence([{"foo": 1.0}, ["bar"]])
+    assert seq.items() == [{"foo": 1.0}, {"bar": 1.0}]
+
+
 def test_nested():
     seq = pycrfsuite.ItemSequence(
         [

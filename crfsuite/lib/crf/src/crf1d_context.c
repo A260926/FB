@@ -62,10 +62,10 @@ crf1d_context_t* crf1dc_new(int flag, int L, int T)
         if (ctx->trans == NULL) goto error_exit;
 
         if (ctx->flag & CTXF_MARGINALS) {
-            ctx->exp_trans = (floatval_t*)_aligned_malloc((L * L + 4) * sizeof(floatval_t), 16);
-            if (ctx->exp_trans == NULL) goto error_exit;
-            ctx->mexp_trans = (floatval_t*)calloc(L * L, sizeof(floatval_t));
-            if (ctx->mexp_trans == NULL) goto error_exit;
+            /* These arrays are only needed for transition exponentiation
+               and the forward-backward/marginal computations; allocate
+               them lazily in crf1dc_ensure_marginals() so that a Viterbi
+               only tagger does not pay the memory cost up front. */
         }
 
         if (ret = crf1dc_set_num_items(ctx, T)) {
@@ -83,22 +83,23 @@ error_exit:
     return NULL;
 }
 
-int crf1dc_set_num_items(crf1d_context_t* ctx, int T)
+int crf1dc_ensure_marginals(crf1d_context_t* ctx)
 {
     const int L = ctx->num_labels;
+    const int T = ctx->cap_items;
 
-    ctx->num_items = T;
+    if (!(ctx->flag & CTXF_MARGINALS)) {
+        return 0;
+    }
 
-    if (ctx->cap_items < T) {
-        free(ctx->backward_edge);
-        free(ctx->mexp_state);
-        _aligned_free(ctx->exp_state);
-        free(ctx->scale_factor);
-        free(ctx->row);
-        free(ctx->beta_score);
-        free(ctx->alpha_score);
-        free(ctx->state);
+    if (ctx->exp_trans == NULL) {
+        ctx->exp_trans = (floatval_t*)_aligned_malloc((L * L + 4) * sizeof(floatval_t), 16);
+        if (ctx->exp_trans == NULL) return CRFSUITEERR_OUTOFMEMORY;
+        ctx->mexp_trans = (floatval_t*)calloc(L * L, sizeof(floatval_t));
+        if (ctx->mexp_trans == NULL) return CRFSUITEERR_OUTOFMEMORY;
+    }
 
+    if (T > 0 && ctx->exp_state == NULL) {
         ctx->alpha_score = (floatval_t*)calloc(T * L, sizeof(floatval_t));
         if (ctx->alpha_score == NULL) return CRFSUITEERR_OUTOFMEMORY;
         ctx->beta_score = (floatval_t*)calloc(T * L, sizeof(floatval_t));
@@ -107,20 +108,64 @@ int crf1dc_set_num_items(crf1d_context_t* ctx, int T)
         if (ctx->scale_factor == NULL) return CRFSUITEERR_OUTOFMEMORY;
         ctx->row = (floatval_t*)calloc(L, sizeof(floatval_t));
         if (ctx->row == NULL) return CRFSUITEERR_OUTOFMEMORY;
+        ctx->exp_state = (floatval_t*)_aligned_malloc((T * L + 4) * sizeof(floatval_t), 16);
+        if (ctx->exp_state == NULL) return CRFSUITEERR_OUTOFMEMORY;
+        ctx->mexp_state = (floatval_t*)calloc(T * L, sizeof(floatval_t));
+        if (ctx->mexp_state == NULL) return CRFSUITEERR_OUTOFMEMORY;
+    }
+
+    return 0;
+}
+
+int crf1dc_set_num_items(crf1d_context_t* ctx, int T)
+{
+    const int L = ctx->num_labels;
+
+    ctx->num_items = T;
+
+    if (ctx->cap_items < T) {
+        free(ctx->backward_edge);
+        free(ctx->viterbi_prev);
+        free(ctx->viterbi_cur);
+        free(ctx->mexp_state);
+        _aligned_free(ctx->exp_state);
+        free(ctx->scale_factor);
+        free(ctx->row);
+        free(ctx->beta_score);
+        free(ctx->alpha_score);
+        free(ctx->state);
+
+        /* Reset every pointer so a later lazy re-allocation does not
+           see stale addresses. */
+        ctx->backward_edge = NULL;
+        ctx->viterbi_prev = NULL;
+        ctx->viterbi_cur = NULL;
+        ctx->mexp_state = NULL;
+        ctx->exp_state = NULL;
+        ctx->scale_factor = NULL;
+        ctx->row = NULL;
+        ctx->beta_score = NULL;
+        ctx->alpha_score = NULL;
+        ctx->state = NULL;
+
+        /* State scores are needed by every code path. */
+        ctx->state = (floatval_t*)calloc(T * L, sizeof(floatval_t));
+        if (ctx->state == NULL) return CRFSUITEERR_OUTOFMEMORY;
 
         if (ctx->flag & CTXF_VITERBI) {
             ctx->backward_edge = (int*)calloc(T * L, sizeof(int));
             if (ctx->backward_edge == NULL) return CRFSUITEERR_OUTOFMEMORY;
+            /* Two rolling rows replace the full [T][L] alpha matrix. */
+            ctx->viterbi_prev = (floatval_t*)calloc(L, sizeof(floatval_t));
+            if (ctx->viterbi_prev == NULL) return CRFSUITEERR_OUTOFMEMORY;
+            ctx->viterbi_cur = (floatval_t*)calloc(L, sizeof(floatval_t));
+            if (ctx->viterbi_cur == NULL) return CRFSUITEERR_OUTOFMEMORY;
         }
 
-        ctx->state = (floatval_t*)calloc(T * L, sizeof(floatval_t));
-        if (ctx->state == NULL) return CRFSUITEERR_OUTOFMEMORY;
-
         if (ctx->flag & CTXF_MARGINALS) {
-            ctx->exp_state = (floatval_t*)_aligned_malloc((T * L + 4) * sizeof(floatval_t), 16);
-            if (ctx->exp_state == NULL) return CRFSUITEERR_OUTOFMEMORY;
-            ctx->mexp_state = (floatval_t*)calloc(T * L, sizeof(floatval_t));
-            if (ctx->mexp_state == NULL) return CRFSUITEERR_OUTOFMEMORY;
+            /* Alpha/beta/exponent arrays are allocated lazily by
+               crf1dc_ensure_marginals() on the first probability
+               or marginal computation. */
         }
 
         ctx->cap_items = T;
@@ -133,6 +178,8 @@ void crf1dc_delete(crf1d_context_t* ctx)
 {
     if (ctx != NULL) {
         free(ctx->backward_edge);
+        free(ctx->viterbi_prev);
+        free(ctx->viterbi_cur);
         free(ctx->mexp_state);
         _aligned_free(ctx->exp_state);
         free(ctx->state);
@@ -160,8 +207,14 @@ void crf1dc_reset(crf1d_context_t* ctx, int flag)
     }
 
     if (ctx->flag & CTXF_MARGINALS) {
-        veczero(ctx->mexp_state, T*L);
-        veczero(ctx->mexp_trans, L*L);
+        /* These arrays are allocated lazily; nothing to reset until
+           a probability/marginal computation actually requested them. */
+        if (ctx->mexp_state != NULL) {
+            veczero(ctx->mexp_state, T*L);
+        }
+        if (ctx->mexp_trans != NULL) {
+            veczero(ctx->mexp_trans, L*L);
+        }
         ctx->log_norm = 0;
     }
 }
@@ -467,18 +520,20 @@ floatval_t crf1dc_viterbi(crf1d_context_t* ctx, int *labels)
 {
     int i, j, t;
     int *back = NULL;
-    floatval_t max_score, score, *cur = NULL;
+    floatval_t max_score, score, *cur = NULL, *prev = NULL;
     int argmax_score;
-    const floatval_t *prev = NULL, *state = NULL, *trans = NULL;
+    const floatval_t *state = NULL, *trans = NULL;
     const int T = ctx->num_items;
     const int L = ctx->num_labels;
 
     /*
         This function assumes state and trans scores to be in the logarithm domain.
+        Only two rolling score rows are kept; the backward edges still store
+        the full [T][L] matrix needed to reconstruct the path.
      */
 
     /* Compute the scores at (0, *). */
-    cur = ALPHA_SCORE(ctx, 0);
+    cur = ctx->viterbi_cur;
     state = STATE_SCORE(ctx, 0);
     for (j = 0;j < L;++j) {
         cur[j] = state[j];
@@ -486,8 +541,8 @@ floatval_t crf1dc_viterbi(crf1d_context_t* ctx, int *labels)
 
     /* Compute the scores at (t, *). */
     for (t = 1;t < T;++t) {
-        prev = ALPHA_SCORE(ctx, t-1);
-        cur = ALPHA_SCORE(ctx, t);
+        prev = cur;
+        cur = (cur == ctx->viterbi_cur) ? ctx->viterbi_prev : ctx->viterbi_cur;
         state = STATE_SCORE(ctx, t);
         back = BACKWARD_EDGE_AT(ctx, t);
 
@@ -515,7 +570,7 @@ floatval_t crf1dc_viterbi(crf1d_context_t* ctx, int *labels)
 
     /* Find the node (#T, #i) that reaches EOS with the maximum score. */
     max_score = -FLOAT_MAX;
-    prev = ALPHA_SCORE(ctx, T-1);
+    prev = cur;
     /* Set a score for T-1 to be overwritten later. Just in case we don't
        end up with something beating -FLOAT_MAX. */
     labels[T-1] = 0;
@@ -556,6 +611,13 @@ void crf1dc_debug_context(FILE *fp)
     floatval_t scores[3][3][3];
     int labels[3];
 
+    ctx->num_items = ctx->cap_items;
+    if (crf1dc_ensure_marginals(ctx) != 0) {
+        fprintf(fp, "FAIL: out of memory\n");
+        crf1dc_delete(ctx);
+        return;
+    }
+
     /* Initialize the state scores. */
     state = EXP_STATE_SCORE(ctx, 0);
     state[0] = .4;    state[1] = .5;    state[2] = .1;
@@ -572,7 +634,6 @@ void crf1dc_debug_context(FILE *fp)
     trans = EXP_TRANS_SCORE(ctx, 2);
     trans[0] = .5;    trans[1] = .2;    trans[2] = .1;
 
-    ctx->num_items = ctx->cap_items;
     crf1dc_alpha_score(ctx);
     crf1dc_beta_score(ctx);
 

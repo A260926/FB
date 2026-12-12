@@ -142,6 +142,37 @@ def test_tag_invalid_feature_format(model_filename, bad_seq):
             tagger.tag(bad_seq)
 
 
+@pytest.mark.parametrize(
+    "bad_seq",
+    [
+        [{1: 1.0}],          # integer key
+        [{"k": None}],       # None value
+        [{"k": [1, 2]}],     # integer inside a list
+        [1.5],               # a whole token passed as a float
+        [[1]],               # integer inside a bare list
+        [{"k": {3: 1.0}}],   # integer key in a nested dict
+    ],
+)
+def test_tag_invalid_features_raise_typeerror(model_filename, bad_seq):
+    with Tagger().open(model_filename) as tagger:
+        with pytest.raises(TypeError):
+            tagger.tag(bad_seq)
+        # The tagger must stay usable after the failed call.
+        assert tagger.tag([{"walk": 1}]) is not None
+
+
+def test_tag_reusable_after_typeerror(model_filename, xseq, yseq):
+    with Tagger().open(model_filename) as tagger:
+        tagger.tag(xseq)
+        for bad in ([{"k": None}], [{1: 1.0}], [{"k": [1]}]):
+            with pytest.raises(TypeError):
+                tagger.tag(bad)
+        # Labels, probabilities and marginals on a valid sequence still work.
+        assert tagger.tag(xseq) == yseq
+        assert 0.0 < tagger.probability(yseq) <= 1.0
+        assert 0.0 <= tagger.marginal(yseq[0], 0) <= 1.0
+
+
 def test_tag_probability(model_filename, xseq, yseq):
     with Tagger().open(model_filename) as tagger:
         res = tagger.tag(xseq)

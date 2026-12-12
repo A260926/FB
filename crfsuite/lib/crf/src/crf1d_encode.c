@@ -444,6 +444,13 @@ crf1de_set_data(
         goto error_exit;
     }
 
+    /* Training always needs the forward-backward work arrays; make sure
+       they are allocated up front (the tagger path allocates them lazily). */
+    if (crf1dc_ensure_marginals(crf1de->ctx) != 0) {
+        ret = CRFSUITEERR_OUTOFMEMORY;
+        goto error_exit;
+    }
+
     /* Feature generation. */
     logging(lg, "Feature generation\n");
     logging(lg, "type: CRF1d\n");

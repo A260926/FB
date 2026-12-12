@@ -1,0 +1,8 @@
+build/
+*.o
+*.so
+*.dylib
+*.pyc
+__pycache__/
+*.egg-info/
+.pytest_cache/

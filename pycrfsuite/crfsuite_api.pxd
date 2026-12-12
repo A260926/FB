@@ -59,6 +59,11 @@ cdef extern from "tagger_wrapper.hpp" namespace "CRFSuiteWrapper":
         StringList labels() except +
         StringList tag(ItemSequence) except +
         void set(ItemSequence) except +
+        void begin_set(int) except +
+        void set_named_attribute(int, string, double) except +
+        void flush_item(int) except +
+        void end_set() except +
+        void abort_set() except +
         StringList viterbi() except +
         double probability(StringList) except +
         double marginal(string, int) except +

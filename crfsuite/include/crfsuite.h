@@ -425,6 +425,35 @@ struct tag_crfsuite_tagger {
     int (*set)(crfsuite_tagger_t* tagger, crfsuite_instance_t *inst);
 
     /**
+     * Start setting an instance of the given length without building
+     * a crfsuite_instance_t. After this call, state scores are accumulated
+     * with set_attribute() calls (one per active attribute); call
+     * end_set() once the whole sequence has been streamed.
+     *  @param  tagger      The pointer to this tagger instance.
+     *  @param  num_items   The number of items in the sequence.
+     *  @return int         The status code.
+     */
+    int (*begin_set)(crfsuite_tagger_t* tagger, int num_items);
+
+    /**
+     * Accumulate the state score of a single attribute at a given item.
+     * Attributes unknown to the model (negative aid) are ignored.
+     *  @param  tagger      The pointer to this tagger instance.
+     *  @param  t           The item position.
+     *  @param  aid         The attribute identifier.
+     *  @param  value       The attribute value (weight).
+     *  @return int         The status code.
+     */
+    int (*set_attribute)(crfsuite_tagger_t* tagger, int t, int aid, floatval_t value);
+
+    /**
+     * Mark a streamed instance (see begin_set) as complete.
+     *  @param  tagger      The pointer to this tagger instance.
+     *  @return int         The status code.
+     */
+    int (*end_set)(crfsuite_tagger_t* tagger);
+
+    /**
      * Obtain the number of items in the current instance.
      *  @param  tagger      The pointer to this tagger instance.
      *  @return int         The number of items of the instance set by
@@ -1049,6 +1078,19 @@ int crfsuite_interlocked_increment(int *count);
  *  @return             The value after this decrement.
  */
 int crfsuite_interlocked_decrement(int *count);
+
+/**
+ * Streaming tagger entry points (see crfsuite_tagger_t.begin_set etc.).
+ * They expose the same functionality as the corresponding function
+ * pointers, but without the indirect-call overhead per attribute.
+ */
+int crfsuite_tagger_begin_set(crfsuite_tagger_t* tagger, int num_items);
+int crfsuite_tagger_set_attribute(
+    crfsuite_tagger_t* tagger, int t, int aid, floatval_t value);
+int crfsuite_tagger_set_item(
+    crfsuite_tagger_t* tagger, int t,
+    const int* aids, const floatval_t* values, int n);
+int crfsuite_tagger_end_set(crfsuite_tagger_t* tagger);
 
 /**@}*/
 

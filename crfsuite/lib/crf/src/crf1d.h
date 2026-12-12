@@ -144,6 +144,14 @@ typedef struct {
     int *backward_edge;
 
     /**
+     * Rolling score rows used by the Viterbi algorithm.
+     * Each buffer holds L elements, i.e. only two consecutive rows are
+     * kept instead of a full [T][L] alpha score matrix.
+     */
+    floatval_t *viterbi_prev;
+    floatval_t *viterbi_cur;
+
+    /**
      * Exponents of state scores.
      *  This is a [T][L] matrix whose element [t][l] presents the exponent
      *  of the total score of state features associating label #l at #t.
@@ -200,6 +208,7 @@ typedef struct {
 
 crf1d_context_t* crf1dc_new(int flag, int L, int T);
 int crf1dc_set_num_items(crf1d_context_t* ctx, int T);
+int crf1dc_ensure_marginals(crf1d_context_t* ctx);
 void crf1dc_delete(crf1d_context_t* ctx);
 void crf1dc_reset(crf1d_context_t* ctx, int flag);
 void crf1dc_exp_state(crf1d_context_t* ctx);
