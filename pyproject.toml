@@ -1,0 +1,306 @@
+[project]
+name = 'regions'
+description = 'An Astropy coordinated package for region handling'
+readme = 'README.rst'
+license = 'BSD-3-Clause'
+license-files = ['LICENSE.rst']
+authors = [
+    {name = 'Regions Developers', email = 'astropy.team@gmail.com'},
+]
+keywords = [
+    'astronomy',
+    'astrophysics',
+    'astropy',
+    'regions',
+]
+classifiers = [
+    'Intended Audience :: Science/Research',
+    'Natural Language :: English',
+    'Operating System :: OS Independent',
+    'Programming Language :: Cython',
+    'Programming Language :: Python',
+    'Programming Language :: Python :: 3',
+    'Topic :: Scientific/Engineering :: Astronomy',
+]
+dynamic = ['version']
+requires-python = '>=3.12'
+dependencies = [
+    'astropy>=7.0',
+    'numpy>=2.0',
+]
+
+[project.urls]
+Homepage = 'https://github.com/astropy/regions'
+Documentation = 'https://astropy-regions.readthedocs.io/en/stable/'
+
+[project.optional-dependencies]
+all = [
+    'asdf>=4.4',
+    'matplotlib>=3.10',
+    'shapely>=2.1',
+]
+test = [
+    'asdf>=4.4',
+    'gwcs>=0.22',
+    'pytest>=9.0',
+    'pytest-asdf-plugin>=0.2.0',
+    'pytest-astropy-header>=0.2.2',
+    'pytest-cov>=7.0',
+    'pytest-doctestplus>=1.4',
+    'pytest-filter-subpackage>=0.2',
+    'pytest-remotedata>=0.4.1',
+    'pytest-run-parallel>=0.10.0',
+    'pytest-xdist>=3.7',
+]
+docs = [
+    'regions[all]',
+    'sphinx>=8.2',  # keep in sync with docs/conf.py
+    'sphinx-astropy[confv3]>=1.11',
+    'sphinx_design>=0.7',
+]
+dev = [
+    'pre-commit>=4.0',
+    'regions[docs,test]',
+    'tox>=4.24',
+]
+
+[project.entry-points]
+'asdf.extensions' = {regions = 'regions.io.asdf.extension:get_extensions'}
+'asdf.resource_mappings' = {regions = 'regions.io.asdf.extension:get_resource_mappings'}
+
+[build-system]
+requires = [
+    'cython>=3.1.2,<4',
+    'extension-helpers>=1.4,<2',
+    'numpy>=2.0',
+    'setuptools>=77.0.1',
+    'setuptools_scm>=8.2',
+]
+build-backend = 'setuptools.build_meta'
+
+[tool.extension-helpers]
+use_extension_helpers = true
+
+[tool.setuptools_scm]
+version_file = 'regions/version.py'
+
+[tool.setuptools]
+zip-safe = false
+include-package-data = false
+
+[tool.setuptools.packages.find]
+namespaces = false
+
+[tool.setuptools.package-data]
+'regions.io.asdf.resources' = [
+    '**/*.yaml'
+]
+'*' = [
+    'data/*',
+]
+'regions.shapes.tests' = [
+    'data/*.fits',
+]
+'regions.io.crtf.tests' = [
+    'data/*.crtf',
+]
+'regions.io.ds9.tests' = [
+    'data/*.reg',
+]
+'regions.io.fits.tests' = [
+    'data/*.fits',
+]
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = [
+    'regions',
+    'docs',
+]
+norecursedirs = [
+    'docs/_build',
+]
+astropy_header = true
+# Packages whose versions are shown in the pytest header. Keep this
+# list in sync with the dependencies and the "all" extra above.
+astropy_header_packages = [
+    'regions',
+    'asdf',
+    'astropy',
+    'matplotlib',
+    'numpy',
+    'shapely',
+]
+doctest_plus = 'enabled'
+text_file_format = 'rst'
+addopts = [
+    '-ra',
+    '--color=yes',
+    '--doctest-rst',
+    '--strict-config',
+    '--strict-markers',
+]
+asdf_schema_root = 'regions/io/asdf/resources/schemas'
+asdf_schema_tests_enabled = true
+
+log_level = 'INFO'
+xfail_strict = true
+remote_data_strict = true
+filterwarnings = [
+    'error',  # turn warnings into exceptions
+]
+
+markers = [
+    # Registered here so that the markers work without pytest-run-parallel
+    'thread_unsafe: run the test in a single thread with pytest-run-parallel',
+    'iterations(n): run the test n times per thread with pytest-run-parallel',
+]
+
+[tool.coverage.run]
+omit = [
+    'regions/__init__*',
+    'regions/**/conftest.py',
+    'regions/**/tests/*',
+    'regions/**/*.pyx',
+    'regions/version*',
+    '*/regions/__init__*',
+    '*/regions/**/conftest.py',
+    '*/regions/**/tests/*',
+    '*/regions/**/*.pyx',
+    '*/regions/version*',
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    'pragma: no cover',
+    'raise NotImplementedError',
+    'def main\\(.*\\):',
+]
+
+[tool.isort]
+skip_glob = [
+    'regions/*__init__.py*',
+]
+known_first_party = [
+    'regions',
+]
+use_parentheses = true
+
+[tool.black]
+# Exclude every file so that black never reformats the code if an
+# editor or another tool runs it. This project does not use black.
+force-exclude = """
+(
+  .*
+)
+"""
+
+[tool.bandit]
+exclude_dirs = ['*/tests/test_casa_mask.py']
+
+[tool.bandit.assert_used]
+skips = ['*_test.py', '*/test_*.py', '*/tests/helpers.py']
+
+[tool.cibuildwheel]
+# Skip free-threaded builds. They cannot use the limited API, and
+# astropy does not provide free-threaded wheels to test them with.
+skip = ["cp*t-*"]
+environment = { EXTENSION_HELPERS_PY_LIMITED_API = "cp312" }
+
+[tool.repo-review]
+ignore = [
+    'MY',  # ignore MyPy
+    'PC110',  # ignore using black or ruff-format in pre-commit
+    'PC111',  # ignore using blacken-docs in pre-commit
+    'PC140',  # ignore using mypy in pre-commit
+    'PC180',  # ignore using prettier in pre-commit
+    'PC901',  # ignore using custom pre-commit update message
+    'PC902',  # ignore custom pre-commit CI autofix message
+    'PP006',  # ignore missing dependency-groups in pyproject.toml
+    'PY005',  # ignore having a tests/ folder
+]
+
+[tool.codespell]
+ignore-words-list = """
+    exten,
+"""
+
+[tool.docformatter]
+    wrap-summaries = 72
+    pre-summary-newline = true
+    make-summary-multi-line = true
+
+[tool.numpydoc_validation]
+checks = [
+    'all',   # report on all checks, except the below
+    'ES01',  # missing extended summary
+    'EX01',  # missing "Examples"
+    'GL08',  # missing docstring -- FIXME
+    'RT01',  # do not require return type for lazy properties
+    'RT02',  # only type in "Returns" section (no name)
+    'SA01',  # missing "See Also"
+    'SA04',  # missing "See Also" description
+    'SS06',  # single-line summary
+]
+
+# Do not report on objects that match any of these regex.
+# Remember to use single quotes for regex in TOML.
+exclude = [
+    '\._.*',  # private functions/methods
+    '^test_*',  # test code
+    '^conftest.*$',  # pytest configuration
+    'to_yaml_tree',  # ASDF converter
+    'from_yaml_tree',  # ASDF converter
+]
+
+[tool.ruff]
+line-length = 79
+
+[tool.ruff.lint.pylint]
+max-statements = 130
+
+[tool.ruff.lint]
+select = [
+    'B', 'COM', 'CPY', 'D', 'E', 'F', 'FLY', 'I', 'INT', 'N', 'NPY', 'PERF',
+    'PL', 'Q', 'RSE', 'SIM', 'UP', 'W'
+]
+ignore = [
+    'B028',
+    'B905',  # revisit
+    'D100',
+    'D101',
+    'D102',
+    'D103',
+    'D105',
+    'D200',
+    'D205',
+    'D401',
+    'D404',
+    'I001',
+    'PLC0415',  # import-outside-top-level
+    'PLR0912',
+    'PLR0913',
+    'PLR0917',  # too-many-positional-arguments
+    'PLR2004',
+    'PLW1641',  # eq-without-hash
+    'PLW2901',
+    'SIM910',
+]
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = 'single'
+
+[tool.ruff.lint.flake8-copyright]
+min-file-size = 1  # skip empty files (< 1 byte), e.g., __init__.py
+notice-rgx = 'Licensed under a 3-clause BSD style license - see LICENSE.rst'
+
+[tool.ruff.lint.per-file-ignores]
+'__init__.py' = ['D104', 'I']
+'docs/conf.py' = ['ERA001', 'INP001', 'TRY400']
+'scripts/*.py' = ['INP001']  # not a package
+
+[tool.ruff.lint.pydocstyle]
+convention = 'numpy'
+
+[tool.cython-lint]
+max-line-length = 79
