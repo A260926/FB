@@ -1,0 +1,7 @@
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2
+sofar==1.2.3
+deepdiff==8.6.1
+soundfile==0.13.1
+urllib3==2.8.0
