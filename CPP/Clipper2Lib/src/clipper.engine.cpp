@@ -10,6 +10,7 @@
 #include "clipper2/clipper.engine.h"
 #include "clipper2/clipper.h"
 #include <stdexcept>
+#include <unordered_map>
 
 // https://github.com/AngusJohnson/Clipper2/discussions/334
 // #discussioncomment-4248602
@@ -24,6 +25,193 @@
 namespace Clipper2Lib {
 
   static const Rect64 invalid_rect = Rect64(false);
+
+  // FastRingIndex accelerates the point-in-polygon tests performed while
+  // building PolyTree ownership. The owner-verification code repeatedly asks
+  // whether vertices of many small rings lie inside the same large owner ring
+  // (eg the densely sampled board outline with tens of thousands of points),
+  // and the original linked-list ray cast scans every owner edge for every
+  // query. This index stores a contiguous snapshot of the ring in its cyclic
+  // order and a uniform y-bucket list of candidate edges. For non-degenerate
+  // queries (the query height matches no ring vertex height) it evaluates the
+  // same leftward ray-cast parity as PointInOpPolygon using exact integer
+  // arithmetic. Tie/degenerate queries are reported so the caller can fall
+  // back to the original predicate, preserving its exact boundary semantics.
+  enum class FastPipResult : uint8_t { Outside, Inside, On, DegenerateY };
+
+  class FastRingIndex {
+  public:
+    void Build(const Point64* pts, size_t n)
+    {
+      pts_.assign(pts, pts + n);
+      ys_.resize(n);
+      min_y_ = INT64_MAX;
+      max_y_ = INT64_MIN;
+      for (size_t i = 0; i < n; ++i)
+      {
+        ys_[i] = pts_[i].y;
+        if (pts_[i].y < min_y_) min_y_ = pts_[i].y;
+        if (pts_[i].y > max_y_) max_y_ = pts_[i].y;
+      }
+      std::sort(ys_.begin(), ys_.end());
+
+      buckets_.clear();
+      valid_ = (n >= 3 && max_y_ > min_y_);
+      if (!valid_) return;
+
+      const int64_t span = max_y_ - min_y_;
+      const size_t bucket_count =
+        std::min<size_t>(std::max<size_t>(n, 1), 4096);
+      bucket_h_ = std::max<int64_t>(1,
+        (span + static_cast<int64_t>(bucket_count) - 1) /
+          static_cast<int64_t>(bucket_count));
+      bucket_num_ = static_cast<size_t>(span / bucket_h_) + 2;
+      buckets_.assign(bucket_num_, {});
+
+      for (size_t i = 0; i < n; ++i)
+      {
+        const Point64& a = pts_[i];
+        const Point64& b = pts_[(i + 1) % n];
+        const int64_t lo = (a.y < b.y) ? a.y : b.y;
+        const int64_t hi = (a.y > b.y) ? a.y : b.y;
+        if (hi == lo) continue; // horizontal edge; queries at that y degenerate
+        const int64_t y_last = hi - 1; // integer query ys covered by [lo, hi)
+        size_t b0 = static_cast<size_t>((lo - min_y_) / bucket_h_);
+        size_t b1 = static_cast<size_t>((y_last - min_y_) / bucket_h_);
+        if (b0 >= bucket_num_) b0 = bucket_num_ - 1;
+        if (b1 >= bucket_num_) b1 = bucket_num_ - 1;
+        for (size_t b = b0; b <= b1; ++b)
+          buckets_[b].push_back(static_cast<uint32_t>(i));
+      }
+    }
+
+    FastPipResult Query(const Point64& p) const
+    {
+      if (!valid_ || pts_.size() < 3) return FastPipResult::DegenerateY;
+      if (p.y < min_y_ || p.y > max_y_) return FastPipResult::Outside;
+      // Vertex-height tie cases use the legacy predicate's bespoke rules.
+      if (std::binary_search(ys_.begin(), ys_.end(), p.y))
+        return FastPipResult::DegenerateY;
+
+      size_t b = static_cast<size_t>((p.y - min_y_) / bucket_h_);
+      if (b >= bucket_num_) b = bucket_num_ - 1;
+
+      int parity = 0;
+      const size_t n = pts_.size();
+      for (uint32_t edge_idx : buckets_[b])
+      {
+        const size_t i = static_cast<size_t>(edge_idx);
+        const Point64& a = pts_[i];
+        const Point64& c = pts_[(i + 1) % n];
+
+        // The bucket lists are only a superset of candidates; re-check the
+        // strict straddle of the query horizontal.
+        if (!((a.y < p.y && c.y > p.y) || (a.y > p.y && c.y < p.y)))
+          continue;
+
+        if (CrossProductSign(a, c, p) == 0)
+          return FastPipResult::On; // collinear with a straddling edge
+
+        // cross = (c-a) x (p-a) = (c.y-a.y) * (x_intersect - p.x) exactly.
+        // The -x ray counts this edge iff x_intersect < p.x.
+        const __int128 cross =
+          static_cast<__int128>(c.x - a.x) * static_cast<__int128>(p.y - a.y) -
+          static_cast<__int128>(c.y - a.y) * static_cast<__int128>(p.x - a.x);
+        const __int128 dy = static_cast<__int128>(c.y - a.y);
+        if (cross * dy < 0) parity ^= 1;
+      }
+      return (parity & 1) ? FastPipResult::Inside : FastPipResult::Outside;
+    }
+
+  private:
+    std::vector<Point64> pts_;
+    std::vector<int64_t> ys_;
+    std::vector<std::vector<uint32_t>> buckets_;
+    int64_t min_y_ = 0;
+    int64_t max_y_ = 0;
+    int64_t bucket_h_ = 1;
+    size_t bucket_num_ = 0;
+    bool valid_ = false;
+  };
+
+  // Per-ClipperBase cache of ring indexes keyed by the owning OutRec. The
+  // OutRecs (and their OutPt rings) are stable throughout a BuildTree pass
+  // and are disposed only afterwards in CleanUp().
+  struct ClipperBase::FastRingCache {
+    std::unordered_map<const OutRec*, std::unique_ptr<FastRingIndex>> rings;
+  };
+
+  FastRingIndex* ClipperBase::GetFastRingIndex(OutRec* outrec)
+  {
+    if (!fast_ring_cache_)
+      fast_ring_cache_ = new FastRingCache();
+    auto& map = fast_ring_cache_->rings;
+    auto it = map.find(outrec);
+    if (it != map.end()) return it->second.get();
+
+    auto index = std::make_unique<FastRingIndex>();
+    if (outrec && outrec->pts)
+    {
+      std::vector<Point64> ring_pts;
+      OutPt* op = outrec->pts;
+      do
+      {
+        ring_pts.push_back(op->pt);
+        op = op->next;
+      } while (op != outrec->pts);
+      index->Build(ring_pts.data(), ring_pts.size());
+    }
+    FastRingIndex* raw = index.get();
+    map.emplace(outrec, std::move(index));
+    return raw;
+  }
+
+  void ClipperBase::ClearFastRingCache()
+  {
+    if (fast_ring_cache_) fast_ring_cache_->rings.clear();
+  }
+
+  // Forward declaration of the legacy linked-ring containment predicate
+  // defined further below; used as the exact fallback for degenerate queries.
+  inline bool Path2ContainsPath1(OutPt* op1, OutPt* op2);
+
+  // Fast counterpart of Path2ContainsPath1(OutPt*, OutPt*). It follows the
+  // exact same vertex-scan early-exit heuristic and only swaps the inner
+  // point-in-polygon walk for the cached spatial index. Any degenerate query
+  // or an inconclusive scan is resolved by the original implementation, so
+  // the returned ownership decision is unchanged.
+  inline bool FastPath2ContainsPath1(OutPt* op1, OutPt* op2,
+    FastRingIndex& ring2)
+  {
+    PointInPolygonResult pip = PointInPolygonResult::IsOn;
+    OutPt* op = op1;
+    do
+    {
+      FastPipResult f = ring2.Query(op->pt);
+      if (f == FastPipResult::DegenerateY)
+        return Path2ContainsPath1(op1, op2);
+      switch (f)
+      {
+      case FastPipResult::Outside:
+        if (pip == PointInPolygonResult::IsOutside) return false;
+        pip = PointInPolygonResult::IsOutside;
+        break;
+      case FastPipResult::Inside:
+        if (pip == PointInPolygonResult::IsInside) return true;
+        pip = PointInPolygonResult::IsInside;
+        break;
+      case FastPipResult::On:
+        // same neutral treatment as PointInPolygonResult::IsOn below
+        break;
+      case FastPipResult::DegenerateY:
+      default:
+        return Path2ContainsPath1(op1, op2);
+      }
+      op = op->next;
+    } while (op != op1);
+    // Inconclusive (alternating results): use the legacy cleaned-path retry.
+    return Path2ContainsPath1(op1, op2);
+  }
 
   // Every closed path (ie polygon) is made up of a series of vertices forming edge 
   // 'bounds' that alternate between ascending bounds (containing edges going up 
@@ -750,6 +938,7 @@ namespace Clipper2Lib {
   ClipperBase::~ClipperBase()
   {
     Clear();
+    delete fast_ring_cache_;
   }
 
   void ClipperBase::DeleteEdges(Active*& e)
@@ -2942,9 +3131,10 @@ namespace Clipper2Lib {
       if (split->splits && CheckSplitOwner(outrec, split->splits))
         return true;    
 
-      if (!CheckBounds(split) || !split->bounds.Contains(outrec->bounds) ||
-        !Path2ContainsPath1(outrec->pts, split->pts)) continue;
-     
+      if (!CheckBounds(split) || !split->bounds.Contains(outrec->bounds)) continue;
+      if (!FastPath2ContainsPath1(outrec->pts, split->pts,
+          *GetFastRingIndex(split))) continue;
+
       if (!IsValidOwner(outrec, split)) // split is owned by outrec! (#957)
           split->owner = outrec->owner;
 
@@ -2964,9 +3154,11 @@ namespace Clipper2Lib {
     while (outrec->owner)
     {
       if (outrec->owner->splits && CheckSplitOwner(outrec, outrec->owner->splits)) break;
-      if (outrec->owner->pts && CheckBounds(outrec->owner) &&
-        outrec->owner->bounds.Contains(outrec->bounds) &&
-        Path2ContainsPath1(outrec->pts, outrec->owner->pts)) break;
+      OutRec* owner = outrec->owner;
+      if (owner->pts && CheckBounds(owner) &&
+        owner->bounds.Contains(outrec->bounds) &&
+        FastPath2ContainsPath1(outrec->pts, owner->pts,
+          *GetFastRingIndex(owner))) break;
       outrec->owner = outrec->owner->owner;
     }
 
@@ -3019,6 +3211,9 @@ namespace Clipper2Lib {
   {
     polytree.Clear();
     open_paths.resize(0);
+    // OutRec pointers from any previous Execute are disposed in CleanUp;
+    // drop the per-pass ring index cache before rebuilding ownership.
+    ClearFastRingCache();
     if (has_open_paths_)
       open_paths.reserve(outrec_list_.size());
 
@@ -3127,6 +3322,7 @@ namespace Clipper2Lib {
   {
     polytree.Clear();
     open_paths.resize(0);
+    ClearFastRingCache();
     if (has_open_paths_)
       open_paths.reserve(outrec_list_.size());
 

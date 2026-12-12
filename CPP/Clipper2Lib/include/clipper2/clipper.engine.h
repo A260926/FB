@@ -24,6 +24,7 @@ namespace Clipper2Lib {
 	struct LocalMinima;
 	struct OutRec;
 	struct HorzSegment;
+	class FastRingIndex;
 
 	//Note: all clipping operations except for Difference are commutative.
 	enum class ClipType { NoClip, Intersection, Union, Difference, Xor };
@@ -206,6 +207,8 @@ namespace Clipper2Lib {
 		IntersectNodeList intersect_nodes_;
         HorzSegmentList horz_seg_list_;
 		std::vector<HorzJoin> horz_join_list_;
+		struct FastRingCache;
+		FastRingCache* fast_ring_cache_ = nullptr;
 		void Reset();
 		inline void InsertScanline(int64_t y);
 		inline bool PopScanline(int64_t &y);
@@ -274,6 +277,11 @@ namespace Clipper2Lib {
 		void CleanUp();  // unlike Clear, CleanUp preserves added paths
 		void AddPath(const Path64& path, PathType polytype, bool is_open);
 		void AddPaths(const Paths64& paths, PathType polytype, bool is_open);
+		// Cached spatial index used by the PolyTree owner verification
+		// (RecursiveCheckOwners/CheckSplitOwner) to avoid repeated O(n*m)
+		// point-in-polygon walks over large owner rings.
+		FastRingIndex* GetFastRingIndex(OutRec* outrec);
+		void ClearFastRingCache();
 	public:
 		virtual ~ClipperBase();
 		int ErrorCode() const { return error_code_; }
