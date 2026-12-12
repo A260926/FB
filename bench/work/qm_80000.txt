@@ -1,0 +1,13 @@
+[M::mm_idx_gen::0.310*0.12] collected minimizers
+[M::mm_idx_gen::0.355*0.15] sorted minimizers
+[M::main::0.355*0.15] loaded/built the index for 1 target sequence(s)
+[M::mm_mapopt_update::0.359*0.16] mid_occ = 10
+[M::mm_idx_stat] kmer size: 15; skip: 10; is_hpc: 0; #seq: 1
+[M::mm_idx_stat::0.362*0.17] distinct minimizers: 559069 (99.81% are singletons); average occurrences: 1.002; average spacing: 5.356; total length: 3000000
+QR	scaffold_80000	0	14414020
+QM	scaffold_80000	14414020	cap=234881024,nCore=4,largest=75497472
+QT	scaffold_80000	0	5.239141
+[M::worker_pipeline::5.722*0.90] mapped 1 sequences
+[M::main] Version: 2.31-r1302
+[M::main] CMD: /Volumes/UserFBWorkspace/questions/FSA03BF094A237U70462/attempts/20261211T173701809883Z/repo/bench/work/bin/mm_base -t1 --print-qname -x map-ont --no-long-join /Volumes/UserFBWorkspace/questions/FSA03BF094A237U70462/attempts/20261211T173701809883Z/repo/bench/work/s80000/ref.fa /Volumes/UserFBWorkspace/questions/FSA03BF094A237U70462/attempts/20261211T173701809883Z/repo/bench/work/s80000/scaffold.fa
+[M::main] Real time: 5.730 sec; CPU: 5.178 sec; Peak RSS: 0.254 GB

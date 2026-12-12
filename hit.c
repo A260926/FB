@@ -122,67 +122,143 @@ void mm_split_reg(mm_reg1_t *r, mm_reg1_t *r2, int n, int qlen, mm128_t *a, int 
 	r->split |= 1, r2->split |= 2;
 }
 
+typedef struct ivn_s {
+	int32_t qs, qe, idx, max_end; // query interval and, for internal nodes, max interval end in subtree
+	uint32_t pri;
+	struct ivn_s *lc, *rc;
+} ivn_t;
+
+static inline void ivn_set_max(ivn_t *p)
+{
+	p->max_end = p->qe;
+	if (p->lc && p->lc->max_end > p->max_end) p->max_end = p->lc->max_end;
+	if (p->rc && p->rc->max_end > p->max_end) p->max_end = p->rc->max_end;
+}
+
+static ivn_t *ivn_rot_r(ivn_t *p)
+{
+	ivn_t *q = p->lc;
+	p->lc = q->rc, q->rc = p;
+	ivn_set_max(p), ivn_set_max(q);
+	return q;
+}
+
+static ivn_t *ivn_rot_l(ivn_t *p)
+{
+	ivn_t *q = p->rc;
+	p->rc = q->lc, q->lc = p;
+	ivn_set_max(p), ivn_set_max(q);
+	return q;
+}
+
+static ivn_t *ivn_insert(ivn_t *root, ivn_t *q)
+{
+	if (root == 0) {
+		q->lc = q->rc = 0, q->max_end = q->qe;
+		return q;
+	}
+	if (q->qs < root->qs || (q->qs == root->qs && q->idx < root->idx)) {
+		root->lc = ivn_insert(root->lc, q);
+		if (root->lc->pri > root->pri) return ivn_rot_r(root);
+	} else {
+		root->rc = ivn_insert(root->rc, q);
+		if (root->rc->pri > root->pri) return ivn_rot_l(root);
+	}
+	ivn_set_max(root);
+	return root;
+}
+
+static void ivn_query(const ivn_t *p, int32_t lo, int32_t hi, ivn_t **out, int *n)
+{ // report intervals with qs < hi && qe > lo, i.e. overlapping the half-open query [lo,hi)
+	if (p == 0) return;
+	if (p->max_end <= lo) return; // no interval in this subtree extends past lo
+	if (p->qs >= hi) { // p and its right subtree start at or after hi
+		ivn_query(p->lc, lo, hi, out, n);
+		return;
+	}
+	ivn_query(p->lc, lo, hi, out, n);
+	if (p->qe > lo) out[(*n)++] = (ivn_t*)p;
+	ivn_query(p->rc, lo, hi, out, n);
+}
+
 void mm_set_parent(void *km, float mask_level, int mask_len, int n, mm_reg1_t *r, int sub_diff, int hard_mask_level, float alt_diff_frac) // and compute mm_reg1_t::subsc
 {
-	int i, j, k, *w;
+	int i, t;
 	uint64_t *cov;
+	ivn_t *pool, *root = 0, **hit;
+	int n_pool = 0;
+
 	if (n <= 0) return;
 	for (i = 0; i < n; ++i) r[i].id = i;
 	cov = (uint64_t*)kmalloc(km, n * sizeof(uint64_t));
-	w = (int*)kmalloc(km, n * sizeof(int));
-	w[0] = 0, r[0].parent = 0;
-	for (i = 1, k = 1; i < n; ++i) {
+	pool = (ivn_t*)kmalloc(km, n * sizeof(ivn_t)); // at most one node per primary hit
+	hit = (ivn_t**)kmalloc(km, n * sizeof(ivn_t*)); // overlapping primaries, reused for every hit
+
+	r[0].parent = 0;
+	{
+		ivn_t *q = &pool[n_pool];
+		q->qs = r[0].qs, q->qe = r[0].qe, q->idx = 0;
+		q->pri = (uint32_t)hash64(0x9e3779b97f4a7c15ULL);
+		root = ivn_insert(root, q);
+		++n_pool;
+	}
+	for (i = 1; i < n; ++i) {
 		mm_reg1_t *ri = &r[i];
-		int si = ri->qs, ei = ri->qe, n_cov = 0, uncov_len = 0;
-		if (hard_mask_level) goto skip_uncov;
-		for (j = 0; j < k; ++j) { // traverse existing primary hits to find overlapping hits
-			mm_reg1_t *rp = &r[w[j]];
-			int sj = rp->qs, ej = rp->qe;
-			if (ej <= si || sj >= ei) continue;
-			if (sj < si) sj = si;
-			if (ej > ei) ej = ei;
-			cov[n_cov++] = (uint64_t)sj<<32 | ej;
-		}
-		if (n_cov == 0) {
-			goto set_parent_test; // no overlapping primary hits; then i is a new primary hit
-		} else if (n_cov > 0) { // there are overlapping primary hits; find the length not covered by existing primary hits
-			int j, x = si;
-			radix_sort_64(cov, cov + n_cov);
-			for (j = 0; j < n_cov; ++j) {
-				if ((int)(cov[j]>>32) > x) uncov_len += (cov[j]>>32) - x;
-				x = (int32_t)cov[j] > x? (int32_t)cov[j] : x;
+		int si = ri->qs, ei = ri->qe, n_cov = 0, uncov_len = 0, n_hit = 0, best = -1, best_ol = 0, best_min = 0;
+		ivn_query(root, si, ei, hit, &n_hit); // only overapping primaries matter for both loops below
+		if (!hard_mask_level) {
+			for (t = 0; t < n_hit; ++t) { // find the length not covered by existing primary hits
+				int sj = hit[t]->qs, ej = hit[t]->qe;
+				if (sj < si) sj = si;
+				if (ej > ei) ej = ei;
+				cov[n_cov++] = (uint64_t)sj<<32 | ej;
 			}
-			if (ei > x) uncov_len += ei - x;
+			if (n_cov > 0) {
+				int j, x = si;
+				radix_sort_64(cov, cov + n_cov);
+				for (j = 0; j < n_cov; ++j) {
+					if ((int)(cov[j]>>32) > x) uncov_len += (cov[j]>>32) - x;
+					x = (int32_t)cov[j] > x? (int32_t)cov[j] : x;
+				}
+				if (ei > x) uncov_len += ei - x;
+			}
 		}
-skip_uncov:
-		for (j = 0; j < k; ++j) { // traverse existing primary hits again
-			mm_reg1_t *rp = &r[w[j]];
-			int sj = rp->qs, ej = rp->qe, min, max, ol;
-			if (ej <= si || sj >= ei) continue; // no overlap
+		for (t = 0; t < n_hit; ++t) { // find the first (in insertion order) primary hit that masks i
+			ivn_t *q = hit[t];
+			int sj = q->qs, ej = q->qe, min, max, ol;
 			min = ej - sj < ei - si? ej - sj : ei - si;
 			max = ej - sj > ei - si? ej - sj : ei - si;
-			ol = si < sj? (ei < sj? 0 : ei < ej? ei - sj : ej - sj) : (ej < si? 0 : ej < ei? ej - si : ei - si); // overlap length; TODO: this can be simplified
+			ol = si < sj? (ei < sj? 0 : ei < ej? ei - sj : ej - sj) : (ej < si? 0 : ej < ei? ej - si : ei - si); // overlap length
 			if ((float)ol / min - (float)uncov_len / max > mask_level && uncov_len <= mask_len) { // then this is a secondary hit
-				int cnt_sub = 0, sci = ri->score;
-				ri->parent = rp->parent;
-				if (!rp->is_alt && ri->is_alt) sci = mm_alt_score(sci, alt_diff_frac);
-				rp->subsc = rp->subsc > sci? rp->subsc : sci;
-				if (ri->cnt >= rp->cnt) cnt_sub = 1;
-				if (rp->p && ri->p && (rp->rid != ri->rid || rp->rs != ri->rs || rp->re != ri->re || ol != min)) { // the last condition excludes identical hits after DP
-					sci = ri->p->dp_max;
-					if (!rp->is_alt && ri->is_alt) sci = mm_alt_score(sci, alt_diff_frac);
-					rp->p->dp_max2 = rp->p->dp_max2 > sci? rp->p->dp_max2 : sci;
-					if (rp->p->dp_max - ri->p->dp_max <= sub_diff) cnt_sub = 1;
-				}
-				if (cnt_sub) ++rp->n_sub;
-				break;
+				if (best < 0 || q->idx < best) best = q->idx, best_ol = ol, best_min = min;
 			}
 		}
-set_parent_test:
-		if (j == k) w[k++] = i, ri->parent = i, ri->n_sub = 0;
+		if (best < 0) { // no primary hit masks i; then i is a new primary hit
+			ivn_t *q = &pool[n_pool];
+			q->qs = si, q->qe = ei, q->idx = i;
+			q->pri = (uint32_t)hash64((uint64_t)i + 0x9e3779b97f4a7c15ULL);
+			root = ivn_insert(root, q);
+			++n_pool;
+			ri->parent = i, ri->n_sub = 0;
+		} else {
+			mm_reg1_t *rp = &r[best];
+			int cnt_sub = 0, sci = ri->score;
+			ri->parent = rp->parent;
+			if (!rp->is_alt && ri->is_alt) sci = mm_alt_score(sci, alt_diff_frac);
+			rp->subsc = rp->subsc > sci? rp->subsc : sci;
+			if (ri->cnt >= rp->cnt) cnt_sub = 1;
+			if (rp->p && ri->p && (rp->rid != ri->rid || rp->rs != ri->rs || rp->re != ri->re || best_ol != best_min)) { // the last condition excludes identical hits after DP
+				sci = ri->p->dp_max;
+				if (!rp->is_alt && ri->is_alt) sci = mm_alt_score(sci, alt_diff_frac);
+				rp->p->dp_max2 = rp->p->dp_max2 > sci? rp->p->dp_max2 : sci;
+				if (rp->p->dp_max - ri->p->dp_max <= sub_diff) cnt_sub = 1;
+			}
+			if (cnt_sub) ++rp->n_sub;
+		}
 	}
 	kfree(km, cov);
-	kfree(km, w);
+	kfree(km, pool);
+	kfree(km, hit);
 }
 
 void mm_hit_sort(void *km, int *n_regs, mm_reg1_t *r, float alt_diff_frac)

@@ -1,0 +1,11 @@
+[M::mm_idx_gen::0.157*0.20] collected minimizers
+[M::mm_idx_gen::0.174*0.28] sorted minimizers
+[M::main::0.174*0.28] loaded/built the index for 1 target sequence(s)
+[M::mm_mapopt_update::0.177*0.29] mid_occ = 10
+[M::mm_idx_stat] kmer size: 15; skip: 10; is_hpc: 0; #seq: 1
+[M::mm_idx_stat::0.180*0.30] distinct minimizers: 559069 (99.81% are singletons); average occurrences: 1.002; average spacing: 5.356; total length: 3000000
+PROF	lchain_dp	0.4408	n=892707	iter=658439669	cand=0	yexit=648139941
+[M::worker_pipeline::1.530*0.82] mapped 1 sequences
+[M::main] Version: 2.31-r1302
+[M::main] CMD: /Volumes/UserFBWorkspace/questions/FSA03BF094A237U70462/attempts/20261211T173701809883Z/repo/minimap2 -t1 -x map-ont --no-long-join /Volumes/UserFBWorkspace/questions/FSA03BF094A237U70462/attempts/20261211T173701809883Z/repo/bench/work/s40000/ref.fa /Volumes/UserFBWorkspace/questions/FSA03BF094A237U70462/attempts/20261211T173701809883Z/repo/bench/work/s40000/scaffold.fa
+[M::main] Real time: 1.531 sec; CPU: 1.252 sec; Peak RSS: 0.144 GB
