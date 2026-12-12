@@ -2225,78 +2225,118 @@ out:
  * Two Locus Statistics
  ***********************************/
 
-static int
-get_allele_samples(const tsk_site_t *site, tsk_size_t site_offset,
-    const tsk_bitset_t *state, tsk_bitset_t *out_allele_samples,
-    tsk_size_t *out_num_alleles)
+/*
+ * Site-mode two-locus statistics are computed by sweeping over the trees
+ * rather than materialising a bitset for every allele of every site, which
+ * required O(num_sites * num_samples) memory and made grouped computations
+ * both slow and memory hungry.
+ *
+ * One side of the requested matrix (the "anchor" side) has the per-allele
+ * sample bitsets stored. The other side is streamed over a tree sweep, and
+ * the pairwise counts are intersected on the fly. If the anchor side does not
+ * fit in the memory budget it is split into chunks, with one tree sweep per
+ * chunk.
+ *
+ * The summary/norm functions and their parameters are unchanged: this engine
+ * only produces the same per-sample-set allele counts (w_AB, w_A, w_B) that
+ * the previous implementation fed them, so all the existing statistics keep
+ * their exact mathematical definition.
+ */
+
+/* Overall budget for the additional memory used by one site-mode call. The
+ * anchor allele bitsets are sized so that everything (sweep arrays, per-site
+ * scratch and the anchor buffer) fits within this. */
+#define TSK_LD_MEMORY_BUDGET_BYTES (1950 * 1024)
+/* Slack for allocator overhead and bookkeeping. */
+#define TSK_LD_MEMORY_SLACK_BYTES (32 * 1024)
+/* Minimum anchor budget, so we always make progress. */
+#define TSK_LD_MIN_ANCHOR_BYTES (32 * 1024)
+
+typedef struct {
+    /* Tree topology: children lists sufficient for subtree traversals. */
+    tsk_id_t *left_child;
+    tsk_id_t *left_sib;
+    tsk_id_t *right_sib;
+    tsk_size_t num_nodes;
+} tsk_ld_sweep_t;
+
+typedef struct {
+    tsk_size_t num_alleles; /* Includes the ancestral allele */
+    tsk_size_t off;         /* Offset (in words) of allele row 0 */
+    tsk_size_t count_off;   /* Offset into the counts array of allele row 0 */
+} tsk_ld_entry_t;
+
+typedef struct {
+    const tsk_treeseq_t *ts;
+    tsk_size_t num_samples;
+    tsk_size_t num_sample_sets;
+    tsk_size_t words;
+    bool single_full_set; /* One sample set containing every sample */
+    uint64_t *masks;      /* num_sample_sets * words, or NULL */
+    tsk_id_t *sample_set_of_sample; /* num_samples, or NULL */
+
+    tsk_ld_sweep_t sweep;
+
+    /* Per-site scratch */
+    tsk_size_t max_alleles;
+    uint64_t *allele_sets; /* max_alleles * words */
+    uint64_t *tmp_bits;    /* words */
+    uint32_t *scratch_counts; /* max_alleles * num_sample_sets */
+    const char **allele_states;
+    tsk_size_t *allele_lengths;
+    tsk_size_t *mutation_allele; /* max_alleles */
+    tsk_id_t *stack;
+    tsk_size_t stack_capacity;
+
+    /* Summary function scratch */
+    double *weights; /* 3 * num_sample_sets */
+    double *stat_tmp;
+    double *stat_norm;
+    tsk_size_t *pair_counts; /* num_sample_sets */
+} tsk_ld_engine_t;
+
+static inline tsk_size_t
+tsk_ld_num_words(tsk_size_t num_samples)
 {
-    int ret = 0;
-    tsk_mutation_t mutation, parent_mut;
-    tsk_size_t mutation_index, allele, alt_allele, alt_allele_length;
-    /* The allele table */
-    tsk_size_t max_alleles = site->mutations_length + 1;
-    const char **alleles = tsk_malloc(max_alleles * sizeof(*alleles));
-    tsk_size_t *allele_lengths = tsk_calloc(max_alleles, sizeof(*allele_lengths));
-    const char *alt_allele_state;
-    tsk_size_t num_alleles = 1;
+    return TSK_MAX((num_samples + 63) / 64, 1);
+}
 
-    if (alleles == NULL || allele_lengths == NULL) {
-        ret = tsk_trace_error(TSK_ERR_NO_MEMORY);
-        goto out;
+/* Software popcount. This is consistently faster than the compiler builtin
+ * on the machines we care about when the popcount instruction is not used. */
+static inline tsk_size_t
+tsk_ld_popcount64(uint64_t v)
+{
+    v = v - ((v >> 1) & 0x5555555555555555ULL);
+    v = (v & 0x3333333333333333ULL) + ((v >> 2) & 0x3333333333333333ULL);
+    v = (v + (v >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
+    return (tsk_size_t)((v * 0x0101010101010101ULL) >> 56);
+}
+
+static inline tsk_size_t
+tsk_ld_popcount_words(const uint64_t *a, tsk_size_t words)
+{
+    tsk_size_t w, count = 0;
+    for (w = 0; w < words; w++) {
+        count += tsk_ld_popcount64(a[w]);
     }
+    return count;
+}
 
-    tsk_bug_assert(state != NULL);
-    alleles[0] = site->ancestral_state;
-    allele_lengths[0] = site->ancestral_state_length;
-
-    for (mutation_index = 0; mutation_index < site->mutations_length; mutation_index++) {
-        mutation = site->mutations[mutation_index];
-        /* Compute the allele index for this derived state value. */
-        for (allele = 0; allele < num_alleles; allele++) {
-            if (mutation.derived_state_length == allele_lengths[allele]
-                && tsk_memcmp(
-                       mutation.derived_state, alleles[allele], allele_lengths[allele])
-                       == 0) {
-                break;
-            }
-        }
-        if (allele == num_alleles) {
-            tsk_bug_assert(allele < max_alleles);
-            alleles[allele] = mutation.derived_state;
-            allele_lengths[allele] = mutation.derived_state_length;
-            num_alleles++;
-        }
-
-        /* Add the mutation's samples to this allele */
-        tsk_bitset_union(
-            out_allele_samples, allele + site_offset, state, mutation_index);
-
-        /* Get the index for the alternate allele that we must subtract from */
-        alt_allele_state = site->ancestral_state;
-        alt_allele_length = site->ancestral_state_length;
-        if (mutation.parent != TSK_NULL) {
-            parent_mut = site->mutations[mutation.parent - site->mutations[0].id];
-            alt_allele_state = parent_mut.derived_state;
-            alt_allele_length = parent_mut.derived_state_length;
-        }
-        for (alt_allele = 0; alt_allele < num_alleles; alt_allele++) {
-            if (alt_allele_length == allele_lengths[alt_allele]
-                && tsk_memcmp(
-                       alt_allele_state, alleles[alt_allele], allele_lengths[alt_allele])
-                       == 0) {
-                break;
-            }
-        }
-        tsk_bug_assert(allele < num_alleles);
-
-        tsk_bitset_subtract(out_allele_samples, alt_allele + site_offset,
-            out_allele_samples, allele + site_offset);
+static inline tsk_size_t
+tsk_ld_popcount_masked(
+    const uint64_t *a, const uint64_t *mask, tsk_size_t words)
+{
+    tsk_size_t w, count = 0;
+    for (w = 0; w < words; w++) {
+        count += tsk_ld_popcount64(a[w] & mask[w]);
     }
-    *out_num_alleles = num_alleles;
-out:
-    tsk_safe_free(alleles);
-    tsk_safe_free(allele_lengths);
-    return ret;
+    return count;
+}
+
+static inline void
+tsk_ld_set_bit(uint64_t *bits, tsk_id_t bit)
+{
+    bits[((tsk_size_t) bit) >> 6] |= 1ULL << (((tsk_size_t) bit) & 63);
 }
 
 static int
@@ -2355,20 +2395,6 @@ norm_total_weighted(tsk_size_t result_dim, const double *TSK_UNUSED(hap_weights)
     return 0;
 }
 
-static void
-get_all_samples_bits(tsk_bitset_t *all_samples, tsk_size_t n)
-{
-    tsk_size_t i;
-    const tsk_bitset_val_t all = ~((tsk_bitset_val_t) 0);
-    const tsk_bitset_val_t remainder_samples = n % TSK_BITSET_BITS;
-
-    all_samples->data[all_samples->row_len - 1]
-        = remainder_samples ? ~(all << remainder_samples) : all;
-    for (i = 0; i < all_samples->row_len - 1; i++) {
-        all_samples->data[i] = all;
-    }
-}
-
 // Stores the intermediate values for computing two-locus statistics.
 typedef struct {
     double *weights;
@@ -2409,251 +2435,691 @@ two_locus_work_free(two_locus_work_t *work)
     tsk_bitset_free(&work->AB_samples);
 }
 
-static int
-compute_general_normed_two_site_stat_result(const tsk_bitset_t *state,
-    const tsk_size_t *allele_counts, tsk_size_t a_off, tsk_size_t b_off,
-    tsk_size_t num_a_alleles, tsk_size_t num_b_alleles, tsk_size_t state_dim,
-    tsk_size_t result_dim, general_stat_func_t *f, sample_count_stat_params_t *f_params,
-    norm_func_t *norm_f, bool polarised, two_locus_work_t *restrict work, double *result)
-{
-    int ret = 0;
-    // Sample sets and b sites are rows, a sites are columns
-    //       b1           b2           b3
-    // a1   [s1, s2, s3] [s1, s2, s3] [s1, s2, s3]
-    // a2   [s1, s2, s3] [s1, s2, s3] [s1, s2, s3]
-    // a3   [s1, s2, s3] [s1, s2, s3] [s1, s2, s3]
-    tsk_size_t k, mut_a, mut_b, result_row_len = num_b_alleles * result_dim;
-    uint8_t is_polarised = polarised ? 1 : 0;
-    double *restrict hap_row, *restrict result_tmp_row;
-    double *restrict norm = work->norm;
-    double *restrict weights = work->weights;
-    double *restrict result_tmp = work->result_tmp;
-    tsk_bitset_t AB_samples = work->AB_samples;
 
-    for (mut_a = is_polarised; mut_a < num_a_alleles; mut_a++) {
-        result_tmp_row = GET_2D_ROW(result_tmp, result_row_len, mut_a);
-        for (mut_b = is_polarised; mut_b < num_b_alleles; mut_b++) {
-            for (k = 0; k < state_dim; k++) {
-                tsk_bitset_intersect(state, a_off + (mut_a * state_dim) + k, state,
-                    b_off + (mut_b * state_dim) + k, &AB_samples);
-                hap_row = GET_2D_ROW(weights, 3, k);
-                hap_row[0] = (double) tsk_bitset_count(&AB_samples, 0);
-                hap_row[1] = (double) allele_counts[a_off + (mut_a * state_dim) + k]
-                             - hap_row[0];
-                hap_row[2] = (double) allele_counts[b_off + (mut_b * state_dim) + k]
-                             - hap_row[0];
-            }
-            ret = f(state_dim, weights, result_dim, result_tmp_row, f_params);
-            if (ret != 0) {
-                goto out;
-            }
-            ret = norm_f(result_dim, weights, num_a_alleles - is_polarised,
-                num_b_alleles - is_polarised, norm, f_params);
-            if (ret != 0) {
-                goto out;
-            }
-            for (k = 0; k < result_dim; k++) {
-                result[k] += result_tmp_row[k] * norm[k];
-            }
-            result_tmp_row += result_dim; // Advance to the next column
-        }
-    }
-out:
-    return ret;
-}
-
-static int
-compute_general_two_site_stat_result(const tsk_bitset_t *state,
-    const tsk_size_t *allele_counts, tsk_size_t a_off, tsk_size_t b_off,
-    tsk_size_t state_dim, tsk_size_t result_dim, general_stat_func_t *f,
-    sample_count_stat_params_t *f_params, two_locus_work_t *restrict work,
-    double *result)
-{
-    int ret = 0;
-    tsk_size_t k;
-    tsk_bitset_t AB_samples = work->AB_samples;
-    tsk_size_t mut_a = 1, mut_b = 1;
-    double *restrict hap_row, *restrict weights = work->weights;
-
-    for (k = 0; k < state_dim; k++) {
-        tsk_bitset_intersect(state, a_off + (mut_a * state_dim) + k, state,
-            b_off + (mut_b * state_dim) + k, &AB_samples);
-        hap_row = GET_2D_ROW(weights, 3, k);
-        hap_row[0] = (double) tsk_bitset_count(&AB_samples, 0);
-        hap_row[1]
-            = (double) allele_counts[a_off + (mut_a * state_dim) + k] - hap_row[0];
-        hap_row[2]
-            = (double) allele_counts[b_off + (mut_b * state_dim) + k] - hap_row[0];
-    }
-    ret = f(state_dim, weights, result_dim, result, f_params);
-    if (ret != 0) {
-        goto out;
-    }
-out:
-    return ret;
-}
+/* ======================================================== *
+ * Tree topology sweep
+ * ======================================================== */
 
 static void
-get_site_row_col_indices(tsk_size_t n_rows, const tsk_id_t *row_sites, tsk_size_t n_cols,
-    const tsk_id_t *col_sites, tsk_id_t *sites, tsk_size_t *n_sites, tsk_size_t *row_idx,
-    tsk_size_t *col_idx)
+tsk_ld_sweep_clear(tsk_ld_sweep_t *self)
 {
-    tsk_size_t r = 0, c = 0, s = 0;
+    const tsk_size_t n = self->num_nodes;
+    tsk_memset(self->left_child, 0xff, n * sizeof(*self->left_child));
+    tsk_memset(self->left_sib, 0xff, n * sizeof(*self->left_sib));
+    tsk_memset(self->right_sib, 0xff, n * sizeof(*self->right_sib));
+}
 
-    // Iterate rows and columns until we've exhaused one of the lists
-    while ((r < n_rows) && (c < n_cols)) {
-        if (row_sites[r] < col_sites[c]) {
-            sites[s] = row_sites[r];
-            row_idx[r] = s;
-            s++;
-            r++;
-        } else if (col_sites[c] < row_sites[r]) {
-            sites[s] = col_sites[c];
-            col_idx[c] = s;
-            s++;
-            c++;
-        } else { // row == col
-            sites[s] = row_sites[r];
-            col_idx[c] = s;
-            row_idx[r] = s;
-            s++;
-            r++;
-            c++;
-        }
-    }
+static inline void
+tsk_ld_sweep_insert(tsk_ld_sweep_t *self, tsk_id_t p, tsk_id_t c)
+{
+    const tsk_id_t head = self->left_child[p];
 
-    // If there are any items remaining in the other list, drain it
-    while (r < n_rows) {
-        sites[s] = row_sites[r];
-        row_idx[r] = s;
-        s++;
-        r++;
+    self->left_sib[c] = TSK_NULL;
+    self->right_sib[c] = head;
+    if (head != TSK_NULL) {
+        self->left_sib[head] = c;
     }
-    while (c < n_cols) {
-        sites[s] = col_sites[c];
-        col_idx[c] = s;
-        s++;
-        c++;
+    self->left_child[p] = c;
+}
+
+static inline void
+tsk_ld_sweep_remove(tsk_ld_sweep_t *self, tsk_id_t p, tsk_id_t c)
+{
+    const tsk_id_t l = self->left_sib[c];
+    const tsk_id_t r = self->right_sib[c];
+
+    if (l != TSK_NULL) {
+        self->right_sib[l] = r;
+    } else {
+        self->left_child[p] = r;
     }
-    *n_sites = s;
+    if (r != TSK_NULL) {
+        self->left_sib[r] = l;
+    }
+    self->left_sib[c] = TSK_NULL;
+    self->right_sib[c] = TSK_NULL;
 }
 
 static int
-get_mutation_samples(const tsk_treeseq_t *ts, const tsk_id_t *sites, tsk_size_t n_sites,
-    tsk_size_t *num_alleles, tsk_bitset_t *allele_samples)
+tsk_ld_sweep_first(tsk_ld_engine_t *self, tsk_tree_position_t *pos)
+{
+    const tsk_table_collection_t *tables = self->ts->tables;
+    const tsk_id_t *edge_parent = tables->edges.parent;
+    const tsk_id_t *edge_child = tables->edges.child;
+    const double *edge_left = tables->edges.left;
+    const double *edge_right = tables->edges.right;
+    tsk_id_t j, e;
+    int ret;
+
+    ret = tsk_tree_position_seek_forward(pos, 0);
+    if (ret != 0) {
+        goto out;
+    }
+    tsk_ld_sweep_clear(&self->sweep);
+    for (j = pos->in.start; j != pos->in.stop; j++) {
+        e = pos->in.order[j];
+        if (edge_left[e] <= pos->interval.left && pos->interval.left < edge_right[e]) {
+            tsk_ld_sweep_insert(&self->sweep, edge_parent[e], edge_child[e]);
+        }
+    }
+out:
+    return ret;
+}
+
+static bool
+tsk_ld_sweep_advance(tsk_ld_engine_t *self, tsk_tree_position_t *pos)
+{
+    const tsk_table_collection_t *tables = self->ts->tables;
+    const tsk_id_t *edge_parent = tables->edges.parent;
+    const tsk_id_t *edge_child = tables->edges.child;
+    tsk_id_t j, e;
+
+    if (!tsk_tree_position_next(pos)) {
+        return false;
+    }
+    for (j = pos->out.start; j != pos->out.stop; j++) {
+        e = pos->out.order[j];
+        tsk_ld_sweep_remove(&self->sweep, edge_parent[e], edge_child[e]);
+    }
+    for (j = pos->in.start; j != pos->in.stop; j++) {
+        e = pos->in.order[j];
+        tsk_ld_sweep_insert(&self->sweep, edge_parent[e], edge_child[e]);
+    }
+    return true;
+}
+
+static bool
+tsk_ld_find_site(
+    const tsk_id_t *site_ids, tsk_size_t n, tsk_id_t site, tsk_size_t *ret_index)
+{
+    tsk_size_t lo = 0, hi = n, mid;
+
+    while (lo < hi) {
+        mid = lo + (hi - lo) / 2;
+        if (site_ids[mid] < site) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < n && site_ids[lo] == site) {
+        *ret_index = lo;
+        return true;
+    }
+    return false;
+}
+
+/* ======================================================== *
+ * Per-site allele sample sets
+ * ======================================================== */
+
+static int
+tsk_ld_stack_push(tsk_ld_engine_t *self, tsk_size_t *top, tsk_id_t node)
 {
     int ret = 0;
-    const tsk_flags_t *restrict flags = ts->tables->nodes.flags;
-    const tsk_size_t num_samples = tsk_treeseq_get_num_samples(ts);
-    const tsk_size_t *restrict site_muts_len = ts->site_mutations_length;
-    tsk_site_t site;
-    tsk_tree_t tree;
-    tsk_bitset_t all_samples_bits, mut_samples;
-    tsk_size_t max_muts_len, site_offset, num_nodes, site_idx, s, m, n;
-    tsk_id_t node, *nodes = NULL;
-    void *tmp_nodes;
 
-    tsk_memset(&mut_samples, 0, sizeof(mut_samples));
-    tsk_memset(&all_samples_bits, 0, sizeof(all_samples_bits));
+    if (*top == self->stack_capacity) {
+        tsk_size_t new_capacity = self->stack_capacity * 2;
+        tsk_id_t *tmp = tsk_realloc(self->stack, new_capacity * sizeof(*tmp));
 
-    max_muts_len = 0;
-    for (s = 0; s < n_sites; s++) {
-        max_muts_len = TSK_MAX(site_muts_len[sites[s]], max_muts_len);
-    }
-    // Allocate a bit array of size max alleles for all sites
-    ret = tsk_bitset_init(&mut_samples, num_samples, max_muts_len);
-    if (ret != 0) {
-        goto out;
-    }
-    ret = tsk_bitset_init(&all_samples_bits, num_samples, 1);
-    if (ret != 0) {
-        goto out;
-    }
-    get_all_samples_bits(&all_samples_bits, num_samples);
-    ret = tsk_tree_init(&tree, ts, TSK_NO_SAMPLE_COUNTS);
-    if (ret != 0) {
-        goto out;
-    }
-
-    // For each mutation within each site, perform one preorder traversal to gather
-    // the samples under each mutation's node.
-    site_offset = 0;
-    for (site_idx = 0; site_idx < n_sites; site_idx++) {
-        tsk_treeseq_get_site(ts, sites[site_idx], &site);
-        ret = tsk_tree_seek(&tree, site.position, 0);
-        if (ret != 0) {
-            goto out;
-        }
-        tmp_nodes = tsk_realloc(nodes, tsk_tree_get_size_bound(&tree) * sizeof(*nodes));
-        if (tmp_nodes == NULL) {
+        if (tmp == NULL) {
             ret = tsk_trace_error(TSK_ERR_NO_MEMORY);
             goto out;
         }
-        nodes = tmp_nodes;
-        tsk_bitset_union(allele_samples, site_offset, &all_samples_bits, 0);
-        // Zero out results before the start of each iteration
-        tsk_memset(mut_samples.data, 0,
-            mut_samples.row_len * max_muts_len * sizeof(tsk_bitset_val_t));
-        for (m = 0; m < site.mutations_length; m++) {
-            node = site.mutations[m].node;
-            ret = tsk_tree_preorder_from(&tree, node, nodes, &num_nodes);
+        self->stack = tmp;
+        self->stack_capacity = new_capacity;
+    }
+    self->stack[*top] = node;
+    (*top)++;
+out:
+    return ret;
+}
+
+/* Fill the allele sets for the specified site, in the tree currently described
+ * by the sweep. On success `allele_sets` holds `num_alleles` rows of `words`
+ * words each, row 0 being the ancestral allele, and `scratch_counts` holds the
+ * count of each allele in each sample set.
+ */
+static int
+tsk_ld_prepare_site(tsk_ld_engine_t *self, const tsk_site_t *site,
+    tsk_size_t *ret_num_alleles)
+{
+    int ret = 0;
+    const tsk_size_t words = self->words;
+    const tsk_size_t num_sample_sets = self->num_sample_sets;
+    const tsk_size_t num_mutations = site->mutations_length;
+    const tsk_mutation_t *site_mutations = &site->mutations[0];
+    uint64_t *rows = self->allele_sets;
+    uint64_t *clade = self->tmp_bits;
+    tsk_size_t num_alleles = 1;
+    tsk_size_t i, a, s, w, alt, parent_index;
+    tsk_size_t top;
+    tsk_id_t u, v;
+    const tsk_mutation_t *mutation;
+    const tsk_id_t *left_child = self->sweep.left_child;
+    const tsk_id_t *right_sib = self->sweep.right_sib;
+    const tsk_id_t *sample_index_map = self->ts->sample_index_map;
+
+    tsk_bug_assert(num_mutations + 1 <= self->max_alleles);
+    /* Only the rows we are about to use need to be cleared. */
+    tsk_memset(rows, 0, (num_mutations + 1) * words * sizeof(*rows));
+    for (w = 0; w < words; w++) {
+        rows[w] = ~((uint64_t) 0);
+    }
+    if (self->num_samples % 64 != 0) {
+        rows[words - 1] = (((uint64_t) 1) << (self->num_samples % 64)) - 1;
+    }
+    self->allele_states[0] = site->ancestral_state;
+    self->allele_lengths[0] = site->ancestral_state_length;
+
+    for (i = 0; i < num_mutations; i++) {
+        mutation = &site->mutations[i];
+        for (a = 0; a < num_alleles; a++) {
+            if (mutation->derived_state_length == self->allele_lengths[a]
+                && tsk_memcmp(mutation->derived_state, self->allele_states[a],
+                       self->allele_lengths[a])
+                       == 0) {
+                break;
+            }
+        }
+        if (a == num_alleles) {
+            self->allele_states[a] = mutation->derived_state;
+            self->allele_lengths[a] = mutation->derived_state_length;
+            num_alleles++;
+        }
+        self->mutation_allele[i] = a;
+        /* Collect the samples below the mutation's node into `clade`. */
+        tsk_memset(clade, 0, words * sizeof(*clade));
+        top = 0;
+        ret = tsk_ld_stack_push(self, &top, mutation->node);
+        if (ret != 0) {
+            goto out;
+        }
+        while (top > 0) {
+            u = self->stack[--top];
+            if (sample_index_map[u] != TSK_NULL) {
+                tsk_ld_set_bit(clade, sample_index_map[u]);
+            }
+            for (v = left_child[u]; v != TSK_NULL; v = right_sib[v]) {
+                ret = tsk_ld_stack_push(self, &top, v);
+                if (ret != 0) {
+                    goto out;
+                }
+            }
+        }
+        for (w = 0; w < words; w++) {
+            rows[a * words + w] |= clade[w];
+        }
+        /* Samples with this mutation's allele are no longer part of the
+         * allele that the mutation is derived from. */
+        if (mutation->parent == TSK_NULL) {
+            alt = 0;
+        } else {
+            parent_index = (tsk_size_t)(mutation->parent - site_mutations[0].id);
+            tsk_bug_assert(parent_index < i);
+            alt = self->mutation_allele[parent_index];
+        }
+        for (w = 0; w < words; w++) {
+            rows[alt * words + w] &= ~rows[a * words + w];
+        }
+    }
+
+    for (a = 0; a < num_alleles; a++) {
+        const uint64_t *row = rows + a * words;
+        for (s = 0; s < num_sample_sets; s++) {
+            if (self->single_full_set) {
+                self->scratch_counts[a * num_sample_sets + s]
+                    = (uint32_t) tsk_ld_popcount_words(row, words);
+            } else {
+                self->scratch_counts[a * num_sample_sets + s] = (uint32_t)
+                    tsk_ld_popcount_masked(
+                        row, self->masks + s * words, words);
+            }
+        }
+    }
+    *ret_num_alleles = num_alleles;
+out:
+    return ret;
+}
+
+/* Number of distinct alleles (including the ancestral allele) at a site.
+ * This mirrors the derived-state merging done by tsk_ld_prepare_site. */
+static int
+tsk_ld_site_num_alleles(tsk_ld_engine_t *self, tsk_id_t site_id,
+    tsk_size_t *ret_num_alleles)
+{
+    int ret = 0;
+    tsk_site_t site;
+    tsk_size_t num_alleles = 1;
+    tsk_size_t i, a;
+
+    ret = tsk_treeseq_get_site(self->ts, site_id, &site);
+    if (ret != 0) {
+        goto out;
+    }
+    self->allele_states[0] = site.ancestral_state;
+    self->allele_lengths[0] = site.ancestral_state_length;
+    for (i = 0; i < site.mutations_length; i++) {
+        const tsk_mutation_t *mutation = &site.mutations[i];
+        for (a = 0; a < num_alleles; a++) {
+            if (mutation->derived_state_length == self->allele_lengths[a]
+                && tsk_memcmp(mutation->derived_state, self->allele_states[a],
+                       self->allele_lengths[a])
+                       == 0) {
+                break;
+            }
+        }
+        if (a == num_alleles) {
+            self->allele_states[a] = mutation->derived_state;
+            self->allele_lengths[a] = mutation->derived_state_length;
+            num_alleles++;
+        }
+    }
+    *ret_num_alleles = num_alleles;
+out:
+    return ret;
+}
+
+/* ======================================================== *
+ * Pairwise statistics
+ * ======================================================== */
+
+static int
+tsk_ld_compute_pair(tsk_ld_engine_t *self, const uint64_t *a_rows,
+    const uint32_t *a_counts, tsk_size_t a_num_alleles, const uint64_t *b_rows,
+    const uint32_t *b_counts, tsk_size_t b_num_alleles, tsk_size_t result_dim,
+    general_stat_func_t *f, norm_func_t *norm_f,
+    sample_count_stat_params_t *f_params, bool polarised, double *result)
+{
+    int ret = 0;
+    const tsk_size_t words = self->words;
+    const tsk_size_t num_sample_sets = self->num_sample_sets;
+    const tsk_size_t start = polarised ? 1 : 0;
+    double *weights = self->weights;
+    tsk_size_t a, b, s, w, k;
+
+    if (a_num_alleles == 2 && b_num_alleles == 2) {
+        /* Both sites biallelic: only the derived alleles are used. */
+        const uint64_t *arow = a_rows + words;
+        const uint64_t *brow = b_rows + words;
+        tsk_size_t *counts = self->pair_counts;
+
+        tsk_memset(counts, 0, num_sample_sets * sizeof(*counts));
+        if (self->single_full_set) {
+            for (w = 0; w < words; w++) {
+                counts[0] += tsk_ld_popcount64(arow[w] & brow[w]);
+            }
+        } else {
+            /* The shared derived alleles are typically rare, so iterating over
+             * set bits and looking up the sample set is much cheaper than
+             * masking every word once per sample set. This also copes with
+             * overlapping sample sets, which cannot be compacted. Estimate the
+             * density cheaply first so that dense pairs fall back to masks. */
+            tsk_size_t total = 0;
+            uint64_t v = 0;
+
+            for (w = 0; w < words && w < 4; w++) {
+                total += tsk_ld_popcount64(arow[w] & brow[w]);
+            }
+            if (self->sample_set_of_sample != NULL && total <= 4 * TSK_MIN(words, 4)) {
+                for (w = 0; w < words; w++) {
+                    v = arow[w] & brow[w];
+                    while (v != 0) {
+                        tsk_size_t bit = (tsk_size_t) __builtin_ctzll(v);
+                        counts[self->sample_set_of_sample[w * 64 + bit]]++;
+                        v &= v - 1;
+                    }
+                }
+            } else {
+                for (w = 0; w < words; w++) {
+                    v = arow[w] & brow[w];
+                    if (v == 0) {
+                        continue;
+                    }
+                    for (s = 0; s < num_sample_sets; s++) {
+                        counts[s] += tsk_ld_popcount64(v & self->masks[s * words + w]);
+                    }
+                }
+            }
+        }
+        for (s = 0; s < num_sample_sets; s++) {
+            weights[3 * s] = (double) counts[s];
+            weights[3 * s + 1]
+                = (double) a_counts[num_sample_sets + s] - (double) counts[s];
+            weights[3 * s + 2]
+                = (double) b_counts[num_sample_sets + s] - (double) counts[s];
+        }
+        ret = f(num_sample_sets, weights, result_dim, result, f_params);
+    } else {
+        for (a = start; a < a_num_alleles; a++) {
+            for (b = start; b < b_num_alleles; b++) {
+                const uint64_t *arow = a_rows + a * words;
+                const uint64_t *brow = b_rows + b * words;
+                tsk_size_t *counts = self->pair_counts;
+                tsk_size_t total = 0;
+                uint64_t v = 0;
+
+                tsk_memset(counts, 0, num_sample_sets * sizeof(*counts));
+                if (self->single_full_set) {
+                    tsk_size_t count = 0;
+                    for (w = 0; w < words; w++) {
+                        count += tsk_ld_popcount64(arow[w] & brow[w]);
+                    }
+                    counts[0] = count;
+                } else {
+                    for (w = 0; w < words && w < 4; w++) {
+                        total += tsk_ld_popcount64(arow[w] & brow[w]);
+                    }
+                    if (self->sample_set_of_sample != NULL
+                        && total <= 4 * TSK_MIN(words, 4)) {
+                        for (w = 0; w < words; w++) {
+                            v = arow[w] & brow[w];
+                            while (v != 0) {
+                                tsk_size_t bit = (tsk_size_t) __builtin_ctzll(v);
+                                counts[self->sample_set_of_sample[w * 64 + bit]]++;
+                                v &= v - 1;
+                            }
+                        }
+                    } else {
+                        for (s = 0; s < num_sample_sets; s++) {
+                            const uint64_t *mask = self->masks + s * words;
+                            tsk_size_t count = 0;
+                            for (w = 0; w < words; w++) {
+                                count += tsk_ld_popcount64(
+                                    arow[w] & brow[w] & mask[w]);
+                            }
+                            counts[s] = count;
+                        }
+                    }
+                }
+                for (s = 0; s < num_sample_sets; s++) {
+                    tsk_size_t count = counts[s];
+                    weights[3 * s] = (double) count;
+                    weights[3 * s + 1] = (double) a_counts[a * num_sample_sets + s]
+                                         - (double) count;
+                    weights[3 * s + 2] = (double) b_counts[b * num_sample_sets + s]
+                                         - (double) count;
+                }
+                ret = f(num_sample_sets, weights, result_dim, self->stat_tmp,
+                    f_params);
+                if (ret != 0) {
+                    goto out;
+                }
+                ret = norm_f(result_dim, weights,
+                    a_num_alleles - (polarised ? 1 : 0),
+                    b_num_alleles - (polarised ? 1 : 0), self->stat_norm,
+                    f_params);
+                if (ret != 0) {
+                    goto out;
+                }
+                for (k = 0; k < result_dim; k++) {
+                    result[k] += self->stat_tmp[k] * self->stat_norm[k];
+                }
+            }
+        }
+    }
+out:
+    return ret;
+}
+
+/* ======================================================== *
+ * Sweeps
+ * ======================================================== */
+
+/* Store the allele sets and per-sample-set allele counts for every site in
+ * site_ids[lo:hi], which must all belong to the tree sequence. */
+static int
+tsk_ld_anchor_pass(tsk_ld_engine_t *self, const tsk_id_t *site_ids, tsk_size_t lo,
+    tsk_size_t hi, tsk_ld_entry_t *entries, uint64_t *allele_buf,
+    uint32_t *counts_buf, tsk_size_t *ret_words_used)
+{
+    int ret = 0;
+    tsk_tree_position_t pos;
+    tsk_size_t k, idx, found = 0;
+    const tsk_size_t n = hi - lo;
+    const tsk_size_t words = self->words;
+    const tsk_size_t num_sample_sets = self->num_sample_sets;
+    tsk_size_t words_used = 0, counts_used = 0;
+    bool more = true;
+    const tsk_site_t *tree_sites;
+    tsk_size_t tree_sites_length;
+
+    ret = tsk_tree_position_init(&pos, self->ts, 0);
+    if (ret != 0) {
+        goto out;
+    }
+    ret = tsk_ld_sweep_first(self, &pos);
+    if (ret != 0) {
+        goto out;
+    }
+    while (more && found < n) {
+        tree_sites = self->ts->tree_sites[pos.index];
+        tree_sites_length = self->ts->tree_sites_length[pos.index];
+        for (k = 0; k < tree_sites_length; k++) {
+            const tsk_site_t *site = &tree_sites[k];
+            tsk_size_t num_alleles;
+            if (!tsk_ld_find_site(site_ids + lo, n, site->id, &idx)) {
+                continue;
+            }
+            ret = tsk_ld_prepare_site(self, site, &num_alleles);
             if (ret != 0) {
                 goto out;
             }
-            for (n = 0; n < num_nodes; n++) {
-                node = nodes[n];
-                if (flags[node] & TSK_NODE_IS_SAMPLE) {
-                    tsk_bitset_set_bit(
-                        &mut_samples, m, (tsk_bitset_val_t) ts->sample_index_map[node]);
-                }
-            }
+            entries[idx].num_alleles = num_alleles;
+            entries[idx].off = words_used;
+            entries[idx].count_off = counts_used;
+            tsk_memcpy(allele_buf + words_used, self->allele_sets,
+                num_alleles * words * sizeof(*allele_buf));
+            tsk_memcpy(counts_buf + counts_used, self->scratch_counts,
+                num_alleles * num_sample_sets * sizeof(*counts_buf));
+            words_used += num_alleles * words;
+            counts_used += num_alleles * num_sample_sets;
+            found++;
         }
-        get_allele_samples(
-            &site, site_offset, &mut_samples, allele_samples, &(num_alleles[site_idx]));
-        site_offset += site.mutations_length + 1;
+        if (found < n) {
+            more = tsk_ld_sweep_advance(self, &pos);
+        }
     }
-// if adding code below, check ret before continuing
+    tsk_bug_assert(found == n);
+    *ret_words_used = words_used;
 out:
-    tsk_safe_free(nodes);
-    tsk_tree_free(&tree);
-    tsk_bitset_free(&mut_samples);
-    tsk_bitset_free(&all_samples_bits);
-    return ret == TSK_TREE_OK ? 0 : ret;
+    return ret;
 }
 
-// Given the samples under each allele's node and the sample sets, get the samples under
-// each allele's node for each sample set. We pack this data into a bitset
-// (`allele_sample_sets`) that is size m x n, where m is (n_alleles * num_sample_sets)
-// and n is the size of the largest sample set. In addition, we compute the number of
-// samples contained in the intersection of each allele's samples and each sample set in
-// an array (`allele_sample_sets`) of length (n_alleles * num_sample_sets).
-static void
-get_mutation_sample_sets(const tsk_bitset_t *allele_samples, tsk_size_t num_sample_sets,
-    const tsk_size_t *sample_set_sizes, const tsk_id_t *sample_sets,
-    const tsk_id_t *sample_index_map, tsk_bitset_t *allele_sample_sets,
-    tsk_size_t *allele_sample_set_counts)
+/* Prepare every site in stream_ids in turn and combine it with every anchor
+ * entry. Here `anchor_is_rows` says whether the anchor entries are the rows
+ * (and hence the streamed sites are the columns) of the result matrix. */
+static int
+tsk_ld_stream_pass(tsk_ld_engine_t *self, const tsk_id_t *stream_ids,
+    tsk_size_t num_stream_sites, bool anchor_is_rows, tsk_size_t anchor_lo,
+    const tsk_ld_entry_t *entries, tsk_size_t num_entries, const uint64_t *allele_buf,
+    const uint32_t *counts_buf, tsk_size_t TSK_UNUSED(num_rows), tsk_size_t num_cols,
+    tsk_size_t result_dim, general_stat_func_t *f, norm_func_t *norm_f,
+    sample_count_stat_params_t *f_params, bool polarised, double *result)
 {
-    tsk_bitset_val_t k, sample;
-    tsk_size_t i, j, ss_off, count;
+    int ret = 0;
+    tsk_tree_position_t pos;
+    tsk_size_t k, idx, found = 0;
+    bool more = true;
+    const tsk_site_t *tree_sites;
+    tsk_size_t tree_sites_length;
 
-    for (i = 0; i < allele_samples->len; i++) {
-        count = tsk_bitset_count(allele_samples, i);
-        ss_off = 0;
-        for (j = 0; j < num_sample_sets; j++) {
-            for (k = 0; k < sample_set_sizes[j]; k++) {
-                sample = (tsk_bitset_val_t) sample_index_map[sample_sets[k + ss_off]];
-                if (tsk_bitset_contains(allele_samples, i, sample)) {
-                    tsk_bitset_set_bit(allele_sample_sets, j + i * num_sample_sets, k);
+    ret = tsk_tree_position_init(&pos, self->ts, 0);
+    if (ret != 0) {
+        goto out;
+    }
+    ret = tsk_ld_sweep_first(self, &pos);
+    if (ret != 0) {
+        goto out;
+    }
+    while (more && found < num_stream_sites) {
+        tree_sites = self->ts->tree_sites[pos.index];
+        tree_sites_length = self->ts->tree_sites_length[pos.index];
+        for (k = 0; k < tree_sites_length; k++) {
+            const tsk_site_t *site = &tree_sites[k];
+            tsk_size_t stream_num_alleles, e;
+            if (!tsk_ld_find_site(stream_ids, num_stream_sites, site->id, &idx)) {
+                continue;
+            }
+            found++;
+            ret = tsk_ld_prepare_site(self, site, &stream_num_alleles);
+            if (ret != 0) {
+                goto out;
+            }
+            for (e = 0; e < num_entries; e++) {
+                const uint64_t *anchor_rows = allele_buf + entries[e].off;
+                const uint32_t *anchor_counts = counts_buf + entries[e].count_off;
+                tsk_size_t row, col;
+                if (anchor_is_rows) {
+                    row = anchor_lo + e;
+                    col = idx;
+                    ret = tsk_ld_compute_pair(self, anchor_rows, anchor_counts,
+                        entries[e].num_alleles, self->allele_sets,
+                        self->scratch_counts, stream_num_alleles, result_dim, f,
+                        norm_f, f_params, polarised,
+                        result + (row * num_cols + col) * result_dim);
+                } else {
+                    row = idx;
+                    col = anchor_lo + e;
+                    ret = tsk_ld_compute_pair(self, self->allele_sets,
+                        self->scratch_counts, stream_num_alleles, anchor_rows,
+                        anchor_counts, entries[e].num_alleles, result_dim, f, norm_f,
+                        f_params, polarised,
+                        result + (row * num_cols + col) * result_dim);
+                }
+                if (ret != 0) {
+                    goto out;
                 }
             }
-            allele_sample_set_counts[j + i * num_sample_sets] = count;
-            ss_off += sample_set_sizes[j];
         }
+        more = tsk_ld_sweep_advance(self, &pos);
     }
+out:
+    return ret;
+}
+
+/* ======================================================== *
+ * Engine lifecycle
+ * ======================================================== */
+
+static void
+tsk_ld_engine_free(tsk_ld_engine_t *self)
+{
+    tsk_safe_free(self->sweep.left_child);
+    tsk_safe_free(self->sweep.left_sib);
+    tsk_safe_free(self->sweep.right_sib);
+    tsk_safe_free(self->masks);
+    tsk_safe_free(self->allele_sets);
+    tsk_safe_free(self->tmp_bits);
+    tsk_safe_free(self->scratch_counts);
+    tsk_safe_free(self->allele_states);
+    tsk_safe_free(self->allele_lengths);
+    tsk_safe_free(self->mutation_allele);
+    tsk_safe_free(self->stack);
+    tsk_safe_free(self->weights);
+    tsk_safe_free(self->stat_tmp);
+    tsk_safe_free(self->stat_norm);
+    tsk_safe_free(self->pair_counts);
+    tsk_safe_free(self->sample_set_of_sample);
 }
 
 static int
-tsk_treeseq_two_site_count_stat(const tsk_treeseq_t *self, tsk_size_t state_dim,
+tsk_ld_engine_init(tsk_ld_engine_t *self, const tsk_treeseq_t *ts,
+    tsk_size_t num_sample_sets, const tsk_size_t *sample_set_sizes,
+    const tsk_id_t *sample_sets, tsk_size_t max_alleles, tsk_size_t result_dim)
+{
+    int ret = 0;
+    tsk_size_t k, l, j, off = 0;
+    const tsk_size_t num_samples = ts->num_samples;
+    const tsk_size_t num_nodes = ts->tables->nodes.num_rows;
+    const tsk_id_t *sample_index_map = ts->sample_index_map;
+
+    tsk_memset(self, 0, sizeof(*self));
+    self->ts = ts;
+    self->num_samples = num_samples;
+    self->num_sample_sets = num_sample_sets;
+    self->words = tsk_ld_num_words(num_samples);
+    self->max_alleles = max_alleles;
+    self->single_full_set
+        = num_sample_sets == 1 && sample_set_sizes[0] == num_samples;
+
+    self->sweep.num_nodes = num_nodes;
+    self->sweep.left_child = tsk_malloc(num_nodes * sizeof(*self->sweep.left_child));
+    self->sweep.left_sib = tsk_malloc(num_nodes * sizeof(*self->sweep.left_sib));
+    self->sweep.right_sib = tsk_malloc(num_nodes * sizeof(*self->sweep.right_sib));
+    self->allele_sets
+        = tsk_malloc(max_alleles * self->words * sizeof(*self->allele_sets));
+    self->tmp_bits = tsk_malloc(self->words * sizeof(*self->tmp_bits));
+    self->scratch_counts = tsk_malloc(
+        max_alleles * num_sample_sets * sizeof(*self->scratch_counts));
+    self->allele_states = tsk_malloc(max_alleles * sizeof(*self->allele_states));
+    self->allele_lengths = tsk_malloc(max_alleles * sizeof(*self->allele_lengths));
+    self->mutation_allele = tsk_malloc(max_alleles * sizeof(*self->mutation_allele));
+    self->stack_capacity = 256;
+    self->stack = tsk_malloc(self->stack_capacity * sizeof(*self->stack));
+    self->weights = tsk_malloc(3 * num_sample_sets * sizeof(*self->weights));
+    self->stat_tmp = tsk_malloc(result_dim * sizeof(*self->stat_tmp));
+    self->stat_norm = tsk_malloc(result_dim * sizeof(*self->stat_norm));
+    self->pair_counts = tsk_malloc(num_sample_sets * sizeof(*self->pair_counts));
+    if (!self->single_full_set) {
+        self->masks = tsk_calloc(num_sample_sets * self->words, sizeof(*self->masks));
+        self->sample_set_of_sample
+            = tsk_malloc(num_samples * sizeof(*self->sample_set_of_sample));
+    }
+    if (self->sweep.left_child == NULL || self->sweep.left_sib == NULL
+        || self->sweep.right_sib == NULL || self->allele_sets == NULL
+        || self->tmp_bits == NULL || self->scratch_counts == NULL
+        || self->allele_states == NULL || self->allele_lengths == NULL
+        || self->mutation_allele == NULL || self->stack == NULL
+        || self->weights == NULL || self->stat_tmp == NULL
+        || self->stat_norm == NULL || self->pair_counts == NULL
+        || (!self->single_full_set
+            && (self->masks == NULL || self->sample_set_of_sample == NULL))) {
+        ret = tsk_trace_error(TSK_ERR_NO_MEMORY);
+        goto out;
+    }
+    if (!self->single_full_set) {
+        bool disjoint = true;
+        tsk_memset(self->sample_set_of_sample, 0xff,
+            num_samples * sizeof(*self->sample_set_of_sample));
+        for (k = 0; k < num_sample_sets; k++) {
+            uint64_t *mask = self->masks + k * self->words;
+            for (l = 0; l < sample_set_sizes[k]; l++) {
+                j = (tsk_size_t) sample_index_map[sample_sets[off]];
+                tsk_ld_set_bit(mask, (tsk_id_t) j);
+                if (self->sample_set_of_sample[j] != TSK_NULL) {
+                    disjoint = false;
+                } else {
+                    self->sample_set_of_sample[j] = (tsk_id_t) k;
+                }
+                off++;
+            }
+        }
+        if (!disjoint) {
+            tsk_safe_free(self->sample_set_of_sample);
+        } else {
+            /* The bit-iteration fast path indexes the map for every set bit,
+             * including samples that belong to no set. Only use it when every
+             * sample is covered by exactly one set. */
+            for (j = 0; j < num_samples; j++) {
+                if (self->sample_set_of_sample[j] == TSK_NULL) {
+                    tsk_safe_free(self->sample_set_of_sample);
+                    break;
+                }
+            }
+        }
+    }
+out:
+    return ret;
+}
+
+/* ======================================================== *
+ * Entry point
+ * ======================================================== */
+
+static int
+tsk_treeseq_two_site_count_stat(const tsk_treeseq_t *self,
+    tsk_size_t TSK_UNUSED(state_dim),
     tsk_size_t num_sample_sets, const tsk_size_t *sample_set_sizes,
     const tsk_id_t *sample_sets, tsk_size_t result_dim, general_stat_func_t *f,
     sample_count_stat_params_t *f_params, norm_func_t *norm_f, tsk_size_t n_rows,
@@ -2661,106 +3127,126 @@ tsk_treeseq_two_site_count_stat(const tsk_treeseq_t *self, tsk_size_t state_dim,
     tsk_flags_t options, double *result)
 {
     int ret = 0;
-    tsk_bitset_t allele_samples, allele_sample_sets;
-    bool polarised = options & TSK_STAT_POLARISED;
-    tsk_id_t *sites;
-    tsk_size_t i, j, n_sites, *row_idx, *col_idx;
-    double *result_row;
-    const tsk_size_t num_samples = self->num_samples;
-    tsk_size_t *num_alleles = NULL, *site_offsets = NULL, *allele_counts = NULL;
-    tsk_size_t result_row_len = n_cols * result_dim;
-    tsk_size_t max_ss_size = 0, max_alleles = 0, n_alleles = 0;
-    two_locus_work_t work;
+    const bool polarised = !!(options & TSK_STAT_POLARISED);
+    const tsk_id_t *anchor_sites, *stream_sites;
+    tsk_size_t anchor_n, stream_n;
+    bool anchor_is_rows;
+    tsk_size_t i, lo, hi, anchor_lo, rows_in_chunk;
+    tsk_size_t max_alleles = 1, num_alleles, capacity_rows, anchor_row_bytes;
+    tsk_ld_engine_t engine;
+    tsk_ld_entry_t *entries = NULL;
+    uint64_t *allele_buf = NULL;
+    uint32_t *counts_buf = NULL;
 
-    tsk_memset(&work, 0, sizeof(work));
-    tsk_memset(&allele_samples, 0, sizeof(allele_samples));
-    tsk_memset(&allele_sample_sets, 0, sizeof(allele_sample_sets));
-    sites = tsk_malloc(self->tables->sites.num_rows * sizeof(*sites));
-    row_idx = tsk_malloc(self->tables->sites.num_rows * sizeof(*row_idx));
-    col_idx = tsk_malloc(self->tables->sites.num_rows * sizeof(*col_idx));
-    if (sites == NULL || row_idx == NULL || col_idx == NULL) {
-        ret = tsk_trace_error(TSK_ERR_NO_MEMORY);
+    tsk_memset(&engine, 0, sizeof(engine));
+    if (n_rows == 0 || n_cols == 0 || self->tables->sites.num_rows == 0
+        || self->num_trees == 0) {
         goto out;
     }
-    get_site_row_col_indices(
-        n_rows, row_sites, n_cols, col_sites, sites, &n_sites, row_idx, col_idx);
-    // depends on n_sites
-    num_alleles = tsk_malloc(n_sites * sizeof(*num_alleles));
-    site_offsets = tsk_malloc(n_sites * sizeof(*site_offsets));
-    if (num_alleles == NULL || site_offsets == NULL) {
-        ret = tsk_trace_error(TSK_ERR_NO_MEMORY);
-        goto out;
+    anchor_is_rows = n_rows <= n_cols;
+    if (anchor_is_rows) {
+        anchor_sites = row_sites;
+        anchor_n = n_rows;
+        stream_sites = col_sites;
+        stream_n = n_cols;
+    } else {
+        anchor_sites = col_sites;
+        anchor_n = n_cols;
+        stream_sites = row_sites;
+        stream_n = n_rows;
     }
-    for (i = 0; i < n_sites; i++) {
-        site_offsets[i] = n_alleles * num_sample_sets;
-        n_alleles += self->site_mutations_length[sites[i]] + 1;
-        max_alleles = TSK_MAX(self->site_mutations_length[sites[i]], max_alleles);
-    }
-    max_alleles++; // add 1 for the ancestral allele
-    // depends on n_alleles
-    ret = tsk_bitset_init(&allele_samples, num_samples, n_alleles);
-    if (ret != 0) {
-        goto out;
-    }
-    for (i = 0; i < num_sample_sets; i++) {
-        max_ss_size = TSK_MAX(sample_set_sizes[i], max_ss_size);
-    }
-    // depend on n_alleles and max_ss_size
-    ret = tsk_bitset_init(&allele_sample_sets, max_ss_size, n_alleles * num_sample_sets);
-    if (ret != 0) {
-        goto out;
-    }
-    allele_counts = tsk_calloc(n_alleles * num_sample_sets, sizeof(*allele_counts));
-    if (allele_counts == NULL) {
-        ret = tsk_trace_error(TSK_ERR_NO_MEMORY);
-        goto out;
-    }
-    // depends on max_ss_size and max_alleles
-    ret = two_locus_work_init(max_alleles, max_ss_size, result_dim, state_dim, &work);
-    if (ret != 0) {
-        goto out;
-    }
-    // we track the number of alleles to account for backmutations
-    ret = get_mutation_samples(self, sites, n_sites, num_alleles, &allele_samples);
-    if (ret != 0) {
-        goto out;
-    }
-    get_mutation_sample_sets(&allele_samples, num_sample_sets, sample_set_sizes,
-        sample_sets, self->sample_index_map, &allele_sample_sets, allele_counts);
-    // For each row/column pair, fill in the sample set in the result matrix.
+    /* Just an upper bound, used to size the per-site scratch buffers. */
     for (i = 0; i < n_rows; i++) {
-        result_row = GET_2D_ROW(result, result_row_len, i);
-        for (j = 0; j < n_cols; j++) {
-            if (num_alleles[row_idx[i]] == 2 && num_alleles[col_idx[j]] == 2) {
-                // both sites are biallelic
-                ret = compute_general_two_site_stat_result(&allele_sample_sets,
-                    allele_counts, site_offsets[row_idx[i]], site_offsets[col_idx[j]],
-                    state_dim, result_dim, f, f_params, &work,
-                    &(result_row[j * result_dim]));
-            } else {
-                // at least one site is multiallelic
-                ret = compute_general_normed_two_site_stat_result(&allele_sample_sets,
-                    allele_counts, site_offsets[row_idx[i]], site_offsets[col_idx[j]],
-                    num_alleles[row_idx[i]], num_alleles[col_idx[j]], state_dim,
-                    result_dim, f, f_params, norm_f, polarised, &work,
-                    &(result_row[j * result_dim]));
-            }
-            if (ret != 0) {
-                goto out;
-            }
+        max_alleles
+            = TSK_MAX(max_alleles, self->site_mutations_length[row_sites[i]] + 1);
+    }
+    for (i = 0; i < n_cols; i++) {
+        max_alleles
+            = TSK_MAX(max_alleles, self->site_mutations_length[col_sites[i]] + 1);
+    }
+    ret = tsk_ld_engine_init(&engine, self, num_sample_sets, sample_set_sizes,
+        sample_sets, max_alleles, result_dim);
+    if (ret != 0) {
+        goto out;
+    }
+    /* Everything except the anchor buffer: the tree-sweep arrays, the per-site
+     * allele sets and scratch, and the summary-function scratch. The anchor
+     * chunk is then sized to fill the remainder of the budget. */
+    {
+        tsk_size_t fixed_bytes = engine.sweep.num_nodes * 3 * sizeof(tsk_id_t)
+                                 + max_alleles * engine.words * sizeof(uint64_t)
+                                 + engine.words * sizeof(uint64_t)
+                                 + max_alleles * num_sample_sets * sizeof(uint32_t)
+                                 + max_alleles * 2 * sizeof(tsk_size_t)
+                                 + (max_alleles + 3 * num_sample_sets)
+                                       * sizeof(double)
+                                 + result_dim * 2 * sizeof(double)
+                                 + num_sample_sets * engine.words * sizeof(uint64_t)
+                                 + num_sample_sets * sizeof(tsk_size_t)
+                                 + TSK_LD_MEMORY_SLACK_BYTES;
+        tsk_size_t anchor_budget = 0;
+
+        if (fixed_bytes < TSK_LD_MEMORY_BUDGET_BYTES) {
+            anchor_budget = TSK_LD_MEMORY_BUDGET_BYTES - fixed_bytes;
+        }
+        if (anchor_budget < TSK_LD_MIN_ANCHOR_BYTES) {
+            anchor_budget = TSK_LD_MIN_ANCHOR_BYTES;
+        }
+        anchor_row_bytes = engine.words * sizeof(uint64_t)
+                           + num_sample_sets * sizeof(uint32_t)
+                           + sizeof(tsk_ld_entry_t);
+        capacity_rows = anchor_budget / anchor_row_bytes;
+        if (capacity_rows < 1) {
+            capacity_rows = 1;
         }
     }
 
+    /* Split the anchor side into chunks that fit the memory budget. */
+    anchor_lo = 0;
+    while (anchor_lo < anchor_n) {
+        lo = anchor_lo;
+        hi = lo;
+        rows_in_chunk = 0;
+        while (hi < anchor_n) {
+            ret = tsk_ld_site_num_alleles(&engine, anchor_sites[hi], &num_alleles);
+            if (ret != 0) {
+                goto out;
+            }
+            if (hi > lo && rows_in_chunk + num_alleles > capacity_rows) {
+                break;
+            }
+            rows_in_chunk += num_alleles;
+            hi++;
+        }
+        entries = tsk_calloc(hi - lo, sizeof(*entries));
+        allele_buf = tsk_malloc(rows_in_chunk * engine.words * sizeof(*allele_buf));
+        counts_buf
+            = tsk_malloc(rows_in_chunk * num_sample_sets * sizeof(*counts_buf));
+        if (entries == NULL || allele_buf == NULL || counts_buf == NULL) {
+            ret = tsk_trace_error(TSK_ERR_NO_MEMORY);
+            goto out;
+        }
+        ret = tsk_ld_anchor_pass(&engine, anchor_sites, lo, hi, entries, allele_buf,
+            counts_buf, &rows_in_chunk);
+        if (ret != 0) {
+            goto out;
+        }
+        ret = tsk_ld_stream_pass(&engine, stream_sites, stream_n, anchor_is_rows, lo,
+            entries, hi - lo, allele_buf, counts_buf, n_rows, n_cols, result_dim, f,
+            norm_f, f_params, polarised, result);
+        if (ret != 0) {
+            goto out;
+        }
+        tsk_safe_free(entries);
+        tsk_safe_free(allele_buf);
+        tsk_safe_free(counts_buf);
+        anchor_lo = hi;
+    }
 out:
-    tsk_safe_free(sites);
-    tsk_safe_free(row_idx);
-    tsk_safe_free(col_idx);
-    tsk_safe_free(num_alleles);
-    tsk_safe_free(site_offsets);
-    tsk_safe_free(allele_counts);
-    two_locus_work_free(&work);
-    tsk_bitset_free(&allele_samples);
-    tsk_bitset_free(&allele_sample_sets);
+    tsk_safe_free(entries);
+    tsk_safe_free(allele_buf);
+    tsk_safe_free(counts_buf);
+    tsk_ld_engine_free(&engine);
     return ret;
 }
 
