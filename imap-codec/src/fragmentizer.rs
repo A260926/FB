@@ -42,7 +42,7 @@
 //! }
 //! # }
 //! ```
-use alloc::{collections::VecDeque, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::ops::Range;
 
 use imap_types::{
@@ -51,6 +51,14 @@ use imap_types::{
 };
 
 use crate::decode::Decoder;
+
+/// Maximum byte length of a literal announcement that can be recognized:
+/// `{` + 10 digits (up to `u32::MAX`) + optional `+` + `}` = 13 bytes.
+const ANNOUNCEMENT_MAX_LEN: usize = 13;
+/// Size of the rolling content suffix retained by [`LineParser`]. It is slightly larger than
+/// [`ANNOUNCEMENT_MAX_LEN`] so that an announcement preceded by further content is still detected.
+const TAIL_CAP: usize = 16;
+const _: () = assert!(TAIL_CAP >= ANNOUNCEMENT_MAX_LEN);
 
 /// Splits IMAP bytes into line and literal fragments.
 ///
@@ -63,7 +71,9 @@ use crate::decode::Decoder;
 /// However, fragmentation will seamlessly continue with the following message.
 #[derive(Clone, Debug)]
 pub struct Fragmentizer {
-    /// Enqueued bytes that are not parsed by [`Fragmentizer::progress`] yet.
+    /// Enqueued bytes that are not parsed by [`Fragmentizer::progress`] yet. Bytes are drained
+    /// on every call of [`Fragmentizer::progress`], so its size stays bounded by the amount of
+    /// bytes enqueued between two calls (typically a single socket read).
     unparsed_buffer: VecDeque<u8>,
     /// Upper limit for the size of parsed messages.
     max_message_size: Option<u32>,
@@ -72,8 +82,8 @@ pub struct Fragmentizer {
     /// The current message was poisoned. The message will still be parsed, but the decoding
     /// will fail.
     message_poisoned: bool,
-    /// Parsed bytes of the current messages. The length is limited by
-    /// [`Fragmentizer::max_message_size`].
+    /// Retained bytes of the current message. At most `max_message_size` bytes are retained;
+    /// further bytes are still consumed (so framing continues) but not stored here.
     message_buffer: Vec<u8>,
     /// Parser for the next fragment of the current message. Is `None` if no fragment is expected
     /// because the message is complete.
@@ -141,8 +151,6 @@ impl Fragmentizer {
         self.dequeue_parsed_bytes(parsed_byte_count);
 
         if let Some(fragment) = fragment {
-            self.enforce_max_message_size();
-
             self.parser = match fragment {
                 // Finish current message
                 FragmentInfo::Line {
@@ -208,7 +216,7 @@ impl Fragmentizer {
         self.max_message_size_exceeded
     }
 
-    /// Returns whether the current message was explicitly poisoned to prevent decoding.
+    /// Returns whether the current message was explicitly poisoned.
     pub fn is_message_poisoned(&self) -> bool {
         self.message_poisoned
     }
@@ -284,30 +292,35 @@ impl Fragmentizer {
         Ok(message)
     }
 
+    /// Drains the parsed prefix of `unparsed_buffer`, retaining at most the bytes that still
+    /// fit into the size-limited `message_buffer`. Bytes that don't fit are discarded (and the
+    /// size-limit flag is set) but still consumed, so framing continues seamlessly with the
+    /// following message and memory usage stays bounded by the configured message size.
     fn dequeue_parsed_bytes(&mut self, parsed_byte_count: usize) {
-        // Copy the parsed prefix slice-wise instead of byte by byte
+        let retain = match self.max_message_size {
+            _ if self.max_message_size_exceeded => 0,
+            Some(max_message_size) => {
+                let room = (max_message_size as usize).saturating_sub(self.message_buffer.len());
+                room.min(parsed_byte_count)
+            }
+            None => parsed_byte_count,
+        };
+
+        // Copy the retained prefix slice-wise instead of byte by byte.
         let (front, back) = self.unparsed_buffer.as_slices();
-        if parsed_byte_count <= front.len() {
-            self.message_buffer
-                .extend_from_slice(&front[..parsed_byte_count]);
+        if retain <= front.len() {
+            self.message_buffer.extend_from_slice(&front[..retain]);
         } else {
             self.message_buffer.extend_from_slice(front);
             self.message_buffer
-                .extend_from_slice(&back[..parsed_byte_count - front.len()]);
+                .extend_from_slice(&back[..retain - front.len()]);
+        }
+
+        if retain < parsed_byte_count {
+            self.max_message_size_exceeded = true;
         }
 
         self.unparsed_buffer.drain(..parsed_byte_count);
-    }
-
-    /// Applies the size limit once a fragment is complete.
-    fn enforce_max_message_size(&mut self) {
-        if let Some(max_message_size) = self.max_message_size {
-            let max_message_size = max_message_size as usize;
-            if self.message_buffer.len() > max_message_size {
-                self.message_buffer.truncate(max_message_size);
-                self.max_message_size_exceeded = true;
-            }
-        }
     }
 }
 
@@ -319,17 +332,32 @@ enum Parser {
 }
 
 /// Stateful parser for the next line fragment.
+///
+/// The parser must produce the same [`FragmentInfo`] regardless of how the bytes of a line are
+/// split across reads. To this end it keeps a rolling suffix of the line's content (so that a
+/// literal announcement at the end of the line is recognizable even if its bytes arrive one by
+/// one) and tracks whether a trailing `\r` might be the beginning of a split `\r\n` pair.
+/// The suffix is only maintained once a line is known to span more than one read; a line that
+/// fits into a single buffer is scanned directly.
 #[derive(Clone, Debug)]
 struct LineParser {
     /// Where we started parsing the line.
     start: usize,
     /// Until where we parsed the line.
     end: usize,
+    /// State needed only while a line spans more than one buffer. It is allocated lazily, so
+    /// the common case of a line that fits into a single buffer keeps this parser (and the
+    /// surrounding [`Parser`] enum) pointer-sized.
+    split: Option<Box<LineTail>>,
 }
 
 impl LineParser {
     fn new(start: usize) -> Self {
-        Self { start, end: start }
+        Self {
+            start,
+            end: start,
+            split: None,
+        }
     }
 
     fn parse(&mut self, unprocessed_bytes: &VecDeque<u8>) -> (usize, Option<FragmentInfo>) {
@@ -341,38 +369,204 @@ impl LineParser {
         };
 
         match newline {
-            None => {
-                // No line ending yet, everything belongs to the current line
-                let parsed_byte_count = unprocessed_bytes.len();
-                self.end += parsed_byte_count;
-                (parsed_byte_count, None)
-            }
+            None => self.parse_without_newline(unprocessed_bytes, front, back),
             Some(position) => {
                 let parsed_byte_count = position + 1;
                 self.end += parsed_byte_count;
 
-                let (announcement, ending) =
-                    parse_line_ending(unprocessed_bytes.range(..parsed_byte_count).rev());
+                match self.split.as_mut() {
+                    None => {
+                        // Fast path: the whole line is contained in the current buffer. Inspect
+                        // its end directly, exactly like a one-shot implementation would.
+                        let (announcement, ending) =
+                            parse_line_ending(unprocessed_bytes.range(..parsed_byte_count).rev());
 
-                let parsed_line = FragmentInfo::Line {
-                    start: self.start,
-                    end: self.end,
-                    announcement,
-                    ending,
-                };
+                        let parsed_line = FragmentInfo::Line {
+                            start: self.start,
+                            end: self.end,
+                            announcement,
+                            ending,
+                        };
+                        (parsed_byte_count, Some(parsed_line))
+                    }
+                    Some(tail) => {
+                        // Slow path: the line spans more than one buffer.
+                        let (announcement, ending) =
+                            tail.finish_line(unprocessed_bytes, front, back, position);
 
-                (parsed_byte_count, Some(parsed_line))
+                        let parsed_line = FragmentInfo::Line {
+                            start: self.start,
+                            end: self.end,
+                            announcement,
+                            ending,
+                        };
+                        (parsed_byte_count, Some(parsed_line))
+                    }
+                }
             }
         }
     }
+
+    /// Handles a buffer that does not contain the line ending. The whole buffer belongs to the
+    /// current line and makes it span more than one read, so a suffix buffer is allocated and
+    /// the relevant content bytes are retained.
+    #[inline(never)]
+    fn parse_without_newline(
+        &mut self,
+        unprocessed_bytes: &VecDeque<u8>,
+        front: &[u8],
+        back: &[u8],
+    ) -> (usize, Option<FragmentInfo>) {
+        let parsed_byte_count = unprocessed_bytes.len();
+        if parsed_byte_count > 0 {
+            let tail = self.split.get_or_insert_with(LineTail::new);
+            let ends_with_cr = logical_byte(unprocessed_bytes, parsed_byte_count - 1) == b'\r';
+            // A `\r` deferred by the previous buffer is ordinary content because the line did
+            // not end with `\r\n`.
+            if tail.cr_pending {
+                tail.push(&[b'\r']);
+            }
+            // A trailing `\r` might begin a `\r\n` pair that completes in a later read.
+            let content_len = parsed_byte_count - usize::from(ends_with_cr);
+            tail.absorb(front, back, content_len);
+            tail.cr_pending = ends_with_cr;
+        }
+        self.end += parsed_byte_count;
+        (parsed_byte_count, None)
+    }
 }
 
-/// Inspects the end of a line (given in reverse order, starting with `\n`) and extracts the line
-/// ending and an optional literal announcement (`{<length>}` or `{<length>+}`).
+/// Cold state for a line whose bytes are spread across more than one buffer. It is held behind
+/// a [`Box`] in [`LineParser`] and only allocated for such lines.
+#[derive(Clone, Debug)]
+struct LineTail {
+    /// Rolling suffix of the line's content bytes (excluding its line ending). Only the last
+    /// [`TAIL_CAP`] bytes are retained because a recognizable literal announcement is at most
+    /// [`ANNOUNCEMENT_MAX_LEN`] bytes long.
+    tail: [u8; TAIL_CAP],
+    /// Number of valid bytes in `tail`.
+    tail_len: usize,
+    /// The last consumed byte was a `\r` whose role (line ending vs. ordinary content) is not
+    /// yet known because the terminating `\n` hasn't arrived.
+    cr_pending: bool,
+}
+
+impl LineTail {
+    fn new() -> Box<Self> {
+        Box::new(Self {
+            tail: [0; TAIL_CAP],
+            tail_len: 0,
+            cr_pending: false,
+        })
+    }
+
+    /// Retains the last [`TAIL_CAP`] bytes of the first `limit` logical bytes of the two
+    /// contiguous slices. A deferred `\r` that turned out to be content is pushed separately.
+    fn absorb(&mut self, front: &[u8], back: &[u8], limit: usize) {
+        let front_len = front.len().min(limit);
+        let back_len = limit.saturating_sub(front.len());
+        self.push(&front[..front_len]);
+        self.push(&back[..back_len]);
+    }
+
+    /// Appends `bytes` to the rolling content suffix, discarding the oldest bytes once the
+    /// fixed capacity is exceeded. Works on slices only and never allocates.
+    fn push(&mut self, bytes: &[u8]) {
+        if bytes.len() >= TAIL_CAP {
+            // The new bytes alone fill the whole suffix; everything retained before is stale.
+            self.tail.copy_from_slice(&bytes[bytes.len() - TAIL_CAP..]);
+            self.tail_len = TAIL_CAP;
+            return;
+        }
+
+        let total = self.tail_len + bytes.len();
+        if total > TAIL_CAP {
+            // Make room by dropping the oldest retained bytes.
+            let drop = total - TAIL_CAP;
+            self.tail.copy_within(drop..self.tail_len, 0);
+            self.tail_len -= drop;
+        }
+
+        let end = self.tail_len + bytes.len();
+        self.tail[self.tail_len..end].copy_from_slice(bytes);
+        self.tail_len = end;
+    }
+
+    /// Inspects the retained content suffix and extracts an optional literal announcement
+    /// (`{<length>}` or `{<length>+}`). Only used for lines that span multiple reads.
+    fn parse_announcement(&self) -> Option<LiteralAnnouncement> {
+        let mut reversed = self.tail[..self.tail_len].iter().rev();
+        let last = reversed.next();
+        parse_announcement_rev(last, reversed)
+    }
+
+    /// Finishes a line whose earlier bytes arrived in previous buffers. Combines the retained
+    /// suffix with the remaining content of the current buffer and detects the line ending and
+    /// an optional literal announcement. The `\n` is at logical index `position`.
+    #[inline(never)]
+    fn finish_line(
+        &mut self,
+        unprocessed_bytes: &VecDeque<u8>,
+        front: &[u8],
+        back: &[u8],
+        position: usize,
+    ) -> (Option<LiteralAnnouncement>, LineEnding) {
+        // The byte directly in front of `\n` decides the line ending; it may stem from a
+        // previous read (`cr_pending`) if the `\r\n` pair was split.
+        let ends_with_cr = if position == 0 {
+            self.cr_pending
+        } else {
+            logical_byte(unprocessed_bytes, position - 1) == b'\r'
+        };
+
+        // Content excludes the line ending entirely: `position` content bytes for a bare LF,
+        // `position - 1` when a `\r` precedes the `\n`. When the `\r\n` was split across reads
+        // (`position == 0`), there is no content in this buffer.
+        let content_len = if ends_with_cr {
+            position.saturating_sub(1)
+        } else {
+            position
+        };
+        // A deferred `\r` is only ordinary content if it is not itself the line-ending `\r`
+        // (which happens when the `\n` lands at position 0 after a split `\r\n`).
+        let pending_is_content = !(position == 0 && ends_with_cr);
+        if self.cr_pending && pending_is_content {
+            self.push(&[b'\r']);
+        }
+        self.absorb(front, back, content_len);
+        self.cr_pending = false;
+
+        (
+            self.parse_announcement(),
+            if ends_with_cr {
+                LineEnding::CrLf
+            } else {
+                LineEnding::Lf
+            },
+        )
+    }
+}
+
+/// Returns the logical byte at `index` of a [`VecDeque`], spanning its two contiguous slices.
+fn logical_byte(buffer: &VecDeque<u8>, index: usize) -> u8 {
+    let (front, back) = buffer.as_slices();
+    if index < front.len() {
+        front[index]
+    } else {
+        back[index - front.len()]
+    }
+}
+
+/// Inspects the end of a complete line (given in reverse order, starting with `\n`) and
+/// extracts the line ending and an optional literal announcement (`{<length>}` or
+/// `{<length>+}`). This is the exact one-shot scan; it is used on the fast path where the whole
+/// line is contained in a single buffer. Kept out of line so the hot `LineParser::parse` stays
+/// small enough to optimize well.
+#[inline(never)]
 fn parse_line_ending<'a>(
     mut reversed: impl Iterator<Item = &'a u8>,
 ) -> (Option<LiteralAnnouncement>, LineEnding) {
-    // Skip `\n`
+    // Skip `\n`.
     reversed.next();
 
     let mut next = reversed.next();
@@ -383,10 +577,13 @@ fn parse_line_ending<'a>(
         LineEnding::Lf
     };
 
-    (parse_announcement(next, reversed), ending)
+    (parse_announcement_rev(next, reversed), ending)
 }
 
-fn parse_announcement<'a>(
+/// Recognizes a literal announcement while walking the bytes before the line ending backwards.
+/// `last` is the first byte to inspect (the byte directly before the line ending).
+#[inline(never)]
+fn parse_announcement_rev<'a>(
     last: Option<&'a u8>,
     mut reversed: impl Iterator<Item = &'a u8>,
 ) -> Option<LiteralAnnouncement> {
@@ -402,22 +599,28 @@ fn parse_announcement<'a>(
         LiteralMode::Sync
     };
 
-    // Collect digits (reversed)
-    let mut digits = Vec::new();
+    // Collect digits (reversed). An announcement holds at most the 10 digits of a u32.
+    let mut digits = [0u8; 10];
+    let mut digit_count = 0;
     while let Some(&byte) = next {
         if !byte.is_ascii_digit() {
             break;
         }
-        digits.push(byte);
+        if digit_count == digits.len() {
+            // More digits than fit into a u32: cannot be a valid announcement.
+            return None;
+        }
+        digits[digit_count] = byte;
+        digit_count += 1;
         next = reversed.next();
     }
 
-    if digits.is_empty() || next != Some(&b'{') {
+    if digit_count == 0 || next != Some(&b'{') {
         return None;
     }
 
     let mut length: u32 = 0;
-    for &digit in digits.iter().rev() {
+    for &digit in digits[..digit_count].iter().rev() {
         length = length
             .checked_mul(10)
             .and_then(|length| length.checked_add((digit - b'0') as u32))?;
@@ -433,8 +636,9 @@ struct LiteralParser {
     start: usize,
     /// Until where we parsed the literal.
     end: usize,
-    /// Remaining bytes we need to parse.
-    remaining: u32,
+    /// Remaining bytes we need to parse. Tracked as `u64` so that announced lengths up to
+    /// `u32::MAX` never wrap, even if the literal arrives in many small reads.
+    remaining: u64,
 }
 
 impl LiteralParser {
@@ -442,14 +646,16 @@ impl LiteralParser {
         Self {
             start,
             end: start,
-            remaining: length,
+            remaining: length as u64,
         }
     }
 
     fn parse(&mut self, unprocessed_bytes: &VecDeque<u8>) -> (usize, Option<FragmentInfo>) {
-        let parsed_byte_count = unprocessed_bytes.len().min(self.remaining as usize);
+        let available = unprocessed_bytes.len();
+        let remaining = usize::try_from(self.remaining).unwrap_or(usize::MAX);
+        let parsed_byte_count = available.min(remaining);
         self.end += parsed_byte_count;
-        self.remaining -= parsed_byte_count as u32;
+        self.remaining -= parsed_byte_count as u64;
 
         if self.remaining > 0 {
             // Not enough bytes yet
@@ -557,7 +763,7 @@ fn parse_tag(message_bytes: &[u8]) -> Option<Tag> {
 
 #[cfg(test)]
 mod tests {
-    use alloc::collections::VecDeque;
+    use alloc::{collections::VecDeque, vec::Vec};
     use core::panic;
 
     use imap_types::{
@@ -1453,5 +1659,252 @@ mod tests {
         assert_eq!(parse_tag(b"\r\n"), None);
         assert_eq!(parse_tag(b""), None);
         assert_eq!(parse_tag(b" A1 NOOP\r\n"), None);
+    }
+
+    /// One recorded fragment plus the state observed right after producing it.
+    #[derive(Debug, PartialEq, Eq)]
+    struct RecordedFragment {
+        info: FragmentInfo,
+        bytes: Vec<u8>,
+        complete: bool,
+        exceeded: bool,
+        message_bytes: Vec<u8>,
+    }
+
+    /// Drives a `Fragmentizer` over `input` using the given periodic read size and records every
+    /// fragment. This mirrors how bytes arrive from a socket in real deployments.
+    fn fragmentize_chunked(
+        input: &[u8],
+        read_size: usize,
+        max_message_size: u32,
+    ) -> Vec<RecordedFragment> {
+        let mut fragmentizer = Fragmentizer::new(max_message_size);
+        let mut recorded = Vec::new();
+        let mut offset = 0;
+
+        loop {
+            match fragmentizer.progress() {
+                Some(info) => recorded.push(RecordedFragment {
+                    info,
+                    bytes: fragmentizer.fragment_bytes(info).to_vec(),
+                    complete: fragmentizer.is_message_complete(),
+                    exceeded: fragmentizer.is_max_message_size_exceeded(),
+                    message_bytes: fragmentizer.message_bytes().to_vec(),
+                }),
+                None => {
+                    if offset >= input.len() {
+                        break;
+                    }
+                    let end = (offset + read_size).min(input.len());
+                    fragmentizer.enqueue_bytes(&input[offset..end]);
+                    offset = end;
+                }
+            }
+        }
+
+        recorded
+    }
+
+    #[test]
+    fn fragmentizer_is_independent_of_read_size() {
+        const TRANSCRIPT: &[u8] = b"A1 CAPABILITY\r\n\
+A2 LOGIN {5}\r\nalice {8}\r\nwonder{}\r\n\
+A3 SELECT INBOX\r\n\
+A4 APPEND INBOX (\\Seen) {34+}\r\nSubject: hello\r\n\r\nsee you at {9}\r\n\r\n\
+A5 APPEND Drafts {14}\r\nline1\r\nline2\r\n\r\n\
+A6 LOGOUT\r\n";
+
+        let reference = fragmentize_chunked(TRANSCRIPT, TRANSCRIPT.len(), 64 * 1024);
+        assert_eq!(reference.iter().filter(|f| f.complete).count(), 6);
+
+        // Every possible periodic read size must produce the exact same fragments, in order.
+        for read_size in 1..TRANSCRIPT.len() {
+            assert_eq!(
+                fragmentize_chunked(TRANSCRIPT, read_size, 64 * 1024),
+                reference,
+                "fragmentization differs for read size {read_size}",
+            );
+        }
+    }
+
+    #[test]
+    fn fragmentizer_detects_announcement_when_split_across_reads() {
+        // Each byte arrives on its own. The literal announcement and the `\r\n` pair are split
+        // across several reads, yet the line must still be recognized as announcing a literal.
+        let input = b"A1 LOGIN {5}\r\nABCDE tail\r\n";
+        let recorded = fragmentize_chunked(input, 1, 64 * 1024);
+
+        assert_eq!(
+            recorded[0].info,
+            FragmentInfo::Line {
+                start: 0,
+                end: 14,
+                announcement: Some(LiteralAnnouncement {
+                    mode: LiteralMode::Sync,
+                    length: 5,
+                }),
+                ending: LineEnding::CrLf,
+            }
+        );
+        assert_eq!(
+            recorded[1].info,
+            FragmentInfo::Literal { start: 14, end: 19 }
+        );
+        assert!(recorded[2].complete);
+    }
+
+    #[test]
+    fn fragmentizer_detects_split_crlf() {
+        // Feed `\r` and `\n` in separate reads; the line must still report a CRLF ending.
+        let mut fragmentizer = Fragmentizer::without_max_message_size();
+        fragmentizer.enqueue_bytes(b"A1 NOOP\r");
+
+        assert_eq!(fragmentizer.progress(), None);
+
+        fragmentizer.enqueue_bytes(b"\n");
+        let info = fragmentizer.progress().unwrap();
+        assert_eq!(
+            info,
+            FragmentInfo::Line {
+                start: 0,
+                end: 9,
+                announcement: None,
+                ending: LineEnding::CrLf,
+            }
+        );
+    }
+
+    #[test]
+    fn line_parser_matches_oneshot_for_arbitrary_cuts() {
+        // Differential check of the incremental LineParser against itself given the full buffer.
+        let cases: &[&[u8]] = &[
+            b"foo {42}\r\n",
+            b"foo {42+}\r\n",
+            b"foo {4294967295}\r\n",
+            b"foo {4294967296}\r\n",
+            b"A1 LOGIN {5}\n",
+            b"just a line\r\n",
+            b"no ending yet",
+            b"\r\n",
+        ];
+
+        for case in cases {
+            let whole: VecDeque<u8> = case.iter().copied().collect();
+            let (_, whole_fragment) = LineParser::new(0).parse(&whole);
+
+            // Replay the same bytes through a single parser in one-byte chunks.
+            let mut incremental = LineParser::new(0);
+            let mut incremental_fragment = None;
+            for &byte in case.iter() {
+                let chunk: VecDeque<u8> = [byte].into_iter().collect();
+                let (_, fragment) = incremental.parse(&chunk);
+                if let Some(fragment) = fragment {
+                    assert!(incremental_fragment.is_none());
+                    incremental_fragment = Some(fragment);
+                }
+            }
+
+            assert_eq!(incremental_fragment, whole_fragment, "case {case:?}");
+        }
+    }
+
+    #[test]
+    fn fragmentizer_recovers_after_oversized_message_under_split_reads() {
+        let mut input = b"A1 ".to_vec();
+        input.extend(core::iter::repeat(b'q').take(50));
+        input.extend_from_slice(b"\r\nA2 OK\r\n");
+
+        let reference = fragmentize_chunked(&input, input.len(), 17);
+        // The same result must be obtained when the oversized message arrives byte by byte.
+        assert_eq!(fragmentize_chunked(&input, 1, 17), reference);
+
+        let completed: Vec<_> = reference.iter().filter(|f| f.complete).collect();
+        assert_eq!(completed.len(), 2);
+        assert!(completed[0].exceeded);
+        assert!(!completed[1].exceeded);
+        assert_eq!(completed[1].bytes, b"A2 OK\r\n");
+    }
+
+    #[test]
+    fn fragmentizer_buffers_at_most_the_message_limit() {
+        // Even for a message that is orders of magnitude larger than the limit, the retained
+        // message bytes never exceed the configured limit and framing still finishes.
+        let limit = 64u32;
+        let mut fragmentizer = Fragmentizer::new(limit);
+        fragmentizer.enqueue_bytes(b"A1 ");
+        for _ in 0..100 {
+            fragmentizer.enqueue_bytes(&[b'x'; 128]);
+            while fragmentizer.progress().is_some() {}
+        }
+        assert!(fragmentizer.message_bytes().len() <= limit as usize);
+        assert!(fragmentizer.is_max_message_size_exceeded());
+
+        // Terminate the oversized message and start a new one.
+        fragmentizer.enqueue_bytes(b"\r\nA2 NOOP\r\n");
+        let mut completed = 0;
+        let mut last_message = Vec::new();
+        while let Some(_) = fragmentizer.progress() {
+            if fragmentizer.is_message_complete() {
+                completed += 1;
+                last_message = fragmentizer.message_bytes().to_vec();
+            }
+        }
+        // The terminating line completes the oversized message, then `A2 NOOP` is framed anew.
+        assert_eq!(completed, 2);
+        assert!(!fragmentizer.is_max_message_size_exceeded());
+        assert_eq!(last_message, b"A2 NOOP\r\n");
+    }
+
+    #[test]
+    fn fragmentizer_handles_large_literal_without_retaining_it() {
+        // A sync literal whose announced length dwarfs the limit must be consumed, not stored.
+        let limit = 32u32;
+        let mut fragmentizer = Fragmentizer::new(limit);
+        fragmentizer.enqueue_bytes(b"A1 APPEND INBOX {100000}\r\n");
+
+        let first = fragmentizer.progress().unwrap();
+        assert!(matches!(
+            first,
+            FragmentInfo::Line {
+                announcement: Some(LiteralAnnouncement { length: 100000, .. }),
+                ..
+            }
+        ));
+
+        // Stream the literal body in small reads.
+        let chunk = [b'd'; 512];
+        let mut sent = 0;
+        let mut saw_literal_fragment = false;
+        loop {
+            while let Some(info) = fragmentizer.progress() {
+                if let FragmentInfo::Literal { .. } = info {
+                    saw_literal_fragment = true;
+                }
+            }
+            if sent >= 100_000 {
+                break;
+            }
+            let n = chunk.len().min(100_000 - sent);
+            fragmentizer.enqueue_bytes(&chunk[..n]);
+            sent += n;
+        }
+        assert!(saw_literal_fragment);
+        assert!(fragmentizer.message_bytes().len() <= limit as usize);
+        assert!(fragmentizer.is_max_message_size_exceeded());
+
+        // The trailing line completes the APPEND; the following command is framed anew.
+        fragmentizer.enqueue_bytes(b"\r\nA2 NOOP\r\n");
+        let mut completed = 0;
+        let mut last_message = Vec::new();
+        while let Some(_) = fragmentizer.progress() {
+            if fragmentizer.is_message_complete() {
+                completed += 1;
+                last_message = fragmentizer.message_bytes().to_vec();
+            }
+        }
+        // One completion for the oversized APPEND, one for `A2 NOOP`.
+        assert_eq!(completed, 2);
+        assert!(!fragmentizer.is_max_message_size_exceeded());
+        assert_eq!(last_message, b"A2 NOOP\r\n");
     }
 }
