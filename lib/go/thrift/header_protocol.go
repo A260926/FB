@@ -351,6 +351,18 @@ func (p *THeaderProtocol) Skip(ctx context.Context, fieldType TType) error {
 	return p.protocol.Skip(ctx, fieldType)
 }
 
+// skipStringValue forwards the allocation-free string skip to the active
+// wrapped binary/compact protocol. This lets code that drives the shared
+// package-level Skip recursion with the THeaderProtocol itself (rather than
+// its Skip method) skip large unknown strings without materializing them.
+func (p *THeaderProtocol) skipStringValue(ctx context.Context) error {
+	if skipper, ok := p.protocol.(stringValueSkipper); ok {
+		return skipper.skipStringValue(ctx)
+	}
+	_, err := p.protocol.ReadString(ctx)
+	return err
+}
+
 // SetTConfiguration implements TConfigurationSetter.
 func (p *THeaderProtocol) SetTConfiguration(cfg *TConfiguration) {
 	PropagateTConfiguration(p.transport, cfg)

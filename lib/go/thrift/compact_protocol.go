@@ -20,6 +20,7 @@
 package thrift
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -667,6 +668,28 @@ func (p *TCompactProtocol) Flush(ctx context.Context) (err error) {
 
 func (p *TCompactProtocol) Skip(ctx context.Context, fieldType TType) (err error) {
 	return SkipDefaultDepth(ctx, p, fieldType)
+}
+
+// skipStringValue skips a compact-protocol STRING/BINARY value: it reads the
+// same varint length and applies the same size checks as ReadString, then
+// drains the payload through the fixed read scratch instead of allocating a
+// byte slice (and a string copy) for discarded bytes. Length-prefix errors
+// are wrapped exactly as ReadString wraps them, and payload read errors get
+// the same NewTProtocolException wrapping.
+func (p *TCompactProtocol) skipStringValue(ctx context.Context) error {
+	length, err := p.readVarint32()
+	if err != nil {
+		return NewTProtocolException(err)
+	}
+	if err = checkSizeForProtocol(length, p.cfg); err != nil {
+		return err
+	}
+	if length == 0 {
+		return nil
+	}
+	// See TBinaryProtocol.skipStringValue: lengths up to bytes.MinRead used
+	// io.ReadFull in ReadString, larger ones used the raw growing loop.
+	return NewTProtocolException(drainReader(p.trans, int(length), p.buffer[:], length <= bytes.MinRead))
 }
 
 func (p *TCompactProtocol) Transport() TTransport {

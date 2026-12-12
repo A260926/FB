@@ -26,19 +26,43 @@ import (
 
 type RichTransport struct {
 	TTransport
+
+	// byteScratch backs the one-byte ReadByte/WriteByte calls. A local
+	// [1]byte array passed through the Read/Write interface escapes to the
+	// heap on every call, which made byte-at-a-time protocol reads (compact
+	// varints and field headers over a transport without a native
+	// ByteReader) cost one allocation per byte. The scratch lives inside
+	// the transport, which is used by a single goroutine at a time.
+	byteScratch [1]byte
 }
 
 // Wraps Transport to provide TRichTransport interface
 func NewTRichTransport(trans TTransport) *RichTransport {
-	return &RichTransport{trans}
+	return &RichTransport{TTransport: trans}
 }
 
 func (r *RichTransport) ReadByte() (c byte, err error) {
-	return readByte(r.TTransport)
+	// Zero first so a transport that returns (0, nil) reports 0, matching the
+	// fresh [1]byte{0} the previous implementation allocated per call.
+	r.byteScratch[0] = 0
+	n, err := r.TTransport.Read(r.byteScratch[:])
+	c = r.byteScratch[0]
+	if n > 0 && (err == nil || errors.Is(err, io.EOF)) {
+		return c, nil
+	}
+	if n > 0 && err != nil {
+		return c, err
+	}
+	if err != nil {
+		return 0, err
+	}
+	return c, nil
 }
 
 func (r *RichTransport) WriteByte(c byte) error {
-	return writeByte(r.TTransport, c)
+	r.byteScratch[0] = c
+	_, err := r.TTransport.Write(r.byteScratch[:])
+	return err
 }
 
 func (r *RichTransport) WriteString(s string) (n int, err error) {

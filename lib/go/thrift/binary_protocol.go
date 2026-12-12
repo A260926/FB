@@ -519,6 +519,31 @@ func (p *TBinaryProtocol) Skip(ctx context.Context, fieldType TType) (err error)
 	return SkipDefaultDepth(ctx, p, fieldType)
 }
 
+// skipStringValue skips a binary-protocol STRING/BINARY value: it reads the
+// same 4-byte big-endian length and applies the same size checks as
+// ReadString, then drains the payload through the fixed read scratch instead
+// of allocating a buffer (and a string copy) for bytes the caller never
+// sees. The returned error goes through the same NewTProtocolException
+// wrapping as the payload read in ReadString, so truncation and transport
+// failures keep their exception category.
+func (p *TBinaryProtocol) skipStringValue(ctx context.Context) error {
+	size, err := p.ReadI32(ctx)
+	if err != nil {
+		return err
+	}
+	if err = checkSizeForProtocol(size, p.cfg); err != nil {
+		return err
+	}
+	if size == 0 {
+		return nil
+	}
+	// ReadString served lengths up to bytes.MinRead through io.ReadFull
+	// (including the fixed-scratch path below 64 bytes); larger payloads
+	// went through the raw growing read loop in safeReadBytes. Match the
+	// same end-of-stream error behavior for each size class.
+	return NewTProtocolException(drainReader(p.trans, int(size), p.buffer[:], size <= bytes.MinRead))
+}
+
 func (p *TBinaryProtocol) Transport() TTransport {
 	return p.origTransport
 }

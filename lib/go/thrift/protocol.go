@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 )
 
 const (
@@ -85,6 +86,54 @@ type TProtocol interface {
 // The maximum recursive depth the skip() function will traverse
 const DEFAULT_RECURSION_DEPTH = 64
 
+// stringValueSkipper is an optional capability implemented by the
+// binary-family protocols. A STRING/BINARY value on those protocols is a
+// length prefix followed by a raw byte payload; a skipper that reads the
+// length with the protocol's own framing and drains the payload without
+// materializing it lets Skip discard large unknown fields (attachments,
+// trace lists of strings) without allocating a buffer per value.
+//
+// Protocols that do not implement it (JSON and friends) keep going through
+// ReadString, so their parsing behavior is unchanged.
+type stringValueSkipper interface {
+	skipStringValue(ctx context.Context) error
+}
+
+// drainReader discards exactly n bytes from r, reusing scratch as the read
+// buffer. It never allocates: callers pass a buffer they already own (for
+// the binary protocols this is their fixed [64]byte read scratch, which is
+// idle while a string payload is being skipped). A read error is returned
+// as-is so the caller's protocol-level wrapping keeps the same exception
+// category the materializing Read path produced.
+//
+// When readFull is true the loop reproduces io.ReadFull/ReadAtLeast's end of
+// stream semantics for the size class the old ReadString path served with
+// io.ReadFull (lengths up to bytes.MinRead): an EOF reached after some bytes
+// were delivered becomes io.ErrUnexpectedEOF, while an EOF with nothing read
+// stays io.EOF. For larger values the old path used the growing raw-Read loop
+// in safeReadBytes, which returns the raw Read error; callers pass false for
+// those so truncation keeps the exact same wrapped error.
+func drainReader(r io.Reader, n int, scratch []byte, readFull bool) error {
+	remaining := n
+	var total int
+	for remaining > 0 {
+		buf := scratch
+		if len(buf) > remaining {
+			buf = buf[:remaining]
+		}
+		read, err := r.Read(buf)
+		remaining -= read
+		total += read
+		if err != nil {
+			if readFull && err == io.EOF && total > 0 {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+	}
+	return nil
+}
+
 // Skips over the next data element from the provided input TProtocol object.
 func SkipDefaultDepth(ctx context.Context, prot TProtocol, typeId TType) (err error) {
 	return Skip(ctx, prot, typeId, DEFAULT_RECURSION_DEPTH)
@@ -117,6 +166,13 @@ func Skip(ctx context.Context, self TProtocol, fieldType TType, maxDepth int) (e
 		_, err = self.ReadDouble(ctx)
 		return
 	case STRING:
+		// Binary and compact protocols encode STRING (and the binary
+		// BINARY payload) as a length-prefixed byte run. Drain it directly
+		// instead of allocating the whole value just to throw it away.
+		if skipper, ok := self.(stringValueSkipper); ok {
+			err = skipper.skipStringValue(ctx)
+			return
+		}
 		_, err = self.ReadString(ctx)
 		return
 	case UUID:
