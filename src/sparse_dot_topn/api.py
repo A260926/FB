@@ -38,6 +38,127 @@ _N_CORES = _default_n_threads()
 
 _SUPPORTED_DTYPES = {np.dtype("int32"), np.dtype("int64"), np.dtype("float32"), np.dtype("float64")}
 
+# Specialised zero-copy path for the online name-matching workload: a small
+# batch of query rows matched against a large name registry that stays in its
+# native CSR (names x features) or CSC (features x names, i.e. ``registry.T``)
+# layout. The general implementation materialises a full transposed copy of
+# the registry on every call and upcasts it, which makes both latency and peak
+# memory grow with the registry. The registry-scan kernel below touches only
+# the query-sized work buffers and reads the registry arrays in place.
+_REGISTRY_FAST_MIN_NAMES = 1024
+_REGISTRY_FAST_MAX_QROWS = 1024
+
+
+def _registry_fast_threads(n_threads_raw: int | None, n_qrows: int) -> int:
+    """Worker count for the registry-scan kernel.
+
+    ``None`` (the API default, which the general path treats as sequential)
+    gets a small query-batch parallelism sized to the machine; an explicit
+    ``n_threads`` value is honoured as-is (negative values mean all-but-one
+    core, matching the rest of the API). The kernel never benefits from more
+    workers than query rows.
+    """
+    if n_threads_raw is None or n_threads_raw < 0:
+        return max(1, min(n_qrows, _N_CORES))
+    return max(1, min(n_qrows, int(n_threads_raw)))
+
+
+def _registry_topn_fast_path(
+    A,
+    B,
+    top_n: int,
+    threshold: int | float | None,
+    sort: bool,
+    n_threads_raw: int | None,
+    idx_dtype: np.dtype,
+):
+    """Run the zero-copy registry-scan top-n kernel when the call matches the
+    small-query/large-registry pattern.
+
+    Returns a ``csr_matrix`` or ``None`` to signal that the general
+    implementation should handle the call (different orientation, format,
+    dtype or size).
+    """
+    if not isinstance(A, (csr_matrix, csc_matrix, coo_matrix)):
+        return None
+    if not isinstance(B, (csr_matrix, csc_matrix, coo_matrix)):
+        return None
+    if A.dtype not in _SUPPORTED_DTYPES or B.dtype not in _SUPPORTED_DTYPES:
+        return None
+    # The specialised kernel only covers floating point registries/queries;
+    # integer matrices keep using the general path.
+    if A.dtype.kind != "f" or B.dtype.kind != "f":
+        return None
+
+    # The query batch is tiny; normalise it to CSR (no-op for CSR inputs).
+    A = A if isinstance(A, csr_matrix) else A.tocsr(False)
+    A_nrows, A_ncols = A.shape
+    if A_nrows <= 0 or A_ncols <= 0 or A_nrows > _REGISTRY_FAST_MAX_QROWS:
+        return None
+    # Index arrays must already use the requested index dtype so that the
+    # registry indices are never copied/cast here.
+    if A.indptr.dtype != idx_dtype or A.indices.dtype != idx_dtype:
+        return None
+    if B.indptr.dtype != idx_dtype or B.indices.dtype != idx_dtype:
+        return None
+
+    # Identify the registry name segments, preserving the shape precedence of
+    # the general path (``A_ncols == B_nrows`` first, then ``A_ncols == B_ncols``):
+    #  * CSC B with A_ncols == B_nrows: B is ``registry.T`` (features x names);
+    #    its CSC columns are the registry names, so scanning the column
+    #    segments computes A @ B directly without a transpose.
+    #  * CSR B with A_ncols == B_ncols but A_ncols != B_nrows: B is the
+    #    registry itself (names x features); scanning its CSR rows computes
+    #    A @ B.T. The inequality keeps square standard-orientation calls on
+    #    the general path (where A_ncols == B_nrows takes precedence).
+    if isinstance(B, csc_matrix) and A_ncols == B.shape[0]:
+        n_names = B.shape[1]
+        n_features = B.shape[0]
+        R_data, R_indptr, R_indices = B.data, B.indptr, B.indices
+    elif (
+        isinstance(B, csr_matrix)
+        and A_ncols == B.shape[1]
+        and A_ncols != B.shape[0]
+    ):
+        n_names = B.shape[0]
+        n_features = B.shape[1]
+        R_data, R_indptr, R_indices = B.data, B.indptr, B.indices
+    else:
+        return None
+
+    if n_names < _REGISTRY_FAST_MIN_NAMES:
+        return None
+    if top_n is None or int(top_n) < 1:
+        return None
+    top_n = min(int(top_n), n_names)
+
+    # Accumulate in the promoted precision (float32 + float64 -> float64,
+    # matching ``ensure_compatible_dtype``); only the tiny query data is cast.
+    acc_dtype = np.result_type(A.dtype, B.dtype)
+    if acc_dtype not in (np.float32, np.float64):
+        return None
+    A_data = A.data if A.data.dtype == acc_dtype else A.data.astype(acc_dtype)
+
+    threshold_arg = None if threshold is None else float(threshold)
+    n_threads = _registry_fast_threads(n_threads_raw, A_nrows)
+
+    func = _core.sp_registry_topn_sorted if sort else _core.sp_registry_topn_unsorted
+    C_data, C_indices, C_indptr = func(
+        top_n,
+        A_nrows,
+        n_names,
+        n_features,
+        threshold_arg,
+        n_threads,
+        A_data,
+        A.indptr,
+        A.indices,
+        R_data,
+        R_indptr,
+        R_indices,
+    )
+    return csr_matrix((C_data, C_indices, C_indptr), shape=(A_nrows, n_names))
+
 
 def awesome_cossim_topn(
     A, B, ntop, lower_bound=0, use_threads=False, n_jobs=1, return_best_ntop=None, test_nnz_max=None
@@ -231,11 +352,19 @@ def sp_matmul_topn(
         C: result matrix
 
     """
+    n_threads_raw = n_threads
     n_threads: int = n_threads or 1
     if n_threads < 0:
         n_threads = _N_CORES
     density: float = density or 1.0
     idx_dtype = assert_idx_dtype(idx_dtype)
+
+    # Fast path for the small-query/large-registry workload: scan the registry
+    # in its native layout without materialising a transposed copy. Falls back
+    # to the general implementation for every other call pattern.
+    fast_C = _registry_topn_fast_path(A, B, top_n, threshold, sort, n_threads_raw, idx_dtype)
+    if fast_C is not None:
+        return fast_C
 
     # `A.T` and `B.T` given as CSC: compute `A * B` as `(A.T).T * (B.T).T`,
     # but only when `A * B` itself is not defined
