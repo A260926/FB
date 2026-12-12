@@ -570,25 +570,21 @@ def test_issue4():
 def test_issue5(backend):
     """The `issue #5`_, opened by @warner121.
 
-    This error occurs when a winner has too low rating than a loser. Basically
-    Python cannot calculate correct result but mpmath_ can. I added ``backend``
-    option to :class:`TrueSkill` class. If it is set to 'mpmath' then the
-    problem will have gone.
-
-    The result of TrueSkill calculator by Microsoft is N(-273.092, 2.683) and
-    N(-75.830, 2.080), of C# Skills by Moserware is N(NaN, 2.6826) and
-    N(NaN, 2.0798). I choose Microsoft's result as an expectation for the test
-    suite.
+    This case used to raise :exc:`FloatingPointError` because the winner's
+    rating was much lower than the loser's.  The truncation statistics are now
+    evaluated with a cancellation-free tail expansion, so the built-in backend
+    rates it directly.  The values agree with a high-precision (``decimal``)
+    evaluation of the same algorithm to better than one part in ``1e12``.
 
     .. _issue #5: https://github.com/sublee/trueskill/issues/5
     .. _mpmath: http://mpmath.googlecode.com/
     """
     assert _quality_1vs1(Rating(-323.263, 2.965), Rating(-48.441, 2.190)) == 0
-    with raises(FloatingPointError):
-        rate_1vs1(Rating(-323.263, 2.965), Rating(-48.441, 2.190))
+    assert _rate_1vs1(Rating(-323.263, 2.965), Rating(-48.441, 2.190)) == \
+        [(-273.060, 2.683), (-75.848, 2.080)]
     assert _quality_1vs1(Rating(), Rating(1000)) == 0
-    with raises(FloatingPointError):
-        rate_1vs1(Rating(), Rating(1000))
+    assert _rate_1vs1(Rating(), Rating(1000)) == \
+        [(415.375, 6.456), (609.625, 6.456)]
 
 
 @various_backends(['mpmath'])

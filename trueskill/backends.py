@@ -34,9 +34,15 @@ def _gen_erfcinv(erfc, math=math):
         t = math.sqrt(-2 * math.log(y / 2.))
         x = -0.70711 * \
             ((2.30753 + t * 0.27061) / (1. + t * (0.99229 + t * 0.04481)) - t)
-        for i in range(2):
+        # Newton refinement.  A fully converged iteration drives the error
+        # down to the rounding error of ``erfc`` itself, which matters because
+        # the draw margin derived from ``ppf`` is part of every match update.
+        for i in range(4):
             err = erfc(x) - y
-            x += err / (1.12837916709551257 * math.exp(-(x ** 2)) - x * err)
+            derivative = 1.12837916709551257 * math.exp(-(x ** 2)) - x * err
+            if derivative == 0:
+                break
+            x += err / derivative
         return x if zero_point else -x
     return erfcinv
 
@@ -53,17 +59,26 @@ def _gen_ppf(erfc, math=math):
 
 
 def erfc(x):
-    """Complementary error function (via `http://bit.ly/zOLqbc`_)"""
-    z = abs(x)
-    t = 1. / (1. + z / 2.)
-    r = t * math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (
-        0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (
-            0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (
-                -0.82215223 + t * 0.17087277
+    """Complementary error function.
+
+    Delegates to :func:`math.erfc` where available.  The platform libm
+    implementation is accurate to within a few ulps in both the central region
+    and the far tail, whereas the old polynomial approximation lost most of
+    its significant digits for large arguments.
+    """
+    try:
+        return math.erfc(x)
+    except AttributeError:  # pragma: no cover - Python < 3.2
+        z = abs(x)
+        t = 1. / (1. + z / 2.)
+        r = t * math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (
+            0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (
+                0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (
+                    -0.82215223 + t * 0.17087277
+                )))
             )))
         )))
-    )))
-    return 2. - r if x < 0 else r
+        return 2. - r if x < 0 else r
 
 
 def cdf(x, mu=0, sigma=1):
@@ -73,8 +88,8 @@ def cdf(x, mu=0, sigma=1):
 
 def pdf(x, mu=0, sigma=1):
     """Probability density function"""
-    return (1 / math.sqrt(2 * math.pi) * abs(sigma) *
-            math.exp(-(((x - mu) / abs(sigma)) ** 2 / 2)))
+    z = (x - mu) / abs(sigma)
+    return math.exp(-0.5 * z * z) / (abs(sigma) * math.sqrt(2 * math.pi))
 
 
 ppf = _gen_ppf(erfc)
@@ -84,8 +99,8 @@ def choose_backend(backend):
     """Returns a tuple containing cdf, pdf, ppf from the chosen backend.
 
     >>> cdf, pdf, ppf = choose_backend(None)
-    >>> cdf(-10)
-    7.619853263532764e-24
+    >>> cdf(-10)  #doctest: +ELLIPSIS
+    7.619853024160...e-24
     >>> cdf, pdf, ppf = choose_backend('mpmath')
     >>> cdf(-10)
     mpf('7.6198530241605255e-24')

@@ -1,3 +1,18 @@
+Unreleased
+----------
+
+- The truncation statistics ("V" and "W") are evaluated with an accurate,
+  cancellation-free tail expansion.  Lopsided matches and upsets no longer
+  raise :exc:`FloatingPointError`, never produce ``NaN`` or ``inf``, and do
+  not require the "mpmath" backend.
+- The normal CDF/PDF/PPF of the built-in backend are now computed from
+  :func:`math.erfc`, accurate in the far tail and for the draw margin.
+- The schedule converges on the relative change of the team-difference
+  ratings, so a match is rated in a handful of sweeps instead of running to
+  the iteration cap.  The result is invariant under a change of the rating
+  scale.
+- :func:`rate` no longer documents :exc:`FloatingPointError` for upsets.
+
 Version 0.4.5
 -------------
 

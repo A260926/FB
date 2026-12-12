@@ -15,6 +15,7 @@ import math
 
 
 from .mathematics import Gaussian, inf
+from . import truncation
 
 
 __all__ = ['Variable', 'PriorFactor', 'LikelihoodFactor', 'SumFactor',
@@ -184,15 +185,27 @@ class TruncateFactor(Factor):
         self.v_func = v_func
         self.w_func = w_func
         self.draw_margin = draw_margin
+        #: Whether this is a drawn (tied) match.  The sign and symmetry of the
+        #: truncation differ between the win and the draw case.
+        self.is_draw = getattr(v_func, '__name__', '') == 'v_draw'
 
     def up(self):
         val = self.var
         msg = self.var[self]
         div = val / msg
+        if not div.pi > 0:
+            # The variable and its incoming message have cancelled each other
+            # exactly (only reachable for astronomically large skill gaps,
+            # where the message precision saturates double precision).  Leave
+            # the variable unchanged rather than divide by zero.
+            return 0.0
         sqrt_pi = math.sqrt(div.pi)
-        args = (div.tau / sqrt_pi, self.draw_margin * sqrt_pi)
-        v = self.v_func(*args)
-        w = self.w_func(*args)
-        denom = (1. - w)
-        pi, tau = div.pi / denom, (div.tau + sqrt_pi * v) / denom
+        x = div.tau / sqrt_pi
+        draw_margin = self.draw_margin * sqrt_pi
+        if self.is_draw:
+            v, one_minus_w = truncation.draw_stats(x, draw_margin)
+        else:
+            v, one_minus_w = truncation.win_stats(x - draw_margin)
+        pi = div.pi / one_minus_w
+        tau = (div.tau + sqrt_pi * v) / one_minus_w
         return val.update_value(self, pi, tau)

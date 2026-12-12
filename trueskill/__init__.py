@@ -48,6 +48,9 @@ TAU = SIGMA / 100
 DRAW_PROBABILITY = .10
 #: A basis to check reliability of the result.
 DELTA = 1e-10
+#: The smallest relative change the schedule can meaningfully resolve in
+#: double precision.  The convergence check never becomes tighter than this.
+CONVERGENCE_FLOOR = 1e-8
 
 
 def calc_draw_probability(draw_margin, size, env=None):
@@ -309,10 +312,10 @@ class TrueSkill(object):
                              | | | |
                              | | | |
                 perf_layer:  O O O O  (LikelihoodFactor)
-                             | \ / |
+                             | \\ / |
                              |  |  |
            team_perf_layer:  O  O  O  (SumFactor)
-                             \ / \ /
+                             \\ / \\ /
                               |   |
            team_diff_layer:   O   O   (SumFactor)
                               |   |
@@ -379,9 +382,22 @@ class TrueSkill(object):
         """
         Sends messages between every node of the factor graph until the
         result is reliable.
+
+        Convergence is measured on the *values* held by the team-difference
+        variables, as a change relative to their standard deviation.  This
+        criterion does not depend on the rating scale and is not fooled by
+        the small, persistent oscillation of the raw message ``delta`` deep in
+        the tail, so it stops after a handful of sweeps instead of running to
+        the iteration cap.
+
+        The relative change saturates at the rounding noise of double
+        precision (a few times ``1e-9``) long before it can reach
+        ``min_delta``, so the effective tolerance is never taken below
+        :data:`CONVERGENCE_FLOOR`.
         """
         if min_delta <= 0:
             raise ValueError('min_delta must be greater than 0')
+        tolerance = max(min_delta, CONVERGENCE_FLOOR)
         layers = []
         def build(builders):
             layers_built = [list(build()) for build in builders]
@@ -398,25 +414,32 @@ class TrueSkill(object):
         team_diff_layer, trunc_layer = build([build_team_diff_layer,
                                               build_trunc_layer])
         team_diff_len = len(team_diff_layer)
+        previous = None
         for x in range(100):
             if team_diff_len == 1:
                 # only two teams
                 team_diff_layer[0].down()
-                delta = trunc_layer[0].up()
+                trunc_layer[0].up()
             else:
                 # multiple teams
-                delta = 0
                 for x in range(team_diff_len - 1):
                     team_diff_layer[x].down()
-                    delta = max(delta, trunc_layer[x].up())
+                    trunc_layer[x].up()
                     team_diff_layer[x].up(1)  # up to right variable
                 for x in range(team_diff_len - 1, 0, -1):
                     team_diff_layer[x].down()
-                    delta = max(delta, trunc_layer[x].up())
+                    trunc_layer[x].up()
                     team_diff_layer[x].up(0)  # up to left variable
-            # repeat until to small update
-            if delta <= min_delta:
-                break
+            # repeat until the team-difference values settle
+            current = [(f.var.mu, f.var.sigma) for f in trunc_layer]
+            if previous is not None:
+                delta = 0.0
+                for (mu0, sigma0), (mu1, sigma1) in zip(previous, current):
+                    delta = max(delta, abs(mu1 - mu0) / sigma1,
+                                abs(sigma1 - sigma0) / sigma1)
+                if delta <= tolerance:
+                    break
+            previous = current
         # up both ends
         team_diff_layer[0].up(0)
         team_diff_layer[team_diff_len - 1].up(1)
@@ -462,12 +485,12 @@ class TrueSkill(object):
         :param ranks: a ranking table.  By default, it is same as the order of
                       the ``rating_groups``.
         :param weights: weights of each players for "partial play".
-        :param min_delta: each loop checks a delta of changes and the loop
-                          will stop if the delta is less then this argument.
+        :param min_delta: the convergence tolerance.  Each sweep compares the
+                          change of the team-difference ratings, relative to
+                          their standard deviation, against this value and
+                          stops once it is smaller (or once the floating-point
+                          noise floor :data:`CONVERGENCE_FLOOR` is reached).
         :returns: recalculated ratings same structure as ``rating_groups``.
-        :raises: :exc:`FloatingPointError` occurs when winners have too lower
-                 rating than losers.  higher floating-point precision couls
-                 solve this error.  set the backend to "mpmath".
 
         .. versionadded:: 0.2
 
