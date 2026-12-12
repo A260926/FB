@@ -257,6 +257,9 @@ public:
     virtual void finish(bool wrn = true) = 0;
 
     DataReader* giveReader() const;
+    /// Associates the record with the reader that created it (text records are
+    /// constructed without a reader pointer and need it for nested-group access).
+    void setReader(DataReader *r) { reader = r; }
 };
 
 

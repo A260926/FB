@@ -76,6 +76,8 @@ public:
     double givePermeability(GaussPoint *gp, TimeStep *tStep) const override;
     /// evaluates slope of the sorption isotherm
     double giveMoistureCapacity(GaussPoint *gp, TimeStep *tStep) const override;
+    /// derivative of the Bazant-Najjar permeability w.r.t. relative humidity
+    double giveCoefficientDerivative(GaussPoint *gp, TimeStep *tStep) const override;
 
     const char *giveInputRecordName() const override { return _IFT_BazantNajjarMoistureTransferMaterial_Name; }
     const char *giveClassName() const override { return "BazantNajjarMoistureTransferMaterial"; }

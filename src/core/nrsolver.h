@@ -174,6 +174,9 @@ protected:
 
     double maxIncAllowed;
 
+    /// Effective matrix of the current solve (used for per-group roundoff scales).
+    SparseMtrx *lhsMatrix = nullptr;
+
     /// Data of the last iteration, filled by checkConvergence and passed to export modules.
     SolverIterationInfo iterInfo;
 public:

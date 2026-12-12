@@ -357,8 +357,14 @@ TransportElement :: computeConductivitySubMatrix(FloatMatrix &answer, int iri, M
 {
     FloatMatrix b, d, db;
 
-    answer.resize( this->giveNumberOfDofManagers(), this->giveNumberOfDofManagers() );
+    int nnodes = this->giveNumberOfDofManagers();
+    answer.resize(nnodes, nnodes);
     answer.zero();
+    // Field-coupling part of the consistent tangent, accumulated as a full
+    // (generally non-symmetric) nodal matrix.
+    FloatMatrix fieldTangent(nnodes, nnodes);
+    fieldTangent.zero();
+
     for ( auto &gp: *integrationRulesArray [ iri ] ) {
         this->computeConstitutiveMatrixAt(d, rmode, gp, tStep);
         this->computeGradientMatrixAt(b, gp->giveNaturalCoordinates());
@@ -366,9 +372,48 @@ TransportElement :: computeConductivitySubMatrix(FloatMatrix &answer, int iri, M
 
         db.beProductOf(d, b);
         answer.plusProductSymmUpper(b, db, dV);
+
+        // Consistent Newton tangent for a field-dependent transport coefficient
+        // D(h).  The assembled internal force is
+        //   F_i = int_GP D(h) * grad N_i . grad h dV,  h = N.U.
+        // besides the D * dN_i.dN_j part already added above (the
+        // d(flux)/d(grad) constitutive tangent), its derivative w.r.t. the
+        // nodal unknowns contains
+        //   dF_i/dU_j += int_GP dD/dh * N_j * (grad N_i . grad h) dV.
+        // Omitting this term leaves a secant/Picard-like iteration that
+        // converges only linearly and can stall for steep nonlinearities
+        // (e.g. Bazant-Najjar with large exponent n).  The resulting tangent
+        // is non-symmetric; decks using smtype 1 (SkylineU) assemble and
+        // factorize it exactly.  Symmetric skyline storage takes the upper
+        // triangle, which still gives a valid (better than secant) Newton
+        // approximation for the gentle regression cases.
+        TransportMaterial *transportMat = static_cast< TransportMaterial * >( this->giveMaterial() );
+        double dCoeffDh = transportMat->giveCoefficientDerivative(gp, tStep);
+        if ( dCoeffDh != 0.0 ) {
+            auto *matStatus = static_cast< TransportMaterialStatus * >( transportMat->giveStatus(gp) );
+            const FloatArrayF<3> &gradH = matStatus->giveTempGradient();
+            FloatArray n;
+            this->computeNAt(n, gp->giveNaturalCoordinates());
+
+            int nsd = b.giveNumberOfRows();
+            for ( int i = 1; i <= nnodes; ++i ) {
+                double gradNiDotGradH = 0.;
+                for ( int s = 0; s < nsd; ++s ) {
+                    gradNiDotGradH += b.at(s + 1, i) * gradH[s];
+                }
+
+                double factor = dV * dCoeffDh * gradNiDotGradH;
+                for ( int j = 1; j <= nnodes; ++j ) {
+                    fieldTangent.at(i, j) += factor * n.at(j);
+                }
+            }
+        }
     }
 
+    // The D(h)-conductivity part is symmetric; materialize its lower triangle
+    // before adding the (possibly non-symmetric) field-coupling term.
     answer.symmetrized();
+    answer.add(fieldTangent);
 }
 
 void

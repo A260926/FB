@@ -69,6 +69,24 @@ BazantNajjarMoistureTransferMaterial :: givePermeability(GaussPoint *gp, TimeSte
 }
 
 double
+BazantNajjarMoistureTransferMaterial :: giveCoefficientDerivative(GaussPoint *gp, TimeStep *tStep) const
+{
+    // dD/dh of  D(h) = C1 * ( alpha0 + (1-alpha0) / (1 + r^n) ),
+    // with r = (1-h)/(1-hC):
+    // dD/dh = C1*(1-alpha0) * n * r^n / ( (1-h) * (1+r^n)^2 )
+    double humidity = clamp(this->giveHumidity(gp, VM_Total), 0., 1.);
+    if ( humidity >= 1.0 ) {
+        // The curve saturates with a zero slope at h = 1 for n > 1.
+        return 0.;
+    }
+
+    double r = ( 1. - humidity ) / ( 1. - hC );
+    double rn = pow(r, n);
+    double onePlusRn = 1. + rn;
+    return C1 * ( 1. - alpha0 ) * n * rn / ( ( 1. - humidity ) * onePlusRn * onePlusRn );
+}
+
+double
 BazantNajjarMoistureTransferMaterial :: giveHumidity(GaussPoint *gp, ValueModeType mode) const
 {
     auto field = static_cast< TransportMaterialStatus * >( giveStatus(gp) )->giveTempField();

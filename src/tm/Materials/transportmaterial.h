@@ -295,6 +295,15 @@ public:
      */
     virtual double giveHumidity(GaussPoint *gp, ValueModeType mode) const { return -1.0; }
 
+    /**
+     * Derivative of the scalar transport coefficient (permeability / diffusivity)
+     * with respect to the primary field at the given Gauss point.  The element
+     * uses this to add the field-coupling part of the consistent Newton tangent
+     * (d(coeff(h) grad h)/dU) for nonlinear materials such as Bazant-Najjar.
+     * The default is zero, i.e. a field-independent coefficient.
+     */
+    virtual double giveCoefficientDerivative(GaussPoint *gp, TimeStep *tStep) const { return 0.; }
+
     int giveIPValue(FloatArray &answer, GaussPoint *gp, InternalStateType type, TimeStep *tStep) override;
 
     std::unique_ptr<MaterialStatus> CreateStatus(GaussPoint *gp) const override { return std::make_unique<TransportMaterialStatus>(gp); }

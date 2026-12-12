@@ -86,7 +86,9 @@ namespace oofem {
     /// (might make debugging faulty input files harder for users as well)
     for ( auto &line: lines ) {
         //printf("line: %s\n", line.second.c_str());
-        this->recordList.push_back(std::make_shared<OOFEMTXTInputRecord>(line.first,line.second));
+        auto record = std::make_shared<OOFEMTXTInputRecord>(line.first, line.second);
+        record->setReader(this);
+        this->recordList.push_back(std::move(record));
     }
     this->it = this->recordList.begin();
 }

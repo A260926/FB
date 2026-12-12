@@ -132,15 +132,18 @@ double RowColumn :: dot(const FloatArray &b, char c, int first, int last) const
 // Returns the dot product of the row (c=='R') or the column (c=='C') of
 // the receiver with array 'b', from indices 'first' to 'last'.
 {
+    // Degenerate (empty) range: nothing to sum.  Returning before forming
+    // pointers avoids undefined pointer arithmetic on the null data pointer
+    // of an empty segment (UBSan reports "non-zero offset to null pointer").
+    if ( last < first ) {
+        return 0.0;
+    }
+
     double answer = 0.;
     int i = last - first + 1;
 
-    const double *p1;
-    if ( c == 'R' ) {
-        p1 = row.data() + first - start;
-    } else {
-        p1 = column.data() + first - start;
-    }
+    const std::vector< double > &segment = ( c == 'R' ) ? this->row : this->column;
+    const double *p1 = segment.data() + ( first - start );
 
     // I do the bad practice, because it speed up debug runs significantly / Mikael
     const double *p2 = b.givePointer() + first-1 ;            // bad practice !

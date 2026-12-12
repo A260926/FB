@@ -64,6 +64,9 @@ namespace oofem {
 #define NRSOLVER_MAX_RESTARTS 4
 #define NRSOLVER_RESET_STEP_REDUCE 0.25
 #define NRSOLVER_DEFAULT_NRM_TICKS 10
+/// Factor (a few orders above machine epsilon) used to build the unit-invariant
+/// machine-zero residual floor from the matrix diagonal and solution norms.
+#define NRSOLVER_MACHINE_ROUNDOFF_FACTOR 1.e-14
 
 REGISTER_SparseNonLinearSystemNM(NRSolver)
 
@@ -226,6 +229,7 @@ NRSolver :: solve(SparseMtrx &k, FloatArray &R, FloatArray *R0,
     int neq = X.giveSize();
     bool converged, errorOutOfRangeFlag;
     ParallelContext *parallel_context = engngModel->giveParallelContext( this->domain->giveNumber() );
+    this->lhsMatrix = &k;
 
     if ( engngModel->giveProblemScale() == macroScale ) {
         OOFEM_LOG_INFO("NRSolver: Iteration");
@@ -673,6 +677,10 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
         dg_totalLoadLevel.zero();
         dg_totalDisp.resize(nccdg);
         dg_totalDisp.zero();
+        // Maximum effective-matrix diagonal per dof group, used to build a
+        // unit-invariant machine-zero residual floor for degenerate groups.
+        FloatArray dg_kDiag(nccdg);
+        dg_kDiag.zero();
         // loop over dof managers
         for ( auto &dofman : domain->giveDofManagers() ) {
             if ( !parallel_context->isLocal( dofman.get() ) ) {
@@ -694,6 +702,12 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
                 dg_dispErr.at(dofid) += ddX.at(eq) * ddX.at(eq);
                 dg_totalLoadLevel.at(dofid) += RT.at(eq) * RT.at(eq);
                 dg_totalDisp.at(dofid) += X.at(eq) * X.at(eq);
+                if ( this->lhsMatrix && eq > 0 ) {
+                    double diag = fabs( this->lhsMatrix->at(eq, eq) );
+                    if ( diag > dg_kDiag.at(dofid) ) {
+                        dg_kDiag.at(dofid) = diag;
+                    }
+                }
                 idsInUse.at(dofid)++;
             } // end loop over DOFs
         } // end loop over dof managers
@@ -805,19 +819,47 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
                 if ( dg_forceScale.find(dg) != dg_forceScale.end() ) {
                     forceErr = sqrt( dg_forceErr.at(dg) / ( dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg) +
                                                             idsInUse.at(dg) * dg_forceScale [ dg ] * dg_forceScale [ dg ] ) );
-                } else if ( ( dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg) ) >= nrsolver_ERROR_NORM_SMALL_NUM ) {
-                    forceErr = sqrt( dg_forceErr.at(dg) / ( dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg) ) );
                 } else {
-                    forceErr = current_force_err_abs; // Fallback to absolute error if denominator is too small
-                    zeroFNorm = true;
+                    double forceScaleSq = dg_totalLoadLevel.at(dg) + internalForcesEBENorm.at(dg);
+                    if ( forceScaleSq > 0.0 ) {
+                        // Relative force error.  The denominator is a sum of
+                        // squared force norms assembled in the problem's own
+                        // units, so the ratio is invariant under unit scaling
+                        // (e.g. metres vs millimetres vs seconds).  The previous
+                        // hard-coded 1.e-6 guard on this squared scale switched to
+                        // an absolute tolerance for small numerical force scales
+                        // (metre-based decks), which declared convergence after a
+                        // single correction while the solution was still far from
+                        // the equilibrium root.
+                        forceErr = sqrt( dg_forceErr.at(dg) / forceScaleSq );
+                    } else {
+                        forceErr = current_force_err_abs; // Fallback to absolute error if no force scale is available
+                        zeroFNorm = true;
+                    }
                 }
 
                 if ( std::isnan( forceErr ) || forceErr > rtolf.at(1) * NRSOLVER_MAX_REL_ERROR_BOUND ) {
                     errorOutOfRange = true;
                 }
 
-                // Check convergence for force
-                if ( !( (rtolf.at(1) > 0.0 && forceErr <= rtolf.at(1)) || (atolf.at(1) > 0.0 && current_force_err_abs <= atolf.at(1)) ) ) {
+                // Check convergence for force.  Besides the relative tolerance
+                // (unit-invariant, see above) and an explicit absolute
+                // tolerance, accept residuals at floating-point noise level:
+                // for a step whose force scale is essentially zero (e.g. a
+                // uniform, unloaded step), the relative ratio is ill-conditioned
+                // because numerator and denominator come from the same vanishing
+                // assembly.  The per-group floor is scaled by the group's own
+                // matrix diagonal and solution norm, so it keeps its meaning
+                // under unit conversions; active groups stop via the relative
+                // tolerance long before this floor is reached.
+                double groupXNorm = sqrt( dg_totalDisp.at(dg) );
+                double groupMachineTol = NRSOLVER_MACHINE_ROUNDOFF_FACTOR * dg_kDiag.at(dg) *
+                                         ( groupXNorm > 1.0 ? groupXNorm : 1.0 );
+                bool forceConverged =
+                    ( rtolf.at(1) > 0.0 && forceErr <= rtolf.at(1) ) ||
+                    ( atolf.at(1) > 0.0 && current_force_err_abs <= atolf.at(1) ) ||
+                    current_force_err_abs <= groupMachineTol;
+                if ( !forceConverged ) {
                     converged_force = false;
                 }
 
@@ -897,8 +939,9 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
         bool converged_force = false;
         if ( rtolf.at(1) > 0.0 || atolf.at(1) > 0.0 ) {
             // we compute a relative error norm
-            if ( ( RRT + internalForcesEBENorm.at(1) ) > nrsolver_ERROR_NORM_SMALL_NUM ) {
-                forceErr = sqrt( forceErr / ( RRT + internalForcesEBENorm.at(1) ) );
+            double forceScaleSq = RRT + internalForcesEBENorm.at(1);
+            if ( forceScaleSq > 0.0 ) {
+                forceErr = sqrt( forceErr / forceScaleSq );
             } else {
                 forceErr = forceErr_abs;   // absolute norm as last resort
             }
@@ -906,7 +949,22 @@ NRSolver :: checkConvergence(FloatArray &RT, FloatArray &F, FloatArray &rhs,  Fl
                 errorOutOfRange = true;
             }
 
-            if ( (rtolf.at(1) > 0.0 && fabs(forceErr) <= rtolf.at(1)) || (atolf.at(1) > 0.0 && fabs(forceErr_abs) <= atolf.at(1)) ) {
+            // Unit-invariant machine-zero floor for the single group.
+            double kDiagMax = 0.;
+            if ( this->lhsMatrix ) {
+                for ( int i = 1; i <= X.giveSize(); ++i ) {
+                    double diag = fabs( this->lhsMatrix->at(i, i) );
+                    if ( diag > kDiagMax ) {
+                        kDiagMax = diag;
+                    }
+                }
+            }
+            double xNorm = sqrt(dXX);
+            double machineTol = NRSOLVER_MACHINE_ROUNDOFF_FACTOR * kDiagMax * ( xNorm > 1.0 ? xNorm : 1.0 );
+
+            if ( (rtolf.at(1) > 0.0 && fabs(forceErr) <= rtolf.at(1)) ||
+                 (atolf.at(1) > 0.0 && fabs(forceErr_abs) <= atolf.at(1)) ||
+                 forceErr_abs <= machineTol ) {
                 converged_force = true;
             }
 
