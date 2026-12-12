@@ -235,7 +235,9 @@ Fit a polynomial regression model of specified _order_ with functional form _y =
 vega.<b>regressionLoess</b>(<i>data</i>, <i>x</i>, <i>y</i>, <i>bandwidth</i>)
 [<>](https://github.com/vega/vega/blob/master/packages/vega-statistics/src/regression/loess.js "Source")
 
-Fit a smoothed, non-parametric trend line the input *data* array and corresponding *x* and *y* accessor functions using _loess_ (locally-estimated scatterplot smoothing). Loess performs a sequence of local weighted regressions over a sliding window of nearest-neighbor points. The _bandwidth_ argument determines the size of the sliding window, expressed as a [0, 1] fraction of the total number of data points included.
+Fit a smoothed, non-parametric trend line the input *data* array and corresponding *x* and *y* accessor functions using _loess_ (locally-estimated scatterplot smoothing). Loess performs a sequence of local weighted regressions over a sliding window of nearest-neighbor points. The _bandwidth_ argument determines the size of the sliding window, expressed as a [0, 1] fraction of the total number of data points included; the window contains `floor(bandwidth * n)` valid rows (at least 2), and every input row counts toward `n` and the fits.
+
+Rows whose accessed _x_ or _y_ value is `null`/`undefined`, an empty or whitespace-only string, non-numeric text, `NaN`, or positive/negative Infinity are excluded before fitting. The result depends only on the multiset of valid rows: reordering the input, or duplicating the table while the bandwidth row count scales with `n`, yields the same curve (up to floating-point rounding). Output is an array of `[x, y]` pairs with one point per distinct valid _x_. For data with no repeated _x_, the implementation retains the original row-wise algorithm and output.
 
 <a name="sampleCurve" href="#sampleCurve">#</a>
 vega.<b>sampleCurve</b>(<i>f</i>, <i>extent</i>[, <i>minSteps</i>, <i>maxSteps</i>])
