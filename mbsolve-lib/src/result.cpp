@@ -19,8 +19,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
  */
 
-#include <algorithm>
-#include <iterator>
+#include <cstddef>
 #include <mbsolve/lib/result.hpp>
 
 namespace mbsolve {
@@ -32,12 +31,10 @@ result::get_data_complex() const
 
     res.reserve(m_rows * m_cols);
 
-    std::transform(
-        m_real.begin(),
-        m_real.end(),
-        m_imag.begin(),
-        std::back_inserter(res),
-        [](double r, double i) { return std::complex<real>(r, i); });
+    for (std::size_t i = 0; i < m_real.size(); i++) {
+        real imag = (i < m_imag.size()) ? m_imag[i] : 0.0;
+        res.emplace_back(m_real[i], imag);
+    }
 
     return res;
 }

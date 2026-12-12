@@ -202,10 +202,9 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::solver_cpu_fdtd_red(
     }
 
     /* set up results and transfer data structures */
-    uint64_t scratch_size = 0;
     for (const auto& rec : scen->get_records()) {
         /* create copy list entry */
-        copy_list_entry entry(rec, scen, scratch_size);
+        copy_list_entry entry(rec, scen);
 
         std::cout << "Rows: " << entry.get_rows() << " "
                   << "Cols: " << entry.get_cols() << std::endl;
@@ -213,24 +212,8 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::solver_cpu_fdtd_red(
         /* add result to solver */
         m_results.push_back(entry.get_result());
 
-        /* calculate scratch size */
-        scratch_size += entry.get_size();
-
-        /* take imaginary part into account */
-        if (rec->is_complex()) {
-            scratch_size += entry.get_size();
-        }
-
-        /* TODO check if result is available */
-        /*
-          throw std::invalid_argument("Requested result is not available!");
-        */
-
         m_copy_list.push_back(entry);
     }
-
-    /* allocate scratchpad result memory */
-    m_result_scratch = (real*) mb_aligned_alloc(sizeof(real) * scratch_size);
 
     /* create source data */
     m_source_data =
@@ -271,7 +254,6 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::~solver_cpu_fdtd_red()
         mb_aligned_free(m_mat_indices[tid]);
     }
 
-    mb_aligned_free(m_result_scratch);
     delete[] m_source_data;
 
     delete[] m_d;
@@ -386,7 +368,11 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::run() const
         t_gamma = m_gamma[tid];
         t_mat_indices = m_mat_indices[tid];
 
-        __mb_assume_aligned(t_d);
+        /*
+         * The density arrays are allocated with new[], which does not
+         * guarantee the 64 byte alignment of mb_aligned_alloc, so no
+         * alignment assumption is attached to the density pointers.
+         */
         __mb_assume_aligned(t_e);
         __mb_assume_aligned(t_h);
         __mb_assume_aligned(t_p);
@@ -395,18 +381,15 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::run() const
         __mb_assume_aligned(t_fac_c);
         __mb_assume_aligned(t_gamma);
         __mb_assume_aligned(t_mat_indices);
-        __mb_assume_aligned(m_result_scratch);
 
         /* gather prev and next pointers from other threads */
         density_t *n_d, *p_d;
         real *n_h, *n_e;
         real *p_h, *p_e;
 
-        __mb_assume_aligned(p_d);
         __mb_assume_aligned(p_e);
         __mb_assume_aligned(p_h);
 
-        __mb_assume_aligned(n_d);
         __mb_assume_aligned(n_e);
         __mb_assume_aligned(n_h);
 
@@ -487,7 +470,7 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::run() const
                     t_h[OL + chunk] = 0;
                 }
 
-                /* save results to scratchpad in parallel */
+                /* save results directly into the result objects */
                 for (int k = 0; k < num_copy; k++) {
                     if (m_copy_list[k].hasto_record(n * OL + m)) {
                         uint64_t pos = m_copy_list[k].get_position();
@@ -495,54 +478,56 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::run() const
                         uint64_t ridx = m_copy_list[k].get_row_idx();
                         uint64_t cidx = m_copy_list[k].get_col_idx();
                         record::type t = m_copy_list[k].get_type();
+                        uint64_t row =
+                            m_copy_list[k].get_dev().get_record_index(
+                                n * OL + m);
+                        auto dst = m_copy_list[k].get_result_real(row, 0);
 
-                        int64_t base_idx = tid * chunk_base - OL;
-                        int64_t off_r =
-                            m_copy_list[k].get_offset_scratch_real(
-                                n * OL + m, base_idx - pos);
-
-                        /* TODO switch instead if else
-                         * exchange type switch and for loop
-                         * try again with vectorize
+                        /*
+                         * Global grid index of local element i is
+                         * tid * chunk_base + i - OL. Each thread only
+                         * writes the global indices it owns, so the
+                         * per-thread chunks of dst do not overlap.
                          */
+                        int64_t base_idx = (int64_t) tid * chunk_base - OL;
 
-                        //#pragma omp simd
-                        for (uint64_t i = OL; i < chunk + OL; i++) {
+                        /* clamp the recorded global range [pos, pos+cols)
+                         * to this thread's local range [OL, OL+chunk)
+                         */
+                        int64_t lo = (int64_t) pos - base_idx;
+                        if (lo < (int64_t) OL) {
+                            lo = OL;
+                        }
+                        int64_t hi = (int64_t)(pos + cols) - base_idx;
+                        if (hi > (int64_t)(OL + chunk)) {
+                            hi = OL + chunk;
+                        }
+
+                        for (int64_t i = lo; i < hi; i++) {
                             int64_t idx = base_idx + i;
-                            if ((idx >= pos) && (idx < pos + cols)) {
-                                if (t == record::type::electric) {
-                                    m_result_scratch[off_r + i] = t_e[i];
-                                } else if (t == record::type::polar_dt) {
-                                    m_result_scratch[off_r + i] = t_p[i];
-                                } else if (t == record::type::magnetic) {
-                                    m_result_scratch[off_r + i] = t_h[i];
-                                } else if (t == record::type::inversion) {
-                                    m_result_scratch[off_r + i] =
-                                        density_algo<num_lvl>::calc_inversion(
-                                            t_d[i]);
-
-                                } else if (t == record::type::density) {
-
-                                    /* right now only populations */
-                                    if (ridx == cidx) {
-                                        m_result_scratch[off_r + i] =
-                                            density_algo<num_lvl>::
-                                                calc_population(t_d[i], ridx);
-                                    } else {
-                                        /* coherence terms */
-
-                                        /* TODO */
-                                    }
-
-                                    /* TODO: coherences
-                                     * remove 1/3
-                                     * consider only two/one corresponding
-                                     * entry */
-
+                            if (t == record::type::electric) {
+                                dst[idx - (int64_t) pos] = t_e[i];
+                            } else if (t == record::type::polar_dt) {
+                                dst[idx - (int64_t) pos] = t_p[i];
+                            } else if (t == record::type::magnetic) {
+                                dst[idx - (int64_t) pos] = t_h[i];
+                            } else if (t == record::type::inversion) {
+                                dst[idx - (int64_t) pos] =
+                                    density_algo<num_lvl>::calc_inversion(
+                                        t_d[i]);
+                            } else if (t == record::type::density) {
+                                /* right now only populations */
+                                if (ridx == cidx) {
+                                    dst[idx - (int64_t) pos] =
+                                        density_algo<num_lvl>::
+                                            calc_population(t_d[i], ridx);
                                 } else {
-                                    /* TODO handle trouble */
-                                    /* TODO calculate regular populations */
+                                    /* coherence terms */
+
+                                    /* TODO */
                                 }
+                            } else {
+                                /* TODO handle trouble */
                             }
                         }
                     }
@@ -554,16 +539,6 @@ solver_cpu_fdtd_red<num_lvl, density_algo>::run() const
         } /* end main foor loop */
 
     } /* end openmp region */
-
-    /* bulk copy results into result classes */
-    for (const auto& cle : m_copy_list) {
-        real* dr = m_result_scratch + cle.get_offset_scratch_real(0, 0);
-        std::copy(dr, dr + cle.get_size(), cle.get_result_real(0, 0));
-        if (cle.is_complex()) {
-            real* di = m_result_scratch + cle.get_offset_scratch_imag(0, 0);
-            std::copy(di, di + cle.get_size(), cle.get_result_imag(0, 0));
-        }
-    }
 }
 }
 

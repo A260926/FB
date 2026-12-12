@@ -62,7 +62,9 @@ public:
         unsigned int rows,
         bool is_complex = false)
       : m_name(name), m_cols(cols), m_rows(rows), m_count(cols * rows),
-        m_real(cols * rows), m_imag(cols * rows), m_is_complex(is_complex)
+        m_real(cols * rows),
+        m_imag(is_complex ? cols * rows : 0),
+        m_is_complex(is_complex)
     {}
 
     ~result() {}

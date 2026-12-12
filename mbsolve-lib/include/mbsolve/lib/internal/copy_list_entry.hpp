@@ -22,6 +22,7 @@
 #ifndef MBSOLVE_COPY_LIST_ENTRY_H
 #define MBSOLVE_COPY_LIST_ENTRY_H
 
+#include <cmath>
 #include <memory>
 #include <mbsolve/lib/record.hpp>
 #include <mbsolve/lib/result.hpp>
@@ -44,8 +45,8 @@ namespace mbsolve {
 
 /**
  * This internal class is the device-side equivalent to \ref copy_list_entry.
- * It stores all data required to copy result data from device-side
- * raw arrays to device-side scratchpad memory.
+ * It stores all data required to copy result data from the simulation
+ * arrays into the corresponding \ref result object.
  * \ingroup MBSOLVE_LIB_INT
  */
 class copy_list_entry_dev
@@ -53,16 +54,16 @@ class copy_list_entry_dev
     friend class copy_list_entry;
 
 private:
-    uint64_t m_offset_scratch_real;
-    uint64_t m_offset_scratch_imag;
-
     uint64_t m_rows;
     uint64_t m_cols;
-    real m_interval_ratio;
-    uint64_t m_position_idx;
 
-    real m_timestep;
-    real m_interval;
+    /* true if every time step is recorded, false for interval sampling */
+    bool m_every_step;
+
+    /* timestep size / sampling interval (only used if not m_every_step) */
+    real m_dt_over_interval;
+
+    uint64_t m_position_idx;
 
     record::type m_type;
     uint64_t m_col_idx;
@@ -70,15 +71,53 @@ private:
 
     bool m_is_complex;
 
+    /*
+     * Floating-point floor with a small relative tolerance, so that a
+     * value that is supposed to be an exact integer (e.g. the end time
+     * divided by the sampling interval) is not rounded down by one due
+     * to floating-point round-off.
+     */
+    __mb_on_device static uint64_t floor_tolerant(real x)
+    {
+        real eps = 1e-12 * (1.0 + (x > 0 ? x : -x));
+        return (uint64_t) floor(x + eps);
+    }
+
     /*TODO make members private -> friend/nested with copy_list_entry? */
 
 public:
+    /**
+     * Returns the row index of the sample in which the state at time
+     * step \p iteration is stored. For interval sampling, sample k is
+     * taken at the first time step whose time is not earlier than
+     * k times the sampling interval.
+     */
+    __mb_on_device uint64_t get_record_index(uint64_t iteration) const
+    {
+        if (m_every_step) {
+            return iteration;
+        }
+        uint64_t idx =
+            floor_tolerant((real) iteration * m_dt_over_interval);
+        return (idx < m_rows) ? idx : m_rows - 1;
+    }
+
+    /**
+     * Determines whether the state at time step \p iteration has to be
+     * recorded. All decisions are derived from the (bounded) record
+     * index, so there is no unsigned integer wrap-around and no
+     * undefined behavior, including for iteration 0.
+     */
     __mb_on_device bool hasto_record(uint64_t iteration) const
     {
-        int last = floor(m_interval_ratio * (iteration - 1));
-        int next = floor(m_interval_ratio * (iteration + 0));
-
-        return (last != next);
+        if (m_every_step) {
+            return true;
+        }
+        if (iteration == 0) {
+            return true;
+        }
+        return get_record_index(iteration) !=
+            get_record_index(iteration - 1);
     }
 
     __mb_on_device bool is_complex() const { return m_is_complex; }
@@ -93,24 +132,12 @@ public:
 
     __mb_on_device uint64_t get_cols() const { return m_cols; }
 
-    __mb_on_device int64_t
-    get_offset_scratch_real(uint64_t iteration, int64_t gridpoint = 0) const
-    {
-        return m_offset_scratch_real +
-            floor(m_interval_ratio * iteration) * m_cols + gridpoint;
-    }
-
-    __mb_on_device int64_t
-    get_offset_scratch_imag(uint64_t iteration, int64_t gridpoint = 0) const
-    {
-        return m_offset_scratch_imag +
-            floor(m_interval_ratio * iteration) * m_cols + gridpoint;
-    }
+    __mb_on_device uint64_t get_rows() const { return m_rows; }
 };
 
 /**
  * This internal class stores all data required to copy result data from
- * raw arrays to the \ref result class.
+ * the simulation arrays to the \ref result class.
  * \ingroup MBSOLVE_LIB_INT
  */
 class copy_list_entry
@@ -126,22 +153,32 @@ private:
 public:
     copy_list_entry(
         std::shared_ptr<const record> rec,
-        std::shared_ptr<const scenario> scen,
-        uint64_t offset_scratch)
+        std::shared_ptr<const scenario> scen)
       : m_record(rec)
     {
-        m_dev.m_timestep = scen->get_timestep_size();
+        uint64_t num_timesteps = scen->get_num_timesteps();
+        real timestep = scen->get_timestep_size();
 
-        if (rec->get_interval() <= scen->get_timestep_size()) {
-            m_dev.m_rows = scen->get_num_timesteps();
-            m_dev.m_interval = scen->get_timestep_size();
-            m_dev.m_interval_ratio = 1.0;
+        if (rec->get_interval() <= timestep) {
+            /* record at every time step */
+            m_dev.m_every_step = true;
+            m_dev.m_dt_over_interval = 1.0;
+            m_dev.m_rows = num_timesteps;
         } else {
+            /*
+             * Samples are located at times k * interval that do not
+             * exceed the simulation end time. Count them inclusive of
+             * both ends, so an end time that is an integer multiple of
+             * the sampling interval yields a last sample exactly at the
+             * end time.
+             */
+            m_dev.m_every_step = false;
+            m_dev.m_dt_over_interval =
+                timestep / rec->get_interval();
             m_dev.m_rows =
-                floor(scen->get_endtime() / rec->get_interval()) + 1;
-            m_dev.m_interval = rec->get_interval();
-            m_dev.m_interval_ratio =
-                scen->get_timestep_size() / rec->get_interval();
+                copy_list_entry_dev::floor_tolerant(
+                    scen->get_endtime() / rec->get_interval()) +
+                1;
         }
 
         if (rec->get_position() < 0.0) {
@@ -150,21 +187,18 @@ public:
             m_dev.m_cols = scen->get_num_gridpoints();
         } else {
             m_dev.m_position_idx =
-                std::round(rec->get_position() / scen->get_gridpoint_size());
+                (uint64_t) std::round(
+                    rec->get_position() / scen->get_gridpoint_size());
             m_dev.m_cols = 1;
         }
 
         /* create result */
         m_result = std::make_shared<result>(
-            rec->get_name(), m_dev.m_cols, m_dev.m_rows);
+            rec->get_name(), (unsigned int) m_dev.m_cols,
+            (unsigned int) m_dev.m_rows);
 
         m_dev.m_type = rec->get_type();
-        m_dev.m_timestep = scen->get_timestep_size();
         m_dev.m_is_complex = rec->is_complex();
-
-        m_dev.m_offset_scratch_real = offset_scratch;
-        m_dev.m_offset_scratch_imag =
-            offset_scratch + m_dev.m_cols * m_dev.m_rows;
 
         m_dev.m_col_idx = rec->get_col();
         m_dev.m_row_idx = rec->get_row();
@@ -185,8 +219,6 @@ public:
 
     bool is_complex() const { return m_dev.m_is_complex; }
 
-    uint64_t get_interval() const { return m_dev.m_interval; }
-
     uint64_t get_position() const { return m_dev.m_position_idx; }
 
     uint64_t get_cols() const { return m_dev.m_cols; }
@@ -200,31 +232,19 @@ public:
     std::shared_ptr<result> get_result() const { return m_result; }
 
     std::vector<real>::iterator get_result_real(
-        uint64_t iteration,
+        uint64_t row,
         uint64_t gridpoint = 0) const
     {
         return m_result->get_data_real_it(
-            floor(m_dev.m_interval_ratio * iteration), gridpoint);
+            (unsigned int) row, (unsigned int) gridpoint);
     }
 
     std::vector<real>::iterator get_result_imag(
-        uint64_t iteration,
+        uint64_t row,
         uint64_t gridpoint = 0) const
     {
         return m_result->get_data_imag_it(
-            floor(m_dev.m_interval_ratio * iteration), gridpoint);
-    }
-
-    int64_t get_offset_scratch_imag(uint64_t iteration, int64_t gridpoint = 0)
-        const
-    {
-        return m_dev.get_offset_scratch_imag(iteration, gridpoint);
-    }
-
-    int64_t get_offset_scratch_real(uint64_t iteration, int64_t gridpoint = 0)
-        const
-    {
-        return m_dev.get_offset_scratch_real(iteration, gridpoint);
+            (unsigned int) row, (unsigned int) gridpoint);
     }
 };
 }

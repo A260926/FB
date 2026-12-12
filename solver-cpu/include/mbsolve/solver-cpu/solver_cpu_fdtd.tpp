@@ -154,32 +154,15 @@ solver_cpu_fdtd<num_lvl, density_algo>::solver_cpu_fdtd(
     }
 
     /* set up results and transfer data structures */
-    unsigned int scratch_size = 0;
     for (const auto& rec : scen->get_records()) {
         /* create copy list entry */
-        copy_list_entry entry(rec, scen, scratch_size);
+        copy_list_entry entry(rec, scen);
 
         /* add result to solver */
         m_results.push_back(entry.get_result());
 
-        /* calculate scratch size */
-        scratch_size += entry.get_size();
-
-        /* take imaginary part into account */
-        if (rec->is_complex()) {
-            scratch_size += entry.get_size();
-        }
-
-        /* TODO check if result is available */
-        /*
-          throw std::invalid_argument("Requested result is not available!");
-        */
-
         m_copy_list.push_back(entry);
     }
-
-    /* allocate scratchpad result memory */
-    m_result_scratch = (real*) mb_aligned_alloc(sizeof(real) * scratch_size);
 
     /* create source data */
     m_source_data =
@@ -215,7 +198,6 @@ solver_cpu_fdtd<num_lvl, density_algo>::~solver_cpu_fdtd()
     mb_aligned_free(m_p);
 
     mb_aligned_free(m_mat_indices);
-    mb_aligned_free(m_result_scratch);
     delete[] m_source_data;
     delete[] m_d;
 }
@@ -284,31 +266,32 @@ solver_cpu_fdtd<num_lvl, density_algo>::run() const
                     m_sim_consts_qm[mat_idx], m_d[i], m_e[i], &m_p[i]);
             }
 
-            /* save results to scratchpad in parallel */
+            /* save results directly into the result objects */
             for (const auto& cle : m_copy_list) {
                 if (cle.hasto_record(n)) {
                     uint64_t pos = cle.get_position();
                     uint64_t cols = cle.get_cols();
                     record::type t = cle.get_type();
-                    uint64_t o_r = cle.get_offset_scratch_real(n, 0);
+                    uint64_t row = cle.get_dev().get_record_index(n);
                     unsigned int cidx = cle.get_col_idx();
                     unsigned int ridx = cle.get_row_idx();
+                    auto dst = cle.get_result_real(row, 0);
 
 #pragma omp for schedule(static)
                     for (int i = pos; i < pos + cols; i++) {
                         if (t == record::type::electric) {
-                            m_result_scratch[o_r + i - pos] = m_e[i];
+                            dst[i - pos] = m_e[i];
                         } else if (t == record::type::polar_dt) {
-                            m_result_scratch[o_r + i - pos] = m_p[i];
+                            dst[i - pos] = m_p[i];
                         } else if (t == record::type::magnetic) {
-                            m_result_scratch[o_r + i - pos] = m_h[i];
+                            dst[i - pos] = m_h[i];
                         } else if (t == record::type::inversion) {
-                            m_result_scratch[o_r + i - pos] =
+                            dst[i - pos] =
                                 density_algo<num_lvl>::calc_inversion(m_d[i]);
                         } else if (t == record::type::density) {
                             /* right now only populations */
                             if (ridx == cidx) {
-                                m_result_scratch[o_r + i - pos] =
+                                dst[i - pos] =
                                     density_algo<num_lvl>::calc_population(
                                         m_d[i], ridx);
                             } else {
@@ -323,16 +306,6 @@ solver_cpu_fdtd<num_lvl, density_algo>::run() const
                     /* TODO handle imaginary */
                 }
             }
-        }
-    }
-
-    /* bulk copy results into result classes */
-    for (const auto& cle : m_copy_list) {
-        real* dr = m_result_scratch + cle.get_offset_scratch_real(0, 0);
-        std::copy(dr, dr + cle.get_size(), cle.get_result_real(0, 0));
-        if (cle.is_complex()) {
-            real* di = m_result_scratch + cle.get_offset_scratch_imag(0, 0);
-            std::copy(di, di + cle.get_size(), cle.get_result_imag(0, 0));
         }
     }
 }

@@ -263,6 +263,17 @@ public:
 
     static inline real calc_population(const density& d, unsigned int idx)
     {
+        /*
+         * Grid points without a quantum-mechanical description keep the
+         * zero density matrix they are initialized with. Reporting zero
+         * populations would violate population normalization at those
+         * points, so return the equally distributed populations instead.
+         * Any physically propagated density matrix has unit trace, hence
+         * this branch does not affect active regions.
+         */
+        if (d.trace().real() < 0.5) {
+            return 1.0 / (real) num_lvl;
+        }
         return d(idx, idx).real();
     }
 

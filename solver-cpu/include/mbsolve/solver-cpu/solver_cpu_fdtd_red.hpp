@@ -95,8 +95,6 @@ private:
 
     real m_dx_inv;
 
-    real* m_result_scratch;
-
     real* m_source_data;
 
     unsigned int** m_mat_indices;

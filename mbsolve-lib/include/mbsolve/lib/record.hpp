@@ -47,16 +47,16 @@ public:
 private:
     std::string m_name;
 
-    type m_type;
+    type m_type = type::electric;
 
-    unsigned int m_col;
-    unsigned int m_row;
+    unsigned int m_col = 0;
+    unsigned int m_row = 0;
 
-    real m_position;
+    real m_position = -1.0;
 
-    real m_interval;
+    real m_interval = 0.0;
 
-    bool m_is_complex;
+    bool m_is_complex = false;
 
 public:
     /**
