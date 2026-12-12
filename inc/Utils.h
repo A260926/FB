@@ -66,6 +66,9 @@ string getBoundaryString(eLatType BCType);
 // Solve linear system using LAPACK routines
 vector<double> solveLAPACK(vector<double> A, vector<double> b, int BC = 0);
 
+// Solve banded linear system using LAPACK banded routines
+vector<double> solveBandLAPACK(int n, int kl, int ku, const vector<double> &ab, vector<double> b, bool *ok = nullptr, int BC = 0);
+
 
 // DEFINITIONS
 // Error and exit
@@ -500,5 +503,7 @@ inline T operator*(const vector<T> &LVec, const vector<T> &RVec) {
 // LAPACK interfaces
 extern "C" void dgetrf_(int* dim1, int* dim2, double* a, int* lda, int* ipiv, int* info);
 extern "C" void dgetrs_(char *TRANS, int *N, int *NRHS, double *A, int *LDA, int *IPIV, double *B, int *LDB, int *INFO );
+extern "C" void dgbtrf_(int* m, int* n, int* kl, int* ku, double* ab, int* ldab, int* ipiv, int* info);
+extern "C" void dgbtrs_(char *TRANS, int *N, int *KL, int *KU, int *NRHS, double *AB, int *LDAB, int *IPIV, double *B, int *LDB, int *INFO);
 
 #endif // UTILS_H

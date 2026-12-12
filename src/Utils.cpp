@@ -309,3 +309,57 @@ vector<double> Utils::solveLAPACK(vector<double> A, vector<double> b, int BC) {
 	// Return RHS
 	return b;
 }
+
+// Solve banded linear system using LAPACK banded routines
+//
+// The system is defined by the n x n matrix A with lower bandwidth kl and upper
+// bandwidth ku. The matrix is supplied in LAPACK band storage (ab) as built by
+// the caller, i.e. A(i,j) lives at ab[(kl + ku + i - j) + j * ldab] with
+// ldab = 2 * kl + ku + 1. This is identical to the storage used by dgbtrf.
+vector<double> Utils::solveBandLAPACK(int n, int kl, int ku, const vector<double> &ab, vector<double> b, bool *ok, int BC) {
+
+	// Get leading dimension of the band storage
+	int ldab = 2 * kl + ku + 1;
+
+	// Work on a copy of the band storage so the caller's matrix is untouched
+	vector<double> abWork = ab;
+
+	// Row indices of the pivots
+	vector<int> ipiv(n, 0);
+
+	// LAPACK workspace info
+	int info = 0;
+
+	// Factorise (partial pivoting within the band)
+	dgbtrf_(&n, &n, &kl, &ku, abWork.data(), &ldab, ipiv.data(), &info);
+
+	// A singular matrix or illegal argument means the caller should fall back
+	if (info != 0) {
+		if (ok != nullptr)
+			*ok = false;
+		return b;
+	}
+
+	// Solve in place using the factors
+	int nrhs = 1;
+	int ldb = n;
+	char trans = 'N';
+	dgbtrs_(&trans, &n, &kl, &ku, &nrhs, abWork.data(), &ldab, ipiv.data(), b.data(), &ldb, &info);
+
+	if (info != 0) {
+		if (ok != nullptr)
+			*ok = false;
+		return b;
+	}
+
+	// Zero any leading entries removed by boundary conditions (matches dense routine)
+	if (BC > 0)
+		fill(b.begin(), b.begin() + BC, 0.0);
+
+	// Success
+	if (ok != nullptr)
+		*ok = true;
+
+	// Return RHS
+	return b;
+}

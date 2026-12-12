@@ -21,6 +21,7 @@
 #include "../inc/FEMBody.h"
 #include "../inc/Grid.h"
 #include "../inc/Utils.h"
+#include <unordered_map>
 
 // Main kernel for objects
 void ObjectsClass::objectKernel() {
@@ -251,9 +252,6 @@ void ObjectsClass::computeEpsilon() {
 	vector<IBMBodyClass> *iBodyPtr = &iBody;
 #endif
 
-	// Get lattice spacing
-	double Dx = gPtr->Dx;
-
 	// Loop through all bodies and get epsilon
 #pragma omp parallel for schedule(guided)
 	for (size_t ib = 0; ib < (*iBodyPtr).size(); ib++) {
@@ -264,46 +262,162 @@ void ObjectsClass::computeEpsilon() {
 			// Get size of A matrix
 			size_t dim = (*iBodyPtr)[ib].node.size();
 
-			// Set A matrix
-			vector<double> A(dim * dim, 0.0);
+			if (dim == 0)
+				continue;
 
-			// Loop through all nodes
+			// Reverse mapping from a lattice support cell to the markers that
+			// include that cell in their own support stencil. A row of the
+			// epsilon matrix A(i,j) is only non-zero when a support cell of
+			// marker i also lies in the support stencil of marker j, so this
+			// lets us touch only the non-zero entries (the matrix is very
+			// sparse for dense marker arrangements). Keyed by cell id
+			// (i * Ny + j), which is unique for in-grid sites.
+			//
+			// The value stored alongside the marker index is the Dirac delta
+			// that findSupport() already computed for that (marker, cell) pair,
+			// which is bit-for-bit the value the dense loop would recompute.
+			unordered_map<int, vector<pair<int, double>>> cellToNodes;
+			cellToNodes.reserve(dim * suppSize);
+
+			// Loop through all markers and register their support cells
+			for (size_t j = 0; j < dim; j++) {
+
+				// Set node j
+				IBMNodeClass *nodej = (*iBodyPtr)[ib].node[j];
+
+				// Loop through support markers for node j
+				for (size_t s = 0; s < nodej->suppCount; s++) {
+
+					// Cell id of this support point
+					int cell = nodej->supp[s].idx * Ny + nodej->supp[s].jdx;
+
+					// Register this marker against the cell
+					cellToNodes[cell].emplace_back(static_cast<int>(j), nodej->supp[s].diracVal);
+				}
+			}
+
+			// Build the rows of A. Each row is stored as a list of (column,
+			// value) pairs; only non-zero entries are kept. The row sums are
+			// accumulated in the same order (over the support points of i, then
+			// over the markers sharing each support cell) as the original dense
+			// triple loop, so the resulting values are identical.
+			vector<vector<pair<int, double>>> rows(dim);
+			vector<double> rowVal(dim, 0.0);
+			vector<int> rowStamp(dim, -1);
+			vector<int> rowTouched;
+			size_t maxBand = 0;
+
+			// Reusable per-row scratch buffer
+			rowTouched.reserve(dim < 64 ? dim : 64);
+
+			// Loop through all nodes (rows)
 			for (size_t i = 0; i < dim; i++) {
 
 				// Set node i
 				IBMNodeClass *nodei = (*iBodyPtr)[ib].node[i];
 
-				// Loop though all nodes again
-				for (size_t j = 0; j < dim; j++) {
+				// Current row stamp for first-touch detection
+				int stamp = static_cast<int>(i);
 
-					// Set node j
-					IBMNodeClass *nodej = (*iBodyPtr)[ib].node[j];
+				// Loop through all support markers for node i
+				for (size_t s = 0; s < nodei->suppCount; s++) {
 
-					// Now loop through all support markers for node i
-					for (size_t s = 0; s < nodei->suppCount; s++) {
+					// Dirac delta value of support marker for node i and support s
+					double diracVal_i = nodei->supp[s].diracVal;
 
-						// Dirac delta value of support marker for node i and support s
-						double diracVal_i = nodei->supp[s].diracVal;
+					// Cell id of this support point
+					int cell = nodei->supp[s].idx * Ny + nodei->supp[s].jdx;
 
-						// Delta value between node i support s and node j
-						double distX = fabs(nodej->pos[eX] / Dx - nodei->supp[s].idx);
-						double distY = fabs(nodej->pos[eY] / Dx - nodei->supp[s].jdx);
-						double diracVal_j = Utils::diracDelta(distX) * Utils::diracDelta(distY);
+					// Find all markers whose support stencil contains this cell
+					auto it = cellToNodes.find(cell);
+					if (it == cellToNodes.end())
+						continue;
+
+					// Accumulate into the row
+					for (const auto &entry : it->second) {
+
+						// Marker index and its Dirac delta at this cell
+						int j = entry.first;
+						double diracVal_j = entry.second;
+
+						// First touch of this column in this row (a Dirac delta
+						// can be exactly zero at the stencil edge, so use a stamp
+						// rather than testing the accumulator value)
+						if (rowStamp[j] != stamp) {
+							rowStamp[j] = stamp;
+							rowTouched.push_back(j);
+						}
 
 						// Add to A matrix
-						A[i * dim + j] += diracVal_i * diracVal_j;
+						rowVal[j] += diracVal_i * diracVal_j;
 					}
-
-					// Mulitply by volume
-					A[i * dim + j] *= 1.0 * 1.0 * nodej->ds;
 				}
+
+				// Multiply by the volume of node j (matching the dense version,
+				// which applies this factor after summing over all support points)
+				rows[i].reserve(rowTouched.size());
+				for (size_t t = 0; t < rowTouched.size(); t++) {
+					int j = rowTouched[t];
+					double val = rowVal[j] * 1.0 * 1.0 * (*iBodyPtr)[ib].node[j]->ds;
+					rows[i].emplace_back(j, val);
+					size_t band = (i > static_cast<size_t>(j) ? i - j : j - i);
+					if (band > maxBand)
+						maxBand = band;
+					rowVal[j] = 0.0;
+				}
+				rowTouched.clear();
 			}
 
 			// Set RHS
 			vector<double> b(dim, 1.0);
 
-			// Solve system
-			vector<double> epsilon = Utils::solveLAPACK(A, b);
+			// Solve the system. For dense marker arrangements the matrix is
+			// narrow-banded in natural node order, so a banded factorisation
+			// reduces the O(n^3) dense work to O(n * bw^2) without changing the
+			// solution. When the band is a large fraction of the matrix the
+			// dense factorisation is cheaper, so fall back to it exactly.
+			bool useBand = (maxBand > 0) && (maxBand <= dim / 4);
+
+			vector<double> epsilon(dim, 0.0);
+			bool solved = false;
+
+			if (useBand == true) {
+
+				// Lower/upper bandwidths and LAPACK band storage size
+				int kl = static_cast<int>(maxBand);
+				int ku = static_cast<int>(maxBand);
+				int ldab = 2 * kl + ku + 1;
+
+				// Build the LAPACK band storage: A(i,j) -> ab[(kl+ku+i-j) + j*ldab]
+				vector<double> ab(static_cast<size_t>(ldab) * dim, 0.0);
+				for (size_t i = 0; i < dim; i++) {
+					for (const auto &entry : rows[i]) {
+						int j = entry.first;
+						ab[static_cast<size_t>(kl + ku + static_cast<int>(i) - j) + static_cast<size_t>(j) * ldab] = entry.second;
+					}
+				}
+
+				// Solve with the banded LAPACK routines (falling back to dense
+				// if the factorisation fails for any reason)
+				bool ok = false;
+				vector<double> bandSol = Utils::solveBandLAPACK(static_cast<int>(dim), kl, ku, ab, b, &ok);
+				if (ok == true) {
+					epsilon = bandSol;
+					solved = true;
+				}
+			}
+
+			if (solved == false) {
+
+				// Build the dense matrix from the assembled rows
+				vector<double> A(dim * dim, 0.0);
+				for (size_t i = 0; i < dim; i++)
+					for (const auto &entry : rows[i])
+						A[i * dim + entry.first] = entry.second;
+
+				// Solve with the original dense LAPACK routine
+				epsilon = Utils::solveLAPACK(A, b);
+			}
 
 			// Set to node values
 			for (size_t i = 0; i < dim; i++)
