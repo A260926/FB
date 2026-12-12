@@ -20,6 +20,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/string_view.h"
 #include "re2/bitmap256.h"
+#include "re2/match_scratch.h"
 #include "re2/pod_array.h"
 #include "re2/sparse_array.h"
 #include "re2/sparse_set.h"
@@ -32,6 +33,58 @@
 #endif
 
 namespace re2 {
+
+// Per-slot maximum retained capacity.  These are comfortably above the
+// scratch needs of ordinary log-extraction rules (texts of a few hundred
+// bytes and a handful of capture groups); the BitState visited bitmap is
+// itself bounded to 32 KiB by Prog.  Requests above a limit use transient
+// per-call storage instead of growing the thread-local cache.
+static constexpr size_t kMatchScratchSlotMax[MatchScratch::kSlotCount] = {
+    32 * 1024,  // kBitVisited
+    16 * 1024,  // kBitCap
+    16 * 1024,  // kBitJob
+};
+
+// Hard ceiling on the total scratch retained by one thread.  Kept small
+// enough that, together with the reusable NFA work object's own bound,
+// the thread's cached match scratch stays well under the 128 KiB target
+// after a large temporary rule has been torn down.
+static constexpr size_t kMatchScratchTotalBudget = 48 * 1024;
+
+MatchScratch& MatchScratch::Thread() {
+  thread_local MatchScratch scratch;
+  return scratch;
+}
+
+void* MatchScratch::Ensure(Slot slot, size_t bytes) {
+  SlotStorage& s = slots_[slot];
+  if (bytes <= s.capacity)
+    return s.mem.data();
+
+  if (bytes > kMatchScratchSlotMax[slot])
+    return nullptr;
+
+  size_t new_retained = retained_bytes_ - s.capacity + bytes;
+  if (new_retained > kMatchScratchTotalBudget)
+    return nullptr;
+
+  // PODArray takes an int length; the per-slot limits keep bytes small.
+  PODArray<uint8_t> fresh(static_cast<int>(bytes));
+  if (s.capacity > 0)
+    memmove(fresh.data(), s.mem.data(), s.capacity);
+
+  retained_bytes_ = new_retained;
+  s.mem = std::move(fresh);
+  s.capacity = bytes;
+  return s.mem.data();
+}
+
+void MatchScratch::Reset() {
+  for (SlotStorage& s : slots_) {
+    s = SlotStorage();
+  }
+  retained_bytes_ = 0;
+}
 
 // Constructors per Inst opcode
 

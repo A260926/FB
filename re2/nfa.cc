@@ -65,6 +65,16 @@ class NFA {
   bool Search(absl::string_view text, absl::string_view context, bool anchored,
               bool longest, absl::string_view* submatch, int nsubmatch);
 
+  // Reconfigures a thread-local reusable NFA for another program.  Grows
+  // the pre-allocated queue/stack arrays as needed; the thread arena and
+  // free list are recycled across searches.
+  void Prepare(Prog* prog);
+
+  // Releases the reusable work storage if its retained high-water mark
+  // exceeds kMaxReusableBytes.  Defense-in-depth bound for the thread's
+  // cached scratch after a large temporary rule is torn down.
+  void TrimRetained();
+
  private:
   struct Thread {
     union {
@@ -72,6 +82,7 @@ class NFA {
       Thread* next;  // when on free list
     };
     const char** capture;
+    int capture_cap;  // allocated length of capture
   };
 
   // State for explicit stack in AddToThreadq.
@@ -125,6 +136,7 @@ class NFA {
   std::deque<Thread> arena_;  // thread arena
   Thread* freelist_;          // thread freelist
   const char** match_;        // best match so far
+  int match_cap_;             // allocated length of match_
   bool matched_;              // any match so far?
 
   NFA(const NFA&) = delete;
@@ -148,6 +160,7 @@ NFA::NFA(Prog* prog) {
   stack_ = PODArray<AddState>(nstack);
   freelist_ = NULL;
   match_ = NULL;
+  match_cap_ = 0;
   matched_ = false;
 }
 
@@ -157,11 +170,77 @@ NFA::~NFA() {
     delete[] t.capture;
 }
 
+void NFA::Prepare(Prog* prog) {
+  prog_ = prog;
+  start_ = prog->start();
+  q0_.resize(prog->size());
+  q1_.resize(prog->size());
+  int nstack = 2*prog->inst_count(kInstCapture) +
+               prog->inst_count(kInstEmptyWidth) +
+               prog->inst_count(kInstNop) + 1;  // + 1 for start inst
+  if (stack_.size() < nstack)
+    stack_ = PODArray<AddState>(nstack);
+}
+
+// Upper bound on the storage a thread-local reusable NFA may retain.
+// The reuse gate in Prog::SearchNFA already limits program and capture
+// counts; this trims the rare search that nonetheless grew a large
+// thread arena or queue arrays.  The accounting below mirrors the actual
+// PODArray/SparseArray allocations (the dense queue entries are
+// IndexValue{int, Thread*}, 16 bytes on 64-bit).  Together with the
+// MatchScratch pool budget this keeps the per-thread cached match
+// scratch comfortably below 128 KiB after a large temporary rule is gone.
+#ifndef RE2_NFA_TRIM_LIMIT_BYTES
+#define RE2_NFA_TRIM_LIMIT_BYTES (32 * 1024)
+#endif
+static constexpr size_t kMaxReusableNFABytes = RE2_NFA_TRIM_LIMIT_BYTES;
+
+void NFA::TrimRetained() {
+  // Each SparseArray<Thread*> holds a PODArray<int> of |max_size| and a
+  // PODArray<IndexValue> of |max_size|.
+  const size_t queue_bytes =
+      static_cast<size_t>(q0_.max_size()) *
+          (sizeof(int) + sizeof(Threadq::IndexValue)) +
+      static_cast<size_t>(q1_.max_size()) *
+          (sizeof(int) + sizeof(Threadq::IndexValue));
+  size_t bytes = queue_bytes +
+                 static_cast<size_t>(stack_.size()) * sizeof(AddState) +
+                 static_cast<size_t>(match_cap_) * sizeof(const char*);
+  for (const Thread& t : arena_) {
+    bytes += sizeof(Thread) +
+             static_cast<size_t>(t.capture_cap) * sizeof(const char*);
+  }
+  if (bytes <= kMaxReusableNFABytes)
+    return;
+
+  delete[] match_;
+  match_ = NULL;
+  match_cap_ = 0;
+  for (Thread& t : arena_) {
+    delete[] t.capture;
+    t.capture = NULL;
+    t.capture_cap = 0;
+  }
+  // Release deque blocks as well as the Thread objects.
+  std::deque<Thread>().swap(arena_);
+  freelist_ = NULL;
+  q0_ = Threadq();
+  q1_ = Threadq();
+  stack_ = PODArray<AddState>();
+}
+
 NFA::Thread* NFA::AllocThread() {
   Thread* t = freelist_;
   if (t != NULL) {
     freelist_ = t->next;
     t->ref = 1;
+    // The reusable NFA may serve rules with different capture counts;
+    // grow this thread's register array if the current search needs more.
+    if (t->capture_cap < ncapture_) {
+      delete[] t->capture;
+      t->capture = new const char*[ncapture_];
+      t->capture_cap = ncapture_;
+    }
     // We don't need to touch t->capture because
     // the caller will immediately overwrite it.
     return t;
@@ -169,6 +248,7 @@ NFA::Thread* NFA::AllocThread() {
   arena_.emplace_back();
   t = &arena_.back();
   t->ref = 1;
+  t->capture_cap = ncapture_;
   t->capture = new const char*[ncapture_];
   return t;
 }
@@ -487,7 +567,11 @@ bool NFA::Search(absl::string_view text, absl::string_view context,
     ncapture_ = 2;
   }
 
-  match_ = new const char*[ncapture_];
+  if (match_cap_ < ncapture_) {
+    delete[] match_;
+    match_ = new const char*[ncapture_];
+    match_cap_ = ncapture_;
+  }
   memset(match_, 0, ncapture_*sizeof match_[0]);
   matched_ = false;
 
@@ -635,7 +719,6 @@ bool Prog::SearchNFA(absl::string_view text, absl::string_view context,
   if (ExtraDebug)
     Dump();
 
-  NFA nfa(this);
   absl::string_view sp;
   if (kind == kFullMatch) {
     anchor = kAnchored;
@@ -644,6 +727,36 @@ bool Prog::SearchNFA(absl::string_view text, absl::string_view context,
       nmatch = 1;
     }
   }
+
+  // Steady-state fast path: reuse one thread-local NFA work object.  It
+  // keeps the queue arrays, the AddToThreadq stack, the best-match
+  // registers and the thread arena (with per-thread capture registers)
+  // across calls, so a warm thread runs these searches without heap
+  // allocation.  The gate keeps the cached footprint small; programs
+  // above it (for example a temporary rule expanded from a very large
+  // repetition) use the original per-call NFA below, whose scratch is
+  // released as soon as the call returns and therefore cannot linger on
+  // the thread after the rule is destroyed.
+  static constexpr int kReuseMaxProgSize = 1024;
+  static constexpr int kReuseMaxNMatch = 32;
+  if (size() <= kReuseMaxProgSize && nmatch <= kReuseMaxNMatch) {
+    thread_local std::unique_ptr<NFA> reusable;
+    if (reusable == nullptr)
+      reusable.reset(new NFA(this));
+    NFA* nfa = reusable.get();
+    nfa->Prepare(this);
+    bool ok = nfa->Search(text, context, anchor == kAnchored,
+                          kind != kFirstMatch, match, nmatch);
+    nfa->TrimRetained();
+    if (!ok)
+      return false;
+    if (kind == kFullMatch && EndPtr(match[0]) != EndPtr(text))
+      return false;
+    return true;
+  }
+
+  // Large or capture-heavy search: a fresh NFA with per-call scratch.
+  NFA nfa(this);
   if (!nfa.Search(text, context, anchor == kAnchored, kind != kFirstMatch, match, nmatch))
     return false;
   if (kind == kFullMatch && EndPtr(match[0]) != EndPtr(text))

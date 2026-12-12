@@ -21,6 +21,7 @@ cc_library(
         "re2/compile.cc",
         "re2/dfa.cc",
         "re2/filtered_re2.cc",
+        "re2/match_scratch.h",
         "re2/mimics_pcre.cc",
         "re2/nfa.cc",
         "re2/onepass.cc",

@@ -27,6 +27,7 @@
 #include "absl/log/absl_check.h"
 #include "absl/log/absl_log.h"
 #include "absl/strings/string_view.h"
+#include "re2/match_scratch.h"
 #include "re2/pod_array.h"
 #include "re2/prog.h"
 #include "re2/regexp.h"
@@ -38,6 +39,20 @@ struct Job {
   int rle;  // run length encoding
   const char* p;
 };
+
+// Acquires a T array of n elements for one BitState search.  In steady
+// state the thread-local MatchScratch slot is reused (no heap allocation).
+// If the request exceeds the cached bounds, |transient| owns a fresh
+// per-call array that is freed when the BitState goes out of scope.
+template <typename T>
+static T* AcquireBitScratch(MatchScratch::Slot slot, int n,
+                            PODArray<T>& transient) {
+  size_t bytes = static_cast<size_t>(n) * sizeof(T);
+  if (void* p = MatchScratch::Thread().Ensure(slot, bytes))
+    return static_cast<T*>(p);
+  transient = PODArray<T>(n);
+  return transient.data();
+}
 
 class BitState {
  public:
@@ -66,10 +81,19 @@ class BitState {
 
   // Search state
   static constexpr int kVisitedBits = 64;
-  PODArray<uint64_t> visited_;  // bitmap: (list ID, char*) pairs visited
-  PODArray<const char*> cap_;   // capture registers
-  PODArray<Job> job_;           // stack of text positions to explore
+  uint64_t* visited_ = nullptr;  // bitmap: (list ID, char*) pairs visited
+  const char** cap_ = nullptr;   // capture registers
+  Job* job_ = nullptr;          // stack of text positions to explore
+  int cap_count_ = 0;            // number of entries in cap_
+  int job_cap_ = 0;              // capacity of job_
   int njob_;                    // stack size
+
+  // Per-call storage used only when the thread-local reusable pool
+  // declines a request (oversized scratch).  Empty when cached storage
+  // is in use; freed at end of the search.
+  PODArray<uint64_t> visited_storage_;
+  PODArray<const char*> cap_storage_;
+  PODArray<Job> job_storage_;
 
   BitState(const BitState&) = delete;
   BitState& operator=(const BitState&) = delete;
@@ -103,19 +127,35 @@ bool BitState::ShouldVisit(absl::string_view text, uint64_t* visited, uint16_t l
 
 // Grow the stack.
 void BitState::GrowStack() {
-  PODArray<Job> tmp(2*job_.size());
-  memmove(tmp.data(), job_.data(), njob_*sizeof job_[0]);
-  job_ = std::move(tmp);
+  int new_cap = job_cap_ * 2;
+
+  // Prefer the thread-local reusable slot.  MatchScratch::Ensure preserves
+  // the existing contents when it grows the slot, so no copy is needed
+  // here in that case.
+  if (void* p = MatchScratch::Thread().Ensure(
+          MatchScratch::kBitJob, static_cast<size_t>(new_cap) * sizeof(Job))) {
+    job_ = static_cast<Job*>(p);
+    job_cap_ = new_cap;
+    return;
+  }
+
+  // The cached bounds were exceeded: grow a transient per-call array,
+  // preserving the jobs already on the stack.
+  PODArray<Job> tmp(new_cap);
+  memmove(tmp.data(), job_, njob_ * sizeof(job_[0]));
+  job_storage_ = std::move(tmp);
+  job_ = job_storage_.data();
+  job_cap_ = new_cap;
 }
 
 // Push (id, p) onto the stack, growing it if necessary.
 void BitState::Push(int id, const char* p) {
-  if (njob_ >= job_.size()) {
+  if (njob_ >= job_cap_) {
     GrowStack();
-    if (njob_ >= job_.size()) {
+    if (njob_ >= job_cap_) {
       ABSL_LOG(DFATAL) << "GrowStack() failed: "
                        << "njob_ = " << njob_ << ", "
-                       << "job_.size() = " << job_.size();
+                       << "job_cap_ = " << job_cap_;
       return;
     }
   }
@@ -144,7 +184,7 @@ bool BitState::TrySearch(int id0, const char* p0) {
   bool matched = false;
   const char* end = text_.data() + text_.size();
   uint16_t* list_heads = prog_->list_heads();
-  uint64_t* visited = visited_.data();
+  uint64_t* visited = visited_;
   njob_ = 0;
   // Push() no longer checks ShouldVisit(),
   // so we must perform the check ourselves.
@@ -215,7 +255,7 @@ bool BitState::TrySearch(int id0, const char* p0) {
         if (!ip->last())
           Push(id+1, p);  // try the next when we're done
 
-        if (0 <= ip->cap() && ip->cap() < cap_.size()) {
+        if (0 <= ip->cap() && ip->cap() < cap_count_) {
           // Capture p to register, but save old value first.
           Push(-id, cap_[ip->cap()]);  // undo when we're done
           cap_[ip->cap()] = p;
@@ -312,20 +352,25 @@ bool BitState::Search(absl::string_view text, absl::string_view context,
   for (int i = 0; i < nsubmatch_; i++)
     submatch_[i] = absl::string_view();
 
-  // Allocate scratch space.
+  // Allocate scratch space.  The thread-local pool reuses these arrays
+  // across calls on the same thread; oversized requests get transient
+  // per-call storage via the AcquireBitScratch fallback.
   int nvisited = prog_->list_count() * static_cast<int>(text.size()+1);
   nvisited = (nvisited + kVisitedBits-1) / kVisitedBits;
-  visited_ = PODArray<uint64_t>(nvisited);
-  memset(visited_.data(), 0, nvisited*sizeof visited_[0]);
+  visited_ = AcquireBitScratch(MatchScratch::kBitVisited, nvisited,
+                              visited_storage_);
+  memset(visited_, 0, nvisited*sizeof visited_[0]);
 
   int ncap = 2*nsubmatch;
   if (ncap < 2)
     ncap = 2;
-  cap_ = PODArray<const char*>(ncap);
-  memset(cap_.data(), 0, ncap*sizeof cap_[0]);
+  cap_count_ = ncap;
+  cap_ = AcquireBitScratch(MatchScratch::kBitCap, ncap, cap_storage_);
+  memset(cap_, 0, ncap*sizeof cap_[0]);
 
   // When sizeof(Job) == 16, we start with a nice round 1KiB. :)
-  job_ = PODArray<Job>(64);
+  job_cap_ = 64;
+  job_ = AcquireBitScratch(MatchScratch::kBitJob, job_cap_, job_storage_);
 
   // Anchored search must start at text.begin().
   if (anchored_) {
