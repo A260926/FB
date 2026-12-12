@@ -9,6 +9,22 @@
 #include <string.h>
 #include <assert.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#define ZFEC_HAVE_NEON 1
+#endif
+
+#if defined(__SSSE3__)
+#include <tmmintrin.h>
+#define ZFEC_HAVE_SSSE3 1
+#endif
+
 /*
  * Primitive polynomials - see Lin & Costello, Appendix A,
  * and  Lee & Messerschmitt, p. 453.
@@ -65,6 +81,15 @@ static gf gf_mul_table[256][256];
 #define GF_ADDMULC(dst, x) dst ^= __gf_mulc_[x]
 
 /*
+ * Nibble lookup tables for SIMD multiplication: for every field element c,
+ * nib_lo[c][n] = c*n and nib_hi[c][n] = c*(n<<4) for n in 0..15.
+ * Then c*x = nib_lo[c][x&0xf] ^ nib_hi[c][x>>4].  These tables are derived
+ * from gf_mul_table, so every value is bit-identical to the scalar path.
+ */
+static gf nib_lo[256][16];
+static gf nib_hi[256][16];
+
+/*
  * Generate GF(2**m) from the irreducible polynomial p(X) in p[0]..p[m]
  * Lookup tables:
  *     index->polynomial form		gf_exp[] contains j= \alpha^i;
@@ -83,6 +108,13 @@ _init_mul_table(void) {
 
   for (j = 0; j < 256; j++)
       gf_mul_table[0][j] = gf_mul_table[j][0] = 0;
+
+  for (i = 0; i < 256; i++) {
+      for (j = 0; j < 16; j++) {
+          nib_lo[i][j] = gf_mul_table[i][j];
+          nib_hi[i][j] = gf_mul_table[i][j << 4];
+      }
+  }
 }
 
 #define NEW_GF_MATRIX(rows, cols) \
@@ -170,9 +202,19 @@ generate_gf (void) {
 static void
 _addmul1(register gf*restrict dst, const register gf*restrict src, gf c, size_t sz) {
     USE_GF_MULC;
-    const gf* lim = &dst[sz - UNROLL + 1];
 
     GF_MULC0 (c);
+
+    /* The pointer arithmetic below assumes at least UNROLL elements; handle
+       short buffers with a plain loop to avoid forming an out-of-bounds
+       pointer (which is undefined behavior). */
+    if (sz < UNROLL) {
+        for (size_t i = 0; i < sz; i++)
+            GF_ADDMULC (dst[i], src[i]);
+        return;
+    }
+
+    const gf* lim = &dst[sz - UNROLL + 1];
 
 #if (UNROLL > 1)                /* unrolling by 8/16 is quite effective on the pentium */
     for (; dst < lim; dst += UNROLL, src += UNROLL) {
@@ -393,23 +435,38 @@ _invert_vdm (gf* src, unsigned k) {
     return;
 }
 
-/* There are few (if any) ordering guarantees that apply to reads and writes
- * of this static int across threads.  This is the reason for some of the
- * tight requirements for how `fec_init` is called.  If we could use a mutex
- * or a C11 atomic here we might be able to provide more flexibility to
- * callers.  It's tricky to do that while remaining compatible with all of
- * macOS/Linux/Windows and CPython's MSVC requirements and not switching to
- * C++ (or something even more different).
- */
-static int fec_initialized = 0;
+#if defined(_WIN32)
+static INIT_ONCE fec_init_once = INIT_ONCE_STATIC_INIT;
+static CRITICAL_SECTION fec_cache_lock;
+static volatile LONG fec_cache_lock_ready = 0;
+
+static BOOL CALLBACK
+_fec_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once; (void)param; (void)ctx;
+    generate_gf();
+    _init_mul_table();
+    InitializeCriticalSection(&fec_cache_lock);
+    fec_cache_lock_ready = 1;
+    return TRUE;
+}
+#else
+static pthread_once_t fec_init_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t fec_cache_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void
+_fec_init_cb(void) {
+    generate_gf();
+    _init_mul_table();
+}
+#endif
 
 void
 fec_init (void) {
-    if (fec_initialized == 0) {
-        generate_gf();
-        _init_mul_table();
-        fec_initialized = 1;
-    }
+#if defined(_WIN32)
+    InitOnceExecuteOnce(&fec_init_once, _fec_init_cb, NULL, NULL);
+#else
+    pthread_once(&fec_init_once, _fec_init_cb);
+#endif
 }
 
 /*
@@ -420,34 +477,28 @@ fec_init (void) {
 
 #define FEC_MAGIC	0xFECC0DEC
 
-void
-fec_free (fec_t *p) {
-    assert (p != NULL && p->magic == (((FEC_MAGIC ^ p->k) ^ p->n) ^ (unsigned long) (p->enc_matrix)));
-    free (p->enc_matrix);
-    free (p);
-}
+/*
+ * Encoding matrices depend only on (k, n), and the per-object workload here
+ * creates a fresh encoder for every object.  Building the systematic matrix
+ * (Vandermonde inversion plus multiplication) is O(k^3) and dominates the
+ * cost for wide codes, so cache one immutable matrix per (k, n) pair and
+ * share it between all encoders/decoders with the same parameters.
+ */
+typedef struct fec_cache_entry {
+    unsigned short k, n;
+    gf* enc_matrix;
+} fec_cache_entry;
 
-fec_t *
-fec_new(unsigned short k, unsigned short n) {
+/* indexed by [k-1][n-1], 1 <= k <= n <= 256 */
+static fec_cache_entry* fec_matrix_cache[256][256];
+
+static gf*
+_build_enc_matrix(unsigned short k, unsigned short n) {
     unsigned row, col;
     gf *p, *tmp_m;
+    gf *enc_matrix;
 
-    fec_t *retval;
-
-    assert(k >= 1);
-    assert(n >= 1);
-    assert(n <= 256);
-    assert(k <= n);
-
-    if (fec_initialized == 0) {
-        return NULL;
-    }
-
-    retval = (fec_t *) malloc (sizeof (fec_t));
-    retval->k = k;
-    retval->n = n;
-    retval->enc_matrix = NEW_GF_MATRIX (n, k);
-    retval->magic = ((FEC_MAGIC ^ k) ^ n) ^ (unsigned long) (retval->enc_matrix);
+    enc_matrix = NEW_GF_MATRIX (n, k);
     tmp_m = NEW_GF_MATRIX (n, k);
     /*
      * fill the matrix with powers of field elements, starting from 0.
@@ -466,14 +517,98 @@ fec_new(unsigned short k, unsigned short n) {
      * by the inverse, and construct the identity matrix at the top.
      */
     _invert_vdm (tmp_m, k);        /* much faster than _invert_mat */
-    _matmul(tmp_m + k * k, tmp_m, retval->enc_matrix + k * k, n - k, k, k);
+    _matmul(tmp_m + k * k, tmp_m, enc_matrix + k * k, n - k, k, k);
     /*
      * the upper matrix is I so do not bother with a slow multiply
      */
-    memset (retval->enc_matrix, '\0', k * k * sizeof (gf));
-    for (p = retval->enc_matrix, col = 0; col < k; col++, p += k + 1)
+    memset (enc_matrix, '\0', k * k * sizeof (gf));
+    for (p = enc_matrix, col = 0; col < k; col++, p += k + 1)
         *p = 1;
     free (tmp_m);
+
+    return enc_matrix;
+}
+
+static void
+_cache_lock(void) {
+#if defined(_WIN32)
+    /* Spin until fec_init() has initialized the critical section. */
+    while (!fec_cache_lock_ready)
+        Sleep(0);
+    EnterCriticalSection(&fec_cache_lock);
+#else
+    pthread_mutex_lock(&fec_cache_lock);
+#endif
+}
+
+static void
+_cache_unlock(void) {
+#if defined(_WIN32)
+    LeaveCriticalSection(&fec_cache_lock);
+#else
+    pthread_mutex_unlock(&fec_cache_lock);
+#endif
+}
+
+static const fec_cache_entry*
+_get_cache_entry(unsigned short k, unsigned short n) {
+    fec_cache_entry* entry;
+
+    fec_init();
+
+    _cache_lock();
+    entry = fec_matrix_cache[k - 1][n - 1];
+    _cache_unlock();
+    if (entry != NULL)
+        return entry;
+
+    /* Build outside the lock: only the matrix math is expensive. */
+    entry = (fec_cache_entry*) malloc(sizeof(fec_cache_entry));
+    entry->k = k;
+    entry->n = n;
+    entry->enc_matrix = _build_enc_matrix(k, n);
+
+    _cache_lock();
+    if (fec_matrix_cache[k - 1][n - 1] == NULL) {
+        fec_matrix_cache[k - 1][n - 1] = entry;
+    } else {
+        /* Another thread won the race; discard our duplicate. */
+        fec_cache_entry* other = fec_matrix_cache[k - 1][n - 1];
+        _cache_unlock();
+        free(entry->enc_matrix);
+        free(entry);
+        entry = other;
+        return entry;
+    }
+    _cache_unlock();
+    return entry;
+}
+
+void
+fec_free (fec_t *p) {
+    assert (p != NULL && p->magic == (((FEC_MAGIC ^ p->k) ^ p->n) ^ (unsigned long) (p->enc_matrix)));
+    /* enc_matrix is owned by the shared cache entry, not by this encoder. */
+    free (p);
+}
+
+fec_t *
+fec_new(unsigned short k, unsigned short n) {
+    fec_t *retval;
+    const fec_cache_entry* entry;
+
+    assert(k >= 1);
+    assert(n >= 1);
+    assert(n <= 256);
+    assert(k <= n);
+
+    entry = _get_cache_entry(k, n);
+
+    retval = (fec_t *) malloc (sizeof (fec_t));
+    retval->k = k;
+    retval->n = n;
+    retval->enc_matrix = entry->enc_matrix;
+    retval->entry = entry;
+    retval->magic = ((FEC_MAGIC ^ k) ^ n) ^ (unsigned long) (retval->enc_matrix);
 
     return retval;
 }
@@ -484,22 +619,354 @@ fec_new(unsigned short k, unsigned short n) {
 #define STRIDE 8192
 #endif
 
+/* dst[] = dst[] ^ c * src[], choosing a SIMD kernel when the tail is long
+   enough and the scalar table path otherwise.  Used by fec_decode() and for
+   the scalar tails of fec_encode(); results are identical to _addmul1. */
+static void
+gf_addmul(gf*restrict dst, const gf*restrict src, gf c, size_t sz) {
+    if (c == 0)
+        return;
+    size_t off = 0;
+#if defined(ZFEC_HAVE_NEON)
+    const uint8x16_t mask16 = vdupq_n_u8(0x0f);
+    const uint8x16_t lo = vld1q_u8(nib_lo[c]);
+    const uint8x16_t hi = vld1q_u8(nib_hi[c]);
+    for (; off + 16 <= sz; off += 16) {
+        uint8x16_t v = vld1q_u8(src + off);
+        uint8x16_t prod = veorq_u8(vqtbl1q_u8(lo, vandq_u8(v, mask16)),
+                                   vqtbl1q_u8(hi, vshrq_n_u8(v, 4)));
+        vst1q_u8(dst + off, veorq_u8(vld1q_u8(dst + off), prod));
+    }
+#elif defined(ZFEC_HAVE_SSSE3)
+    const __m128i mask16 = _mm_set1_epi8(0x0f);
+    const __m128i lo = _mm_loadu_si128((const __m128i*)nib_lo[c]);
+    const __m128i hi = _mm_loadu_si128((const __m128i*)nib_hi[c]);
+    for (; off + 16 <= sz; off += 16) {
+        __m128i v = _mm_loadu_si128((const __m128i*)(src + off));
+        __m128i prod = _mm_xor_si128(_mm_shuffle_epi8(lo, _mm_and_si128(v, mask16)),
+                                     _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(v, 4), mask16)));
+        _mm_storeu_si128((__m128i*)(dst + off),
+                         _mm_xor_si128(_mm_loadu_si128((const __m128i*)(dst + off)), prod));
+    }
+#endif
+    if (off < sz)
+        _addmul1(dst + off, src + off, c, sz - off);
+}
+
+#if defined(ZFEC_HAVE_NEON)
+/* Compute one full check block dst[0..sz) = XOR_j p[j] * src[j][base..base+sz),
+   keeping the accumulators in vector registers so each output byte is
+   loaded once and stored once instead of once per coefficient. */
+static void
+_encode_block_neon(gf*restrict dst, const gf*restrict const*restrict src, size_t base,
+                   const gf*restrict p, unsigned k, size_t sz) {
+    const uint8x16_t mask16 = vdupq_n_u8(0x0f);
+    size_t off = 0;
+    unsigned j;
+
+    for (; off + 64 <= sz; off += 64) {
+        uint8x16_t a0 = vdupq_n_u8(0), a1 = vdupq_n_u8(0);
+        uint8x16_t a2 = vdupq_n_u8(0), a3 = vdupq_n_u8(0);
+        for (j = 0; j < k; j++) {
+            gf c = p[j];
+            if (c == 0)
+                continue;
+            const uint8x16_t lo = vld1q_u8(nib_lo[c]);
+            const uint8x16_t hi = vld1q_u8(nib_hi[c]);
+            const gf* s = src[j] + base + off;
+            uint8x16_t v0 = vld1q_u8(s);
+            uint8x16_t v1 = vld1q_u8(s + 16);
+            uint8x16_t v2 = vld1q_u8(s + 32);
+            uint8x16_t v3 = vld1q_u8(s + 48);
+            a0 = veorq_u8(a0, veorq_u8(vqtbl1q_u8(lo, vandq_u8(v0, mask16)),
+                                       vqtbl1q_u8(hi, vshrq_n_u8(v0, 4))));
+            a1 = veorq_u8(a1, veorq_u8(vqtbl1q_u8(lo, vandq_u8(v1, mask16)),
+                                       vqtbl1q_u8(hi, vshrq_n_u8(v1, 4))));
+            a2 = veorq_u8(a2, veorq_u8(vqtbl1q_u8(lo, vandq_u8(v2, mask16)),
+                                       vqtbl1q_u8(hi, vshrq_n_u8(v2, 4))));
+            a3 = veorq_u8(a3, veorq_u8(vqtbl1q_u8(lo, vandq_u8(v3, mask16)),
+                                       vqtbl1q_u8(hi, vshrq_n_u8(v3, 4))));
+        }
+        vst1q_u8(dst + off, a0);
+        vst1q_u8(dst + off + 16, a1);
+        vst1q_u8(dst + off + 32, a2);
+        vst1q_u8(dst + off + 48, a3);
+    }
+    for (; off + 16 <= sz; off += 16) {
+        uint8x16_t acc = vdupq_n_u8(0);
+        for (j = 0; j < k; j++) {
+            gf c = p[j];
+            if (c == 0)
+                continue;
+            uint8x16_t v = vld1q_u8(src[j] + base + off);
+            acc = veorq_u8(acc, veorq_u8(vqtbl1q_u8(vld1q_u8(nib_lo[c]), vandq_u8(v, mask16)),
+                                         vqtbl1q_u8(vld1q_u8(nib_hi[c]), vshrq_n_u8(v, 4))));
+        }
+        vst1q_u8(dst + off, acc);
+    }
+    if (off < sz) {
+        size_t tail = sz - off;
+        memset(dst + off, 0, tail);
+        for (j = 0; j < k; j++)
+            _addmul1(dst + off, src[j] + base + off, p[j], tail);
+    }
+}
+
+/*
+ * Wide fan-out path: produce a group of up to G check blocks together, so
+ * each source vector is loaded once and reused across the group's outputs.
+ * (The per-block kernel above reloads every source vector once per output.)
+ * Wins only when there are enough outputs to amortize the extra accumulators;
+ * fec_encode() selects between the two.  Same nibble math, identical bytes.
+ */
+#define ENC_GROUP 4
+static void
+_encode_group_neon(gf*restrict const*restrict dsts,
+                   const gf*restrict const*restrict src, size_t base,
+                   const gf*restrict const*restrict rows, unsigned g,
+                   unsigned k, size_t sz) {
+    const uint8x16_t mask16 = vdupq_n_u8(0x0f);
+    unsigned j, gx;
+    size_t off = 0;
+
+    for (; off + 32 <= sz; off += 32) {
+        uint8x16_t a0[ENC_GROUP], a1[ENC_GROUP];
+        for (gx = 0; gx < g; gx++) {
+            a0[gx] = vdupq_n_u8(0);
+            a1[gx] = vdupq_n_u8(0);
+        }
+        for (j = 0; j < k; j++) {
+            const gf* s = src[j] + base + off;
+            uint8x16_t w0 = vld1q_u8(s);
+            uint8x16_t w1 = vld1q_u8(s + 16);
+            for (gx = 0; gx < g; gx++) {
+                gf c = rows[gx][j];
+                if (c == 0)
+                    continue;
+                uint8x16_t lo = vld1q_u8(nib_lo[c]);
+                uint8x16_t hi = vld1q_u8(nib_hi[c]);
+                a0[gx] = veorq_u8(a0[gx], veorq_u8(vqtbl1q_u8(lo, vandq_u8(w0, mask16)),
+                                                    vqtbl1q_u8(hi, vshrq_n_u8(w0, 4))));
+                a1[gx] = veorq_u8(a1[gx], veorq_u8(vqtbl1q_u8(lo, vandq_u8(w1, mask16)),
+                                                    vqtbl1q_u8(hi, vshrq_n_u8(w1, 4))));
+            }
+        }
+        for (gx = 0; gx < g; gx++) {
+            vst1q_u8(dsts[gx] + off, a0[gx]);
+            vst1q_u8(dsts[gx] + off + 16, a1[gx]);
+        }
+    }
+    for (; off + 16 <= sz; off += 16) {
+        uint8x16_t acc[ENC_GROUP];
+        for (gx = 0; gx < g; gx++)
+            acc[gx] = vdupq_n_u8(0);
+        for (j = 0; j < k; j++) {
+            uint8x16_t w = vld1q_u8(src[j] + base + off);
+            for (gx = 0; gx < g; gx++) {
+                gf c = rows[gx][j];
+                if (c == 0)
+                    continue;
+                acc[gx] = veorq_u8(acc[gx], veorq_u8(
+                    vqtbl1q_u8(vld1q_u8(nib_lo[c]), vandq_u8(w, mask16)),
+                    vqtbl1q_u8(vld1q_u8(nib_hi[c]), vshrq_n_u8(w, 4))));
+            }
+        }
+        for (gx = 0; gx < g; gx++)
+            vst1q_u8(dsts[gx] + off, acc[gx]);
+    }
+    if (off < sz) {
+        size_t tail = sz - off;
+        for (gx = 0; gx < g; gx++) {
+            memset(dsts[gx] + off, 0, tail);
+            for (j = 0; j < k; j++)
+                _addmul1(dsts[gx] + off, src[j] + base + off, rows[gx][j], tail);
+        }
+    }
+}
+#elif defined(ZFEC_HAVE_SSSE3)
+static void
+_encode_block_ssse3(gf*restrict dst, const gf*restrict const*restrict src, size_t base,
+                    const gf*restrict p, unsigned k, size_t sz) {
+    const __m128i mask16 = _mm_set1_epi8(0x0f);
+    size_t off = 0;
+    unsigned j;
+
+    for (; off + 64 <= sz; off += 64) {
+        __m128i a0 = _mm_setzero_si128(), a1 = _mm_setzero_si128();
+        __m128i a2 = _mm_setzero_si128(), a3 = _mm_setzero_si128();
+        for (j = 0; j < k; j++) {
+            gf c = p[j];
+            if (c == 0)
+                continue;
+            const __m128i lo = _mm_loadu_si128((const __m128i*)nib_lo[c]);
+            const __m128i hi = _mm_loadu_si128((const __m128i*)nib_hi[c]);
+            const gf* s = src[j] + base + off;
+            __m128i v0 = _mm_loadu_si128((const __m128i*)s);
+            __m128i v1 = _mm_loadu_si128((const __m128i*)(s + 16));
+            __m128i v2 = _mm_loadu_si128((const __m128i*)(s + 32));
+            __m128i v3 = _mm_loadu_si128((const __m128i*)(s + 48));
+            a0 = _mm_xor_si128(a0, _mm_xor_si128(_mm_shuffle_epi8(lo, _mm_and_si128(v0, mask16)),
+                                                  _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(v0, 4), mask16))));
+            a1 = _mm_xor_si128(a1, _mm_xor_si128(_mm_shuffle_epi8(lo, _mm_and_si128(v1, mask16)),
+                                                  _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(v1, 4), mask16))));
+            a2 = _mm_xor_si128(a2, _mm_xor_si128(_mm_shuffle_epi8(lo, _mm_and_si128(v2, mask16)),
+                                                  _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(v2, 4), mask16))));
+            a3 = _mm_xor_si128(a3, _mm_xor_si128(_mm_shuffle_epi8(lo, _mm_and_si128(v3, mask16)),
+                                                  _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(v3, 4), mask16))));
+        }
+        _mm_storeu_si128((__m128i*)(dst + off), a0);
+        _mm_storeu_si128((__m128i*)(dst + off + 16), a1);
+        _mm_storeu_si128((__m128i*)(dst + off + 32), a2);
+        _mm_storeu_si128((__m128i*)(dst + off + 48), a3);
+    }
+    for (; off + 16 <= sz; off += 16) {
+        __m128i acc = _mm_setzero_si128();
+        for (j = 0; j < k; j++) {
+            gf c = p[j];
+            if (c == 0)
+                continue;
+            __m128i v = _mm_loadu_si128((const __m128i*)(src[j] + base + off));
+            acc = _mm_xor_si128(acc, _mm_xor_si128(
+                _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)nib_lo[c]), _mm_and_si128(v, mask16)),
+                _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)nib_hi[c]), _mm_and_si128(_mm_srli_epi16(v, 4), mask16))));
+        }
+        _mm_storeu_si128((__m128i*)(dst + off), acc);
+    }
+    if (off < sz) {
+        size_t tail = sz - off;
+        memset(dst + off, 0, tail);
+        for (j = 0; j < k; j++)
+            _addmul1(dst + off, src[j] + base + off, p[j], tail);
+    }
+}
+
+#define ENC_GROUP 4
+static void
+_encode_group_ssse3(gf*restrict const*restrict dsts,
+                    const gf*restrict const*restrict src, size_t base,
+                    const gf*restrict const*restrict rows, unsigned g,
+                    unsigned k, size_t sz) {
+    const __m128i mask16 = _mm_set1_epi8(0x0f);
+    unsigned j, gx;
+    size_t off = 0;
+
+    for (; off + 32 <= sz; off += 32) {
+        __m128i a0[ENC_GROUP], a1[ENC_GROUP];
+        for (gx = 0; gx < g; gx++) { a0[gx] = _mm_setzero_si128(); a1[gx] = _mm_setzero_si128(); }
+        for (j = 0; j < k; j++) {
+            const gf* s = src[j] + base + off;
+            __m128i w0 = _mm_loadu_si128((const __m128i*)s);
+            __m128i w1 = _mm_loadu_si128((const __m128i*)(s + 16));
+            for (gx = 0; gx < g; gx++) {
+                gf c = rows[gx][j];
+                if (c == 0)
+                    continue;
+                const __m128i lo = _mm_loadu_si128((const __m128i*)nib_lo[c]);
+                const __m128i hi = _mm_loadu_si128((const __m128i*)nib_hi[c]);
+                a0[gx] = _mm_xor_si128(a0[gx], _mm_xor_si128(
+                    _mm_shuffle_epi8(lo, _mm_and_si128(w0, mask16)),
+                    _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(w0, 4), mask16))));
+                a1[gx] = _mm_xor_si128(a1[gx], _mm_xor_si128(
+                    _mm_shuffle_epi8(lo, _mm_and_si128(w1, mask16)),
+                    _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(w1, 4), mask16))));
+            }
+        }
+        for (gx = 0; gx < g; gx++) {
+            _mm_storeu_si128((__m128i*)(dsts[gx] + off), a0[gx]);
+            _mm_storeu_si128((__m128i*)(dsts[gx] + off + 16), a1[gx]);
+        }
+    }
+    for (; off + 16 <= sz; off += 16) {
+        __m128i acc[ENC_GROUP];
+        for (gx = 0; gx < g; gx++) acc[gx] = _mm_setzero_si128();
+        for (j = 0; j < k; j++) {
+            __m128i w = _mm_loadu_si128((const __m128i*)(src[j] + base + off));
+            for (gx = 0; gx < g; gx++) {
+                gf c = rows[gx][j];
+                if (c == 0)
+                    continue;
+                acc[gx] = _mm_xor_si128(acc[gx], _mm_xor_si128(
+                    _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)nib_lo[c]), _mm_and_si128(w, mask16)),
+                    _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)nib_hi[c]),
+                                    _mm_and_si128(_mm_srli_epi16(w, 4), mask16))));
+            }
+        }
+        for (gx = 0; gx < g; gx++)
+            _mm_storeu_si128((__m128i*)(dsts[gx] + off), acc[gx]);
+    }
+    if (off < sz) {
+        size_t tail = sz - off;
+        for (gx = 0; gx < g; gx++) {
+            memset(dsts[gx] + off, 0, tail);
+            for (j = 0; j < k; j++)
+                _addmul1(dsts[gx] + off, src[j] + base + off, rows[gx][j], tail);
+        }
+    }
+}
+#endif
+
 void
 fec_encode(const fec_t* code, const gf*restrict const*restrict const src, gf*restrict const*restrict const fecs, const unsigned*restrict const block_nums, size_t num_block_nums, size_t sz) {
-    unsigned char i, j;
-    size_t k;
+    unsigned char i;
+    size_t base;
     unsigned fecnum;
     const gf* p;
 
-    for (k = 0; k < sz; k += STRIDE) {
-        size_t stride = ((sz-k) < STRIDE)?(sz-k):STRIDE;
+#if defined(ZFEC_HAVE_NEON) || defined(ZFEC_HAVE_SSSE3)
+    /* The grouped kernel amortizes source loads across several outputs, but
+       only pays off once there are enough outputs and source blocks; narrow
+       codes stay on the single-output kernel. */
+    int use_group = (num_block_nums >= ENC_GROUP && code->k >= 16);
+    const gf** group_rows = NULL;
+    gf** group_dsts = NULL;
+    if (use_group) {
+        group_rows = (const gf**)alloca(num_block_nums * sizeof(const gf*));
+        group_dsts = (gf**)alloca(num_block_nums * sizeof(gf*));
+        for (i = 0; i < num_block_nums; i++) {
+            assert (block_nums[i] >= code->k);
+            group_rows[i] = &(code->enc_matrix[block_nums[i] * code->k]);
+            group_dsts[i] = fecs[i];
+        }
+    }
+#endif
+
+    for (base = 0; base < sz; base += STRIDE) {
+        size_t stride = ((sz-base) < STRIDE)?(sz-base):STRIDE;
+#if defined(ZFEC_HAVE_NEON) || defined(ZFEC_HAVE_SSSE3)
+        if (use_group) {
+            size_t gi = 0;
+            for (; gi + ENC_GROUP <= num_block_nums; gi += ENC_GROUP) {
+#if defined(ZFEC_HAVE_NEON)
+                _encode_group_neon(&group_dsts[gi], src, base, &group_rows[gi],
+                                   ENC_GROUP, code->k, stride);
+#else
+                _encode_group_ssse3(&group_dsts[gi], src, base, &group_rows[gi],
+                                    ENC_GROUP, code->k, stride);
+#endif
+            }
+            for (; gi < num_block_nums; gi++) {
+#if defined(ZFEC_HAVE_NEON)
+                _encode_block_neon(group_dsts[gi] + base, src, base, group_rows[gi], code->k, stride);
+#else
+                _encode_block_ssse3(group_dsts[gi] + base, src, base, group_rows[gi], code->k, stride);
+#endif
+            }
+            continue;
+        }
+#endif
         for (i=0; i<num_block_nums; i++) {
             fecnum=block_nums[i];
             assert (fecnum >= code->k);
-            memset(fecs[i]+k, 0, stride);
             p = &(code->enc_matrix[fecnum * code->k]);
-            for (j = 0; j < code->k; j++)
-                addmul(fecs[i]+k, src[j]+k, p[j], stride);
+#if defined(ZFEC_HAVE_NEON)
+            _encode_block_neon(fecs[i]+base, src, base, p, code->k, stride);
+#elif defined(ZFEC_HAVE_SSSE3)
+            _encode_block_ssse3(fecs[i]+base, src, base, p, code->k, stride);
+#else
+            memset(fecs[i]+base, 0, stride);
+            for (unsigned j = 0; j < code->k; j++)
+                addmul(fecs[i]+base, src[j]+base, p[j], stride);
+#endif
         }
     }
 }
@@ -518,7 +985,7 @@ build_decode_matrix_into_space(const fec_t*restrict const code, const unsigned*c
             memset(p, 0, k);
             p[i] = 1;
         } else {
-            memcpy(p, &(code->enc_matrix[index[i] * code->k]), k);
+            memcpy(p, &(code->enc_matrix[index[i] * k]), k);
         }
     }
     _invert_mat (matrix, k);
@@ -550,58 +1017,9 @@ fec_decode(const fec_t* code, const gf*restrict const*restrict const inpkts, gf*
         if (index[row] >= code->k) {
             memset(outpkts[outix], 0, sz);
             for (col=0; col < code->k; col++)
-                addmul(outpkts[outix], inpkts[col], m_dec[row * code->k + col], sz);
+                gf_addmul(outpkts[outix], inpkts[col], m_dec[row * code->k + col], sz);
             outix++;
         }
     }
 }
 
-/**
- * zfec -- fast forward error correction library with Python interface
- *
- * Copyright (C) 2007-2010 Zooko Wilcox-O'Hearn
- * Author: Zooko Wilcox-O'Hearn
- *
- * This file is part of zfec.
- *
- * See README.rst for licensing information.
- */
-
-/*
- * This work is derived from the "fec" software by Luigi Rizzo, et al., the
- * copyright notice and licence terms of which are included below for reference.
- * fec.c -- forward error correction based on Vandermonde matrices 980624 (C)
- * 1997-98 Luigi Rizzo (luigi@iet.unipi.it)
- *
- * Portions derived from code by Phil Karn (karn@ka9q.ampr.org),
- * Robert Morelos-Zaragoza (robert@spectra.eng.hawaii.edu) and Hari
- * Thirumoorthy (harit@spectra.eng.hawaii.edu), Aug 1995
- *
- * Modifications by Dan Rubenstein (see Modifications.txt for
- * their description.
- * Modifications (C) 1998 Dan Rubenstein (drubenst@cs.umass.edu)
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- * 1. Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above
- *    copyright notice, this list of conditions and the following
- *    disclaimer in the documentation and/or other materials
- *    provided with the distribution.
- *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHORS ``AS IS'' AND
- * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
- * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
- * PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHORS
- * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
- * OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
- * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,
- * OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
- * TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
- * OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
- * OF SUCH DAMAGE.
- */

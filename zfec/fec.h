@@ -8,10 +8,13 @@
 
 typedef unsigned char gf;
 
+struct fec_cache_entry;
+
 typedef struct {
   unsigned long magic;
   unsigned short k, n;                     /* parameters of the code */
   gf* enc_matrix;
+  const struct fec_cache_entry* entry;    /* shared, immutable cache entry (NULL if uncached) */
 } fec_t;
 
 #if defined(_MSC_VER)
@@ -70,20 +73,20 @@ void fec_decode(const fec_t* code, const gf*restrict const*restrict const inpkts
 
 /**
  * zfec -- fast forward error correction library with Python interface
- * 
+ *
  * Copyright (C) 2007-2008 Allmydata, Inc.
  * Author: Zooko Wilcox-O'Hearn
- * 
+ *
  * This file is part of zfec.
- * 
+ *
  * See README.rst for licensing information.
  */
 
 /*
- * Much of this work is derived from the "fec" software by Luigi Rizzo, et 
- * al., the copyright notice and licence terms of which are included below 
+ * Much of this work is derived from the "fec" software by Luigi Rizzo, et
+ * al., the copyright notice and licence terms of which are included below
  * for reference.
- * 
+ *
  * fec.h -- forward error correction based on Vandermonde matrices
  * 980614
  * (C) 1997-98 Luigi Rizzo (luigi@iet.unipi.it)
@@ -92,14 +95,14 @@ void fec_decode(const fec_t* code, const gf*restrict const*restrict const inpkts
  * Robert Morelos-Zaragoza (robert@spectra.eng.hawaii.edu) and Hari
  * Thirumoorthy (harit@spectra.eng.hawaii.edu), Aug 1995
  *
- * Modifications by Dan Rubenstein (see Modifications.txt for 
+ * Modifications by Dan Rubenstein (see Modifications.txt for
  * their description.
  * Modifications (C) 1998 Dan Rubenstein (drubenst@cs.umass.edu)
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
  * are met:
-
+ *
  * 1. Redistributions of source code must retain the above copyright
  *    notice, this list of conditions and the following disclaimer.
  * 2. Redistributions in binary form must reproduce the above
@@ -120,4 +123,3 @@ void fec_decode(const fec_t* code, const gf*restrict const*restrict const inpkts
  * OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
  * OF SUCH DAMAGE.
  */
-
