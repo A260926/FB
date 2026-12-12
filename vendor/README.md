@@ -1,0 +1,1 @@
+The offline build uses Eigen 3.4.0 headers, copied from the local Eigen 3.4.0 snapshot, and fmt 9.1.0 headers at commit a33701196adfad74917046096bf5a2aa0ab0bb50. Find third-party license notices in each dependency directory. The offline example uses fmt in its header-only configuration.
