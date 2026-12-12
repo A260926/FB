@@ -39,12 +39,12 @@
 //! }
 //! ```
 
-use crate::algebra::{add_rows_cholesky_cov_matrix, make_cholesky_cov_matrix, make_covariance_matrix, EMatrix,
-                 EVector};
+use crate::algebra::{add_rows_cholesky_cov_matrix, make_cholesky_cov_matrix, make_covariance_matrix, CholeskyFactor,
+                     EMatrix, EVector};
 use crate::conversion::Input;
 use crate::parameters::{kernel, kernel::Kernel, prior, prior::Prior};
 use chrono::Duration;
-use nalgebra::{Cholesky, DMatrix, DVector, Dyn};
+use nalgebra::{DMatrix, DVector};
 
 mod multivariate_normal;
 pub use multivariate_normal::MultivariateNormal;
@@ -53,6 +53,32 @@ mod builder;
 pub use builder::GaussianProcessBuilder;
 
 mod optimizer;
+
+/// Clamps a predicted variance to a valid range.
+///
+/// The exact formula for the predictive variance is
+/// `k(x,x) - cov(x,train) * cov(train,train)^-1 * cov(train,x)`.
+/// For duplicated (or almost duplicated) noiseless samples, the two terms are
+/// equal and their difference should be zero but floating point cancellation can
+/// produce a small negative value, or even a non-finite value.
+/// We therefore clamp the result to `[0, k(x,x)]`: the variance of a Gaussian
+/// process can never be negative nor exceed the prior variance.
+fn clamp_variance(variance: f64, prior_variance: f64) -> f64
+{
+    // A kernel is not guaranteed to return a finite prior variance for arbitrary
+    // parameters, in which case we cannot do better than returning a finite value.
+    if !prior_variance.is_finite() || prior_variance <= 0.
+    {
+        return 0.;
+    }
+    if !variance.is_finite()
+    {
+        // An infinite or NaN variance means that the subtraction overflowed; in that
+        // case returning the prior variance is the safest finite answer.
+        return prior_variance;
+    }
+    variance.clamp(0., prior_variance)
+}
 
 /// A Gaussian process that can be used to make predictions based on its training data
 #[cfg_attr(feature = "friedrich_serde", derive(serde::Deserialize, serde::Serialize))]
@@ -75,7 +101,7 @@ pub struct GaussianProcess<KernelType: Kernel, PriorType: Prior>
     training_inputs: EMatrix,
     training_outputs: EVector,
     /// Cholesky decomposition of the covariance matrix trained on the current data points.
-    covmat_cholesky: Cholesky<f64, Dyn>
+    covmat_cholesky: CholeskyFactor
 }
 
 impl GaussianProcess<kernel::Gaussian, prior::ConstantPrior>
@@ -195,22 +221,17 @@ impl<KernelType: Kernel, PriorType: Prior> GaussianProcess<KernelType, PriorType
     /// Given two models, the one with the highest score would be the one with the highest probability of producing the data.
     pub fn likelihood(&self) -> f64
     {
-        // formula : -1/2 (transpose(output)*cov(train,train)^-1*output + trace(log|cov(train,train)|) + size(train)*log(2*pi))
+        // formula : -1/2 (transpose(output)*cov(train,train)^-1*output + log|cov(train,train)| + size(train)*log(2*pi))
 
         // How well do we fit the training data?
         let output = self.training_outputs.as_vector();
         // transpose(ol)*ol = transpose(output)*cov(train,train)^-1*output
-        let ol = self.covmat_cholesky.l().solve_lower_triangular(&output).expect("likelihood : solve failed");
+        let ol = self.covmat_cholesky.solve_lower_triangular_vector(&output);
         let data_fit: f64 = ol.norm_squared();
 
         // penalizes complex models
-        // recomputing kernels seems easier than extracting and squaring the diagonal of the cholesky matrix
-        let complexity_penalty: f64 = self.training_inputs
-                                          .as_matrix()
-                                          .row_iter()
-                                          .map(|r| self.kernel.kernel(&r, &r) + self.noise * self.noise)
-                                          .map(|c| c.abs().ln())
-                                          .sum();
+        // log|cov(train,train)| = 2 * sum(log(diagonal of the cholesky matrix))
+        let complexity_penalty: f64 = self.covmat_cholesky.log_determinant();
 
         // rescales the output to make it independent of the number of samples
         let n = self.training_inputs.as_matrix().nrows();
@@ -231,8 +252,8 @@ impl<KernelType: Kernel, PriorType: Prior> GaussianProcess<KernelType, PriorType
         assert_eq!(inputs.ncols(), self.training_inputs.as_matrix().ncols());
 
         // computes weights to give each training sample
-        let mut weights = make_covariance_matrix(&self.training_inputs.as_matrix(), &inputs, &self.kernel);
-        self.covmat_cholesky.solve_mut(&mut weights);
+        let weights = make_covariance_matrix(&self.training_inputs.as_matrix(), &inputs, &self.kernel);
+        let weights = self.covmat_cholesky.solve(&weights);
 
         // computes prior for the given inputs
         let mut prior = self.prior.prior(&inputs);
@@ -257,16 +278,16 @@ impl<KernelType: Kernel, PriorType: Prior> GaussianProcess<KernelType, PriorType
             make_covariance_matrix(&self.training_inputs.as_matrix(), &inputs, &self.kernel);
 
         // solve linear system
-        let kl = self.covmat_cholesky
-                     .l()
-                     .solve_lower_triangular(&cov_train_inputs)
-                     .expect("predict_covariance : solve failed");
+        let kl = self.covmat_cholesky.solve_lower_triangular(&cov_train_inputs);
 
         // (cov_inputs_inputs - (kl.transpose() * kl)).diagonal()
+        // The variance is clamped to [0, prior variance] to absorb the (possibly
+        // severe) cancellation that happens for duplicated or almost duplicated
+        // noiseless samples, which would otherwise yield negative or non-finite values.
         let variances = inputs.row_iter()
                               .map(|row| self.kernel.kernel(&row, &row)) // variance of input points with themselves
                               .zip(kl.column_iter().map(|col| col.norm_squared())) // diag(kl^T * kl)
-                              .map(|(base_cov, predicted_cov)| base_cov - predicted_cov);
+                              .map(|(base_cov, predicted_cov)| clamp_variance(base_cov - predicted_cov, base_cov));
         let variances = DVector::<f64>::from_iterator(inputs.nrows(), variances);
 
         T::from_dvector(&variances)
@@ -315,7 +336,7 @@ impl<KernelType: Kernel, PriorType: Prior> GaussianProcess<KernelType, PriorType
         {
             let base_cov = self.kernel.kernel(&input, &input);
             let predicted_cov = cov_train_inputs.column(i).dot(&weights.column(i));
-            variances[i] = base_cov - predicted_cov;
+            variances[i] = clamp_variance(base_cov - predicted_cov, base_cov);
         }
 
         let variance = T::from_dvector(&variances);
@@ -339,13 +360,18 @@ impl<KernelType: Kernel, PriorType: Prior> GaussianProcess<KernelType, PriorType
         let mut cov_inputs_inputs = make_covariance_matrix(&inputs, &inputs, &self.kernel);
 
         // solve linear system
-        let kl = self.covmat_cholesky
-                     .l()
-                     .solve_lower_triangular(&cov_train_inputs)
-                     .expect("predict_covariance : solve failed");
+        let kl = self.covmat_cholesky.solve_lower_triangular(&cov_train_inputs);
 
         // cov_inputs_inputs - (kl.transpose() * kl)
         cov_inputs_inputs.gemm_tr(-1f64, &kl, &kl, 1f64);
+
+        // Clamps the diagonal (the variances) to their valid range for the same reason as `predict_variance`.
+        for (i, row) in inputs.row_iter().enumerate()
+        {
+            let base_cov = self.kernel.kernel(&row, &row);
+            cov_inputs_inputs[(i, i)] = clamp_variance(cov_inputs_inputs[(i, i)], base_cov);
+        }
+
         cov_inputs_inputs
     }
 
