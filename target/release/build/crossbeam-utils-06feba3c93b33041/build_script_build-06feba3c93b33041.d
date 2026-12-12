@@ -1,0 +1,9 @@
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/target/release/build/crossbeam-utils-06feba3c93b33041/build_script_build-06feba3c93b33041.d: /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/build.rs /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/no_atomic.rs /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/build-common.rs
+
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/target/release/build/crossbeam-utils-06feba3c93b33041/build_script_build-06feba3c93b33041: /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/build.rs /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/no_atomic.rs /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/build-common.rs
+
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/build.rs:
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/no_atomic.rs:
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/crossbeam-utils-0.8.23/build-common.rs:
+
+# env-dep:CARGO_PKG_NAME=crossbeam-utils

@@ -7,6 +7,8 @@ use super::{
 };
 
 use crate::HasDimensions;
+use crate::coordinate_position::CoordinatePosition;
+use crate::indexed::IntervalTreeMultiPolygon;
 use crate::{Coord, GeoFloat, GeometryCow, Line, LineString, Point, Polygon};
 
 use crate::relate::geomgraph::RobustLineIntersector;
@@ -37,6 +39,13 @@ where
     arg_index: usize,
     parent_geometry: GeometryCow<'a, F>,
     tree: Arc<RTree<Segment<F>>>,
+    /// Ring-aware interval-tree point oracle for areal parent geometries.
+    ///
+    /// Shared (via `Arc`) across per-relation clones so that isolated-component labelling can
+    /// answer point-position probes in `O(log n + candidates)` instead of scanning every ring
+    /// segment with robust predicates. `None` for non-areal geometries, which keep using the
+    /// linear-scan [`CoordinatePosition`] implementation.
+    point_index: Option<Arc<IntervalTreeMultiPolygon<F>>>,
     use_boundary_determination_rule: bool,
     planar_graph: PlanarGraph<F>,
 }
@@ -81,16 +90,33 @@ where
         self.planar_graph.assert_eq_graph(&other.planar_graph);
     }
 
-    pub(crate) fn clone_for_arg_index(&self, arg_index: usize) -> Self {
+    pub(crate) fn clone_for_arg_index(&self, arg_index: usize) -> GeometryGraph<'_, F> {
         let planar_graph = self
             .planar_graph
             .clone_for_arg_index(self.arg_index, arg_index);
-        Self {
+        GeometryGraph {
             arg_index,
-            parent_geometry: self.parent_geometry.clone(),
+            // Reborrow the preprocessed geometry instead of deep-cloning all of its
+            // coordinates for every relation. The returned graph only lives for one
+            // `RelateOperation` computation, during which the owning `PreparedGeometry`
+            // (and its cached graph) is kept alive by the caller.
+            parent_geometry: self.parent_geometry.reborrow(),
             tree: self.tree.clone(),
+            point_index: self.point_index.clone(),
             use_boundary_determination_rule: self.use_boundary_determination_rule,
             planar_graph,
+        }
+    }
+
+    /// Position of a coordinate relative to this graph's parent geometry.
+    ///
+    /// Uses the cached ring-aware interval index for areal geometries when available, which is
+    /// semantics-preserving with the linear-scan [`CoordinatePosition`] implementation but much
+    /// faster for large boundaries; falls back to the trait implementation otherwise.
+    pub(crate) fn coordinate_position(&self, coord: &Coord<F>) -> CoordPos {
+        match &self.point_index {
+            Some(point_index) => point_index.exact_coordinate_position(*coord),
+            None => self.parent_geometry.coordinate_position(coord),
         }
     }
 
@@ -120,11 +146,14 @@ where
     F: GeoFloat + RTreeNum,
 {
     pub(crate) fn new(arg_index: usize, parent_geometry: GeometryCow<'a, F>) -> Self {
+        let point_index =
+            IntervalTreeMultiPolygon::from_geometry_cow(&parent_geometry).map(Arc::new);
         let mut graph = GeometryGraph {
             arg_index,
             parent_geometry,
-            use_boundary_determination_rule: true,
             tree: Arc::new(RTree::new()),
+            point_index,
+            use_boundary_determination_rule: true,
             planar_graph: PlanarGraph::new(),
         };
         graph.add_geometry(&graph.parent_geometry.clone());

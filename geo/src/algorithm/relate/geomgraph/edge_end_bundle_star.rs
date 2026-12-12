@@ -2,7 +2,7 @@ use super::{
     Dimensions, Direction, EdgeEnd, EdgeEndBundle, EdgeEndKey, GeometryGraph, IntersectionMatrix,
     LabeledEdgeEndBundle,
 };
-use crate::coordinate_position::{CoordPos, CoordinatePosition};
+use crate::coordinate_position::CoordPos;
 use crate::{Coord, GeoFloat, GeometryCow};
 
 /// An ordered list of [`EdgeEndBundle`]s around a [`RelateNodeFactory::Node`].
@@ -61,16 +61,17 @@ impl<F: GeoFloat> LabeledEdgeEndBundleStar<F> {
                     let position: CoordPos = if *is_dimensionally_collapsed {
                         CoordPos::Outside
                     } else {
-                        // PERF: In JTS this is memoized, but that gets a little tricky with rust's
-                        // borrow checker. Let's wait to see if it's a hotspot.
-                        let geometry = match geom_index {
-                            0 => graph_a.geometry(),
-                            1 => graph_b.geometry(),
+                        let graph = match geom_index {
+                            0 => graph_a,
+                            1 => graph_b,
                             _ => unreachable!("invalid geom_index"),
                         };
                         use crate::HasDimensions;
-                        if geometry.dimensions() == Dimensions::TwoDimensional {
-                            geometry.coordinate_position(&coord)
+                        if graph.geometry().dimensions() == Dimensions::TwoDimensional {
+                            // The graph carries a ring-aware interval oracle for areal
+                            // geometries, so this is O(log n + candidates) while remaining
+                            // equivalent to the linear-scan `CoordinatePosition` impl.
+                            graph.coordinate_position(&coord)
                         } else {
                             // if geometry is *not* an area, Coord is always Outside
                             CoordPos::Outside

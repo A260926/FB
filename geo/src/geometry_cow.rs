@@ -27,6 +27,28 @@ where
     Triangle(Cow<'a, Triangle<T>>),
 }
 
+impl<'a, T: CoordNum> GeometryCow<'a, T> {
+    /// Reborrow the contained geometry as a [`Cow::Borrowed`] with the shorter borrow lifetime
+    /// of `&self`. Unlike [`Clone`], this never deep-copies an owned geometry, which lets a
+    /// per-relation graph share the preprocessed geometry stored in a [`PreparedGeometry`].
+    pub(crate) fn reborrow(&self) -> GeometryCow<'_, T> {
+        match self {
+            GeometryCow::Point(g) => GeometryCow::Point(Cow::Borrowed(&**g)),
+            GeometryCow::Line(g) => GeometryCow::Line(Cow::Borrowed(&**g)),
+            GeometryCow::LineString(g) => GeometryCow::LineString(Cow::Borrowed(&**g)),
+            GeometryCow::Polygon(g) => GeometryCow::Polygon(Cow::Borrowed(&**g)),
+            GeometryCow::MultiPoint(g) => GeometryCow::MultiPoint(Cow::Borrowed(&**g)),
+            GeometryCow::MultiLineString(g) => GeometryCow::MultiLineString(Cow::Borrowed(&**g)),
+            GeometryCow::MultiPolygon(g) => GeometryCow::MultiPolygon(Cow::Borrowed(&**g)),
+            GeometryCow::GeometryCollection(g) => {
+                GeometryCow::GeometryCollection(Cow::Borrowed(&**g))
+            }
+            GeometryCow::Rect(g) => GeometryCow::Rect(Cow::Borrowed(&**g)),
+            GeometryCow::Triangle(g) => GeometryCow::Triangle(Cow::Borrowed(&**g)),
+        }
+    }
+}
+
 impl<'a, T: CoordNum> From<&'a Geometry<T>> for GeometryCow<'a, T> {
     fn from(geometry: &'a Geometry<T>) -> Self {
         match geometry {

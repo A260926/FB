@@ -1,0 +1,5 @@
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/target/debug/build/thiserror-a1085a86d425cacb/build_script_build-a1085a86d425cacb.d: /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/thiserror-2.0.21/build.rs
+
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/target/debug/build/thiserror-a1085a86d425cacb/build_script_build-a1085a86d425cacb: /Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/thiserror-2.0.21/build.rs
+
+/Volumes/UserFBWorkspace/questions/FSF49D0E517CFCU70349R1212B78B8BAA00/attempts/20261212T060351265124Z/repo/vendor/thiserror-2.0.21/build.rs:
