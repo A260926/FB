@@ -84,11 +84,14 @@ class OneVsAllLoss : public BinaryLogisticLoss {
 
 class NegativeSamplingLoss : public BinaryLogisticLoss {
  protected:
-  static const int32_t NEGATIVE_TABLE_SIZE = 10000000;
-
   int neg_;
-  std::vector<int32_t> negatives_;
-  std::uniform_int_distribution<size_t> uniform_;
+  // Alias table (Walker/Vose) over weights sqrt(count), packed one 64-bit
+  // slot per word: low 32 bits are the acceptance threshold
+  // floor(p_i * 2^31), high 32 bits are the alias index. Sampling a negative
+  // is O(1) and each word's probability is exactly
+  // sqrt(count) / sum(sqrt(count)), with no integer truncation of a per-word
+  // slot count. 8 bytes per word in total, including during construction.
+  std::vector<uint64_t> negTable_;
   int32_t getNegative(int32_t target, std::minstd_rand& rng);
 
  public:

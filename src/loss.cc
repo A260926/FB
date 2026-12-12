@@ -10,8 +10,25 @@
 #include "utils.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace fasttext {
+
+namespace {
+
+inline uint32_t floatBits(float f) {
+  uint32_t u;
+  std::memcpy(&u, &f, sizeof(u));
+  return u;
+}
+
+inline float bitsFloat(uint32_t u) {
+  float f;
+  std::memcpy(&f, &u, sizeof(f));
+  return f;
+}
+
+} // namespace
 
 constexpr int64_t SIGMOID_TABLE_SIZE = 512;
 constexpr int64_t MAX_SIGMOID = 8;
@@ -146,19 +163,97 @@ NegativeSamplingLoss::NegativeSamplingLoss(
     std::shared_ptr<Matrix>& wo,
     int neg,
     const std::vector<int64_t>& targetCounts)
-    : BinaryLogisticLoss(wo), neg_(neg), negatives_(), uniform_() {
-  real z = 0.0;
-  for (size_t i = 0; i < targetCounts.size(); i++) {
-    z += pow(targetCounts[i], 0.5);
+    : BinaryLogisticLoss(wo), neg_(neg), negTable_() {
+  const size_t n = targetCounts.size();
+  if (n == 0) {
+    return;
   }
-  for (size_t i = 0; i < targetCounts.size(); i++) {
-    real c = pow(targetCounts[i], 0.5);
-    for (size_t j = 0; j < c * NegativeSamplingLoss::NEGATIVE_TABLE_SIZE / z;
-         j++) {
-      negatives_.push_back(i);
+
+  // Build a Walker/Vose alias table over weights sqrt(count). The old
+  // implementation materialized an integer slot table, which rounded each
+  // word's slot count (producing plateaus across nearby counts) and cost
+  // ~10^7 * sizeof(int32_t) bytes. The alias table gives every word sampling
+  // probability sqrt(count)/sum(sqrt(count)) with no per-word truncation, in
+  // O(1) per draw and 8 bytes per word.
+  //
+  // The build is done in place in the same n-entry array used for sampling:
+  // while queued, a slot holds {low 32: float weight, high 32: next index in
+  // the small/large worklist}; once finalized it holds {low 32: threshold
+  // floor(p*2^31), high 32: alias index}. Construction therefore has no
+  // scratch arrays and its peak equals the steady-state size.
+  constexpr float kOne = 1.0f;
+  constexpr double kThreshScale = 2147483648.0; // 2^31
+  constexpr uint32_t kNone = 0xFFFFFFFFu;
+  constexpr uint32_t kFullThresh = 0x7FFFFFFFu; // always accepted
+
+  double z = 0.0;
+  for (size_t i = 0; i < n; i++) {
+    if (targetCounts[i] > 0) {
+      z += std::sqrt((double)targetCounts[i]);
     }
   }
-  uniform_ = std::uniform_int_distribution<size_t>(0, negatives_.size() - 1);
+  const double scale = z > 0.0 ? (double)n / z : 0.0;
+
+  negTable_.resize(n);
+  uint32_t smallHead = kNone;
+  uint32_t largeHead = kNone;
+  for (size_t i = 0; i < n; i++) {
+    // If every count is zero there is no frequency signal left; fall back to
+    // a uniform distribution rather than an all-zero table.
+    float w = z > 0.0
+        ? (float)(targetCounts[i] > 0
+                      ? std::sqrt((double)targetCounts[i]) * scale
+                      : 0.0)
+        : 1.0f;
+    if (w < kOne) {
+      negTable_[i] = ((uint64_t)smallHead << 32) | floatBits(w);
+      smallHead = (uint32_t)i;
+    } else {
+      negTable_[i] = ((uint64_t)largeHead << 32) | floatBits(w);
+      largeHead = (uint32_t)i;
+    }
+  }
+
+  while (smallHead != kNone && largeHead != kNone) {
+    const uint32_t s = smallHead;
+    smallHead = (uint32_t)(negTable_[s] >> 32);
+    const uint32_t l = largeHead;
+    largeHead = (uint32_t)(negTable_[l] >> 32);
+    const float ws = bitsFloat((uint32_t)negTable_[s]);
+    // Remaining weight of the donor above one. Rounding can make this
+    // slightly negative when the donor was exactly 1; clamp for sanity.
+    float wl = bitsFloat((uint32_t)negTable_[l]) - (kOne - ws);
+    if (wl < 0.0f) {
+      wl = 0.0f;
+    }
+    // Finalize s: it takes the "head" outcome with probability ws and the
+    // alias l otherwise.
+    uint32_t thresh = (uint32_t)((double)ws * kThreshScale);
+    if (thresh > kFullThresh) {
+      thresh = kFullThresh;
+    }
+    negTable_[s] = ((uint64_t)l << 32) | thresh;
+    // The donor l keeps only its remaining weight above 1.
+    if (wl < kOne) {
+      negTable_[l] = ((uint64_t)smallHead << 32) | floatBits(wl);
+      smallHead = l;
+    } else {
+      negTable_[l] = ((uint64_t)largeHead << 32) | floatBits(wl);
+      largeHead = l;
+    }
+  }
+  // Entries left over (at most one, due to rounding) sample themselves with
+  // probability 1.
+  for (uint32_t i = smallHead; i != kNone;) {
+    const uint32_t next = (uint32_t)(negTable_[i] >> 32);
+    negTable_[i] = ((uint64_t)i << 32) | kFullThresh;
+    i = next;
+  }
+  for (uint32_t i = largeHead; i != kNone;) {
+    const uint32_t next = (uint32_t)(negTable_[i] >> 32);
+    negTable_[i] = ((uint64_t)i << 32) | kFullThresh;
+    i = next;
+  }
 }
 
 real NegativeSamplingLoss::forward(
@@ -182,10 +277,21 @@ real NegativeSamplingLoss::forward(
 int32_t NegativeSamplingLoss::getNegative(
     int32_t target,
     std::minstd_rand& rng) {
+  const int32_t n = (int32_t)negTable_.size();
+  // minstd_rand yields values in [1, 2^31 - 2]. Shift each draw to a zero-based
+  // value in [0, 2^31 - 3]; one draw picks the column (multiply-shift, i.e.
+  // floor(r * n / 2^31)), an independent draw is the threshold compared
+  // against floor(p_i * 2^31). Two fixed RNG draws per attempt.
   int32_t negative;
   do {
-    negative = negatives_[uniform_(rng)];
-  } while (target == negative);
+    const uint64_t r0 = (uint64_t)((uint32_t)rng() - 1u);
+    negative = (int32_t)((r0 * (uint64_t)n) >> 31);
+    const uint64_t slot = negTable_[negative];
+    const uint32_t r1 = (uint32_t)rng() - 1u;
+    if (r1 >= (uint32_t)slot) {
+      negative = (int32_t)(slot >> 32);
+    }
+  } while (negative == target);
   return negative;
 }
 
