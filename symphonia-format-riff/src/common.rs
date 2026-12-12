@@ -18,7 +18,7 @@ use symphonia_core::codecs::audio::well_known::{
 use symphonia_core::codecs::audio::{AudioCodecId, AudioCodecParameters};
 use symphonia_core::errors::{Result, decode_error};
 use symphonia_core::formats::prelude::*;
-use symphonia_core::io::{MediaSourceStream, ReadBytes};
+use symphonia_core::io::{MediaSourceStream, ReadBytes, ScopedStream};
 
 use log::{debug, info};
 
@@ -54,15 +54,42 @@ pub struct ChunksReader<T: ParseChunkTag> {
     len: Option<u64>,
     byte_order: ByteOrder,
     consumed: u64,
+    /// Whether the chunk returned by the last call to `next` declared a body longer than the
+    /// number of bytes available in the parent.
+    last_truncated: bool,
     phantom: PhantomData<T>,
 }
 
 impl<T: ParseChunkTag> ChunksReader<T> {
     pub fn new(len: Option<u32>, byte_order: ByteOrder) -> Self {
-        ChunksReader { len: len.map(u64::from), byte_order, consumed: 0, phantom: PhantomData }
+        ChunksReader {
+            len: len.map(u64::from),
+            byte_order,
+            consumed: 0,
+            last_truncated: false,
+            phantom: PhantomData,
+        }
+    }
+
+    /// Returns `true` if the chunk returned by the last call to [`Self::next`] declared a body
+    /// longer than the number of bytes available in the parent chunk. In that case the chunk was
+    /// presented to the parser with its length clamped to the available bytes, and parsers should
+    /// retain any content that could be decoded.
+    pub fn last_truncated(&self) -> bool {
+        self.last_truncated
+    }
+
+    /// Clamps the length of the parent chunk to at most `len` bytes. Used when the source is
+    /// shorter than the length declared in the file header.
+    pub fn clamp_len(&mut self, len: u64) {
+        self.len = Some(match self.len {
+            Some(current) => current.min(len),
+            None => len,
+        });
     }
 
     pub fn next<B: ReadBytes>(&mut self, reader: &mut B) -> Result<Option<T>> {
+        self.last_truncated = false;
         // Loop until a chunk is recognized and returned, or the end of stream is reached.
         loop {
             // Check if at the end of the parent chunk.
@@ -74,7 +101,7 @@ impl<T: ParseChunkTag> ChunksReader<T> {
 
             // Align to the next 2-byte boundary if not currently aligned.
             if self.consumed & 0x1 == 1 {
-                reader.read_u8()?;
+                ignore_bytes_or_eof(reader, 1)?;
                 self.consumed += 1;
             }
 
@@ -86,34 +113,60 @@ impl<T: ParseChunkTag> ChunksReader<T> {
                 }
             }
 
-            // Read chunk tag and length (the chunk header).
-            let tag = reader.read_quad_bytes()?;
+            // Read chunk tag and length (the chunk header). The source may have ended early (e.g.,
+            // a truncated upload); treat that as the end of the chunk list rather than a fatal
+            // error, since all bytes actually present have been accounted for.
+            let tag = read_quad_or_eof(reader)?;
+            let Some(tag) = tag else {
+                return Ok(None);
+            };
 
             let chunk_len = match self.byte_order {
-                ByteOrder::LittleEndian => reader.read_u32()?,
-                ByteOrder::BigEndian => reader.read_be_u32()?,
+                ByteOrder::LittleEndian => read_u32_le_or_eof(reader)?,
+                ByteOrder::BigEndian => read_u32_be_or_eof(reader)?,
+            };
+            let Some(chunk_len) = chunk_len else {
+                return Ok(None);
             };
 
             self.consumed += 8;
 
-            // Check if the ChunkReader has enough unread bytes to fully read the chunk body.
-            if let Some(len) = self.len {
-                // Warning: The formulation of this conditional is critical because chunk_len is an
-                // untrusted input, it may overflow when if added to anything.
-                if len - self.consumed < u64::from(chunk_len) {
-                    debug!(
-                        "chunk length of {} exceeds parent (list) chunk length",
-                        String::from_utf8_lossy(&tag)
-                    );
-                    return decode_error("riff: chunk length exceeds parent (list) chunk length");
+            // Bound the chunk body to the number of bytes remaining in the parent chunk. A chunk's
+            // declared length is untrusted and may be larger than the actual amount of data
+            // available (e.g., a truncated file, or a corrupt metadata chunk). In that case, read
+            // and parse as much of the chunk as is actually available rather than failing the
+            // entire stream.
+            let mut truncated = false;
+            let chunk_len = match self.len {
+                Some(len) => {
+                    // Warning: The formulation of this expression is critical because chunk_len is
+                    // an untrusted input, it may overflow when if added to anything.
+                    let remaining = len.saturating_sub(self.consumed);
+                    if u64::from(chunk_len) > remaining {
+                        debug!(
+                            "chunk length of {} exceeds parent (list) chunk length, truncating to {}",
+                            String::from_utf8_lossy(&tag),
+                            remaining
+                        );
+                        truncated = true;
+                        u32::try_from(remaining).unwrap_or(u32::MAX)
+                    }
+                    else {
+                        chunk_len
+                    }
                 }
-            }
+                None => chunk_len,
+            };
 
-            // The length of the chunk has been validated, so "consume" the chunk.
+            // The (possibly truncated) length of the chunk has been validated, so "consume" the
+            // chunk.
             self.consumed = self.consumed.saturating_add(u64::from(chunk_len));
 
             match T::parse_tag(tag, chunk_len) {
-                Some(chunk) => return Ok(Some(chunk)),
+                Some(chunk) => {
+                    self.last_truncated = truncated;
+                    return Ok(Some(chunk));
+                }
                 None => {
                     // As per the RIFF spec, unknown chunks are to be ignored.
                     info!(
@@ -122,27 +175,63 @@ impl<T: ParseChunkTag> ChunksReader<T> {
                         chunk_len
                     );
 
-                    reader.ignore_bytes(u64::from(chunk_len))?
+                    ignore_bytes_or_eof(reader, u64::from(chunk_len))?
                 }
             }
         }
     }
     pub fn finish<B: ReadBytes>(&mut self, reader: &mut B) -> Result<()> {
-        // If data is remaining in the parent chunk, skip it.
+        // If data is remaining in the parent chunk, skip it. A truncated source may not have those
+        // bytes; reaching the end of the source here is not an error.
         if let Some(parent_len) = self.len {
             if self.consumed < parent_len {
                 let remaining = parent_len - self.consumed;
-                reader.ignore_bytes(remaining)?;
+                ignore_bytes_or_eof(reader, remaining)?;
                 self.consumed += remaining;
             }
 
             // Pad the chunk to the next 2-byte boundary.
             if parent_len & 0x1 == 1 {
-                reader.read_u8()?;
+                let _ = reader.read_u8();
             }
         }
 
         Ok(())
+    }
+}
+
+/// Ignore `count` bytes, tolerating the source ending early. Unlike [`ReadBytes::ignore_bytes`],
+/// reaching the end-of-file before `count` bytes have been skipped is not an error. This is used
+/// when reading files whose declared sizes exceed the number of bytes actually present.
+pub fn ignore_bytes_or_eof<B: ReadBytes>(reader: &mut B, count: u64) -> Result<()> {
+    match reader.ignore_bytes(count) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn read_quad_or_eof<B: ReadBytes>(reader: &mut B) -> Result<Option<[u8; 4]>> {
+    match reader.read_quad_bytes() {
+        Ok(quad) => Ok(Some(quad)),
+        Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn read_u32_le_or_eof<B: ReadBytes>(reader: &mut B) -> Result<Option<u32>> {
+    match reader.read_u32() {
+        Ok(value) => Ok(Some(value)),
+        Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn read_u32_be_or_eof<B: ReadBytes>(reader: &mut B) -> Result<Option<u32>> {
+    match reader.read_be_u32() {
+        Ok(value) => Ok(Some(value)),
+        Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -151,20 +240,25 @@ pub trait ParseChunk: Sized {
     /// Parse the chunk.
     fn parse<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<Self>;
 
-    /// Parse the chunk and discard any unread data in the chunk.
-    fn parse_and_skip_unread<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<Self> {
-        let pos = reader.pos();
-        let result = Self::parse(reader, tag, len);
+    /// Parse the chunk, retaining as much content as possible if the chunk body is incomplete or
+    /// malformed.
+    ///
+    /// The default implementation simply calls [`Self::parse`]. Chunks that contain a sequence of
+    /// self-contained records (markers, comments, etc.) should override this to accept the
+    /// records that were fully parsed before the chunk body ended or a record failed to parse.
+    fn parse_partial<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<Self> {
+        Self::parse(reader, tag, len)
+    }
 
-        // Only discard unread data if parsing was successful.
-        if result.is_ok() {
-            let bytes_read = reader.pos() - pos;
-            if bytes_read < u64::from(len) {
-                reader.ignore_bytes(u64::from(len) - bytes_read)?;
-            }
-        }
-
-        result
+    /// Parse a chunk whose declared body extends past the bytes actually available.
+    ///
+    /// Unlike [`Self::parse_partial`], the bytes after the end of the real content are arbitrary
+    /// (they may be unrelated data or padding), and a record sequence decoded from them is
+    /// meaningless. The default implementation delegates to [`Self::parse_partial`], but chunks
+    /// that decode a variable number of records should override this to bound the number of
+    /// records retained so corrupt input cannot force an unbounded allocation.
+    fn parse_truncated<B: ReadBytes>(reader: &mut B, tag: [u8; 4], len: u32) -> Result<Self> {
+        Self::parse_partial(reader, tag, len)
     }
 }
 
@@ -172,20 +266,80 @@ pub trait ParseChunk: Sized {
 pub struct ChunkParser<P: ParseChunk> {
     tag: [u8; 4],
     pub len: u32,
+    /// Whether the chunk declared a body longer than the bytes available. Such a chunk is parsed
+    /// with [`ParseChunk::parse_partial`] so that any complete content is retained.
+    truncated: bool,
     phantom: PhantomData<P>,
 }
 
 impl<P: ParseChunk> ChunkParser<P> {
     pub fn new(tag: [u8; 4], len: u32) -> Self {
-        ChunkParser { tag, len, phantom: PhantomData }
+        ChunkParser { tag, len, truncated: false, phantom: PhantomData }
     }
 
+    /// Marks the chunk as truncated, i.e., its declared length exceeds the bytes available.
+    pub fn with_truncated(mut self, truncated: bool) -> Self {
+        self.truncated = truncated;
+        self
+    }
+
+    /// Parse the chunk. The body is bounded to `len` bytes so a malformed record sequence cannot
+    /// cause the parser to consume bytes belonging to a subsequent chunk.
+    ///
+    /// Unlike [`Self::parse_and_skip_unread`], the reader is not advanced past any unread bytes of
+    /// the chunk. This is required for chunks whose bodies are intentionally read on demand (e.g.,
+    /// the sound data chunk), where the caller needs the reader positioned at the body start.
     pub fn parse<B: ReadBytes>(&self, reader: &mut B) -> Result<P> {
-        P::parse(reader, self.tag, self.len)
+        let mut scoped = ScopedStream::new(&mut *reader, u64::from(self.len));
+        if self.truncated {
+            P::parse_truncated(&mut scoped, self.tag, self.len)
+        }
+        else {
+            P::parse(&mut scoped, self.tag, self.len)
+        }
     }
 
+    /// Parse the chunk, always retaining as much content as possible. Used for chunks whose
+    /// internal contents are a sequence of self-contained records (e.g., markers and comments)
+    /// that may be inconsistent with the chunk length or record count. The reader is advanced to
+    /// the end of the chunk body.
+    pub fn parse_recoverable<B: ReadBytes>(&self, reader: &mut B) -> Result<P> {
+        self.parse_recoverable_and_skip_unread(reader)
+    }
+
+    /// Parse the chunk, retaining as much content as possible, then advance the reader to the end
+    /// of the chunk body. A truncated chunk is parsed with the bounded truncation path.
+    pub fn parse_recoverable_and_skip_unread<B: ReadBytes>(&self, reader: &mut B) -> Result<P> {
+        let start = reader.pos();
+        let result = {
+            let mut scoped = ScopedStream::new(&mut *reader, u64::from(self.len));
+            if self.truncated {
+                P::parse_truncated(&mut scoped, self.tag, self.len)
+            }
+            else {
+                P::parse_partial(&mut scoped, self.tag, self.len)
+            }
+        };
+
+        let consumed = reader.pos().saturating_sub(start);
+        if consumed < u64::from(self.len) {
+            ignore_bytes_or_eof(reader, u64::from(self.len) - consumed)?;
+        }
+
+        result
+    }
+
+    /// Parse the chunk, then advance the reader to the end of the chunk body.
     pub fn parse_and_skip_unread<B: ReadBytes>(&self, reader: &mut B) -> Result<P> {
-        P::parse_and_skip_unread(reader, self.tag, self.len)
+        let start = reader.pos();
+        let result = self.parse(reader);
+
+        let consumed = reader.pos().saturating_sub(start);
+        if consumed < u64::from(self.len) {
+            ignore_bytes_or_eof(reader, u64::from(self.len) - consumed)?;
+        }
+
+        result
     }
 }
 

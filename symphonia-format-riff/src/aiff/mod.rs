@@ -26,7 +26,8 @@ use symphonia_core::support_format;
 use log::debug;
 
 use crate::common::{
-    ByteOrder, ChunksReader, PacketInfo, append_data_params, append_format_params, next_packet,
+    ByteOrder, ChunksReader, PacketInfo, append_data_params, append_format_params,
+    ignore_bytes_or_eof, next_packet,
 };
 mod chunks;
 use chunks::*;
@@ -94,6 +95,18 @@ impl<'s> AiffReader<'s> {
         let mut riff_chunks =
             ChunksReader::<RiffAiffChunks>::new(Some(riff_len - 4), ByteOrder::BigEndian);
 
+        // The FORM chunk declares the length of the entire file. If the source is shorter than
+        // declared (e.g., a truncated upload), clamp the parent length to the bytes that are
+        // actually present so that chunks fully contained in the received data are still parsed.
+        if let Some(source_len) = mss.byte_len() {
+            let body_end = u64::from(riff_len) + 8;
+            if source_len < body_end {
+                // The form type (4 bytes) has already been consumed.
+                let available = source_len.saturating_sub(12);
+                riff_chunks.clamp_len(available);
+            }
+        }
+
         // Chunks can be read in any order, so collect them to be processed later.
         let mut comm = None;
         let mut ssnd = None;
@@ -106,8 +119,13 @@ impl<'s> AiffReader<'s> {
         let mut attachments = Vec::new();
         let mut builder = MetadataBuilder::new(AIFF_METADATA_INFO);
 
-        // Scan over all chunks.
+        // Scan over all chunks. A failure to parse one metadata chunk must not prevent the
+        // remaining chunks (and the audio) from being read, so errors are handled per-chunk.
         while let Some(chunk) = riff_chunks.next(&mut mss)? {
+            // If the chunk declared more bytes than are available, its parser must retain any
+            // content that could be decoded.
+            let truncated = riff_chunks.last_truncated();
+
             match chunk {
                 RiffAiffChunks::Common(chunk) => {
                     // Only one common chunk is allowed.
@@ -115,6 +133,7 @@ impl<'s> AiffReader<'s> {
                         return decode_error("aiff: multiple common chunks");
                     }
 
+                    // The common chunk is structural: a missing or malformed COMM is fatal.
                     comm = match riff_form {
                         AIFF_RIFF_FORM => Some(chunk.parse_aiff(&mut mss)?),
                         AIFC_RIFF_FORM => Some(chunk.parse_aifc(&mut mss)?),
@@ -129,6 +148,15 @@ impl<'s> AiffReader<'s> {
 
                     ssnd = Some(chunk.parse(&mut mss)?);
 
+                    // The sound data chunk was truncated to fit the source, but not a single
+                    // byte of audio data was received. Such a file is structurally incomplete
+                    // and must not be treated as a valid, empty stream.
+                    if truncated && ssnd.as_ref().is_some_and(|s| s.len == Some(0)) {
+                        return Err(Error::IoError(std::io::Error::from(
+                            std::io::ErrorKind::UnexpectedEof,
+                        )));
+                    }
+
                     // If the media source is not seekable, then it is not possible to scan for
                     // chunks past the sound data chunk.
                     if !is_seekable {
@@ -138,7 +166,7 @@ impl<'s> AiffReader<'s> {
                     // The length of the sound data chunk must also be known.
                     let ssnd_ref = ssnd.as_ref().expect("ssnd assigned a few lines above");
                     if let Some(len) = ssnd_ref.len {
-                        mss.ignore_bytes(u64::from(len))?;
+                        ignore_bytes_or_eof(&mut mss, u64::from(len))?;
                     }
                     else {
                         break;
@@ -150,8 +178,16 @@ impl<'s> AiffReader<'s> {
                         return decode_error("aiff: multiple markers chunks");
                     }
 
-                    // Saver makers chunk for post-processing.
-                    mark = Some(chunk.parse(&mut mss)?)
+                    // Save markers chunk for post-processing. Markers are a sequence of
+                    // self-contained records, so retain every marker that can be decoded even if
+                    // the chunk is malformed or truncated.
+                    match chunk.with_truncated(truncated).parse_recoverable(&mut mss) {
+                        Ok(markers) => mark = Some(markers),
+                        Err(err) => {
+                            debug!("aiff: dropping malformed markers chunk: {err}");
+                            mark = None;
+                        }
+                    }
                 }
                 RiffAiffChunks::Comments(chunk) => {
                     // Only one comments chunk is allowed.
@@ -159,24 +195,50 @@ impl<'s> AiffReader<'s> {
                         return decode_error("aiff: multiple comments chunks");
                     }
 
-                    // Save comments chunk for post-processing.
-                    comt = Some(chunk.parse_and_skip_unread(&mut mss)?);
+                    // Save comments chunk for post-processing. Comments are a sequence of
+                    // self-contained records, so retain every comment that can be decoded even if
+                    // the chunk is malformed or truncated.
+                    match chunk.with_truncated(truncated).parse_recoverable(&mut mss) {
+                        Ok(comments) => comt = Some(comments),
+                        Err(err) => {
+                            debug!("aiff: dropping malformed comments chunk: {err}");
+                            comt = None;
+                        }
+                    }
                 }
                 RiffAiffChunks::AppSpecific(chunk) => {
                     // Add application-specific data.
-                    let appl = chunk.parse_and_skip_unread(&mut mss)?;
-
-                    attachments.push(Attachment::VendorData(VendorDataAttachment {
-                        ident: appl.application,
-                        data: appl.data,
-                    }));
+                    match chunk.with_truncated(truncated).parse_and_skip_unread(&mut mss) {
+                        Ok(appl) => {
+                            attachments.push(Attachment::VendorData(VendorDataAttachment {
+                                ident: appl.application,
+                                data: appl.data,
+                            }));
+                        }
+                        Err(err) => {
+                            debug!("aiff: dropping malformed application-specific chunk: {err}");
+                        }
+                    }
                 }
                 RiffAiffChunks::Text(chunk) => {
                     // Add tag.
-                    let text = chunk.parse_and_skip_unread(&mut mss)?;
-                    builder.add_tag(text.tag);
+                    match chunk.with_truncated(truncated).parse_and_skip_unread(&mut mss) {
+                        Ok(text) => {
+                            builder.add_tag(text.tag);
+                        }
+                        Err(err) => {
+                            debug!("aiff: dropping malformed text chunk: {err}");
+                        }
+                    }
                 }
-                RiffAiffChunks::Id3(chunk) => id3 = Some(chunk.parse_and_skip_unread(&mut mss)?),
+                RiffAiffChunks::Id3(chunk) => {
+                    match chunk.with_truncated(truncated).parse_and_skip_unread(&mut mss) {
+                        Ok(chunk) => id3 = Some(chunk),
+                        Err(err) => {
+                            debug!("aiff: dropping malformed ID3 chunk: {err}");
+                        }
+                    }
+                }
             }
         }
 
@@ -185,6 +247,9 @@ impl<'s> AiffReader<'s> {
 
         // If the sound data element is not present, then assume an empty one.
         let ssnd = ssnd.unwrap_or_else(|| SoundChunk::empty(mss.pos()));
+
+        // Note: the chunk scanner already clamps the body of a truncated SSND chunk to the bytes
+        // that are actually present in the source, so no further adjustment is required here.
 
         // Seek to the start of the sound data.
         if is_seekable {

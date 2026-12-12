@@ -22,7 +22,8 @@ use symphonia_core::support_format;
 use log::{debug, error};
 
 use crate::common::{
-    ByteOrder, ChunksReader, PacketInfo, append_data_params, append_format_params, next_packet,
+    ByteOrder, ChunksReader, PacketInfo, append_data_params, append_format_params,
+    ignore_bytes_or_eof, next_packet,
 };
 mod chunks;
 use chunks::*;
@@ -93,8 +94,22 @@ impl<'s> WavReader<'s> {
         let mut riff_chunks =
             ChunksReader::<RiffWaveChunks>::new(riff_data_len, ByteOrder::LittleEndian);
 
+        // The RIFF chunk declares the length of the entire file. If the source is shorter than
+        // declared (e.g., a truncated upload), clamp the parent length to the bytes that are
+        // actually present so that chunks fully contained in the received data are still parsed.
+        if let (Some(source_len), Some(_)) = (mss.byte_len(), riff_data_len) {
+            let body_end = u64::from(riff_len) + 8;
+            if source_len < body_end {
+                // The form type (4 bytes) has already been consumed.
+                let available = source_len.saturating_sub(12);
+                riff_chunks.clamp_len(available);
+            }
+        }
+
         let mut codec_params = AudioCodecParameters::new();
-        let mut metadata: MetadataLog = Default::default();
+        // Metadata from LIST/INFO chunks found while scanning. It is merged with any external
+        // metadata once the data chunk is reached.
+        let mut list_metadata: MetadataLog = Default::default();
         let mut packet_info = None;
         let mut fact = None;
 
@@ -125,23 +140,66 @@ impl<'s> WavReader<'s> {
                     packet_info = Some(info);
                 }
                 RiffWaveChunks::Fact(fct) => {
-                    fact = Some(fct.parse(&mut mss)?);
+                    // The fact chunk is optional metadata; a malformed one must not reject the
+                    // file. Always advance past the body to keep subsequent chunks aligned.
+                    match fct.parse_and_skip_unread(&mut mss) {
+                        Ok(parsed) => fact = Some(parsed),
+                        Err(err) => debug!("wav: dropping malformed fact chunk: {err}"),
+                    }
                 }
                 RiffWaveChunks::List(lst) => {
-                    let list = lst.parse(&mut mss)?;
+                    // A malformed list is a metadata problem only: drop the block and keep
+                    // scanning rather than failing the whole stream. The reader must be advanced
+                    // to the end of the list body even on error so subsequent chunks stay
+                    // aligned.
+                    let start = mss.pos();
 
-                    // Riff Lists can have many different forms, but WavReader only supports Info
-                    // lists.
-                    match &list.form {
-                        b"INFO" => metadata.push(read_info_chunk(&mut mss, list.len)?),
-                        _ => list.skip(&mut mss)?,
+                    let parsed = lst.parse(&mut mss);
+
+                    if let Ok(list) = &parsed {
+                        // Riff Lists can have many different forms, but WavReader only supports
+                        // Info lists.
+                        match &list.form {
+                            b"INFO" => match read_info_chunk(&mut mss, list.len) {
+                                Ok(revision) => list_metadata.push(revision),
+                                Err(err) => {
+                                    debug!("wav: dropping malformed info list: {err}");
+                                }
+                            },
+                            _ => {
+                                if let Err(err) = list.skip(&mut mss) {
+                                    debug!("wav: failed to skip list chunk: {err}");
+                                }
+                            }
+                        }
+                    }
+                    else if let Err(err) = &parsed {
+                        debug!("wav: dropping malformed list chunk: {err}");
+                    }
+
+                    // Advance past any unread bytes of the list body.
+                    let consumed = mss.pos().saturating_sub(start);
+                    if consumed < u64::from(lst.len) {
+                        ignore_bytes_or_eof(&mut mss, u64::from(lst.len) - consumed)?;
                     }
                 }
                 RiffWaveChunks::Data(dat) => {
-                    let data = dat.parse(&mut mss)?;
+                    let mut data = dat.parse(&mut mss)?;
 
                     // Record the bounds of the data chunk.
                     let data_start_pos = mss.pos();
+
+                    // If the source is truncated, the data chunk may declare more bytes than are
+                    // actually present. Clamp the data length to the bytes that remain in the
+                    // source so that the decodable portion of the audio is read.
+                    if let (Some(len), Some(source_len)) = (data.len, mss.byte_len()) {
+                        let end = data_start_pos + u64::from(len);
+                        if source_len < end {
+                            let available = source_len.saturating_sub(data_start_pos);
+                            data.len = Some(u32::try_from(available).unwrap_or(u32::MAX));
+                        }
+                    }
+
                     let data_end_pos = data.len.map(|len| data_start_pos + u64::from(len));
 
                     // Create the track.
@@ -165,12 +223,15 @@ impl<'s> WavReader<'s> {
                     }
 
                     // Instantiate the reader.
+                    let mut metadata = opts.external_data.metadata.unwrap_or_default();
+                    metadata.append(&mut list_metadata);
+
                     return Ok(WavReader {
                         reader: mss,
                         media_info: MediaInfo::from_track(&track),
                         tracks: vec![track],
                         chapters: opts.external_data.chapters,
-                        metadata: opts.external_data.metadata.unwrap_or_default(),
+                        metadata,
                         packet_info,
                         data_start_pos,
                         data_end_pos,

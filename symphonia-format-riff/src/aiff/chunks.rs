@@ -347,10 +347,14 @@ pub struct Marker {
 }
 
 impl ParseChunk for MarkerChunk {
-    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], _len: u32) -> Result<Self> {
+    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
         let num_markers = reader.read_be_u16()?;
 
-        let mut markers = Vec::with_capacity(usize::from(num_markers));
+        // The marker count is untrusted: each marker requires at least 7 bytes (ID, timestamp,
+        // and the Pascal string length byte). Do not pre-allocate more than the body could
+        // possibly contain, so a corrupt count cannot force a large allocation.
+        let max_markers = usize::from(num_markers).min((len as usize).saturating_sub(2) / 7);
+        let mut markers = Vec::with_capacity(max_markers);
 
         for _ in 0..num_markers {
             let id = reader.read_be_i16()?;
@@ -362,6 +366,53 @@ impl ParseChunk for MarkerChunk {
 
         Ok(MarkerChunk { markers })
     }
+
+    fn parse_partial<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
+        // The marker count is unreliable for a malformed or truncated chunk, so read markers
+        // until the chunk body is exhausted or a marker fails to parse, retaining every marker
+        // that was fully decoded.
+        let markers = read_markers_lenient(reader, len, usize::MAX)?;
+
+        Ok(MarkerChunk { markers })
+    }
+
+    fn parse_truncated<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
+        // A truncated markers chunk declares more bytes than exist, so the bytes following the
+        // real content are unrelated. Decoding an unbounded number of "markers" from them would
+        // risk a large allocation for corrupt input, so cap the number of records retained.
+        const MAX_TRUNCATED_MARKERS: usize = 64;
+
+        let markers = read_markers_lenient(reader, len, MAX_TRUNCATED_MARKERS)?;
+
+        Ok(MarkerChunk { markers })
+    }
+}
+
+/// Reads as many markers as can be decoded from the chunk body, stopping at the first malformed
+/// marker. At most `max_records` markers are read.
+fn read_markers_lenient<B: ReadBytes>(
+    reader: &mut B,
+    len: u32,
+    max_records: usize,
+) -> Result<Vec<Marker>> {
+    let num_markers = reader.read_be_u16()?;
+
+    // Each marker requires at least 7 bytes (ID, timestamp, and the Pascal string length byte).
+    let max_markers = usize::from(num_markers)
+        .min((len as usize).saturating_sub(2) / 7)
+        .min(max_records);
+
+    let mut markers = Vec::with_capacity(max_markers);
+
+    for _ in 0..max_markers {
+        let Ok(id) = reader.read_be_i16() else { break };
+        let Ok(ts) = reader.read_be_u32() else { break };
+        let Ok(name) = read_pascal_string(reader) else { break };
+
+        markers.push(Marker { id, ts, name });
+    }
+
+    Ok(markers)
 }
 
 pub struct AppSpecificChunk {
@@ -408,10 +459,14 @@ pub struct Comment {
 }
 
 impl ParseChunk for CommentsChunk {
-    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], _len: u32) -> Result<Self> {
+    fn parse<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
         let num_comments = reader.read_be_u16()?;
 
-        let mut comments = Vec::with_capacity(usize::from(num_comments));
+        // The comment count is untrusted: each comment requires at least 8 bytes (timestamp,
+        // marker ID, and text length). Do not pre-allocate more than the body could possibly
+        // contain, so a corrupt count cannot force a large allocation.
+        let max_comments = usize::from(num_comments).min((len as usize).saturating_sub(2) / 8);
+        let mut comments = Vec::with_capacity(max_comments);
 
         for _ in 0..num_comments {
             let timestamp = reader.read_be_u32()?;
@@ -419,11 +474,71 @@ impl ParseChunk for CommentsChunk {
             let len = reader.read_be_u16()?;
             let buf = reader.read_boxed_slice_exact(usize::from(len))?;
 
+            // The comment text is a Pascal string with the length stored separately. It is padded
+            // to an even number of bytes, so a pad byte follows an odd-length text.
+            if len & 1 == 1 {
+                let _ = reader.read_u8()?;
+            }
+
             comments.push(Comment { timestamp, marker_id, text: decode_string(&buf) });
         }
 
         Ok(CommentsChunk { comments })
     }
+
+    fn parse_partial<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
+        // The comment count is unreliable for a malformed or truncated chunk, so read comments
+        // until the chunk body is exhausted or a comment fails to parse, retaining every comment
+        // that was fully decoded.
+        let comments = read_comments_lenient(reader, len, usize::MAX)?;
+
+        Ok(CommentsChunk { comments })
+    }
+
+    fn parse_truncated<B: ReadBytes>(reader: &mut B, _tag: [u8; 4], len: u32) -> Result<Self> {
+        // A truncated comments chunk declares more bytes than exist, so the bytes following the
+        // real content are unrelated. Decoding an unbounded number of "comments" from them would
+        // risk a large allocation for corrupt input, so cap the number of records retained.
+        const MAX_TRUNCATED_COMMENTS: usize = 64;
+
+        let comments = read_comments_lenient(reader, len, MAX_TRUNCATED_COMMENTS)?;
+
+        Ok(CommentsChunk { comments })
+    }
+}
+
+/// Reads as many comments as can be decoded from the chunk body, stopping at the first malformed
+/// comment. At most `max_records` comments are read.
+fn read_comments_lenient<B: ReadBytes>(
+    reader: &mut B,
+    len: u32,
+    max_records: usize,
+) -> Result<Vec<Comment>> {
+    let num_comments = reader.read_be_u16()?;
+
+    // Each comment requires at least 8 bytes (timestamp, marker ID, and text length).
+    let max_comments = usize::from(num_comments)
+        .min((len as usize).saturating_sub(2) / 8)
+        .min(max_records);
+
+    let mut comments = Vec::with_capacity(max_comments);
+
+    for _ in 0..max_comments {
+        let Ok(timestamp) = reader.read_be_u32() else { break };
+        let Ok(marker_id) = reader.read_be_i16() else { break };
+        let Ok(text_len) = reader.read_be_u16() else { break };
+        let Ok(buf) = reader.read_boxed_slice_exact(usize::from(text_len)) else { break };
+
+        // The comment text is padded to an even number of bytes, so a pad byte follows an
+        // odd-length text.
+        if text_len & 1 == 1 && reader.read_u8().is_err() {
+            break;
+        }
+
+        comments.push(Comment { timestamp, marker_id, text: decode_string(&buf) });
+    }
+
+    Ok(comments)
 }
 
 pub struct TextChunk {
