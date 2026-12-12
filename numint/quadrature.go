@@ -90,6 +90,9 @@ func (q Quadrature) Integrate(f func(float64) float64, a float64, b float64) (fl
 	if !q.canConverge() {
 		return math.NaN(), fmt.Errorf("integral cannot converge. check tolerance")
 	}
+	if fp, ok := q.fastPathFor(); ok {
+		return q.integrateFast(f, a, b, fp)
+	}
 	return q.iterativeComposite(f, Interval{a, b})
 }
 
