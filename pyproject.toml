@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "calibrate-ml"
+version = "0.1.0"
+description = "Probability calibration for binary classifiers: Platt scaling, isotonic regression, ECE, reliability diagram."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Sudhir Vissa" }]
+dependencies = ["numpy"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
