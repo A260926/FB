@@ -1,7 +1,6 @@
-use crate::common::FastVec;
+use crate::common::{grapheme_clusters, FastVec};
 use smallvec::smallvec;
 use std::cmp;
-use unicode_segmentation::UnicodeSegmentation;
 
 enum JaroVersion {
     Pure,
@@ -125,20 +124,20 @@ pub fn vec_jaro_winkler_similarity_longtol<T: PartialEq>(s1: &FastVec<T>, s2: &F
 }
 
 pub fn jaro_similarity(s1: &str, s2: &str) -> f64 {
-    let us1 = UnicodeSegmentation::graphemes(s1, true).collect::<FastVec<&str>>();
-    let us2 = UnicodeSegmentation::graphemes(s2, true).collect::<FastVec<&str>>();
+    let us1 = grapheme_clusters(s1);
+    let us2 = grapheme_clusters(s2);
     vec_jaro_similarity(&us1, &us2)
 }
 
 pub fn jaro_winkler_similarity(s1: &str, s2: &str) -> f64 {
-    let us1 = UnicodeSegmentation::graphemes(s1, true).collect::<FastVec<&str>>();
-    let us2 = UnicodeSegmentation::graphemes(s2, true).collect::<FastVec<&str>>();
+    let us1 = grapheme_clusters(s1);
+    let us2 = grapheme_clusters(s2);
     vec_jaro_winkler_similarity(&us1, &us2)
 }
 
 pub fn jaro_winkler_similarity_longtol(s1: &str, s2: &str) -> f64 {
-    let us1 = UnicodeSegmentation::graphemes(s1, true).collect::<FastVec<&str>>();
-    let us2 = UnicodeSegmentation::graphemes(s2, true).collect::<FastVec<&str>>();
+    let us1 = grapheme_clusters(s1);
+    let us2 = grapheme_clusters(s2);
     vec_jaro_winkler_similarity_longtol(&us1, &us2)
 }
 

@@ -1,4 +1,5 @@
-use crate::common::FastVec;
+use crate::common::{push_char, push_uppercase, KeyBuf};
+use smallvec::SmallVec;
 use unicode_normalization::UnicodeNormalization;
 
 pub fn isvowel(s: char) -> bool {
@@ -9,27 +10,14 @@ fn is_iey(s: char) -> bool {
     matches!(s, 'I' | 'E' | 'Y')
 }
 
-pub fn metaphone(s: &str) -> String {
-    if s.is_empty() {
-        return String::from("");
-    }
-
-    let s = &s.to_uppercase()[..];
-    let mut v = s.nfkd().collect::<FastVec<char>>();
-    let mut ret = FastVec::new();
-
-    // skip first character if s starts with these
-    if s.starts_with("KN")
-        || s.starts_with("GN")
-        || s.starts_with("PN")
-        || s.starts_with("WR")
-        || s.starts_with("AE")
-    {
-        v.remove(0);
-    }
+/// The Metaphone state machine. `v` is the uppercase, NFKD-decomposed
+/// character sequence AFTER the leading-prefix skip (which is applied by the
+/// caller on the pre-decomposition uppercase string, matching the original
+/// implementation).
+fn metaphone_run(v: &[char], out: &mut KeyBuf) {
+    let mut ret: SmallVec<[char; 64]> = SmallVec::new();
 
     let mut i = 0;
-
     while i < v.len() {
         let c = v[i];
         let next = if i + 1 < v.len() { v[i + 1] } else { '*' };
@@ -167,12 +155,63 @@ pub fn metaphone(s: &str) -> String {
         i += 1;
     }
 
-    let mut str_key = String::new();
     for k in ret {
-        str_key.push(k);
+        push_char(out, k);
+    }
+}
+
+/// Write the Metaphone key of `s` as UTF-8 into `out`.
+///
+/// Same state machine as [`metaphone`]; the ASCII majority takes a direct
+/// uppercase path, while every other input keeps the exact
+/// `to_uppercase -> prefix check -> NFKD` pipeline of the original code.
+pub fn metaphone_into(s: &str, out: &mut KeyBuf) {
+    if s.is_empty() {
+        return;
     }
 
-    str_key
+    if s.is_ascii() {
+        // For ASCII input uppercase maps each byte to one ASCII char and NFKD
+        // is the identity, so the working sequence is built directly. The
+        // prefix check on the uppercase sequence is equivalent to checking
+        // the char vector.
+        let mut v: SmallVec<[char; 64]> = s.chars().map(|c| c.to_ascii_uppercase()).collect();
+        if v.starts_with(&['K', 'N'])
+            || v.starts_with(&['G', 'N'])
+            || v.starts_with(&['P', 'N'])
+            || v.starts_with(&['W', 'R'])
+            || v.starts_with(&['A', 'E'])
+        {
+            v.remove(0);
+        }
+        metaphone_run(&v, out);
+        return;
+    }
+
+    let mut upper = KeyBuf::new();
+    push_uppercase(s, &mut upper);
+    let upper_str = std::str::from_utf8(&upper).expect("uppercased input is valid UTF-8");
+    let mut v: SmallVec<[char; 64]> = upper_str.nfkd().collect();
+
+    // The original prefix test runs on the uppercase string BEFORE NFKD
+    // decomposition; e.g. "Kñight" uppercases to "KÑight" and must not match
+    // "KN" even though NFKD turns Ñ into N + combining mark.
+    if upper_str.starts_with("KN")
+        || upper_str.starts_with("GN")
+        || upper_str.starts_with("PN")
+        || upper_str.starts_with("WR")
+        || upper_str.starts_with("AE")
+    {
+        v.remove(0);
+    }
+
+    metaphone_run(&v, out);
+}
+
+pub fn metaphone(s: &str) -> String {
+    let mut out = KeyBuf::new();
+    metaphone_into(s, &mut out);
+    String::from_utf8(out.into_vec()).expect("metaphone output is valid UTF-8")
 }
 
 #[cfg(test)]

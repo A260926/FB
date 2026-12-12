@@ -1,5 +1,4 @@
-use crate::common::FastVec;
-use unicode_segmentation::UnicodeSegmentation;
+use crate::common::{grapheme_clusters, FastVec};
 
 pub fn vec_hamming_distance<T: PartialEq>(s1: &FastVec<T>, s2: &FastVec<T>) -> usize {
     let (longer, shorter) = if s1.len() > s2.len() {
@@ -20,8 +19,8 @@ pub fn vec_hamming_distance<T: PartialEq>(s1: &FastVec<T>, s2: &FastVec<T>) -> u
 }
 
 pub fn hamming_distance(s1: &str, s2: &str) -> usize {
-    let us1 = UnicodeSegmentation::graphemes(s1, true).collect::<FastVec<&str>>();
-    let us2 = UnicodeSegmentation::graphemes(s2, true).collect::<FastVec<&str>>();
+    let us1 = grapheme_clusters(s1);
+    let us2 = grapheme_clusters(s2);
 
     vec_hamming_distance(&us1, &us2)
 }

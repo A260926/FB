@@ -9,6 +9,7 @@ mod nysiis;
 mod soundex;
 mod testutils;
 
+pub use common::KeyBuf;
 pub use hamming::{hamming_distance, vec_hamming_distance};
 pub use jaccard::jaccard_similarity;
 pub use jaro::{
@@ -19,10 +20,10 @@ pub use levenshtein::{
     damerau_levenshtein_distance, levenshtein_distance, vec_damerau_levenshtein_distance,
     vec_levenshtein_distance,
 };
-pub use match_rating::{match_rating_codex, match_rating_comparison};
-pub use metaphone::metaphone;
-pub use nysiis::nysiis;
-pub use soundex::soundex;
+pub use match_rating::{match_rating_codex, match_rating_codex_into, match_rating_comparison};
+pub use metaphone::{metaphone, metaphone_into};
+pub use nysiis::{nysiis, nysiis_into};
+pub use soundex::{soundex, soundex_into};
 
 #[cfg(feature = "python")]
 mod rustyfish;

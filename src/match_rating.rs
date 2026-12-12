@@ -1,25 +1,38 @@
-use crate::common::FastVec;
+use crate::common::{grapheme_clusters, push_char, push_uppercase, KeyBuf, FastVec};
+use smallvec::SmallVec;
 use std::cmp;
-use unicode_segmentation::UnicodeSegmentation;
 
-pub fn match_rating_codex(s: &str) -> Result<String, String> {
-    // match rating only really makes sense on strings
+const CODEX_ERROR: &str = "Strings must only contain alphabetical characters";
 
-    let s = &s.to_uppercase()[..];
-    let v = UnicodeSegmentation::graphemes(s, true).collect::<FastVec<&str>>();
-    let mut codex = String::new();
+fn isvowel(s: &str) -> bool {
+    matches!(s, "A" | "E" | "I" | "O" | "U")
+}
+
+/// Build the Match Rating codex into `out`.
+///
+/// Returns `Err(CODEX_ERROR)` (the exact message the Python binding reports
+/// as `ValueError`) when the uppercased input contains a character that is
+/// neither alphabetic nor a space. The encoding itself is identical to
+/// [`match_rating_codex`], including the byte-length cutoff and char-based
+/// first/last-three truncation used to match the Python implementation.
+pub fn match_rating_codex_into(s: &str, out: &mut KeyBuf) -> Result<(), &'static str> {
+    let mut upper = KeyBuf::new();
+    push_uppercase(s, &mut upper);
+    let s = std::str::from_utf8(&upper).expect("uppercased input is valid UTF-8");
+    let v = grapheme_clusters(s);
+    let mut codex = KeyBuf::new();
     let mut prev = "~tmp~";
     let is_alpha = s.chars().all(|c| c.is_alphabetic() || c == ' ');
 
     if !is_alpha {
-        return Err(String::from("Strings must only contain alphabetical characters"));
+        return Err(CODEX_ERROR);
     }
 
     for (i, c) in v.iter().enumerate() {
         let vowel = *c == "A" || *c == "E" || *c == "I" || *c == "O" || *c == "U";
         // not a space || starting char & vowel || non-double consonant
-        if *c != " " && (i == 0 && vowel) || (!vowel && *c != prev) {
-            codex.push_str(c);
+        if (*c != " " && (i == 0 && vowel)) || (!vowel && *c != prev) {
+            codex.extend_from_slice(c.as_bytes());
         }
         prev = c;
     }
@@ -28,12 +41,27 @@ pub fn match_rating_codex(s: &str) -> Result<String, String> {
         // not safe to take a slice without conversion to chars() since there
         // can be unicode left, this implementation matches the Python one
         // even though MRC really shouldn't be used with unicode chars
-        let first_three: String = codex.chars().take(3).collect();
-        let last_three: String = codex.chars().rev().take(3).collect::<String>().chars().rev().collect();
-        return Ok(first_three + &last_three);
+        let codex_str = std::str::from_utf8(&codex).expect("codex is valid UTF-8");
+        for ch in codex_str.chars().take(3) {
+            push_char(out, ch);
+        }
+        let last_three: SmallVec<[char; 3]> = codex_str.chars().rev().take(3).collect();
+        for ch in last_three.iter().rev() {
+            push_char(out, *ch);
+        }
+    } else {
+        out.extend_from_slice(&codex);
     }
 
-    Ok(codex)
+    Ok(())
+}
+
+pub fn match_rating_codex(s: &str) -> Result<String, String> {
+    let mut out = KeyBuf::new();
+    match match_rating_codex_into(s, &mut out) {
+        Ok(()) => Ok(String::from_utf8(out.into_vec()).expect("codex is valid UTF-8")),
+        Err(message) => Err(message.to_string()),
+    }
 }
 
 pub fn match_rating_comparison(s1: &str, s2: &str) -> Result<bool, String> {

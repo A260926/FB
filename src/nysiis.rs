@@ -1,18 +1,24 @@
-use crate::common::FastVec;
+use crate::common::{grapheme_clusters, push_uppercase, KeyBuf};
 use smallvec::{smallvec, SmallVec};
-use unicode_segmentation::UnicodeSegmentation;
 
 fn isvowel(s: &str) -> bool {
     matches!(s, "A" | "E" | "I" | "O" | "U")
 }
 
-pub fn nysiis(s: &str) -> String {
+/// Write the NYSIIS key of `s` as UTF-8 into `out`.
+///
+/// The grapheme-based state machine is unchanged from [`nysiis`]; only the
+/// backing storage is stack-inline for name-sized inputs and the final key is
+/// assembled into `out` instead of an intermediate `String`.
+pub fn nysiis_into(s: &str, out: &mut KeyBuf) {
     if s.is_empty() {
-        return String::from("");
+        return;
     }
 
-    let s = &s.to_uppercase()[..];
-    let mut v = UnicodeSegmentation::graphemes(s, true).collect::<FastVec<&str>>();
+    let mut upper = KeyBuf::new();
+    push_uppercase(s, &mut upper);
+    let s = std::str::from_utf8(&upper).expect("uppercased input is valid UTF-8");
+    let mut v = grapheme_clusters(s);
 
     // step 1: handle prefixes
     if s.starts_with("MAC") {
@@ -46,7 +52,7 @@ pub fn nysiis(s: &str) -> String {
     }
 
     // step 3: key starts with first character of name
-    let mut key = FastVec::new();
+    let mut key: SmallVec<[&str; 64]> = SmallVec::new();
     key.push(v[0]);
 
     // step 4: translate remaining characters
@@ -115,12 +121,15 @@ pub fn nysiis(s: &str) -> String {
         key.pop();
     }
 
-    let mut str_key = String::new();
     for k in key {
-        str_key.push_str(k);
+        out.extend_from_slice(k.as_bytes());
     }
+}
 
-    str_key
+pub fn nysiis(s: &str) -> String {
+    let mut out = KeyBuf::new();
+    nysiis_into(s, &mut out);
+    String::from_utf8(out.into_vec()).expect("nysiis output is valid UTF-8")
 }
 
 #[cfg(test)]

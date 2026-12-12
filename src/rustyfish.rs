@@ -5,13 +5,24 @@ use crate::jaro_similarity as _jaro;
 use crate::jaro_winkler_similarity as _jaro_winkler;
 use crate::jaro_winkler_similarity_longtol as _jaro_winkler_long;
 use crate::levenshtein_distance as _lev;
-use crate::match_rating_codex as _mr_codex;
+use crate::match_rating_codex_into;
 use crate::match_rating_comparison as _mr_comparison;
-use crate::metaphone as _metaphone;
-use crate::nysiis as _nysiis;
-use crate::soundex as _soundex;
+use crate::metaphone_into;
+use crate::nysiis_into;
+use crate::soundex_into;
+use crate::KeyBuf;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyString;
+
+/// Build a Python `str` from a UTF-8 buffer produced by one of the
+/// allocation-free phonetic cores. The Rust-side buffer is stack/inline
+/// storage; the Python string is allocated by CPython, so a phonetic call no
+/// longer performs any Rust heap allocation on the workload-sized inputs.
+fn py_string(py: Python<'_>, buf: &KeyBuf) -> PyResult<Py<PyString>> {
+    let key = std::str::from_utf8(buf).expect("phonetic key is valid UTF-8");
+    Ok(PyString::new(py, key).unbind())
+}
 
 /// Calculates the Damerau-Levenshtein distance between two strings.
 #[pyfunction]
@@ -56,9 +67,13 @@ fn levenshtein_distance(a: &str, b: &str) -> PyResult<usize> {
 
 // Calculates the Match Rating Approach code for a string.
 #[pyfunction]
-fn match_rating_codex(a: &str) -> PyResult<String> {
-    // convert to ValueError
-    _mr_codex(a).map_err(|e| PyErr::new::<PyValueError, _>(format!("{}", e)))
+fn match_rating_codex(py: Python<'_>, a: &str) -> PyResult<Py<PyString>> {
+    let mut buf = KeyBuf::new();
+    // convert to ValueError with the same type and message as before
+    match match_rating_codex_into(a, &mut buf) {
+        Ok(()) => py_string(py, &buf),
+        Err(message) => Err(PyValueError::new_err(message)),
+    }
 }
 
 // Calculates the Match Rating Approach comparison for two strings.
@@ -72,20 +87,26 @@ fn match_rating_comparison(a: &str, b: &str) -> Option<bool> {
 
 /// Calculates the NYSIIS phonetic encoding of a string.
 #[pyfunction]
-fn nysiis(a: &str) -> PyResult<String> {
-    Ok(_nysiis(a))
+fn nysiis(py: Python<'_>, a: &str) -> PyResult<Py<PyString>> {
+    let mut buf = KeyBuf::new();
+    nysiis_into(a, &mut buf);
+    py_string(py, &buf)
 }
 
 /// Calculates the phonetic encoding of a string using the Soundex algorithm.
 #[pyfunction]
-fn soundex(a: &str) -> PyResult<String> {
-    Ok(_soundex(a))
+fn soundex(py: Python<'_>, a: &str) -> PyResult<Py<PyString>> {
+    let mut buf = KeyBuf::new();
+    soundex_into(a, &mut buf);
+    py_string(py, &buf)
 }
 
 /// Calculates the phonetic encoding of a string using the Metaphone algorithm.
 #[pyfunction]
-fn metaphone(a: &str) -> PyResult<String> {
-    Ok(_metaphone(a))
+fn metaphone(py: Python<'_>, a: &str) -> PyResult<Py<PyString>> {
+    let mut buf = KeyBuf::new();
+    metaphone_into(a, &mut buf);
+    py_string(py, &buf)
 }
 
 /// A Python module implemented in Rust.
