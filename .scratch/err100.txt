@@ -1,0 +1,1 @@
+fc_batch: method=ward groups=1 points=100000 time=18.413s

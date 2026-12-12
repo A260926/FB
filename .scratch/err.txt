@@ -1,0 +1,93 @@
+init 0/3500 visit=0
+init 500/3500 visit=6063
+init 1000/3500 visit=11989
+init 1500/3500 visit=17995
+init 2000/3500 visit=23895
+init 2500/3500 visit=29796
+init 3000/3500 visit=35741
+init done, entering loop
+iter 10 active 3495 heap 3496 q 3505 visit 41871 eval 36670 rebuild 1 nodes 1023 cid 3425 partner 3259 inssteps 50
+iter 20 active 3490 heap 3491 q 3510 visit 41953 eval 36750 rebuild 1 nodes 1023 cid 2549 partner 713 inssteps 100
+iter 30 active 3486 heap 3486 q 3515 visit 42054 eval 36854 rebuild 1 nodes 1023 cid 558 partner 2791 inssteps 140
+iter 40 active 3481 heap 3481 q 3520 visit 42122 eval 36923 rebuild 1 nodes 1023 cid 198 partner 3090 inssteps 190
+iter 50 active 3476 heap 3477 q 3526 visit 42204 eval 37001 rebuild 1 nodes 1023 cid 1852 partner 186 inssteps 240
+iter 60 active 3472 heap 3472 q 3531 visit 42288 eval 37087 rebuild 1 nodes 1023 cid 1794 partner 3063 inssteps 280
+iter 70 active 3467 heap 3468 q 3537 visit 42385 eval 37181 rebuild 1 nodes 1023 cid 2115 partner 902 inssteps 330
+iter 80 active 3462 heap 3463 q 3542 visit 42476 eval 37283 rebuild 1 nodes 1023 cid 1519 partner 1253 inssteps 380
+iter 90 active 3458 heap 3458 q 3547 visit 42551 eval 37364 rebuild 1 nodes 1023 cid 516 partner 3510 inssteps 420
+iter 100 active 3453 heap 3454 q 3553 visit 42665 eval 37482 rebuild 1 nodes 1023 cid 1529 partner 1303 inssteps 470
+iter 110 active 3448 heap 3449 q 3558 visit 42739 eval 37540 rebuild 1 nodes 1023 cid 1598 partner 791 inssteps 520
+iter 120 active 3444 heap 3444 q 3563 visit 42819 eval 37615 rebuild 1 nodes 1023 cid 980 partner 1543 inssteps 560
+iter 130 active 3439 heap 3440 q 3569 visit 42918 eval 37735 rebuild 1 nodes 1023 cid 1839 partner 918 inssteps 610
+iter 140 active 3434 heap 3435 q 3574 visit 42999 eval 37822 rebuild 1 nodes 1023 cid 2229 partner 1578 inssteps 660
+iter 150 active 3430 heap 3430 q 3579 visit 43069 eval 37901 rebuild 1 nodes 1023 cid 144 partner 1253 inssteps 700
+iter 160 active 3426 heap 3426 q 3585 visit 43186 eval 38017 rebuild 1 nodes 1023 cid 2210 partner 2898 inssteps 740
+iter 170 active 3421 heap 3421 q 3590 visit 43275 eval 38105 rebuild 1 nodes 1023 cid 45 partner 3115 inssteps 790
+iter 180 active 3416 heap 3416 q 3595 visit 43351 eval 38204 rebuild 1 nodes 1023 cid 2440 partner 3376 inssteps 840
+iter 190 active 3411 heap 3412 q 3601 visit 43440 eval 38311 rebuild 1 nodes 1023 cid 1670 partner 1274 inssteps 890
+iter 200 active 3406 heap 3407 q 3606 visit 43517 eval 38387 rebuild 1 nodes 1023 cid 1934 partner 1793 inssteps 940
+iter 210 active 3402 heap 3402 q 3611 visit 43591 eval 38474 rebuild 1 nodes 1023 cid 1796 partner 1970 inssteps 980
+iter 220 active 3397 heap 3397 q 3616 visit 43683 eval 38591 rebuild 1 nodes 1023 cid 2694 partner 1944 inssteps 1030
+iter 230 active 3392 heap 3393 q 3622 visit 43775 eval 38681 rebuild 1 nodes 1023 cid 2235 partner 1143 inssteps 1080
+iter 240 active 3388 heap 3388 q 3627 visit 43876 eval 38791 rebuild 1 nodes 1023 cid 642 partner 2717 inssteps 1120
+iter 250 active 3383 heap 3384 q 3633 visit 43983 eval 38894 rebuild 1 nodes 1023 cid 3374 partner 291 inssteps 1170
+iter 260 active 3379 heap 3380 q 3639 visit 44070 eval 38994 rebuild 1 nodes 1023 cid 3526 partner 758 inssteps 1210
+iter 270 active 3374 heap 3375 q 3644 visit 44157 eval 39087 rebuild 1 nodes 1023 cid 1692 partner 1055 inssteps 1260
+iter 280 active 3369 heap 3370 q 3649 visit 44236 eval 39166 rebuild 1 nodes 1023 cid 432 partner 183 inssteps 1310
+iter 290 active 3364 heap 3365 q 3654 visit 44326 eval 39294 rebuild 1 nodes 1023 cid 1453 partner 96 inssteps 1360
+iter 300 active 3359 heap 3360 q 3659 visit 44415 eval 39394 rebuild 1 nodes 1023 cid 3315 partner 2972 inssteps 1410
+iter 310 active 3355 heap 3355 q 3664 visit 44513 eval 39509 rebuild 1 nodes 1023 cid 1129 partner 46 inssteps 1450
+iter 320 active 3352 heap 3352 q 3671 visit 44618 eval 39629 rebuild 1 nodes 1023 cid 1604 partner 3196 inssteps 1480
+iter 330 active 3347 heap 3347 q 3676 visit 44695 eval 39728 rebuild 1 nodes 1023 cid 724 partner 2313 inssteps 1530
+iter 340 active 3343 heap 3343 q 3682 visit 44809 eval 39882 rebuild 1 nodes 1023 cid 871 partner 2406 inssteps 1570
+iter 350 active 3339 heap 3340 q 3689 visit 44933 eval 40020 rebuild 1 nodes 1023 cid 1982 partner 287 inssteps 1610
+iter 360 active 3336 heap 3336 q 3695 visit 45015 eval 40104 rebuild 1 nodes 1023 cid 799 partner 1533 inssteps 1640
+iter 370 active 3331 heap 3332 q 3701 visit 45102 eval 40196 rebuild 1 nodes 1023 cid 2952 partner 2486 inssteps 1690
+iter 380 active 3327 heap 3327 q 3706 visit 45198 eval 40314 rebuild 1 nodes 1023 cid 264 partner 2226 inssteps 1730
+iter 390 active 3322 heap 3322 q 3711 visit 45288 eval 40409 rebuild 1 nodes 1023 cid 871 partner 3639 inssteps 1780
+iter 400 active 3318 heap 3318 q 3717 visit 45418 eval 40554 rebuild 1 nodes 1023 cid 1103 partner 1869 inssteps 1820
+iter 410 active 3313 heap 3314 q 3723 visit 45520 eval 40696 rebuild 1 nodes 1023 cid 1219 partner 682 inssteps 1870
+iter 420 active 3310 heap 3310 q 3729 visit 45618 eval 40806 rebuild 1 nodes 1023 cid 2092 partner 2619 inssteps 1900
+iter 430 active 3306 heap 3307 q 3736 visit 45752 eval 40963 rebuild 1 nodes 1023 cid 3002 partner 2575 inssteps 1940
+iter 440 active 3302 heap 3302 q 3741 visit 45837 eval 41085 rebuild 1 nodes 1023 cid 1138 partner 2123 inssteps 1980
+iter 450 active 3297 heap 3298 q 3747 visit 45938 eval 41236 rebuild 1 nodes 1023 cid 3190 partner 508 inssteps 2030
+iter 460 active 3292 heap 3293 q 3752 visit 46027 eval 41338 rebuild 1 nodes 1023 cid 2344 partner 1095 inssteps 2080
+iter 470 active 3289 heap 3290 q 3759 visit 46131 eval 41450 rebuild 1 nodes 1023 cid 1942 partner 1905 inssteps 2110
+iter 480 active 3285 heap 3285 q 3764 visit 46214 eval 41551 rebuild 1 nodes 1023 cid 52 partner 3604 inssteps 2150
+iter 490 active 3281 heap 3281 q 3770 visit 46310 eval 41666 rebuild 1 nodes 1023 cid 1764 partner 3504 inssteps 2190
+iter 500 active 3276 heap 3277 q 3776 visit 46424 eval 41811 rebuild 1 nodes 1023 cid 3114 partner 2531 inssteps 2240
+iter 510 active 3271 heap 3272 q 3781 visit 46499 eval 41893 rebuild 1 nodes 1023 cid 1461 partner 77 inssteps 2290
+iter 520 active 3267 heap 3267 q 3786 visit 46568 eval 41988 rebuild 1 nodes 1023 cid 964 partner 2073 inssteps 2330
+iter 530 active 3264 heap 3264 q 3793 visit 46675 eval 42125 rebuild 1 nodes 1023 cid 1122 partner 1555 inssteps 2360
+iter 540 active 3259 heap 3259 q 3798 visit 46747 eval 42198 rebuild 1 nodes 1023 cid 59 partner 581 inssteps 2410
+iter 550 active 3256 heap 3256 q 3805 visit 46870 eval 42344 rebuild 1 nodes 1023 cid 1603 partner 284 inssteps 2440
+iter 560 active 3253 heap 3253 q 3812 visit 46994 eval 42518 rebuild 1 nodes 1023 cid 3291 partner 2545 inssteps 2470
+iter 570 active 3249 heap 3249 q 3818 visit 47103 eval 42677 rebuild 1 nodes 1023 cid 2124 partner 687 inssteps 2510
+iter 580 active 3245 heap 3246 q 3825 visit 47244 eval 42858 rebuild 1 nodes 1023 cid 3338 partner 2031 inssteps 2550
+iter 590 active 3243 heap 3243 q 3832 visit 47358 eval 43006 rebuild 1 nodes 1023 cid 2179 partner 2457 inssteps 2570
+iter 600 active 3239 heap 3240 q 3839 visit 47493 eval 43203 rebuild 1 nodes 1023 cid 2009 partner 671 inssteps 2610
+iter 610 active 3235 heap 3236 q 3845 visit 47654 eval 43421 rebuild 1 nodes 1023 cid 3486 partner 2343 inssteps 2650
+iter 620 active 3231 heap 3231 q 3850 visit 47720 eval 43515 rebuild 1 nodes 1023 cid 2442 partner 2152 inssteps 2690
+iter 630 active 3227 heap 3227 q 3856 visit 47815 eval 43632 rebuild 1 nodes 1023 cid 986 partner 1055 inssteps 2730
+iter 640 active 3224 heap 3225 q 3864 visit 47981 eval 43840 rebuild 1 nodes 1023 cid 2751 partner 1812 inssteps 2760
+iter 650 active 3219 heap 3220 q 3869 visit 48074 eval 43977 rebuild 1 nodes 1023 cid 2497 partner 203 inssteps 2810
+iter 660 active 3215 heap 3215 q 3874 visit 48150 eval 44051 rebuild 1 nodes 1023 cid 440 partner 1298 inssteps 2850
+iter 670 active 3210 heap 3211 q 3880 visit 48264 eval 44184 rebuild 1 nodes 1023 cid 3153 partner 875 inssteps 2900
+iter 680 active 3206 heap 3206 q 3885 visit 48352 eval 44292 rebuild 1 nodes 1023 cid 1801 partner 2164 inssteps 2940
+iter 690 active 3201 heap 3202 q 3891 visit 48470 eval 44418 rebuild 1 nodes 1023 cid 3533 partner 2796 inssteps 2990
+iter 700 active 3198 heap 3198 q 3897 visit 48554 eval 44505 rebuild 1 nodes 1023 cid 2651 partner 2849 inssteps 3020
+iter 710 active 3194 heap 3194 q 3903 visit 48657 eval 44656 rebuild 1 nodes 1023 cid 3202 partner 3335 inssteps 3060
+iter 720 active 3189 heap 3189 q 3908 visit 48743 eval 44772 rebuild 1 nodes 1023 cid 3522 partner 1813 inssteps 3110
+iter 730 active 3185 heap 3186 q 3915 visit 48874 eval 44939 rebuild 1 nodes 1023 cid 1273 partner 797 inssteps 3150
+iter 740 active 3180 heap 3181 q 3920 visit 48942 eval 44994 rebuild 1 nodes 1023 cid 2376 partner 1704 inssteps 3200
+iter 750 active 3175 heap 3176 q 3925 visit 49010 eval 45088 rebuild 1 nodes 1023 cid 3030 partner 1725 inssteps 3250
+iter 760 active 3172 heap 3172 q 3931 visit 49121 eval 45225 rebuild 1 nodes 1023 cid 1679 partner 2253 inssteps 3280
+iter 770 active 3168 heap 3169 q 3938 visit 49236 eval 45373 rebuild 1 nodes 1023 cid 2322 partner 17 inssteps 3320
+iter 780 active 3163 heap 3164 q 3943 visit 49342 eval 45521 rebuild 1 nodes 1023 cid 562 partner 501 inssteps 3370
+iter 790 active 3159 heap 3160 q 3949 visit 49463 eval 45675 rebuild 1 nodes 1023 cid 3308 partner 2959 inssteps 3410
+iter 800 active 3156 heap 3156 q 3955 visit 49566 eval 45807 rebuild 1 nodes 1023 cid 2521 partner 3452 inssteps 3440
+iter 810 active 3151 heap 3151 q 3960 visit 49653 eval 45912 rebuild 1 nodes 1023 cid 2415 partner 1986 inssteps 3490
+iter 820 active 3147 heap 3148 q 3967 visit 49786 eval 46099 rebuild 1 nodes 1023 cid 1625 partner 1601 inssteps 3530
+iter 830 active 3142 heap 3143 q 3972 visit 49868 eval 46214 rebuild 1 nodes 1023 cid 3285 partner 1882 inssteps 3580
+iter 840 active 3137 heap 3138 q 3977 visit 49945 eval 46373 rebuild 1 nodes 1023 cid 3281 partner 1715 inssteps 3630
+iter 850 active 3135 heap 3135 q 3984 visit 50073 eval 46548 rebuild 1 nodes 1023 cid 1071 partner 3207 inssteps 3650

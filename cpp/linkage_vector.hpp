@@ -22,6 +22,7 @@
 #endif
 
 #include "../src/fastcluster.cpp"
+#include "ward_fast.hpp"
 
 namespace fc {
 
@@ -199,6 +200,9 @@ inline void linkage_vector(const t_float * X, const t_index N, const std::ptrdif
   if (N < 2) return;
   if (N > MAX_INDEX/4 || dim < 1)
     throw std::invalid_argument("data set too big or empty");
+
+  if (method==VM_WARD && ward_fast(X, N, dim, Z))
+    return;
 
   cluster_result Z2(N-1);
   auto_array_ptr<t_index> members;

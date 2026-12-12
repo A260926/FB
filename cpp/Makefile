@@ -3,7 +3,7 @@ CXXFLAGS ?= -O2 -std=c++11 -Wall
 
 all: fc_batch fc_gen
 
-fc_batch: fc_batch.cpp linkage_vector.hpp ../src/fastcluster.cpp
+fc_batch: fc_batch.cpp linkage_vector.hpp ward_fast.hpp ../src/fastcluster.cpp
 	$(CXX) $(CXXFLAGS) -o $@ fc_batch.cpp
 
 fc_gen: fc_gen.cpp
