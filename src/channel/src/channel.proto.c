@@ -29,6 +29,8 @@
 #include <stdio.h>
 #include <math.h>
 
+#include "fading_util.h"
+
 // portable structured channel object
 struct CHANNEL(_s) {
     // additive white Gauss noise
@@ -50,10 +52,13 @@ struct CHANNEL(_s) {
     TC *            h;                  // multi-path channel filter coefficients
     unsigned int    h_len;              // multi-path channel filter length
 
-    // shadowing channel
+    // shadowing channel: stationary AR(1) log-normal dB process
     int             enabled_shadowing;  // enable shadowing?
-    IIRFILT()       shadowing_filter;   // shadowing filter object
-    float           shadowing_std;      // shadowing standard deviation
+    fb_rng_t        fading_rng;        // fast normal RNG for fading/noise
+    float           shadow_g;           // current shadow level [dB], N(0,std^2)
+    float           shadow_rho;         // AR(1) coefficient (1 - Doppler fd)
+    float           shadow_innov;       // innovation std: sigma*sqrt(1-rho^2)
+    float           shadowing_std;      // shadowing standard deviation [dB]
     float           shadowing_fd;       // shadowing Doppler frequency
 };
 
@@ -74,7 +79,14 @@ CHANNEL() CHANNEL(_create)(void)
     q->h                = (TC*) malloc(q->h_len*sizeof(TC));
     q->h[0]             = 1.0f;
     q->channel_filter   = FIRFILT(_create)(q->h, q->h_len);
-    q->shadowing_filter = NULL;
+
+    // shadowing state (configured later via CHANNEL(_add_shadowing))
+    fb_rng_seed(&q->fading_rng, fb_rng_fresh_seed());
+    q->shadow_g         = 0.0f;
+    q->shadow_rho       = 1.0f;
+    q->shadow_innov     = 0.0f;
+    q->shadowing_std    = 0.0f;
+    q->shadowing_fd     = 0.0f;
 
     // return object
     return q;
@@ -99,9 +111,8 @@ CHANNEL() CHANNEL(_copy)(CHANNEL() q_orig)
     memmove(q_copy->h, q_orig->h, q_copy->h_len*sizeof(TC));
     q_copy->channel_filter = FIRFILT(_copy)(q_orig->channel_filter);
 
-    // copying shadowing filter
-    if (q_orig->shadowing_filter != NULL)
-        q_copy->shadowing_filter = IIRFILT(_copy)(q_orig->shadowing_filter);
+    // shadowing state (AR level and RNG state) is copied by the struct
+    // memmove above; no external shadowing filter object exists anymore
 
     return q_copy;
 }
@@ -112,8 +123,6 @@ int CHANNEL(_destroy)(CHANNEL() _q)
     // destroy internal objects
     NCO(_destroy)(_q->nco);
     FIRFILT(_destroy)(_q->channel_filter);
-    if (_q->shadowing_filter != NULL)
-        IIRFILT(_destroy)(_q->shadowing_filter);
     free(_q->h);
 
     // free main object memory
@@ -223,8 +232,17 @@ int CHANNEL(_add_multipath)(CHANNEL()    _q,
 
 // apply slowly-varying shadowing impairment
 //  _q          : channel object
-//  _sigma      : std. deviation for log-normal shadowing
+//  _sigma      : std. deviation for log-normal shadowing [dB]
 //  _fd         : Doppler frequency, _fd in (0,0.5)
+//
+// The shadow level G[n] (in dB) is a stationary zero-mean Gaussian AR(1)
+// process,
+//     G[n] = rho*G[n-1] + sigma*sqrt(1-rho^2)*z[n],  rho = 1 - _fd,
+// with z[n] ~ N(0,1).  Its adjacent-sample correlation is exactly rho, the same
+// pole as the original one-pole low-pass implementation, while its steady
+// state (and initial) standard deviation is exactly _sigma for every _fd.
+// The state is drawn from the stationary distribution at creation so the
+// statistics hold from the first sample of every (short) burst.
 int CHANNEL(_add_shadowing)(CHANNEL() _q,
                             float     _sigma,
                             float     _fd)
@@ -239,17 +257,17 @@ int CHANNEL(_add_shadowing)(CHANNEL() _q,
     // enable module
     _q->enabled_shadowing = 1;
 
-    // TODO: set values appropriately
     _q->shadowing_std = _sigma;
     _q->shadowing_fd  = _fd;
 
-    // re-create channel filter
-    // TODO: adjust gain
-    //_q->shadowing_filter = IIRFILT(_create_lowpass)(11, _q->shadowing_fd);
-    float alpha = _q->shadowing_fd;
-    float a[2] = {1.0f, alpha-1.0f};
-    float b[2] = {alpha, 0};
-    _q->shadowing_filter = IIRFILT(_create)(b,2,a,2);
+    // AR(1) dynamics: same correlation pole as the legacy IIR filter
+    _q->shadow_rho   = 1.0f - _fd;
+    // stable form of sqrt(1-rho^2) = sqrt(2*_fd - _fd^2)
+    _q->shadow_innov = _sigma * sqrtf(2.0f*_fd - _fd*_fd);
+
+    // initialize the dB level from the stationary N(0,sigma^2) distribution
+    _q->shadow_g = _sigma * fb_randn(&_q->fading_rng);
+
     return LIQUID_OK;
 }
 
@@ -272,11 +290,12 @@ int CHANNEL(_execute)(CHANNEL() _q,
 
     // apply shadowing if enabled
     if (_q->enabled_shadowing) {
-        // TODO: use type-specific value other than float
-        float g = 0;
-        IIRFILT(_execute)(_q->shadowing_filter, randnf()*_q->shadowing_std, &g);
-        g /= _q->shadowing_fd * 6.9f;
-        g = powf(10.0f, g/20.0f);
+        // advance the stationary AR(1) log-normal dB process and convert to
+        // a linear amplitude gain: g = 10^(G/20)
+        float z = fb_randn(&_q->fading_rng);
+        _q->shadow_g = _q->shadow_rho * _q->shadow_g
+                     + _q->shadow_innov * z;
+        float g = fb_db_to_gain(_q->shadow_g);
         r *= g;
     }
 
@@ -286,10 +305,12 @@ int CHANNEL(_execute)(CHANNEL() _q,
         NCO(_step)  (_q->nco);
     }
 
-    // apply AWGN if enabled
+    // apply AWGN if enabled (same level and circular Gaussian distribution)
     if (_q->enabled_awgn) {
+        float ng_re = fb_randn(&_q->fading_rng);
+        float ng_im = fb_randn(&_q->fading_rng);
         r *= _q->gamma;
-        r += _q->nstd * ( randnf() + _Complex_I*randnf() ) * M_SQRT1_2;
+        r += _q->nstd * ( ng_re + _Complex_I*ng_im ) * M_SQRT1_2;
     }
 
     // set output value

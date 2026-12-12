@@ -180,6 +180,7 @@ channel_objects :=						\
 channel_prototypes :=						\
 	src/channel/src/channel.proto.c				\
 	src/channel/src/tvmpch.proto.c				\
+	src/channel/src/fading_util.h				\
 
 src/channel/src/channel_cccf.o : %.o : %.c $(include_headers) $(channel_prototypes)
 
