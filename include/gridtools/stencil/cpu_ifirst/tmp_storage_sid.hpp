@@ -53,14 +53,24 @@ namespace gridtools {
 
                 /**
                  * @brief Size of the full allocation of a temporary buffer (in number of elements).
+                 *
+                 * When all stages are parallel and the temporary has no extent along the k axis, the stride map
+                 * below collapses the k dimension: every k plane of a parallel task shares the same i x j scratch
+                 * plane (the k offset is resolved through the external stores only). In that case only one i x j
+                 * plane per thread is needed; allocating the full block k extent would waste a factor of the grid
+                 * k size and made the temporary heap grow linearly with the number of levels.
                  */
-                template <class T, class Extent, class ThreadPool>
+                template <class T, class Extent, class ThreadPool, bool AllParallel>
                 std::size_t storage_size(pos3<std::size_t> const &block_size) {
                     auto bs = full_block_size<T, Extent>(block_size);
                     // allocate one extra cache line to allow for offsetting the initial allocation
                     // to guarantee alignment of first element inside domain
                     constexpr std::size_t extra = (byte_alignment::value + sizeof(T) - 1) / sizeof(T);
-                    return bs.i * bs.j * bs.k * thread_pool::get_max_threads(ThreadPool()) + extra;
+                    constexpr bool flat_k = AllParallel && Extent::kminus::value == 0 && Extent::kplus::value == 0;
+                    std::size_t plane_size = bs.i * bs.j;
+                    if constexpr (!flat_k)
+                        plane_size *= bs.k;
+                    return plane_size * thread_pool::get_max_threads(ThreadPool()) + extra;
                 }
 
                 template <std::size_t, class>
@@ -132,7 +142,8 @@ namespace gridtools {
                 return sid::synthetic()
                     .set<sid::property::origin>(allocate(allocator,
                                                     meta::lazy::id<T>(),
-                                                    _impl_tmp::storage_size<T, Extent, ThreadPool>(block_size)) +
+                                                    _impl_tmp::storage_size<T, Extent, ThreadPool, AllParallel>(
+                                                        block_size)) +
                                                 _impl_tmp::origin_offset<T, Extent, AllParallel>(block_size))
                     .template set<sid::property::strides>(_impl_tmp::strides<T, Extent, AllParallel>(block_size))
                     .template set<sid::property::strides_kind, _impl_tmp::strides_kind<T, Extent>>()
