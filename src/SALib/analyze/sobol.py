@@ -10,13 +10,17 @@ from . import common_args
 from ..util import read_param_file, ResultDict, extract_group_names
 
 from multiprocess import Pool, cpu_count
-from functools import partial
-from itertools import combinations, zip_longest
+from itertools import combinations
 
 CONST_RESULT_MSG = (
     "Constant values encountered, indicating model evaluations "
     "(or subset of evaluations) produced identical values."
 )
+
+# Upper bound on the number of entries in one bootstrap block (N * resamples).
+# Caps the per-block temporaries at ~2 MiB (float64/int64), independent of
+# ``num_resamples``.
+_BOOT_ELEMENTS = 128 * 1024
 
 
 def analyze(
@@ -115,9 +119,11 @@ def analyze(
     """
     if seed is not None:
         # Set seed to ensure CIs are the same
-        rng = np.random.default_rng(seed).integers
+        master_seed = np.random.SeedSequence(seed)
     else:
-        rng = np.random.randint
+        master_seed = np.random.SeedSequence()
+
+    Y = np.asarray(Y, dtype=np.float64)
 
     # Determine if groups are defined and adjusting the number
     # of rows in the cross-sampled matrix accordingly
@@ -147,73 +153,125 @@ def analyze(
     if not 0 < conf_level < 1:
         raise RuntimeError("Confidence level must be between 0-1.")
 
+    S = create_Si_dict(D, num_resamples, keep_resamples, calc_second_order)
+
     # Normalize the model output.
     # Estimates of the Sobol' indices can be biased for non-centered outputs
     # so we center here by normalizing with the standard deviation.
     # Other approaches opt to subtract the mean.
-    Y = (Y - Y.mean()) / Y.std()
+    y_std = Y.std()
+    if not y_std > np.finfo(float).eps:
+        # A constant model output yields zero indices and zero intervals.
+        warn(CONST_RESULT_MSG)
+        for j, k in _pair_index(D, calc_second_order):
+            S["S2"][j, k] = 0.0
+            S["S2_conf"][j, k] = 0.0
+        return _finalize(S, problem, print_to_console)
 
+    Y = (Y - Y.mean()) / y_std
     A, B, AB, BA = separate_output_values(Y, D, N, calc_second_order)
-    r = rng(N, size=(N, num_resamples))
     Z = norm.ppf(0.5 + conf_level / 2)
 
-    if not parallel:
-        S = create_Si_dict(D, num_resamples, keep_resamples, calc_second_order)
-        boot = _bootstrap_counts(A, B, r)
-        _, _, var_diff = boot
-        S1_resampled = []
+    # The bootstrap resample mean of any estimator ``mean(g)`` is
+    # ``(g @ counts) / N``, so it is enough to keep the per-row integrand
+    # vectors. They are built once, instead of rebuilding ``B * (AB - A)``
+    # (and friends) for every resample block.
+    pair_index = _pair_index(D, calc_second_order)
+    S1_g = np.empty((N, D))
+    ST_g = np.empty((N, D))
+    S2_g = np.empty((N, len(pair_index)))
+    for j in range(D):
+        S1_g[:, j] = B * (AB[:, j] - A)
+        ST_g[:, j] = 0.5 * (A - AB[:, j]) ** 2
+    for p, (j, k) in enumerate(pair_index):
+        S2_g[:, p] = BA[:, j] * AB[:, k] - A * B
+    # Terms of the per-resample variance of r_[A, B].
+    boot_u = A + B
+    boot_v = A * A + B * B
 
-        for j in range(D):
-            S["S1"][j] = first_order(A, AB[:, j], B)
-            S1_conf_j = _first_order_resampled(A, AB[:, j], B, boot)
-            S1_resampled.append(S1_conf_j)
+    # Point estimates: unchanged from the historical implementation.
+    for j in range(D):
+        S["S1"][j] = first_order(A, AB[:, j], B)
+        S["ST"][j] = total_order(A, AB[:, j], B)
+    for j, k in pair_index:
+        S["S2"][j, k] = second_order(A, AB[:, j], AB[:, k], BA[:, j], B)
 
-            if keep_resamples:
-                S["S1_conf_all"][:, j] = S1_conf_j
+    # Bootstrap resamples are generated and consumed one block at a time so
+    # that a full (N, num_resamples) count matrix never has to be
+    # materialised. Each block gets its own deterministic child seed, which
+    # keeps seeded results reproducible and makes the serial and parallel
+    # code paths produce identical numbers.
+    block_len = _bootstrap_block_len(N)
+    n_blocks = max(1, -(-num_resamples // block_len))
+    children = master_seed.spawn(n_blocks)
+    lengths = [
+        min(block_len, num_resamples - i * block_len) for i in range(n_blocks)
+    ]
 
-            if var_diff != 0.0:
-                S["S1_conf"][j] = Z * S1_conf_j.std(ddof=1)
-            else:
-                S["S1_conf"][j] = 0.0
-
-            S["ST"][j] = total_order(A, AB[:, j], B)
-
-            ST_conf_j = _total_order_resampled(A, AB[:, j], B, boot)
-
-            if keep_resamples:
-                S["ST_conf_all"][:, j] = ST_conf_j
-
-            if var_diff != 0.0:
-                S["ST_conf"][j] = Z * ST_conf_j.std(ddof=1)
-            else:
-                S["ST_conf"][j] = 0.0
-
-        # Second order (+conf.)
-        if calc_second_order:
-            for j in range(D):
-                for k in range(j + 1, D):
-                    S["S2"][j, k] = second_order(A, AB[:, j], AB[:, k], BA[:, j], B)
-                    S["S2_conf"][j, k] = Z * _second_order_resampled(
-                        A, AB[:, k], BA[:, j], B, boot, S1_resampled[j], S1_resampled[k]
-                    ).std(ddof=1)
+    if parallel:
+        tasks = [(child, n) for child, n in zip(children, lengths)]
+        if n_processors is None:
+            n_processors = min(cpu_count(), len(tasks))
+        n_processors = max(1, min(n_processors, len(tasks)))
+        # The estimator integrands are shared with the workers once, through
+        # the initializer, instead of being pickled with every task.
+        pool = Pool(
+            n_processors,
+            initializer=_init_worker,
+            initargs=(S1_g, ST_g, S2_g, boot_u, boot_v, pair_index),
+        )
+        # imap yields blocks in task order, so the resample order is preserved.
+        block_results = pool.imap(_worker_bootstrap_block, tasks)
     else:
-        tasks, n_processors = create_task_list(D, calc_second_order, n_processors)
-
-        func = partial(sobol_parallel, Z, A, AB, BA, B, r)
-        pool = Pool(n_processors)
-        S_list = pool.map_async(func, tasks)
-        pool.close()
-        pool.join()
-
-        S = Si_list_to_dict(
-            S_list.get(), D, num_resamples, keep_resamples, calc_second_order
+        pool = None
+        block_results = (
+            _bootstrap_block(
+                S1_g, ST_g, S2_g, boot_u, boot_v, pair_index, (child, n)
+            )
+            for child, n in zip(children, lengths)
         )
 
-    # Add problem context and override conversion method for special case
+    stats_s1 = _BlockStats(D)
+    stats_st = _BlockStats(D)
+    stats_s2 = _BlockStats(len(pair_index))
+    pos = 0
+    try:
+        for block, n in zip(block_results, lengths):
+            stats_s1.update(block["s1"])
+            stats_st.update(block["st"])
+            if pair_index:
+                stats_s2.update(block["s2"])
+            if keep_resamples:
+                S["S1_conf_all"][pos : pos + n, :] = block["s1"]
+                S["ST_conf_all"][pos : pos + n, :] = block["st"]
+            pos += n
+    finally:
+        if pool is not None:
+            pool.close()
+            pool.join()
+
+    S["S1_conf"] = Z * stats_s1.std()
+    S["ST_conf"] = Z * stats_st.std()
+    if pair_index:
+        s2_std = stats_s2.std()
+        for p, (j, k) in enumerate(pair_index):
+            S["S2_conf"][j, k] = Z * s2_std[p]
+
+    return _finalize(S, problem, print_to_console)
+
+
+def _pair_index(D, calc_second_order):
+    """Upper-triangular (j, k) parameter pairs, or an empty list."""
+    if not calc_second_order:
+        return []
+    return [(j, k) for j in range(D) for k in range(j + 1, D)]
+
+
+def _finalize(S, problem, print_to_console):
+    """Attach problem context and printing/to_df helpers to a result dict."""
     S.problem = problem
     S.to_df = MethodType(to_df, S)
 
-    # Print results to console
     if print_to_console:
         res = S.to_df()
         for df in res:
@@ -313,154 +371,114 @@ def separate_output_values(Y, D, N, calc_second_order):
     return A, B, AB, BA
 
 
-def _bootstrap_counts(A, B, r):
-    """Count matrix C[n, i] of draws of row n in resample i, so the mean of g on
-    resample i is (g @ C)[i] / N. Returns (C, y_var, y_ptp): the output
-    variance each resample is normalised by, and the range of r_[A, B] over
-    all drawn rows."""
-    N, R = r.shape
-    C = np.bincount((r * R + np.arange(R)).ravel(), minlength=N * R)
-    C = C.reshape(N, R).astype(np.float64)
-    y_var = np.full(R, np.var(np.r_[A, B]))
-    drawn = C.any(axis=1)
-    return C, y_var, np.ptp(np.r_[A[drawn], B[drawn]])
+def _bootstrap_counts(r):
+    """Count matrix ``C[i, n]`` of draws of row ``n`` in resample ``i``.
 
-
-def _resampled_ratio(g, C, y_var, y_ptp):
-    """mean(g) / y_var on each resample, as in first_order on A[r], B[r]."""
-    if y_ptp <= np.finfo(float).eps:
-        warn(CONST_RESULT_MSG)
-        return np.zeros(C.shape[1], dtype=np.float64)
-
-    return np.divide(
-        g @ C / C.shape[0],
-        y_var,
-        out=np.zeros_like(y_var, dtype=np.float64),
-        where=y_var > np.finfo(float).eps,
-    )
-
-
-def _first_order_resampled(A, AB, B, boot):
-    """first_order on each bootstrap resample, from _bootstrap_counts output"""
-    return _resampled_ratio(B * (AB - A), *boot)
-
-
-def _total_order_resampled(A, AB, B, boot):
-    """total_order on each bootstrap resample, from _bootstrap_counts output"""
-    return _resampled_ratio(0.5 * (A - AB) ** 2, *boot)
-
-
-def _second_order_resampled(A, ABk, BAj, B, boot, S1j, S1k):
-    """second_order on each bootstrap resample, given the resampled S1 of j and k"""
-    return _resampled_ratio(BAj * ABk - A * B, *boot) - S1j - S1k
-
-
-def _s1(Z, A, AB, BA, B, boot, j, k):
-    return first_order(A, AB[:, j], B)
-
-
-def _s1_conf(Z, A, AB, BA, B, boot, j, k):
-    return Z * _first_order_resampled(A, AB[:, j], B, boot).std(ddof=1)
-
-
-def _st(Z, A, AB, BA, B, boot, j, k):
-    return total_order(A, AB[:, j], B)
-
-
-def _st_conf(Z, A, AB, BA, B, boot, j, k):
-    return Z * _total_order_resampled(A, AB[:, j], B, boot).std(ddof=1)
-
-
-def _s2(Z, A, AB, BA, B, boot, j, k):
-    return second_order(A, AB[:, j], AB[:, k], BA[:, j], B)
-
-
-def _s2_conf(Z, A, AB, BA, B, boot, j, k):
-    S1j = _first_order_resampled(A, AB[:, j], B, boot)
-    S1k = _first_order_resampled(A, AB[:, k], B, boot)
-    S2 = _second_order_resampled(A, AB[:, k], BA[:, j], B, boot, S1j, S1k)
-    return Z * S2.std(ddof=1)
-
-
-# Task name from create_task_list -> function computing that index
-_PARALLEL_TASKS = {
-    "S1": _s1,
-    "S1_conf": _s1_conf,
-    "ST": _st,
-    "ST_conf": _st_conf,
-    "S2": _s2,
-    "S2_conf": _s2_conf,
-}
-
-
-def sobol_parallel(Z, A, AB, BA, B, r, tasks):
-    boot = _bootstrap_counts(A, B, r)
-    return [
-        [d, j, k, _PARALLEL_TASKS[d](Z, A, AB, BA, B, boot, j, k)] for d, j, k in tasks
-    ]
-
-
-def create_task_list(D, calc_second_order, n_processors):
+    ``r`` has shape ``(R, N)``; the returned matrix is ``(R, N)`` and
+    contiguous, so ``C @ g`` gives the resampled sum of ``g`` for every
+    resample. Counts are accumulated one resample at a time, so the only
+    temporary is O(N) rather than O(N*R); ``R`` is still bounded by
+    :func:`_bootstrap_block_len` to keep the ``C`` matrix itself small.
     """
-    Create list with one entry (key, parameter 1, parameter 2) per sobol
-    index (+conf.). This is used to supply parallel tasks to
-    multiprocessing.Pool
+    R, N = r.shape
+    C = np.empty((R, N), dtype=np.float64)
+    for i in range(R):
+        C[i] = np.bincount(r[i], minlength=N)
+    return C
+
+
+def _bootstrap_block(S1_g, ST_g, S2_g, boot_u, boot_v, pair_index, task):
+    """Resample one block of bootstrap indices.
+
+    ``S1_g``/``ST_g``/``S2_g`` hold the per-row integrands of the first-,
+    total- and second-order estimators. ``boot_u``/``boot_v`` hold the terms
+    of the per-resample variance of ``r_[A, B]``. ``task`` is
+    ``(child_seed, block_len)``. Returned arrays are indexed
+    ``[resample, parameter]``.
     """
-    tasks_first_order = [
-        [d, j, None] for j in range(D) for d in ("S1", "S1_conf", "ST", "ST_conf")
-    ]
+    child_seed, block_len = task
+    N = S1_g.shape[0]
+    r = np.random.default_rng(child_seed).integers(N, size=(block_len, N))
+    C = _bootstrap_counts(r)
 
-    # Add second order (+conf.) to tasks
-    tasks_second_order = []
-    if calc_second_order:
-        tasks_second_order = [
-            [d, j, k]
-            for j in range(D)
-            for k in range(j + 1, D)
-            for d in ("S2", "S2_conf")
-        ]
+    # Per-resample variance of r_[A, B]. The historical implementation used
+    # the full-sample variance for every resample, which understates the
+    # resampling variability (and hence the confidence intervals) whenever a
+    # resample's variance exceeds the full-sample value.
+    mean = (C @ boot_u) / (2 * N)
+    y_var = (C @ boot_v) / (2 * N) - mean * mean
 
-    if n_processors is None:
-        n_processors = min(
-            cpu_count(), len(tasks_first_order) + len(tasks_second_order)
+    def _ratio(g):
+        return np.divide(
+            (C @ g) / N,
+            y_var[:, None],
+            out=np.zeros((block_len, g.shape[1]), dtype=np.float64),
+            where=y_var[:, None] > np.finfo(float).eps,
         )
 
-    if not calc_second_order:
-        tasks = np.array_split(tasks_first_order, n_processors)
-    else:
-        # merges both lists alternating its elements and splits the
-        # resulting lists into n_processors sublists
-        tasks = np.array_split(
-            [
-                v
-                for v in sum(
-                    zip_longest(tasks_first_order[::-1], tasks_second_order), ()
-                )
-                if v is not None
-            ],
-            n_processors,
+    s1 = _ratio(S1_g)
+    st = _ratio(ST_g)
+    out = {"s1": s1, "st": st}
+    if S2_g.shape[1]:
+        vjk = _ratio(S2_g)
+        out["s2"] = (
+            vjk - s1[:, [j for j, _ in pair_index]] - s1[:, [k for _, k in pair_index]]
         )
+    return out
 
-    return tasks, n_processors
+
+def _bootstrap_block_len(N):
+    """Number of bootstrap resamples to process at once.
+
+    Bounds the size of the temporary count matrix, which is O(N * block), so
+    peak memory stays small regardless of the requested ``num_resamples``.
+    """
+    return max(1, _BOOT_ELEMENTS // max(1, N))
 
 
-def Si_list_to_dict(
-    S_list, D: int, num_resamples: int, keep_resamples: bool, calc_second_order: bool
-):
-    """Convert the parallel output into the regular dict format for
-    printing/returning"""
-    S = create_Si_dict(D, num_resamples, keep_resamples, calc_second_order)
-    L = []
-    for list in S_list:  # first reformat to flatten
-        L += list
+# Per-process cache of the estimator integrands used by `_worker_bootstrap_block`.
+_WORKER_STATE = {}
 
-    for s in L:  # First order (+conf.)
-        if s[2] is None:
-            S[s[0]][s[1]] = s[3]
-        else:
-            S[s[0]][s[1], s[2]] = s[3]
 
-    return S
+def _init_worker(S1_g, ST_g, S2_g, boot_u, boot_v, pair_index):
+    _WORKER_STATE["args"] = (S1_g, ST_g, S2_g, boot_u, boot_v, pair_index)
+
+
+def _worker_bootstrap_block(task):
+    return _bootstrap_block(*_WORKER_STATE["args"], task)
+
+
+class _BlockStats:
+    """Chan-style streaming mean/variance over blocks of resampled values.
+
+    ``block`` is indexed ``[resample, variable]``. Keeps only per-variable
+    running sums, so the full resample matrix is never required after a block
+    has been consumed.
+    """
+
+    def __init__(self, n_vars):
+        self.n = 0
+        self.mean = np.zeros(n_vars)
+        self.m2 = np.zeros(n_vars)
+
+    def update(self, block):
+        m = block.shape[0]
+        if m == 0:
+            return
+        block_mean = block.mean(axis=0)
+        block_m2 = ((block - block_mean) ** 2).sum(axis=0)
+        new_n = self.n + m
+        delta = block_mean - self.mean
+        self.mean += delta * m / new_n
+        self.m2 += block_m2 + delta**2 * self.n * m / new_n
+        self.n = new_n
+
+    def std(self):
+        if self.n <= 1:
+            # Matches numpy's ``std(ddof=1)`` for a single observation: NaN.
+            return np.full_like(self.mean, np.nan)
+        return np.sqrt(self.m2 / (self.n - 1))
+
 
 
 def Si_to_pandas_dict(S_dict):
@@ -479,10 +497,6 @@ def Si_to_pandas_dict(S_dict):
     ----------
     S_dict : ResultDict
         Sobol sensitivity indices
-
-    See Also
-    --------
-    Si_list_to_dict
 
     Returns
     -------

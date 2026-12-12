@@ -107,8 +107,14 @@ def sample(
     D = problem["num_vars"]
     groups = _check_groups(problem)
 
-    # Create base sequence - could be any type of sampling
-    qrng = qmc.Sobol(d=D, scramble=scramble, seed=seed)
+    # Create base sequence - could be any type of sampling.
+    # A and B must come from independent coordinates of the same Sobol' point,
+    # i.e. the sequence has to span 2*D dimensions (the first D coordinates form
+    # A, the remaining D coordinates form B).  Generating 2*N points in only D
+    # dimensions and taking the two halves as A and B creates pairs of points
+    # that are strongly correlated (they are adjacent blocks of the same
+    # sequence), which biases every index and makes the result depend on N.
+    qrng = qmc.Sobol(d=2 * D, scramble=scramble, seed=seed)
 
     # fast-forward logic
     if skip_values > 0 and isinstance(skip_values, int):
@@ -136,8 +142,9 @@ def sample(
     elif skip_values < 0 or not isinstance(skip_values, int):
         raise ValueError("`skip_values` must be a positive integer.")
 
-    # sample Sobol' sequence
-    base_sequence = np.hstack(np.split(qrng.random(2 * N), 2))
+    # sample Sobol' sequence: one 2*D-dimensional point per base sample, whose
+    # first D coordinates give "A" and whose last D coordinates give "B".
+    base_sequence = qrng.random(N)
 
     if not groups:
         Dg = problem["num_vars"]

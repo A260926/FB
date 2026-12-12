@@ -343,3 +343,91 @@ def test_no_second_order_warning_when_disabled():
         Y = Ishigami.evaluate(np.column_stack([X, np.zeros(len(X))]))
         sobol.analyze(problem, Y, calc_second_order=False)
     _assert_no_second_order_warning(caught)
+
+
+def _ishigami_problem():
+    return {
+        "num_vars": 3,
+        "names": ["x1", "x2", "x3"],
+        "bounds": [[-np.pi, np.pi]] * 3,
+    }
+
+
+@mark.parametrize("N", [1000, 2048])
+@mark.parametrize("seed", [1, 2])
+def test_sobol_ishigami_accuracy(N, seed):
+    """Indices must match the analytic Ishigami values for any sample size.
+
+    Regression test for a sampler bug that drew 2N points in D dimensions and
+    split them in half for A/B, producing correlated pairs whose indices
+    drifted with N.
+    """
+    problem = _ishigami_problem()
+    X = sobol_sampler.sample(problem, N=N, calc_second_order=True, seed=seed)
+    Y = Ishigami.evaluate(X)
+    Si = sobol.analyze(problem, Y, calc_second_order=True, seed=seed)
+
+    assert_allclose(Si["S1"], [0.3139, 0.4424, 0.0], atol=0.03)
+    assert_allclose(Si["ST"], [0.5576, 0.4424, 0.2437], atol=0.03)
+    assert_allclose(Si["S2"][0, 2], 0.2439, atol=0.04)
+
+
+@mark.parametrize("N", [1000, 1500])
+def test_sobol_g_accuracy_non_power_of_two(N):
+    """Sobol' G first-order indices match theory for non power-of-two N."""
+    a = np.array([0, 0.5, 3, 9, 99, 99])
+    problem = {
+        "num_vars": 6,
+        "names": [f"x{i}" for i in range(6)],
+        "bounds": [[0, 1]] * 6,
+    }
+    X = sobol_sampler.sample(problem, N=N, calc_second_order=False, seed=7)
+    Y = Sobol_G.evaluate(X, a)
+    Si = sobol.analyze(problem, Y, calc_second_order=False, seed=7)
+
+    assert_allclose(Si["S1"], Sobol_G.sensitivity_index(a), atol=0.03)
+    assert_allclose(Si["ST"], Sobol_G.total_sensitivity_index(a), atol=0.03)
+
+
+def test_sobol_additive_first_order_sums_to_one():
+    """First-order indices of a purely additive model sum to one."""
+    from SALib.test_functions import linear_model_1
+
+    problem = {
+        "num_vars": 5,
+        "names": [f"x{i}" for i in range(5)],
+        "bounds": [[0, 1]] * 5,
+    }
+    X = sobol_sampler.sample(problem, N=1500, calc_second_order=False, seed=3)
+    Y = linear_model_1.evaluate(X)
+    Si = sobol.analyze(problem, Y, calc_second_order=False, seed=3)
+
+    assert_allclose(Si["S1"].sum(), 1.0, atol=0.03)
+
+
+def test_sobol_output_affine_invariance():
+    """Adding a constant or scaling Y must not change the indices."""
+    problem = _ishigami_problem()
+    X = sobol_sampler.sample(problem, N=1024, calc_second_order=True, seed=5)
+    Y = Ishigami.evaluate(X)
+    base = sobol.analyze(problem, Y, calc_second_order=True, seed=6)
+    shifted = sobol.analyze(problem, Y * 3.5 + 1e6, calc_second_order=True, seed=6)
+
+    assert_allclose(shifted["S1"], base["S1"], atol=1e-8)
+    assert_allclose(shifted["ST"], base["ST"], atol=1e-8)
+    assert_allclose(shifted["S2"][0, 2], base["S2"][0, 2], atol=1e-8)
+
+
+def test_sobol_parallel_matches_serial():
+    """The parallel path returns the same indices and confidences."""
+    problem = _ishigami_problem()
+    X = sobol_sampler.sample(problem, N=512, calc_second_order=True, seed=9)
+    Y = Ishigami.evaluate(X)
+
+    serial = sobol.analyze(problem, Y, calc_second_order=True, seed=11)
+    parallel = sobol.analyze(
+        problem, Y, calc_second_order=True, parallel=True, n_processors=2, seed=11
+    )
+
+    for key in ("S1", "S1_conf", "ST", "ST_conf", "S2", "S2_conf"):
+        assert_allclose(parallel[key], serial[key], rtol=0, atol=1e-12)
