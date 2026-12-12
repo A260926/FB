@@ -69,8 +69,13 @@ struct DecodeInfo<'a> {
 #[derive(Debug)]
 pub enum Decoded {
     Single(u8),
-    Match { offset: usize, length: usize },
-    Read(usize),
+    /// A back-reference. The fields are bounded by the window/block limits and fit in `u32`.
+    Match {
+        offset: u32,
+        length: u32,
+    },
+    /// A run of raw bytes from an uncompressed block.
+    Read(u32),
 }
 
 #[derive(Debug)]
@@ -131,6 +136,7 @@ fn read_main_and_length_trees(
     Ok(())
 }
 
+#[inline(always)]
 fn decode_element(
     bitstream: &mut Bitstream,
     r: &mut [u32; 3],
@@ -162,9 +168,13 @@ fn decode_element(
             length_header + 2 // no length footer
                               // Decoding a match length (if a match length < 257).
         };
-        assert_ne!(match_length, 0);
 
         let position_slot = (main_element - 256) >> 3;
+        // Every match needs at least two output bytes. A zero-length match would make the
+        // decoder make no progress at all, so treat it as corrupt input.
+        if match_length == 0 {
+            return Err(DecodeFailed::OverreadBlock);
+        }
 
         // Check for repeated offsets (positions 0, 1, 2).
         let match_offset;
@@ -178,7 +188,10 @@ fn decode_element(
             r.swap(0, 2);
         } else {
             // Not a repeated offset.
-            let offset_bits = FOOTER_BITS[position_slot as usize];
+            let offset_bits = FOOTER_BITS
+                .get(position_slot as usize)
+                .copied()
+                .ok_or(DecodeFailed::InvalidPretreeElement(position_slot))?;
 
             let formatted_offset = if let Some(aligned_offset_tree) = aligned_offset_tree.as_ref() {
                 let verbatim_bits;
@@ -194,15 +207,24 @@ fn decode_element(
                     aligned_bits = 0;
                 }
 
-                BASE_POSITION[position_slot as usize] + verbatim_bits + aligned_bits as u32
+                *BASE_POSITION
+                    .get(position_slot as usize)
+                    .ok_or(DecodeFailed::InvalidPretreeElement(position_slot))?
+                    + verbatim_bits
+                    + aligned_bits as u32
             } else {
                 // Block_type is a verbatim_block.
                 let verbatim_bits = bitstream.read_bits(offset_bits)?;
-                BASE_POSITION[position_slot as usize] + verbatim_bits
+                *BASE_POSITION
+                    .get(position_slot as usize)
+                    .ok_or(DecodeFailed::InvalidPretreeElement(position_slot))?
+                    + verbatim_bits
             };
 
-            // Decoding a match offset.
-            match_offset = formatted_offset - 2;
+            // Decoding a match offset. Slots 3+ encode a position of at least 2, so this
+            // cannot underflow, but corrupted data can still produce an offset that reaches
+            // before the start of the stream or beyond the window; the window checks that.
+            match_offset = formatted_offset.saturating_sub(2);
 
             // Update repeated offset least recently used queue.
             r[2] = r[1];
@@ -250,8 +272,8 @@ fn decode_element(
 
         // Get match length and offset. Perform copy and paste work.
         Decoded::Match {
-            offset: match_offset as usize,
-            length: match_length as usize,
+            offset: match_offset,
+            length: match_length as u32,
         }
     })
 }
@@ -322,6 +344,7 @@ impl Block {
         })
     }
 
+    #[inline(always)]
     pub(crate) fn decode_element(
         &self,
         bitstream: &mut Bitstream,
@@ -355,7 +378,7 @@ impl Block {
             ),
             Kind::Uncompressed { r: new_r } => {
                 r.copy_from_slice(new_r);
-                Ok(Decoded::Read(self.remaining as usize))
+                Ok(Decoded::Read(self.remaining))
             }
         }
     }

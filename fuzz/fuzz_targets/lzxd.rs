@@ -17,8 +17,10 @@ fuzz_target!(|data: &[u8]| {
         WindowSize::MB32,
     ];
 
+    // Feed arbitrary bytes as a single chunk. The output length is derived from the input so a
+    // single fuzz input explores a range of requested sizes.
     for ws in WINDOW_SIZES {
         let mut lzxd = Lzxd::new(*ws);
-        let _ = lzxd.decompress_next(data);
+        let _ = lzxd.decompress_next(data, data.len().min(lzxd::MAX_CHUNK_SIZE));
     }
 });

@@ -128,6 +128,10 @@ pub enum DecodeFailed {
     ///
     /// [`MAX_CHUNK_SIZE`]: constant.MAX_CHUNK_SIZE.html
     ChunkTooLong,
+
+    /// A match referenced data that had not been decoded yet, or that is further back than the
+    /// decoding window allows. Such a match cannot be produced by a valid LZXD stream.
+    InvalidMatchOffset,
 }
 
 impl fmt::Display for DecodeFailed {
@@ -152,6 +156,7 @@ impl fmt::Display for DecodeFailed {
                 "tried reading a chunk longer than {} bytes",
                 MAX_CHUNK_SIZE
             ),
+            InvalidMatchOffset => write!(f, "match referenced data outside the decoding window"),
         }
     }
 }
@@ -240,11 +245,15 @@ impl Lzxd {
     }
 
     /// Attempts to perform post-decompression E8 fixups on an output data buffer.
+    ///
+    /// `idata.len()` is always at least 11 here (shorter chunks skip the fixups), which is what
+    /// makes indexing the four bytes after an `0xE8` safe.
     fn postprocess(
         translation_size: i32,
         chunk_offset: usize,
         idata: &mut [u8],
     ) -> Result<&[u8], DecodeFailed> {
+        let translation_size = translation_size as i64;
         let mut processed = 0usize;
 
         // Find the next E8 match, or finish once there are no more E8 matches.
@@ -259,7 +268,7 @@ impl Lzxd {
             }
 
             // This is the current file output pointer.
-            let current_pointer = chunk_offset + pos;
+            let current_pointer = (chunk_offset + pos) as i64;
 
             // Match. Fix up the following bytes.
             let abs_val = i32::from_le_bytes([
@@ -267,15 +276,15 @@ impl Lzxd {
                 idata[pos + 2],
                 idata[pos + 3],
                 idata[pos + 4],
-            ]);
-            if (abs_val >= -(current_pointer as i32)) && abs_val < translation_size {
-                let rel_val = if abs_val.is_positive() {
-                    abs_val.wrapping_sub(current_pointer as i32)
+            ]) as i64;
+            if abs_val >= -current_pointer && abs_val < translation_size {
+                let rel_val = if abs_val > 0 {
+                    abs_val.wrapping_sub(current_pointer)
                 } else {
                     abs_val.wrapping_add(translation_size)
                 };
 
-                idata[pos + 1..pos + 5].copy_from_slice(&rel_val.to_le_bytes());
+                idata[pos + 1..pos + 5].copy_from_slice(&(rel_val as i32).to_le_bytes());
             }
 
             processed = pos + 5;
@@ -303,6 +312,12 @@ impl Lzxd {
         //
         // TODO maybe the docs could clarify whether this length is compressed or not
 
+        // A chunk can never represent more than `MAX_CHUNK_SIZE` bytes, and a caller that asks
+        // for more is not describing a chunk of a valid stream.
+        if output_len > MAX_CHUNK_SIZE {
+            return Err(DecodeFailed::ChunkTooLong.into());
+        }
+
         let mut bitstream = Bitstream::new(chunk);
 
         self.try_read_first_chunk(&mut bitstream)?;
@@ -319,7 +334,7 @@ impl Lzxd {
                     bitstream.read_byte();
                 }
                 self.current_block = Block::read(&mut bitstream, &mut self.state)?;
-                assert_ne!(self.current_block.remaining, 0);
+                debug_assert_ne!(self.current_block.remaining, 0);
             }
 
             let decoded = self
@@ -332,19 +347,34 @@ impl Lzxd {
                     1
                 }
                 Decoded::Match { offset, length } => {
-                    self.window.copy_from_self(offset, length);
+                    let (offset, length) = (offset as usize, length as usize);
+                    // A match that references data before the start of the stream (or from
+                    // further back than the window) is corrupt. It must not silently decode to
+                    // zeros, because a downstream consumer would cache that as valid data.
+                    if !self.window.copy_from_self(offset, length) {
+                        return Err(DecodeFailed::InvalidMatchOffset.into());
+                    }
                     length
                 }
                 Decoded::Read(length) => {
-                    // Read up to end of chunk, to allow for larger blocks.
-                    let length = usize::min(bitstream.remaining_bytes(), length);
+                    // Read up to end of chunk, to allow for larger blocks. Whatever the block
+                    // claims, never read past the data that is actually left in this chunk.
+                    let length = usize::min(bitstream.remaining_bytes(), length as usize);
                     // Will re-align if needed, just as decompressed reads mandate.
                     self.window.copy_from_bitstream(&mut bitstream, length)?;
                     length
                 }
             };
 
-            assert_ne!(advance, 0);
+            // Every decoded element must make progress, otherwise decoding would never finish.
+            if advance == 0 {
+                return Err(DecodeFailed::UnexpectedEof.into());
+            }
+            // A chunk holds exactly `output_len` bytes; decoding more means the data is
+            // corrupt (and would otherwise let a malformed block overrun the requested size).
+            if advance > output_len - decoded_len {
+                return Err(DecodeFailed::OverreadBlock.into());
+            }
             decoded_len += advance;
             if let Some(value) = self.current_block.remaining.checked_sub(advance as u32) {
                 self.current_block.remaining = value;
@@ -392,6 +422,10 @@ impl Lzxd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FNV-1a hash of the decompressed `symbols-dump.lzx` sample, pinned so any change to the
+    /// decoder's output for valid input fails loudly.
+    const VALID_STREAM_HASH: u64 = 9_101_822_193_853_645_981;
 
     #[test]
     fn check_uncompressed() {
@@ -448,5 +482,64 @@ mod tests {
               dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\
               dddddddddddddd\xE8\xE9\xFF\xFF\xFF\xE8\xE4\xFF\xFF\xFFdddddddddddd"
         );
+    }
+
+    #[test]
+    fn rejects_match_before_stream_start() {
+        // `report-1.lzx` starts its first block with a match to offset 1 before any byte has
+        // been decoded. The old decoder silently produced zeros; it must be an error instead.
+        let data = include_bytes!("../examples/samples/report-1.lzx");
+        let compressed_len = u16::from_le_bytes([data[1], data[2]]) as usize;
+        let output_len = u16::from_le_bytes([data[3], data[4]]) as usize;
+        let chunk = &data[5..5 + compressed_len];
+
+        let mut lzxd = Lzxd::new(WindowSize::KB64);
+        assert_eq!(
+            lzxd.decompress_next(chunk, output_len),
+            Err(DecompressError::from(DecodeFailed::InvalidMatchOffset))
+        );
+    }
+
+    #[test]
+    fn truncated_chunk_errors_instead_of_panicking() {
+        // `report-2.lzx` used to hit an `assert_ne!(advance, 0)` panic while decoding. It must
+        // report an error instead, and this test also exercises the no-panic guarantee for
+        // every prefix of the chunk (a truncated/corrupted tail is the usual mutation).
+        let data = include_bytes!("../examples/samples/report-2.lzx");
+        let compressed_len = u16::from_le_bytes([data[1], data[2]]) as usize;
+        let output_len = u16::from_le_bytes([data[3], data[4]]) as usize;
+        let chunk = &data[5..5 + compressed_len];
+
+        for len in 0..=chunk.len() {
+            let mut lzxd = Lzxd::new(WindowSize::KB64);
+            // Whatever the truncation, decoding must return (Ok or Err) without panicking.
+            let _ = lzxd.decompress_next(&chunk[..len], output_len);
+        }
+    }
+
+    #[test]
+    fn valid_stream_is_byte_exact() {
+        // A known-good real-world stream. Its decompressed bytes must never change.
+        let data = include_bytes!("../examples/samples/symbols-dump.lzx");
+        // First byte is the window size in bits (21 = 2 MiB for this sample).
+        assert_eq!(data[0], 21);
+        let mut lzxd = Lzxd::new(WindowSize::MB2);
+        let mut rest = &data[1..];
+        let mut output = Vec::new();
+        while rest.len() >= 4 {
+            let compressed_len = u16::from_le_bytes([rest[0], rest[1]]) as usize;
+            let output_len = u16::from_le_bytes([rest[2], rest[3]]) as usize;
+            rest = &rest[4..];
+            let (chunk, tail) = rest.split_at(compressed_len);
+            rest = tail;
+            output.extend_from_slice(lzxd.decompress_next(chunk, output_len).unwrap());
+        }
+        assert_eq!(output.len(), 3_000_000);
+        // Cheap, position-sensitive checksum so the test does not embed 3 MB of data.
+        let mut hash = 0u64;
+        for &byte in &output {
+            hash = hash.wrapping_mul(1099511628211).wrapping_add(byte as u64);
+        }
+        assert_eq!(hash, VALID_STREAM_HASH);
     }
 }

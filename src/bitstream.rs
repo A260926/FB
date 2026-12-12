@@ -10,11 +10,23 @@
 /// > [i|j|k|l|m|n|o#p|a|b|c|d|e|f|g|h#y|z|A|B|C|D|E|F#q|r|s|t|u|v|w|x]
 use crate::DecodeFailed;
 
+#[inline]
+fn mask(bits: u8) -> u16 {
+    ((1u32 << bits) as u16).wrapping_sub(1)
+}
+
+/// Reads an LZXD bitstream.
+///
+/// This is a faithful port of the classic reader: one little-endian 16-bit word is held in the
+/// accumulator and bits are taken from its most-significant end. Every operation that used to
+/// panic on truncated or corrupted input (an outdated `assert!`, indexing a lone trailing byte,
+/// shifting by 32, or unwrapping an EOF result) now returns `DecodeFailed::UnexpectedEof`
+/// instead. For any input the old reader accepted, the results are identical.
 pub struct Bitstream<'a> {
     buffer: &'a [u8],
-    // Next number in the bitstream.
+    /// The word currently being consumed; its first unconsumed bit is the most-significant one.
     n: u16,
-    // How many bits left in the current `n`.
+    /// How many bits of `n` have not been consumed yet.
     remaining: u8,
 }
 
@@ -27,9 +39,19 @@ impl<'a> Bitstream<'a> {
         }
     }
 
-    // Advance the buffer to the next 16-bit integer.
+    /// Advance the buffer to the next 16-bit integer.
+    #[inline]
+    fn next_word(&self) -> Option<u16> {
+        if self.buffer.len() < 2 {
+            None
+        } else {
+            Some(u16::from_le_bytes([self.buffer[0], self.buffer[1]]))
+        }
+    }
+
+    #[inline(always)]
     fn advance_buffer(&mut self) -> Result<(), DecodeFailed> {
-        if self.buffer.is_empty() {
+        if self.buffer.len() < 2 {
             return Err(DecodeFailed::UnexpectedEof);
         }
 
@@ -39,16 +61,27 @@ impl<'a> Bitstream<'a> {
         Ok(())
     }
 
-    pub fn read_bit(&mut self) -> Result<u16, DecodeFailed> {
+    /// Make sure there is a word to read from.
+    #[inline]
+    fn ensure_word(&mut self) -> Result<(), DecodeFailed> {
         if self.remaining == 0 {
             self.advance_buffer()?;
         }
+        Ok(())
+    }
+
+    pub fn read_bit(&mut self) -> Result<u16, DecodeFailed> {
+        self.ensure_word()?;
 
         self.remaining -= 1;
         self.n = self.n.rotate_left(1);
         Ok(self.n & 1)
     }
 
+    /// Read a single byte from the raw (byte aligned) stream.
+    ///
+    /// Like the classic reader this looks at the next untouched byte in the input, ignoring any
+    /// partially-consumed word. It is only used after alignment, where the two coincide.
     pub fn read_byte(&mut self) -> Option<u8> {
         if self.buffer.is_empty() {
             return None;
@@ -58,24 +91,25 @@ impl<'a> Bitstream<'a> {
         Some(byte)
     }
 
-    /// Read from the bistream, no more than 16 bits (one word).
+    /// Read from the bitstream, no more than 16 bits (one word).
+    #[inline(always)]
     fn read_bits_oneword(&mut self, bits: u8) -> Result<u16, DecodeFailed> {
-        assert!(bits <= 16);
-        debug_assert!(self.remaining <= 16);
+        debug_assert!(bits <= 16);
 
         Ok(if bits <= self.remaining {
             self.remaining -= bits;
             self.n = self.n.rotate_left(bits as u32);
-            self.n & ((1 << bits) - 1)
+            self.n & ((1u32 << bits) as u16).wrapping_sub(1)
         } else {
-            // No need to store `rol` result in `n` as we're about to overwrite it.
-            let hi = self.n.rotate_left(self.remaining as u32) & ((1 << self.remaining) - 1);
+            // No need to store the `rotate_left` result in `n`, it is about to be overwritten.
+            let hi = self.n.rotate_left(self.remaining as u32)
+                & ((1u32 << self.remaining) as u16).wrapping_sub(1);
             let bits = bits - self.remaining;
             self.advance_buffer()?;
 
             self.remaining -= bits;
             self.n = self.n.rotate_left(bits as u32);
-            // `bits` may be 16 which would overflow the left shift, operate on `u32` and trunc.
+            // `bits` may be 16, which would overflow a 16-bit left shift; operate on `u32`.
             let lo = self.n & ((1u32 << bits) as u16).wrapping_sub(1);
 
             ((hi as u32) << bits) as u16 | lo
@@ -83,11 +117,10 @@ impl<'a> Bitstream<'a> {
     }
 
     pub fn read_bits(&mut self, bits: u8) -> Result<u32, DecodeFailed> {
+        debug_assert!(bits <= 32);
         if bits <= 16 {
             self.read_bits_oneword(bits).map(|w| w as u32)
         } else {
-            assert!(bits <= 32);
-
             // Read the two words.
             let w0 = self.read_bits_oneword(16)? as u32;
             let w1 = self.read_bits_oneword(bits - 16)? as u32;
@@ -96,21 +129,21 @@ impl<'a> Bitstream<'a> {
         }
     }
 
-    /// Peek from the bitstream, no more than 16 bits (one word).
+    /// Peek at the next `bits` bits without consuming them, no more than 16 bits (one word).
+    #[inline(always)]
     fn peek_bits_oneword(&self, bits: u8) -> u16 {
-        // Copy paste of `read_bits`, but without advancing the buffer.
-        assert!(bits <= 16);
+        debug_assert!(bits <= 16);
 
         if bits <= self.remaining {
-            self.n.rotate_left(bits as u32) & ((1 << bits) - 1)
+            self.n.rotate_left(bits as u32) & ((1u32 << bits) as u16).wrapping_sub(1)
         } else {
-            let hi = self.n.rotate_left(self.remaining as u32) & ((1 << self.remaining) - 1);
+            let hi = self.n.rotate_left(self.remaining as u32)
+                & ((1u32 << self.remaining) as u16).wrapping_sub(1);
             let bits = bits - self.remaining;
 
-            // We may peek more than we need (i.e. at the end of a chunk), due to the way
-            // our decoder is implemented. This is a bit ugly but luckily we can pretend
-            // there are just zeros after.
-            let n = if self.buffer.is_empty() {
+            // A peek may reach past the end of the chunk, due to the way the decoder is
+            // implemented. Missing bits are treated as zero.
+            let n = if self.buffer.len() < 2 {
                 0
             } else {
                 u16::from_le_bytes([self.buffer[0], self.buffer[1]])
@@ -121,19 +154,65 @@ impl<'a> Bitstream<'a> {
         }
     }
 
+    /// Peek the next `bits` bits (at most 16), then advance past `consume` of them.
+    ///
+    /// Equivalent to `peek_bits(bits)` followed by `skip_bits(consume)`, but performs the
+    /// straddling-word combine only once. Used by `Tree::decode_element`.
+    #[inline(always)]
+    pub(crate) fn peek_and_skip(&mut self, bits: u8, skip: u8) -> Result<u16, DecodeFailed> {
+        debug_assert!(bits <= 16 && skip <= bits);
+
+        if bits <= self.remaining {
+            let value = self.n.rotate_left(bits as u32) & mask(bits);
+            self.remaining -= skip;
+            self.n = self.n.rotate_left(skip as u32);
+            return Ok(value);
+        }
+
+        // Value: assemble from current word + next word (peek semantics, zero past the end).
+        let value = self.peek_bits_oneword(bits);
+
+        if skip <= self.remaining {
+            // `skip` fits in the current word even though `bits` did not. (Possible when a
+            // short code straddles: skip is the code length in practice, but keep it general.)
+            self.remaining -= skip;
+            self.n = self.n.rotate_left(skip as u32);
+        } else if let Some(next) = self.next_word() {
+            let in_next = skip - self.remaining;
+            self.n = next;
+            self.remaining = 16 - in_next;
+            self.n = self.n.rotate_left(in_next as u32);
+            self.buffer = &self.buffer[2..];
+        } else {
+            let skip = skip - self.remaining;
+            self.advance_buffer()?;
+            self.remaining -= skip;
+            self.n = self.n.rotate_left(skip as u32);
+        }
+
+        Ok(value)
+    }
+
+    /// Peek at the next `bits` bits without consuming them.
+    ///
+    /// Reads may extend beyond the end of the chunk; the bits the implementation cannot see are
+    /// treated as zero, which matches the "pretend there are just zeros after" rule the decoder
+    /// relies on at a chunk's tail.
     pub fn peek_bits(&self, bits: u8) -> u32 {
+        debug_assert!(bits <= 32);
         if bits <= 16 {
             self.peek_bits_oneword(bits) as u32
         } else {
-            assert!(bits <= 32);
-
-            // Read the two words.
+            // Read the first word through a throwaway copy, then peek the rest.
             let mut advanced_stream = Self {
                 buffer: self.buffer,
                 n: self.n,
                 remaining: self.remaining,
             };
-            let w0 = advanced_stream.read_bits_oneword(16).unwrap() as u32;
+            let w0 = match advanced_stream.read_bits_oneword(16) {
+                Ok(w) => w as u32,
+                Err(_) => return 0,
+            };
             let w1 = advanced_stream.peek_bits_oneword(bits - 16) as u32;
 
             (w0 << (bits - 16)) | w1
@@ -171,6 +250,8 @@ impl<'a> Bitstream<'a> {
         Ok(())
     }
 
+    /// Number of whole bytes left in the stream. Only meaningful when the reader is byte
+    /// aligned, which is the only way this is used.
     pub fn remaining_bytes(&self) -> usize {
         self.buffer.len()
     }
@@ -337,5 +418,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn short_stream_reads_are_errors() {
+        let mut bitstream = Bitstream::new(&[]);
+        assert_eq!(bitstream.read_bits(1), Err(DecodeFailed::UnexpectedEof));
+        assert_eq!(bitstream.read_bit(), Err(DecodeFailed::UnexpectedEof));
+
+        // An odd trailing byte is not a whole word and must not panic.
+        let mut bitstream = Bitstream::new(&[0xFF]);
+        assert_eq!(bitstream.read_bits(17), Err(DecodeFailed::UnexpectedEof));
+    }
+
+    #[test]
+    fn short_stream_peek_is_zero_filled() {
+        let bitstream = Bitstream::new(&[]);
+        assert_eq!(bitstream.peek_bits(1), 0);
+        assert_eq!(bitstream.peek_bits(16), 0);
+        assert_eq!(bitstream.peek_bits(32), 0);
+
+        // A lone trailing byte cannot form a 16-bit word, so nothing is readable from it.
+        let bitstream = Bitstream::new(&[0xAA]);
+        assert_eq!(bitstream.peek_bits(16), 0);
+    }
+
+    #[test]
+    fn read_raw_after_align() {
+        let bytes = [0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC];
+        let mut bitstream = Bitstream::new(&bytes);
+        assert_eq!(bitstream.read_bits(1), Ok(0));
+        bitstream.align().unwrap();
+
+        let mut output = [0u8; 4];
+        bitstream.read_raw(&mut output).unwrap();
+        assert_eq!(output, [0x56, 0x78, 0x9A, 0xBC]);
     }
 }

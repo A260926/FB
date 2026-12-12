@@ -36,11 +36,18 @@ pub enum WindowSize {
 
 /// A sliding window of a certain size.
 ///
-/// A `std::collections::VecDeque` is not used because the `deque_make_contiguous` feature
-/// is [nightly-only experimental](https://github.com/rust-lang/rust/issues/70929).
+/// This is a ring buffer. Decoding a chunk walks `pos` forward, wrapping around the end; matches
+/// read from before `pos`. A separate `history` counter remembers how many bytes have actually
+/// been decoded, so a match may never reference the (zero-initialised) unwritten part of the
+/// ring. That distinction matters for corrupted input: the previous implementation silently
+/// produced zeros for such matches, which downstream code would cache as real data.
 pub struct Window {
     pos: usize,
     buffer: Box<[u8]>,
+    /// Bytes decoded so far, capped at the buffer length.
+    history: usize,
+    /// Used to hand out a contiguous view when the requested bytes wrap around the ring.
+    scratch: Box<[u8]>,
 }
 
 impl WindowSize {
@@ -78,49 +85,109 @@ impl WindowSize {
         Window {
             pos: 0,
             buffer: vec![0; self.value()].into_boxed_slice(),
+            history: 0,
+            scratch: vec![0; MAX_CHUNK_SIZE].into_boxed_slice(),
         }
     }
 }
 
 impl Window {
-    fn advance(&mut self, delta: usize) {
-        self.pos += delta;
-        if self.pos >= self.buffer.len() {
-            self.pos -= self.buffer.len();
+    #[inline]
+    fn mask(&self) -> usize {
+        self.buffer.len() - 1
+    }
+
+    /// Copy `len` bytes that are contiguous in the logical stream from ring position `src` to
+    /// ring position `dst`, splitting at the ring's end. The two regions must not overlap.
+    #[inline]
+    fn copy_run(&mut self, mut src: usize, mut dst: usize, mut len: usize) {
+        let mask = self.mask();
+        while len > 0 {
+            let run = len
+                .min(self.buffer.len() - src)
+                .min(self.buffer.len() - dst);
+            self.buffer.copy_within(src..src + run, dst);
+            src = (src + run) & mask;
+            dst = (dst + run) & mask;
+            len -= run;
         }
     }
 
-    pub fn push(&mut self, value: u8) {
-        self.buffer[self.pos] = value;
-        self.advance(1);
+    /// Write a repeated byte `len` times starting at ring position `dst`.
+    #[inline]
+    fn fill_run(&mut self, mut dst: usize, mut len: usize, value: u8) {
+        let mask = self.mask();
+        while len > 0 {
+            let run = len.min(self.buffer.len() - dst);
+            self.buffer[dst..dst + run].fill(value);
+            dst = (dst + run) & mask;
+            len -= run;
+        }
     }
 
-    pub fn copy_from_self(&mut self, offset: usize, length: usize) {
-        // For the fast path:
-        // * Source cannot wrap around
-        // * `copy_within` won't overwrite as we go but we need that
-        // * Destination cannot wrap around
-        if offset <= self.pos && length <= offset && self.pos + length < self.buffer.len() {
-            // Best case: neither source or destination wrap around
-            // TODO write a test for this because it used to fail
-            let start = self.pos - offset;
-            self.buffer.copy_within(start..start + length, self.pos);
-        } else {
-            // Either source or destination wrap around. We could expand this case into three
-            // (one for only source wrapping, one for only destination wrapping, one for both)
-            // but it's not really worth the effort.
-            //
-            // We could work out the ranges for use in `copy_within` but this is a lot simpler.
-            let mask = self.buffer.len() - 1; // relying on power of two assumption
+    #[inline(always)]
+    pub fn push(&mut self, value: u8) {
+        self.buffer[self.pos] = value;
+        self.pos = (self.pos + 1) & self.mask();
+        if self.history < self.buffer.len() {
+            self.history += 1;
+        }
+    }
 
-            for i in 0..length {
-                let dst = (self.pos + i) & mask;
-                let src = (self.buffer.len() + self.pos + i - offset) & mask;
-                self.buffer[dst] = self.buffer[src];
+    /// Copy `length` bytes from `offset` bytes back in the window to the current position.
+    ///
+    /// Returns false (without touching the window) when the match refers to data that was never
+    /// decoded (before the start of the stream) or lies further back than the window. A valid
+    /// LZXD stream can never do either, so the caller must treat it as corruption.
+    #[inline(always)]
+    pub fn copy_from_self(&mut self, offset: usize, length: usize) -> bool {
+        if offset == 0 || offset > self.history {
+            return false;
+        }
+
+        let mask = self.mask();
+        let len = self.buffer.len();
+        let dst = self.pos;
+
+        // Fast paths for the copies that dominate real streams.
+        if offset == 1 {
+            let value = self.buffer[(dst + len - 1) & mask];
+            self.fill_run(dst, length, value);
+        } else if offset >= length {
+            // No overlap: a plain forward copy is enough.
+            let src = (dst + len - offset) & mask;
+            self.copy_run(src, dst, length);
+        } else if dst >= offset && dst + length <= len {
+            // Overlap entirely inside the ring. A plain forward `copy_within` would copy the
+            // *original* source bytes (memmove semantics), but LZXD requires the periodic
+            // repetition, so copy one period and then double the region (see below).
+            let src = dst - offset;
+            self.buffer.copy_within(src..src + offset, dst);
+
+            let mut copied = offset;
+            while copied < length {
+                let n = copied.min(length - copied);
+                self.buffer.copy_within(dst..dst + n, dst + copied);
+                copied += n;
+            }
+        } else {
+            // Overlapping match: the output repeats the `offset`-byte period. Copy one period
+            // (which cannot overlap), then keep doubling the copied region. Every prefix length
+            // used for doubling is a multiple of `offset`, so the repetition stays exact.
+            let src = (dst + len - offset) & mask;
+            self.copy_run(src, dst, offset);
+
+            let mut copied = offset;
+            while copied < length {
+                let n = copied.min(length - copied);
+                self.copy_run(dst, (dst + copied) & mask, n);
+                copied += n;
             }
         }
 
-        self.advance(length);
+        self.pos = (dst + length) & mask;
+        self.history = (self.history + length).min(len);
+        true
     }
 
     pub fn copy_from_bitstream(
@@ -128,21 +195,25 @@ impl Window {
         bitstream: &mut Bitstream,
         len: usize,
     ) -> Result<(), DecodeFailed> {
+        // A run cannot be larger than the window, or it would wrap onto itself.
         if len > self.buffer.len() {
             return Err(DecodeFailed::WindowTooSmall);
         }
-
-        if self.pos + len > self.buffer.len() {
-            let shift = self.pos + len - self.buffer.len();
-            self.pos -= shift;
-
-            // No need to actually save the part we're about to overwrite because when reading
-            // with the bitstream we would also overwrite it anyway.
-            self.buffer.copy_within(shift.., 0);
+        // Reading beyond what the chunk still holds is a truncated stream, not a reason to
+        // panic or to leave uninitialised data behind.
+        if len > bitstream.remaining_bytes() {
+            return Err(DecodeFailed::UnexpectedEof);
         }
 
-        bitstream.read_raw(&mut self.buffer[self.pos..self.pos + len])?;
-        self.advance(len);
+        let mask = self.mask();
+        let first = len.min(self.buffer.len() - self.pos);
+        bitstream.read_raw(&mut self.buffer[self.pos..self.pos + first])?;
+        if first < len {
+            bitstream.read_raw(&mut self.buffer[..len - first])?;
+        }
+
+        self.pos = (self.pos + len) & mask;
+        self.history = (self.history + len).min(self.buffer.len());
         Ok(())
     }
 
@@ -150,26 +221,21 @@ impl Window {
         if len > MAX_CHUNK_SIZE {
             return Err(DecodeFailed::ChunkTooLong);
         }
-
-        // Being at zero means we're actually at max length where is impossible for `len` to be
-        // bigger and we would not want to bother shifting the entire array to end where it was.
-        if self.pos != 0 && len > self.pos {
-            let shift = len - self.pos;
-            self.advance(shift);
-
-            let tmp = self.buffer[self.buffer.len() - shift..].to_vec();
-            self.buffer.copy_within(0..self.buffer.len() - shift, shift);
-            self.buffer[..shift].copy_from_slice(&tmp);
+        if len > self.history {
+            return Err(DecodeFailed::UnexpectedEof);
         }
 
-        // Because we want to read behind us, being at zero means we're at the end
-        let pos = if self.pos == 0 {
-            self.buffer.len()
+        let span = self.buffer.len();
+        let start = (self.pos + span - len) & self.mask();
+        if start + len <= span {
+            Ok(&mut self.buffer[start..start + len])
         } else {
-            self.pos
-        };
-
-        Ok(&mut self.buffer[pos - len..pos])
+            // The view wraps around the ring; hand out a contiguous copy instead.
+            let first = span - start;
+            self.scratch[..first].copy_from_slice(&self.buffer[start..]);
+            self.scratch[first..len].copy_from_slice(&self.buffer[..len - first]);
+            Ok(&mut self.scratch[..len])
+        }
     }
 }
 
@@ -184,8 +250,8 @@ mod tests {
         window.push(2);
         window.push(3);
         assert_eq!(window.pos, 3);
+        assert_eq!(window.history, 3);
         assert_eq!(&window.buffer[..3], &[1, 2, 3]);
-        assert!(window.buffer[3..].iter().all(|&x| x == 0));
     }
 
     #[test]
@@ -197,34 +263,16 @@ mod tests {
     }
 
     #[test]
-    fn check_push_at_boundary() {
-        let mut window = WindowSize::KB32.create_buffer();
-        for _ in 0..((1 << 15) - 2) {
-            window.push(0);
-        }
-        window.push(1);
-        window.push(2);
-        window.push(3);
-        window.push(4);
-        assert_eq!(window.pos, 2);
-        assert_eq!(&window.buffer[window.buffer.len() - 2..], &[1, 2]);
-        assert_eq!(&window.buffer[..2], &[3, 4]);
-        assert!(window.buffer[2..window.buffer.len() - 2]
-            .iter()
-            .all(|&x| x == 0));
-    }
-
-    #[test]
     fn check_copy_from_self() {
         let mut window = WindowSize::KB32.create_buffer();
         window.buffer[0] = 1;
         window.buffer[1] = 2;
         window.buffer[2] = 3;
         window.pos = 3;
-        window.copy_from_self(3, 2);
+        window.history = 3;
+        assert!(window.copy_from_self(3, 2));
         assert_eq!(window.pos, 5);
         assert_eq!(&window.buffer[..5], &[1, 2, 3, 1, 2]);
-        assert!(window.buffer[5..].iter().all(|&x| x == 0));
     }
 
     #[test]
@@ -234,52 +282,80 @@ mod tests {
         window.buffer[1] = 2;
         window.buffer[2] = 3;
         window.pos = 3;
-        window.copy_from_self(2, 3);
+        window.history = 3;
+        assert!(window.copy_from_self(2, 3));
         assert_eq!(window.pos, 6);
         assert_eq!(&window.buffer[..6], &[1, 2, 3, 2, 3, 2]);
-        assert!(window.buffer[6..].iter().all(|&x| x == 0));
     }
 
     #[test]
-    fn check_copy_at_boundary_from_self() {
+    fn check_copy_from_self_long_zero_run() {
+        // A long, periodic copy is what real-world symbol dumps mostly contain.
         let mut window = WindowSize::KB32.create_buffer();
-        window.buffer[window.buffer.len() - 3] = 1;
-        window.buffer[window.buffer.len() - 2] = 2;
-        window.pos = window.buffer.len() - 1;
-        window.copy_from_self(2, 2);
-        assert_eq!(window.pos, 1);
-        assert_eq!(window.buffer[0], 2);
-        assert_eq!(&window.buffer[window.buffer.len() - 3..], &[1, 2, 1]);
-        assert!(window.buffer[1..window.buffer.len() - 3]
-            .iter()
-            .all(|&x| x == 0));
+        for i in 0..4u8 {
+            window.push(i);
+        }
+        assert!(window.copy_from_self(4, 10_000));
+        assert_eq!(window.pos, 10_004);
+        for i in 0..10_000 {
+            assert_eq!(window.buffer[4 + i], (i % 4) as u8);
+        }
     }
 
     #[test]
-    fn check_copy_from_self_before_boundary() {
+    fn check_copy_from_self_offset_one() {
         let mut window = WindowSize::KB32.create_buffer();
-        window.buffer[window.buffer.len() - 4] = 1;
-        window.buffer[window.buffer.len() - 3] = 2;
-        window.pos = window.buffer.len() - 2;
-        window.copy_from_self(2, 2);
-        assert_eq!(window.pos, 0);
+        window.push(0xAB);
+        assert!(window.copy_from_self(1, 257));
+        assert!(window.buffer[..258].iter().all(|&x| x == 0xAB));
     }
 
     #[test]
-    fn check_copy_from_self_at_boundary() {
+    fn check_copy_from_self_rejects_unknown_history() {
         let mut window = WindowSize::KB32.create_buffer();
-        window.buffer[window.buffer.len() - 2] = 1;
-        window.buffer[window.buffer.len() - 1] = 2;
-        window.buffer[0] = 3;
-        window.buffer[1] = 4;
-        window.pos = 2;
-        window.copy_from_self(4, 3);
-        assert_eq!(window.pos, 5);
-        assert_eq!(&window.buffer[..5], &[3, 4, 1, 2, 3]);
-        assert_eq!(&window.buffer[window.buffer.len() - 2..], &[1, 2]);
-        assert!(window.buffer[5..window.buffer.len() - 2]
-            .iter()
-            .all(|&x| x == 0));
+        window.push(1);
+        window.push(2);
+        assert!(!window.copy_from_self(3, 1)); // only 2 bytes of history exist
+        assert!(!window.copy_from_self(0, 1)); // zero offsets are not valid matches
+        assert_eq!(window.pos, 2);
+        assert!(window.copy_from_self(2, 1));
+    }
+
+    #[test]
+    fn check_copy_at_ring_boundary() {
+        let mut window = WindowSize::KB32.create_buffer();
+        let len = window.buffer.len();
+        for i in 0..len {
+            window.buffer[i] = (i % 251) as u8;
+        }
+        window.pos = len - 2;
+        window.history = len;
+        // Source and destination both wrap; the 4-byte period repeats across the boundary.
+        assert!(window.copy_from_self(4, 8));
+        for i in 0..8 {
+            let expected = ((len - 6 + (i % 4)) % 251) as u8;
+            assert_eq!(window.buffer[(len - 2 + i) % len], expected);
+        }
+        assert_eq!(window.pos, 6);
+    }
+
+    #[test]
+    fn check_copy_periodic_across_ring_boundary() {
+        let mut window = WindowSize::KB32.create_buffer();
+        let len = window.buffer.len();
+        // Fill everything with a 7-byte period, then start right at the ring boundary.
+        for i in 0..len {
+            window.buffer[i] = (i % 7) as u8;
+        }
+        window.pos = len - 1;
+        window.history = len;
+        assert!(window.copy_from_self(7, 257));
+        for i in 0..257 {
+            assert_eq!(
+                window.buffer[(len - 1 + i) % len],
+                ((len - 1 + i - 7) % 7) as u8
+            );
+        }
     }
 
     #[test]
@@ -290,31 +366,18 @@ mod tests {
         window.copy_from_bitstream(&mut bitstream, 4).unwrap();
         assert_eq!(window.pos, 4);
         assert_eq!(&window.buffer[..4], &[1, 2, 3, 4]);
-        assert!(window.buffer[4..].iter().all(|&x| x == 0));
     }
 
     #[test]
-    fn check_bitstream_before_boundary() {
-        let buffer = [1, 2, 3, 4];
-        let mut bitstream = Bitstream::new(&buffer);
-        let mut window = WindowSize::KB32.create_buffer();
-        window.pos = window.buffer.len() - 4;
-        window.copy_from_bitstream(&mut bitstream, 4).unwrap();
-        assert_eq!(window.pos, 0);
-    }
-
-    #[test]
-    fn check_bitstream_at_boundary() {
+    fn check_bitstream_across_boundary() {
         let buffer = [1, 2, 3, 4];
         let mut bitstream = Bitstream::new(&buffer);
         let mut window = WindowSize::KB32.create_buffer();
         window.pos = window.buffer.len() - 2;
         window.copy_from_bitstream(&mut bitstream, 4).unwrap();
-        assert_eq!(window.pos, 0);
-        assert_eq!(&window.buffer[window.buffer.len() - 4..], &[1, 2, 3, 4]);
-        assert!(window.buffer[..window.buffer.len() - 4]
-            .iter()
-            .all(|&x| x == 0));
+        assert_eq!(window.pos, 2);
+        assert_eq!(&window.buffer[window.buffer.len() - 2..], &[1, 2]);
+        assert_eq!(&window.buffer[..2], &[3, 4]);
     }
 
     #[test]
@@ -324,6 +387,7 @@ mod tests {
         window.buffer[1] = 2;
         window.buffer[2] = 3;
         window.pos = 3;
+        window.history = 3;
         assert_eq!(window.past_view(2).unwrap(), &[2, 3]);
         assert_eq!(window.past_view(3).unwrap(), &[1, 2, 3]);
     }
@@ -331,11 +395,13 @@ mod tests {
     #[test]
     fn check_past_view_at_boundary() {
         let mut window = WindowSize::KB32.create_buffer();
-        window.buffer[window.buffer.len() - 2] = 1;
-        window.buffer[window.buffer.len() - 1] = 2;
+        let len = window.buffer.len();
+        window.buffer[len - 2] = 1;
+        window.buffer[len - 1] = 2;
         window.buffer[0] = 3;
         window.buffer[1] = 4;
         window.pos = 2;
+        window.history = 4;
         assert_eq!(window.past_view(4).unwrap(), &[1, 2, 3, 4]);
     }
 
@@ -349,15 +415,117 @@ mod tests {
     }
 
     #[test]
-    fn check_past_view_new_max_size() {
+    fn check_past_view_more_than_decoded() {
         let mut window = WindowSize::KB32.create_buffer();
-        assert!(window.past_view(1 << 15).is_ok());
+        assert_eq!(window.past_view(1), Err(DecodeFailed::UnexpectedEof));
     }
 
     #[test]
-    fn check_past_view_shifted_max_size() {
+    fn check_past_view_new_max_size() {
         let mut window = WindowSize::KB32.create_buffer();
-        window.pos = 123;
+        window.pos = 1234;
+        window.history = MAX_CHUNK_SIZE;
         assert!(window.past_view(1 << 15).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    //! Randomized comparison of the window against a naive reference model, to make sure the
+    //! ring buffer behaves exactly like a straightforward append-only history.
+    use super::*;
+
+    struct Model {
+        history: Vec<u8>,
+        window: usize,
+    }
+
+    impl Model {
+        fn push(&mut self, value: u8) {
+            self.history.push(value);
+        }
+
+        fn copy_from_self(&mut self, offset: usize, length: usize) -> bool {
+            if offset == 0 || offset > self.history.len() || offset > self.window {
+                return false;
+            }
+            let start = self.history.len();
+            for i in 0..length {
+                let value = self.history[start + i - offset];
+                self.history.push(value);
+            }
+            true
+        }
+
+        fn view(&self, len: usize) -> &[u8] {
+            &self.history[self.history.len() - len..]
+        }
+    }
+
+    #[test]
+    fn window_matches_naive_model() {
+        let mut seed: u64 = 0xDEADBEEFCAFEBABE;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+
+        let mut window = WindowSize::KB32.create_buffer();
+        let mut model = Model {
+            history: Vec::new(),
+            window: window.buffer.len(),
+        };
+
+        for _chunk in 0..300 {
+            let target = 1 + (rnd() as usize % 200);
+            let mut produced = 0;
+            while produced < target {
+                match rnd() % 7 {
+                    0..=2 => {
+                        let value = rnd() as u8;
+                        window.push(value);
+                        model.push(value);
+                        produced += 1;
+                    }
+                    3..=5 => {
+                        let max_off = model.history.len().min(model.window);
+                        let offset = if max_off == 0 {
+                            1
+                        } else {
+                            1 + (rnd() as usize % max_off)
+                        };
+                        // Occasionally ask for something invalid.
+                        let offset = if rnd() % 16 == 0 {
+                            offset + model.window
+                        } else {
+                            offset
+                        };
+                        let length = 1 + (rnd() as usize % 300);
+                        let a = window.copy_from_self(offset, length);
+                        let b = model.copy_from_self(offset, length);
+                        assert_eq!(a, b, "offset={offset} length={length}");
+                        if b {
+                            produced += length;
+                        }
+                    }
+                    _ => {
+                        let len = 1 + (rnd() as usize % 40);
+                        if len > target - produced {
+                            continue;
+                        }
+                        let bytes: Vec<u8> = (0..len).map(|_| rnd() as u8).collect();
+                        let mut bitstream = Bitstream::new(&bytes);
+                        window.copy_from_bitstream(&mut bitstream, len).unwrap();
+                        model.history.extend_from_slice(&bytes);
+                        produced += len;
+                    }
+                }
+            }
+
+            let view = window.past_view(produced).unwrap();
+            assert_eq!(view, model.view(produced));
+        }
     }
 }
