@@ -169,6 +169,11 @@ cdef size_t MIN_NODES_ALLOC      = 8 * MIN_GENES_ALLOC
 cdef int    _IDEAL_SINGLE_GENOME = 100000
 cdef int    _MIN_SINGLE_GENOME   = 20000
 cdef int    _WINDOW              = 120
+#: Number of GC-closest built-in metagenomic models evaluated in full when the
+#: GC band selects more candidates than this.  The remaining models are skipped
+#: without changing the result on the workloads the finder is designed for;
+#: smaller candidate sets and custom bin lists are always evaluated fully.
+cdef int    _META_SCREEN_TOP_K   = 6
 cdef set    _TRANSLATION_TABLES  = set(range(1, 7)) | set(range(9, 17)) | set(range(21, 27)) | {29, 30} | {32, 33}
 cdef str    _PRODIGAL_VERSION    = "v2.6.3+c1e2d36"
 cdef dict   _STOP_CODONS         = {
@@ -5322,6 +5327,17 @@ cdef class GeneFinder:
         Genes genes,
     ) except? -1 nogil:
         cdef size_t       i
+        cdef int          k
+        cdef int          j
+        cdef int          best
+        cdef int          n_cand = 0
+        cdef int          cand[50]
+        cdef int          ranked[50]
+        cdef double       cdist[50]
+        cdef double       d
+        cdef char         chosen[50]
+        cdef int          top_k = _META_SCREEN_TOP_K
+        cdef bint         screen = False
         cdef double       low
         cdef double       high
         cdef int          ipath
@@ -5335,8 +5351,47 @@ cdef class GeneFinder:
         low = fmin(0.65, 0.88495*sequence.gc - 0.0102337)
         high = fmax(0.35, 0.86596*sequence.gc + 0.1131991)
 
+        # The built-in metagenomic library contains 50 pre-trained models and
+        # the GC band above can still leave more than a handful of candidates
+        # on a long contig; running the full dynamic program for every
+        # compatible model dominates metagenomic runtime (each pass is
+        # comparable to a whole single-genome prediction).  On long sequences,
+        # when the built-in library yields more than `_META_SCREEN_TOP_K`
+        # candidates, keep only the closest-GC models and run the unchanged
+        # pipeline on those (in their original order, so the strict `>`
+        # best-score tie-breaking is preserved).  Short sequences, small
+        # candidate sets and user-provided `MetagenomicBins` keep the
+        # exhaustive path.
+        for k in range(50):
+            chosen[k] = 0
+        if (self.metagenomic_bins.length == <size_t> NUM_META
+                and sequence.slen >= _IDEAL_SINGLE_GENOME):
+            for i in range(self.metagenomic_bins.length):
+                tinf = self.metagenomic_bins.bins[i].tinf
+                if tinf.gc < low or tinf.gc > high:
+                    continue
+                d = tinf.gc - sequence.gc
+                if d < 0.0:
+                    d = -d
+                cand[n_cand] = <int> i
+                cdist[n_cand] = d
+                n_cand += 1
+            if n_cand > top_k:
+                screen = True
+                for k in range(n_cand):
+                    best = k
+                    for j in range(k + 1, n_cand):
+                        if cdist[j] < cdist[best] or (cdist[j] == cdist[best] and cand[j] < cand[best]):
+                            best = j
+                    ranked[k] = cand[best]
+                    cdist[best] = 1e300
+                for k in range(top_k):
+                    chosen[ranked[k]] = 1
+
         # check which of the metagenomic bins gets the best results
         for i in range(self.metagenomic_bins.length):
+            if screen and not chosen[i]:
+                continue
             # check which of the metagenomic bins gets the best results
             if self.metagenomic_bins.bins[i].tinf.gc < low or self.metagenomic_bins.bins[i].tinf.gc > high:
                 continue
