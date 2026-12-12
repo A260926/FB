@@ -7,9 +7,15 @@ import (
 	"io"
 	"reflect"
 	"strconv"
+	"sync"
 )
 
 const protoVersion byte = 1
+
+// maxMessageLen is the maximum allowed length of a D-Bus message (fixed
+// header, header fields and body combined), as defined by the D-Bus
+// specification.
+const maxMessageLen = 1 << 27
 
 // Flags represents the possible flags of a D-Bus message.
 type Flags byte
@@ -118,77 +124,116 @@ type header struct {
 	Variant
 }
 
-func DecodeMessageWithFDs(rd io.Reader, fds []int) (msg *Message, err error) {
-	var order binary.ByteOrder
-	var hlength, length uint32
-	var typ, flags, proto byte
-	var headers []header
+// errInvalidByteOrder and errMessageTooLong are framing errors: after them
+// the stream can no longer be resynchronized at a message boundary, so no
+// further messages can be read. They are returned as InvalidMessageError to
+// keep the documented error contract of DecodeMessage, but unlike the
+// InvalidMessageErrors produced by header validation (which describe a
+// single, fully consumed message that may be skipped) they are fatal to the
+// connection.
+var (
+	errInvalidByteOrder = InvalidMessageError("invalid byte order")
+	errMessageTooLong   = InvalidMessageError("message is too long")
+)
 
-	b := make([]byte, 1)
-	_, err = rd.Read(b)
-	if err != nil {
-		return
+// isFatalMessageError reports whether err indicates that the message stream
+// is corrupt or broken and no further messages can be read from it, as
+// opposed to a single invalid message that was fully consumed and can be
+// skipped.
+func isFatalMessageError(err error) bool {
+	switch err {
+	case errInvalidByteOrder, errMessageTooLong:
+		return true
 	}
-	switch b[0] {
+	_, ok := err.(InvalidMessageError)
+	return !ok
+}
+
+// messageReader decodes a stream of D-Bus messages from a reader. Its
+// internal buffers are reused across messages to keep the number of reads on
+// the underlying reader and the number of allocations low. It is not safe for
+// concurrent use.
+type messageReader struct {
+	dec     *decoder
+	cshead  [16]byte
+	frame   []byte
+	headers []header
+}
+
+func newMessageReader() *messageReader {
+	return &messageReader{dec: newDecoder(nil, binary.LittleEndian, nil)}
+}
+
+// messageReaderPool lets the one-shot DecodeMessage helpers reuse
+// messageReaders. The buffers inside a messageReader are only ever appended
+// to, or overwritten after the decoded values have been copied out of them,
+// so reusing one cannot corrupt previously returned messages.
+var messageReaderPool = sync.Pool{
+	New: func() any { return newMessageReader() },
+}
+
+// decode reads exactly one message from rd; the next message can be read from
+// rd right after it. All reads are exact, so the result does not depend on
+// how the input is chunked.
+func (r *messageReader) decode(rd io.Reader, fds []int) (*Message, error) {
+	// The fixed-size part of the header: byte order, type, flags, protocol
+	// version, body length, serial and the length of the header fields.
+	if _, err := io.ReadFull(rd, r.cshead[:1]); err != nil {
+		return nil, err
+	}
+	var order binary.ByteOrder
+	switch r.cshead[0] {
 	case 'l':
 		order = binary.LittleEndian
 	case 'B':
 		order = binary.BigEndian
 	default:
-		return nil, InvalidMessageError("invalid byte order")
+		return nil, errInvalidByteOrder
 	}
-
-	dec := newDecoder(rd, order, fds)
-	dec.pos = 1
-
-	msg = new(Message)
-	vs, err := dec.Decode(Signature{"yyyuu"})
+	if _, err := io.ReadFull(rd, r.cshead[1:]); err != nil {
+		return nil, err
+	}
+	bodyLen := uint64(order.Uint32(r.cshead[4:8]))
+	headersLen := uint64(order.Uint32(r.cshead[12:16]))
+	if headersLen+bodyLen+16 > maxMessageLen {
+		return nil, errMessageTooLong
+	}
+	// The sum is bounded by maxMessageLen, so the int conversions are safe.
+	hlen := int(headersLen)
+	// The header fields are padded to a multiple of 8 before the body starts.
+	hlenPadded := (hlen + 7) &^ 7
+	frame, err := readFull(rd, r.frame, hlenPadded+int(bodyLen))
 	if err != nil {
 		return nil, err
 	}
-	if err = Store(vs, &typ, &flags, &proto, &length, &msg.serial); err != nil {
-		return nil, err
-	}
-	msg.Type = Type(typ)
-	msg.Flags = Flags(flags)
+	r.frame = frame
 
-	// get the header length separately because we need it later
-	b = make([]byte, 4)
-	_, err = io.ReadFull(rd, b)
-	if err != nil {
-		return nil, err
+	msg := &Message{
+		Type:   Type(r.cshead[1]),
+		Flags:  Flags(r.cshead[2]),
+		serial: order.Uint32(r.cshead[8:12]),
 	}
-	if err := binary.Read(bytes.NewBuffer(b), order, &hlength); err != nil {
-		return nil, err
-	}
-	if hlength+length+16 > 1<<27 {
-		return nil, InvalidMessageError("message is too long")
-	}
-	dec = newDecoder(io.MultiReader(bytes.NewBuffer(b), rd), order, fds)
+
+	// Decode the header fields. Their array length was already read as part
+	// of the fixed header, so it is prepended to the fields for the decoder.
+	dec := r.dec
+	dec.Reset(io.MultiReader(
+		bytes.NewReader(r.cshead[12:16]),
+		bytes.NewReader(frame[:hlen]),
+	), order, fds)
 	dec.pos = 12
-	vs, err = dec.Decode(Signature{"a(yv)"})
+	vs, err := dec.Decode(Signature{"a(yv)"})
 	if err != nil {
 		return nil, err
 	}
-	if err = Store(vs, &headers); err != nil {
+	// Store reuses the backing array of r.headers across messages whenever
+	// it is large enough.
+	if err = Store(vs, &r.headers); err != nil {
 		return nil, err
 	}
-
-	msg.Headers = make(map[HeaderField]Variant)
-	for _, v := range headers {
+	msg.Headers = make(map[HeaderField]Variant, len(r.headers))
+	for _, v := range r.headers {
 		msg.Headers[HeaderField(v.Field)] = v.Variant
-	}
-
-	// Skip padding to 8-byte boundary before the body.
-	// Not using dec.align here as it panics on read errors.
-	if pad := (8 - dec.pos%8) % 8; pad > 0 {
-		if _, err := io.CopyN(io.Discard, rd, int64(pad)); err != nil {
-			return nil, err
-		}
-	}
-	body, err := readFull(rd, nil, int(length))
-	if err != nil {
-		return nil, err
 	}
 
 	if err = msg.validateHeader(); err != nil {
@@ -196,16 +241,20 @@ func DecodeMessageWithFDs(rd io.Reader, fds []int) (msg *Message, err error) {
 	}
 	sig, _ := msg.Headers[FieldSignature].value.(Signature)
 	if sig.str != "" {
-		buf := bytes.NewBuffer(body)
-		dec = newDecoder(buf, order, fds)
+		dec.Reset(bytes.NewReader(frame[hlenPadded:]), order, fds)
 		vs, err := dec.Decode(sig)
 		if err != nil {
 			return nil, err
 		}
 		msg.Body = vs
 	}
+	return msg, nil
+}
 
-	return
+func DecodeMessageWithFDs(rd io.Reader, fds []int) (msg *Message, err error) {
+	mr := messageReaderPool.Get().(*messageReader)
+	defer messageReaderPool.Put(mr)
+	return mr.decode(rd, fds)
 }
 
 // DecodeMessage tries to decode a single message in the D-Bus wire format
@@ -213,7 +262,7 @@ func DecodeMessageWithFDs(rd io.Reader, fds []int) (msg *Message, err error) {
 // The possibly returned error can be an error of the underlying reader, an
 // InvalidMessageError or a FormatError.
 func DecodeMessage(rd io.Reader) (msg *Message, err error) {
-	return DecodeMessageWithFDs(rd, make([]int, 0))
+	return DecodeMessageWithFDs(rd, nil)
 }
 
 type nullwriter struct{}
@@ -273,7 +322,7 @@ func (msg *Message) EncodeToWithFDs(out io.Writer, order binary.ByteOrder) (fds 
 	if _, err := body.WriteTo(&buf); err != nil {
 		return nil, err
 	}
-	if buf.Len() > 1<<27 {
+	if buf.Len() > maxMessageLen {
 		return nil, InvalidMessageError("message is too long")
 	}
 	if _, err := buf.WriteTo(out); err != nil {

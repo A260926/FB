@@ -269,14 +269,14 @@ func WithContext(ctx context.Context) ConnOption {
 
 // NewConn creates a new private *Conn from an already established connection.
 func NewConn(conn io.ReadWriteCloser, opts ...ConnOption) (*Conn, error) {
-	return newConn(genericTransport{conn}, opts...)
+	return newConn(newGenericTransport(conn), opts...)
 }
 
 // NewConnHandler creates a new private *Conn from an already established connection, using the supplied handlers.
 //
 // Deprecated: use NewConn with options instead.
 func NewConnHandler(conn io.ReadWriteCloser, handler Handler, signalHandler SignalHandler) (*Conn, error) {
-	return NewConn(genericTransport{conn}, WithHandler(handler), WithSignalHandler(signalHandler))
+	return NewConn(conn, WithHandler(handler), WithSignalHandler(signalHandler))
 }
 
 // newConn creates a new *Conn from a transport.
@@ -397,15 +397,17 @@ func (conn *Conn) inWorker() {
 	for {
 		msg, err := conn.ReadMessage()
 		if err != nil {
-			if _, ok := err.(InvalidMessageError); !ok {
-				// Some read error occurred (usually EOF); we can't really do
-				// anything but to shut down all stuff and returns errors to all
-				// pending replies.
+			if isFatalMessageError(err) {
+				// The stream is corrupt or broken (e.g. a framing
+				// error or EOF in the middle of a message); we can't
+				// really do anything but to shut down all stuff and
+				// return errors to all pending replies.
 				conn.Close()
 				conn.calls.finalizeAllWithError(sequenceGen, err)
 				return
 			}
-			// invalid messages are ignored
+			// A single invalid message that was fully consumed;
+			// skip it and keep reading.
 			continue
 		}
 		conn.eavesdroppedLck.Lock()

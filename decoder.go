@@ -160,7 +160,9 @@ func (dec *decoder) decode(s string, depth int) any {
 	dec.align(alignment(typeFor(s)))
 	switch s[0] {
 	case 'y':
-		if _, err := dec.in.Read(dec.y[:]); err != nil {
+		// io.ReadFull, because a short read (e.g. a reader that is
+		// allowed to return (0, nil)) must not leave dec.y stale.
+		if _, err := io.ReadFull(dec.in, dec.y[:]); err != nil {
 			panic(err)
 		}
 		dec.pos++
