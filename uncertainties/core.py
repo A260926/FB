@@ -297,6 +297,17 @@ class LinearCombination(object):
         # Final derivatives, constructed progressively:
         derivatives = collections.defaultdict(float)
 
+        # Unexpanded linear combinations already met once during this
+        # expansion.  Meeting the same combination again means that it
+        # is shared by multiple terms of the expression (this happens
+        # for instance with iterative calculations, where each result
+        # is used multiple times in the next step): its expansion is
+        # then calculated once and for all and cached in the
+        # combination itself, instead of being calculated over and
+        # over again, which would take a time exponential in the
+        # number of times the combination is used:
+        combos_seen_once = set()
+
         while self.linear_combo:  # The list of terms is emptied progressively
             # One of the terms is expanded or, if no expansion is
             # needed, simply added to the existing derivatives.
@@ -316,7 +327,29 @@ class LinearCombination(object):
                 for var, factor in main_expr.linear_combo.items():
                     derivatives[var] += main_factor * factor
 
-            else:  # Non-expanded form
+            elif main_expr in combos_seen_once:
+                # The combination is shared by multiple terms: its
+                # expansion is calculated once and for all (the result
+                # is cached in main_expr itself), so that it is not
+                # calculated again for each use (which would take an
+                # exponential time).  Note that the combinations that
+                # main_expr depends on and that are themselves shared
+                # have already been expanded and cached at this point
+                # (the terms of an expression are fully handled before
+                # the expression is met again), so this expansion does
+                # not trigger any further expansion:
+                main_expr.expand()
+                for var, factor in main_expr.linear_combo.items():
+                    derivatives[var] += main_factor * factor
+
+            else:  # Non-expanded form, met for the first time
+                # The terms of the combination are simply put back
+                # into the list of terms to be handled (this is what
+                # keeps the handling of long sums of terms linear in
+                # time, without any copy of expanded forms).  If the
+                # same combination is met again later, it is expanded
+                # and cached by the branch above:
+                combos_seen_once.add(main_expr)
                 for factor, expr in main_expr.linear_combo:
                     # The main_factor is applied to expr:
                     self.linear_combo.append((main_factor * factor, expr))
@@ -325,7 +358,32 @@ class LinearCombination(object):
 
         self.linear_combo = derivatives
 
+    def __deepcopy__(self, memo):
+        """
+        Hook for the standard copy module.
+
+        The combination is expanded first: the copy is then done
+        through a simple loop, with no recursion (which could exceed
+        the recursion limit for long expressions), and shared
+        sub-expressions are copied only once (the copy module memoizes
+        the copies).
+        """
+        if not self.expanded():
+            self.expand()
+        return LinearCombination(
+            {
+                copy.deepcopy(var, memo): factor
+                for (var, factor) in self.linear_combo.items()
+            }
+        )
+
     def __getstate__(self):
+        # The combination is expanded before being pickled: the
+        # pickled form is then flat, so unpickling does not require
+        # unrolling a deeply nested structure (which could exceed the
+        # recursion limit for long expressions):
+        if not self.expanded():
+            self.expand()
         # Not false, otherwise __setstate__() will not be called:
         return (self.linear_combo,)
 
@@ -596,8 +654,16 @@ class AffineScalarFunc(object):
         which is fully independent of any variable defined so far.
         New variables are specially created for the returned
         AffineScalarFunc object.
+
+        The memo dictionary is passed along, so that all the objects
+        of a single deepcopy() call that depend on a same variable
+        end up depending on a same new variable: correlations between
+        the copied objects are thus preserved (while the copies are
+        independent of the original variables).
         """
-        return AffineScalarFunc(self._nominal_value, copy.deepcopy(self._linear_part))
+        return AffineScalarFunc(
+            self._nominal_value, copy.deepcopy(self._linear_part, memo)
+        )
 
     def __getstate__(self):
         """
