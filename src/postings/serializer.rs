@@ -376,6 +376,9 @@ impl PostingsSerializer {
     }
 
     fn write_block(&mut self) {
+        // Offset of this block's data in the per-term postings stream; the
+        // skip directory stores it so seeks can jump straight to a group.
+        let block_byte_offset = self.postings_write.len() as u64;
         {
             // encode the doc ids
             let (num_bits, block_encoded): (u8, &[u8]) = self
@@ -384,6 +387,7 @@ impl PostingsSerializer {
             self.last_doc_id_encoded = self.block.last_doc();
             self.skip_write
                 .write_doc(self.last_doc_id_encoded, num_bits);
+            self.skip_write.record_directory_group(block_byte_offset);
             // last el block 0, offset block 1,
             self.postings_write.extend(block_encoded);
         }
@@ -468,7 +472,7 @@ impl PostingsSerializer {
             self.block.clear();
         }
         if doc_freq >= COMPRESSION_BLOCK_SIZE as u32 {
-            let skip_data = self.skip_write.data();
+            let skip_data = self.skip_write.finish();
             VInt(skip_data.len() as u64).serialize(output_write)?;
             output_write.write_all(skip_data)?;
         }

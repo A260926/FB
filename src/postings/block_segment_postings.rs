@@ -105,8 +105,10 @@ impl BlockSegmentPostings {
             Some(skip_data) => {
                 let block_count = doc_freq as usize / COMPRESSION_BLOCK_SIZE;
                 // 8 is the minimum size of a block with frequency (can be more if pos are stored
-                // too)
-                if skip_data.len() < 8 * block_count {
+                // too). Measure the fine-entry region only: the skip directory
+                // trailer must not influence the per-term record-option guess.
+                let fine_len = crate::postings::skip_fine_region_len(skip_data.as_slice());
+                if fine_len < 8 * block_count {
                     // the field might be encoded with frequency, but this term in particular isn't.
                     // This can happen for JSON field with term frequencies:
                     // - text terms are encoded with term freqs.
