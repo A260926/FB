@@ -100,7 +100,7 @@ noexcept
                 depth < GCEM_INCML_BETA_MAX_ITER ? \
                     // if
                         incomplete_beta_cf(a,b,z,c_j,d_j,f_j*c_j*d_j,depth+1) :
-                    // else 
+                    // else
                         f_j*c_j*d_j );
 }
 
@@ -117,7 +117,24 @@ noexcept
 }
 
 //
-// x^a (1-x)^{b} / (a beta(a,b)) * cf
+// log of the leading factor of the incomplete beta function:
+//     log( z^a (1-z)^b / B(a,b) )
+// evaluated as a single expression so that a first-order error in the
+// log-gamma terms does not turn into a relative error in the result.
+
+template<typename T>
+constexpr
+T
+incomplete_beta_log_leading(const T a, const T b, const T z)
+noexcept
+{
+    // a log(z) + b log(1-z) - log B(a,b)
+    // log1p keeps the (1-z) term accurate for z close to one.
+    return( a*log(z) + b*log1p(-z) - lbeta(a,b) );
+}
+
+//
+// x^a (1-x)^b / (a beta(a,b)) * cf
 
 template<typename T>
 constexpr
@@ -125,8 +142,8 @@ T
 incomplete_beta_begin(const T a, const T b, const T z)
 noexcept
 {
-    return  ( (exp(a*log(z) + b*log(T(1)-z) - lbeta(a,b)) / a) * \
-                incomplete_beta_cf(a,b,z,T(1), 
+    return  ( (exp(incomplete_beta_log_leading(a,b,z)) / a) * \
+                incomplete_beta_cf(a,b,z,T(1),
                     incomplete_beta_d_update(a,b,z,T(1),0),
                     incomplete_beta_d_update(a,b,z,T(1),0),1)
             );
@@ -141,11 +158,19 @@ noexcept
     return( // NaN check
             any_nan(a, b, z) ? \
                 GCLIM<T>::quiet_NaN() :
+            // a <= 0 or b <= 0
+            (a <= T(0) || b <= T(0)) ? \
+                GCLIM<T>::quiet_NaN() :
             // indistinguishable from zero
             GCLIM<T>::min() > z ? \
                 T(0) :
-            // parameter check for performance
-            (a + T(1))/(a + b + T(2)) > z ? \
+            // indistinguishable from one
+            GCLIM<T>::min() > abs(T(1) - z) ? \
+                T(1) :
+            // parameter check for performance; use the continued fraction on
+            // whichever side keeps the leading term from underflowing, and
+            // reflect the result if necessary.
+            z < (a + T(1))/(a + b + T(2)) ? \
                 incomplete_beta_begin(a,b,z) :
                 T(1) - incomplete_beta_begin(b,a,T(1) - z) );
 }

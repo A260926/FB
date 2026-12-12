@@ -91,6 +91,36 @@ noexcept
     return( lgamma_term_1(x) + lgamma_term_2(x) );
 }
 
+//
+// Stirling form of ln Gamma(z), z >= 11:
+//
+//   ln Gamma(z) = (z - 1/2) ln z - z + ln sqrt(2 pi) + S(z)
+//
+// The remainder S(z) is evaluated with the asymptotic series
+// 1/(12z) - 1/(360z^3) + 1/(1260z^5) - 1/(1680z^7) + 1/(1188z^9).
+// Unlike the fixed-shift Godfrey form this keeps the large (z - 1/2) ln z
+// term and the (comparatively tiny) remainder separate, so the cancellation
+// that limits the Godfrey form for large arguments is avoided.
+
+template<typename T>
+constexpr
+T
+lgamma_stirling_remainder(const T z)
+noexcept
+{
+    return( T(1)/(T(12)*z) - T(1)/(T(360)*z*z*z) + T(1)/(T(1260)*z*z*z*z*z)
+                - T(1)/(T(1680)*z*z*z*z*z*z*z) + T(1)/(T(1188)*z*z*z*z*z*z*z*z*z) );
+}
+
+template<typename T>
+constexpr
+T
+lgamma_stirling(const T z)
+noexcept
+{
+    return( (z - T(0.5))*log(z) - z + T(GCEM_LOG_SQRT_2PI) + lgamma_stirling_remainder(z) );
+}
+
 template<typename T>
 constexpr
 T
@@ -100,11 +130,17 @@ noexcept
     return( // NaN check
             is_nan(x) ? \
                 GCLIM<T>::quiet_NaN() :
-            // indistinguishable from one or <= zero
-            GCLIM<T>::min() > abs(x - T(1)) ? \
+            // x == 1 or x == 2 (Gamma(1) = Gamma(2) = 1)
+            x == T(1) ? \
                 T(0) :
-            GCLIM<T>::min() > x ? \
+            x == T(2) ? \
+                T(0) :
+            // x <= 0
+            x <= T(0) ? \
                 GCLIM<T>::infinity() :
+            // large arguments: Stirling form
+            x > T(11) ? \
+                lgamma_stirling(x) :
             // else
                 lgamma_begin(x - T(1)) );
 }

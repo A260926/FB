@@ -115,10 +115,47 @@ noexcept
 template<typename T>
 constexpr
 T
+log_mantissa_bin(const T x, const llint_t e)
+noexcept
+{   // binary reduction to [1,2), then log_main + e*ln2
+    return( x >= T(18446744073709551616.0) ? \
+                log_mantissa_bin(x / T(18446744073709551616.0), e + llint_t(64)) :
+            x >= T(4294967296.0) ? \
+                log_mantissa_bin(x / T(4294967296.0), e + llint_t(32)) :
+            x >= T(65536.0) ? \
+                log_mantissa_bin(x / T(65536.0), e + llint_t(16)) :
+            x >= T(256.0) ? \
+                log_mantissa_bin(x / T(256.0), e + llint_t(8)) :
+            x >= T(16.0) ? \
+                log_mantissa_bin(x / T(16.0), e + llint_t(4)) :
+            x >= T(4.0) ? \
+                log_mantissa_bin(x / T(4.0), e + llint_t(2)) :
+            x >= T(2.0) ? \
+                log_mantissa_bin(x / T(2.0), e + llint_t(1)) :
+            x >= T(1.0) ? \
+                log_main(x) + T(e) * T(GCEM_LOG_2) :
+            x < T(2.3283064365386963e-10) ? \
+                log_mantissa_bin(x * T(4294967296.0), e - llint_t(32)) :
+            x < T(1.52587890625e-05) ? \
+                log_mantissa_bin(x * T(65536.0), e - llint_t(16)) :
+            x < T(0.00390625) ? \
+                log_mantissa_bin(x * T(256.0), e - llint_t(8)) :
+            // else
+                log_mantissa_bin(x * T(2.0), e - llint_t(1)) );
+}
+
+template<typename T>
+constexpr
+T
 log_breakup(const T x)
 noexcept
-{   // x = a*b, where b = 10^c
-    return( log_mantissa(mantissa(x)) + T(GCEM_LOG_10) * T(find_exponent(x,0)) );
+{   // x = m * 2^e, with m in [1,2)
+    //
+    // Scaling by powers of two is exact, so the reduction itself introduces no
+    // rounding error. The previous decimal reduction could disagree between
+    // mantissa() and find_exponent() for values close to powers of ten, which
+    // made log() wrong by a full ln(10) there (e.g. log(1e-73)).
+    return( log_mantissa_bin(x, 0) );
 }
 
 template<typename T>

@@ -21,6 +21,60 @@
 #ifndef _gcem_lbeta_HPP
 #define _gcem_lbeta_HPP
 
+namespace internal
+{
+
+//
+// D(p, q) = ln Gamma(q+p) - ln Gamma(q), for q >= 6.
+//
+// Subtracting the two log-gammas directly cancels catastrophically when q is
+// large. Expanding the Stirling form instead leaves
+//
+//   D = p ln q + (q + p - 1/2) ln(1 + p/q) - p + S(q+p) - S(q),
+//
+// where the q ln q terms cancel identically and every remaining term is
+// O(p ln q); log1p keeps ln(1 + p/q) accurate when p << q.
+
+template<typename T>
+constexpr
+T
+lgamma_difference(const T p, const T q)
+noexcept
+{
+    return( p*log(q) + (q + p - T(0.5))*log1p(p/q) - p
+                + lgamma_stirling_remainder(q + p) - lgamma_stirling_remainder(q) );
+}
+
+//
+// ln B(a,b), avoiding the catastrophic cancellation of
+// lgamma(a) + lgamma(b) - lgamma(a+b).
+//
+// Writing m = min(a,b), M = max(a,b),
+//
+//   ln B(a,b) = ln Gamma(m) - [ln Gamma(M+m) - ln Gamma(M)] = lgamma(m) - D(m,M).
+//
+// When M is large this is evaluated through the cancellation-free difference
+// above. In the regime that matters most (one shape much smaller than the
+// other) both ln Gamma(m) and D(m,M) are small, so no precision is lost.
+
+template<typename T>
+constexpr
+T
+lbeta_begin(const T a, const T b)
+noexcept
+{
+    return( (a >= b) ? \
+                (a >= T(11)) ? \
+                    lgamma(b) - lgamma_difference(b, a) :
+                    (lgamma(a) + lgamma(b)) - lgamma(a + b) :
+            // a < b
+                (b >= T(11)) ? \
+                    lgamma(a) - lgamma_difference(a, b) :
+                    (lgamma(a) + lgamma(b)) - lgamma(a + b) );
+}
+
+}
+
 /**
  * Compile-time log-beta function
  *
@@ -36,7 +90,8 @@ common_return_t<T1,T2>
 lbeta(const T1 a, const T2 b)
 noexcept
 {
-    return( (lgamma(a) + lgamma(b)) - lgamma(a+b) );
+    return( internal::lbeta_begin( static_cast<common_return_t<T1,T2>>(a),
+                                   static_cast<common_return_t<T1,T2>>(b) ) );
 }
 
 #endif

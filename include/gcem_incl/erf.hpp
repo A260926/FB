@@ -137,7 +137,7 @@ T
 erf_begin(const T x)
 noexcept
 {
-    return( x > T(2.1) ? \
+    return( x > T(1.8) ? \
             // if
                 erf_cf_large_main(x) :
             // else

@@ -20,6 +20,28 @@
 
 /*
  * inverse of the incomplete beta function
+ *
+ * The quantile is found by solving, for t = ln(x),
+ *
+ *     g(t) = ln I_x(a,b) - ln p = 0,
+ *
+ * with a safeguarded Newton iteration. Working with ln(x) keeps the iteration
+ * well-scaled over the enormous dynamic range of the quantile (x can be as
+ * small as 1e-300), and working with ln(p) keeps full relative accuracy in the
+ * tails.
+ *
+ * By the symmetry I_x(a,b) = 1 - I_{1-x}(b,a), the problem is mapped to the
+ * side whose quantile is the smaller of x and 1-x: if p <= I_{1/2}(a,b) the
+ * quantile is <= 1/2 and is computed directly, otherwise the complement is
+ * computed for (b,a,1-p) and subtracted from one. This keeps full resolution
+ * near both endpoints and makes the reflection identity hold by construction.
+ *
+ * g is increasing in t, so a point with g < 0 is a lower bound for the root
+ * and a point with g > 0 an upper bound. Newton steps are clipped to the
+ * bracket, so convergence is guaranteed from any starting point.
+ *
+ * The recursion is split across helpers so that every transcendental quantity
+ * is evaluated exactly once per step; C++11 constexpr forbids local variables.
  */
 
 #ifndef _gcem_incomplete_beta_inv_HPP
@@ -28,297 +50,231 @@
 namespace internal
 {
 
-template<typename T>
-constexpr T incomplete_beta_inv_decision(const T value, const T alpha_par, const T beta_par, const T p,
-                                         const T direc, const T lb_val, const int iter_count) noexcept;
-
 //
-// initial value for Halley
-
+// ln I_x(a,b), evaluated in log space; lb is ln B(a,b), passed in because it
+// is constant along the iteration and its lgamma evaluation is expensive.
 //
-// a,b > 1 case
+// The continued fraction is evaluated on whichever side gives the smaller
+// argument, so the result stays accurate deep in the tails where I_x itself is
+// far below the smallest representable double.
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_initial_val_1_tval(const T p)
+incomplete_beta_log_cf_small(const T a, const T b, const T z, const T lb)
 noexcept
-{   // a > 1.0
-    return( p > T(0.5) ? \
-            // if
-                sqrt(-T(2)*log(T(1) - p)) :
-            // else
-                sqrt(-T(2)*log(p)) );
+{   // ln( (exp(leading)/a) * cf ) = leading - ln a + ln(cf)
+    return( a*log(z) + b*log1p(-z) - lb - log(a)
+                + log(incomplete_beta_cf(a,b,z,T(1),
+                      incomplete_beta_d_update(a,b,z,T(1),0),
+                      incomplete_beta_d_update(a,b,z,T(1),0),1)) );
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_initial_val_1_int_begin(const T t_val)
-noexcept
-{   // internal for a > 1.0
-    return( t_val - ( T(2.515517) + T(0.802853)*t_val + T(0.010328)*t_val*t_val ) \
-                / ( T(1) + T(1.432788)*t_val + T(0.189269)*t_val*t_val + T(0.001308)*t_val*t_val*t_val ) );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_1_int_ab1(const T alpha_par, const T beta_par)
+incomplete_beta_log(const T a, const T b, const T z, const T lb)
 noexcept
 {
-    return( T(1)/(2*alpha_par - T(1)) + T(1)/(2*beta_par - T(1)) );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_1_int_ab2(const T alpha_par, const T beta_par)
-noexcept
-{
-    return( T(1)/(2*beta_par - T(1)) - T(1)/(2*alpha_par - T(1)) );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_1_int_h(const T ab_term_1)
-noexcept
-{
-    return( T(2) / ab_term_1 );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_1_int_w(const T value, const T ab_term_2, const T h_term)
-noexcept
-{
-    // return( value * sqrt(h_term + lambda)/h_term - ab_term_2*(lambda + 5.0/6.0 -2.0/(3.0*h_term)) );
-    return( value * sqrt(h_term + (value*value - T(3))/T(6))/h_term \
-                - ab_term_2*((value*value - T(3))/T(6) + T(5)/T(6) - T(2)/(T(3)*h_term)) );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_1_int_end(const T alpha_par, const T beta_par, const T w_term)
-noexcept
-{
-    return( alpha_par / (alpha_par + beta_par*exp(2*w_term)) );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_1(const T alpha_par, const T beta_par, const T t_val, const T sgn_term)
-noexcept
-{   // a > 1.0
-    return  incomplete_beta_inv_initial_val_1_int_end( alpha_par, beta_par,
-                incomplete_beta_inv_initial_val_1_int_w(
-                    sgn_term*incomplete_beta_inv_initial_val_1_int_begin(t_val),
-                    incomplete_beta_inv_initial_val_1_int_ab2(alpha_par,beta_par),
-                    incomplete_beta_inv_initial_val_1_int_h(
-                        incomplete_beta_inv_initial_val_1_int_ab1(alpha_par,beta_par)
-                    )
-                )
-            );
+    return( z > T(0) && z < T(1) ? \
+            (z < (a + T(1))/(a + b + T(2)) ? \
+                incomplete_beta_log_cf_small(a,b,z,lb) :
+                // else use 1 - I_{1-z}(b,a), keeping full relative accuracy
+                // of the small complement through log1p
+                log1p( - exp( incomplete_beta_log_cf_small(b,a,T(1) - z,lb) ) ) ) :
+            // out of range
+            (z <= T(0) ? - GCLIM<T>::infinity() : T(0)) );
 }
 
 //
-// a,b else
+// derivative of ln I_x(a,b) with respect to t = ln(x):
+//
+//   d/dt ln I_x = x I'_x / I_x = exp(leading - ln(1-x) - ln I_x),
+//   leading = a ln x + b ln(1-x) - ln B(a,b).
+//
+// log_I is supplied by the caller (it already holds ln I_x).
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_initial_val_2_s1(const T alpha_par, const T beta_par)
+incomplete_beta_log_deriv(const T a, const T b, const T z, const T log_I, const T lb)
 noexcept
 {
-    return( pow(alpha_par/(alpha_par+beta_par),alpha_par) / alpha_par );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_2_s2(const T alpha_par, const T beta_par)
-noexcept
-{
-    return( pow(beta_par/(alpha_par+beta_par),beta_par) / beta_par );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val_2(const T alpha_par, const T beta_par, const T p, const T s_1, const T s_2)
-noexcept
-{
-    return( p <= s_1/(s_1 + s_2) ? pow(p*(s_1+s_2)*alpha_par,T(1)/alpha_par) :
-                                    T(1) - pow(p*(s_1+s_2)*beta_par,T(1)/beta_par) );
-}
-
-// initial value
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_initial_val(const T alpha_par, const T beta_par, const T p)
-noexcept
-{
-    return( (alpha_par > T(1) && beta_par > T(1)) ?
-            // if
-                incomplete_beta_inv_initial_val_1(alpha_par,beta_par,
-                    incomplete_beta_inv_initial_val_1_tval(p),
-                    p < T(0.5) ? T(1) : T(-1) ) :
-            // else
-                p > T(0.5) ?
-                    // if
-                       T(1) - incomplete_beta_inv_initial_val_2(beta_par,alpha_par,T(1) - p,
-                                    incomplete_beta_inv_initial_val_2_s1(beta_par,alpha_par),
-                                    incomplete_beta_inv_initial_val_2_s2(beta_par,alpha_par)) :
-                    // else
-                       incomplete_beta_inv_initial_val_2(alpha_par,beta_par,p,
-                            incomplete_beta_inv_initial_val_2_s1(alpha_par,beta_par),
-                            incomplete_beta_inv_initial_val_2_s2(alpha_par,beta_par))
-            );
+    return( exp( a*log(z) + b*log1p(-z) - lb - log1p(-z) - log_I ) );
 }
 
 //
-// Halley recursion
+// initial value on the small side:
+//
+//     x0 = exp( (ln p + ln a + ln B(a,b)) / a ),
+//
+// from I_x(a,b) ~ x^a / (a B(a,b)) for small x. Clamped to (0, 1/2].
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_err_val(const T value, const T alpha_par, const T beta_par, const T p)
+incomplete_beta_inv_clamp(const T x, const T lb, const T ub)
 noexcept
-{   // err_val = f(x)
-    return( incomplete_beta(alpha_par,beta_par,value) - p );
+{
+    return( x < lb ? lb : (x > ub ? ub : x) );
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_deriv_1(const T value, const T alpha_par, const T beta_par, const T lb_val)
+incomplete_beta_inv_initial_val(const T a, const T p, const T lb)
 noexcept
-{   // derivative of the incomplete beta function w.r.t. x
-    return( // indistinguishable from zero or one
-            GCLIM<T>::min() > abs(value) ? \
-                T(0) :
-            GCLIM<T>::min() > abs(T(1) - value) ? \
-                T(0) :
+{
+    return incomplete_beta_inv_clamp( exp( (log(p) + log(a) + lb) / a ),
+                                      GCLIM<T>::min(), T(0.5) );
+}
+
+//
+// The recursion threads (t, lo, hi, g) through a chain of helpers so that each
+// of the derivative, the Newton candidate and the log-CDF is evaluated once.
+
+template<typename T>
+constexpr
+T
+incomplete_beta_inv_recur(const T t, const T lo, const T hi, const T g, const T a, const T b,
+                          const T log_p, const T lb, const int iter_count) noexcept;
+
+template<typename T>
+constexpr
+T
+incomplete_beta_inv_recur_step(const T t, const T lo, const T hi, const T g, const T deriv) noexcept;
+
+template<typename T>
+constexpr
+T
+incomplete_beta_inv_recur3(const T tn, const T lo, const T hi, const T g_n, const T a, const T b,
+                           const T log_p, const T lb, const int iter_count,
+                           const T t_prev)
+noexcept
+{   // tighten the bracket with the sign of g at tn, then continue
+    // (converged when the step in t is below the double-precision resolution
+    //  of t, i.e. |tn - t_prev| <= eps * (1 + |t_prev|))
+    return( abs(tn - t_prev) <= T(1e-15)*(T(1) + abs(t_prev)) ? \
+                exp(tn) :
             // else
-                exp( (alpha_par - T(1))*log(value) + (beta_par - T(1))*log(T(1) - value) - lb_val ) );
+                incomplete_beta_inv_recur( tn,
+                    (g_n < T(0) ? tn : lo),
+                    (g_n < T(0) ? hi : tn),
+                    g_n, a, b, log_p, lb, iter_count + 1 ) );
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_deriv_2(const T value, const T alpha_par, const T beta_par, const T deriv_1)
-noexcept
-{ // second derivative of the incomplete beta function w.r.t. x
-    return( deriv_1*((alpha_par - T(1))/value - (beta_par - T(1))/(T(1) - value)) );
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_ratio_val_1(const T value, const T alpha_par, const T beta_par, const T p, const T deriv_1)
+incomplete_beta_inv_recur2(const T tn, const T lo, const T hi, const T a, const T b,
+                           const T log_p, const T lb, const int iter_count, const T t_prev)
 noexcept
 {
-    return( incomplete_beta_inv_err_val(value,alpha_par,beta_par,p) / deriv_1 );
+    return incomplete_beta_inv_recur3( tn, lo, hi,
+                incomplete_beta_log(a,b,exp(tn),lb) - log_p,
+                a, b, log_p, lb, iter_count, t_prev );
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_ratio_val_2(const T value, const T alpha_par, const T beta_par, const T deriv_1)
+incomplete_beta_inv_recur(const T t, const T lo, const T hi, const T g, const T a, const T b,
+                          const T log_p, const T lb, const int iter_count)
 noexcept
 {
-    return( incomplete_beta_inv_deriv_2(value,alpha_par,beta_par,deriv_1) / deriv_1 );
+    return( iter_count > GCEM_INCML_BETA_INV_MAX_ITER || abs(g) <= T(1e-15) ? \
+                // converged, or out of iterations
+                exp(t) :
+            // else: one safeguarded Newton step, then recur2
+            incomplete_beta_inv_recur2(
+                incomplete_beta_inv_recur_step(t, lo, hi, g,
+                    incomplete_beta_log_deriv(a,b,exp(t),g + log_p,lb)),
+                lo, hi, a, b, log_p, lb, iter_count, t) );
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_halley(const T ratio_val_1, const T ratio_val_2)
+incomplete_beta_inv_recur_step(const T t, const T lo, const T hi, const T g, const T deriv)
 noexcept
 {
-    return( ratio_val_1 / max( T(0.8), min( T(1.2), T(1) - T(0.5)*ratio_val_1*ratio_val_2 ) ) );
+    return( (t - g/deriv > lo && t - g/deriv < hi) ? \
+                t - g/deriv :
+            // else bisect; the loop keeps lo < hi, so this stays inside
+                T(0.5)*(lo + hi) );
+}
+
+//
+// Driver for the small side: bracket t = ln(x) in [ln(tiny), ln(1/2)].
+
+template<typename T>
+constexpr
+T
+incomplete_beta_inv_small_lb(const T a, const T b, const T p, const T lb)
+noexcept
+{   // lb = ln B(a,b), already computed
+    return incomplete_beta_inv_recur(
+               log(incomplete_beta_inv_initial_val(a,p,lb)),
+               - T(1000), log(T(0.5)),
+               incomplete_beta_log(a,b,incomplete_beta_inv_initial_val(a,p,lb),lb) - log(p),
+               a, b, log(p), lb, 1 );
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_recur(const T value, const T alpha_par, const T beta_par, const T p, const T deriv_1,
-                          const T lb_val, const int iter_count)
+incomplete_beta_inv_small(const T a, const T b, const T p)
 noexcept
 {
-    return( // derivative = 0
-            GCLIM<T>::min() > abs(deriv_1) ? \
-                incomplete_beta_inv_decision( value, alpha_par, beta_par, p, T(0), lb_val,
-                    GCEM_INCML_BETA_INV_MAX_ITER+1) :
-            // else
-            incomplete_beta_inv_decision( value, alpha_par, beta_par, p,
-               incomplete_beta_inv_halley(
-                   incomplete_beta_inv_ratio_val_1(value,alpha_par,beta_par,p,deriv_1),
-                   incomplete_beta_inv_ratio_val_2(value,alpha_par,beta_par,deriv_1)
-               ), lb_val, iter_count) );
+    return incomplete_beta_inv_small_lb(a, b, p, static_cast<T>(lbeta(a,b)));
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_decision(const T value, const T alpha_par, const T beta_par, const T p, const T direc,
-                             const T lb_val, const int iter_count)
+incomplete_beta_inv_check_lb(const T a, const T b, const T p, const T lb)
 noexcept
 {
-    return( iter_count <= GCEM_INCML_BETA_INV_MAX_ITER ?
-            // if
-                incomplete_beta_inv_recur(value-direc,alpha_par,beta_par,p,
-                    incomplete_beta_inv_deriv_1(value,alpha_par,beta_par,lb_val),
-                    lb_val, iter_count+1) :
-            // else
-                value - direc );
+    return( // pick the side whose quantile is the smaller of x and 1-x
+            log(p) <= incomplete_beta_log(a,b,T(0.5),lb) ? \
+                incomplete_beta_inv_small_lb(a,b,p,lb) :
+                T(1) - incomplete_beta_inv_small(b,a,T(1) - p) );
 }
 
 template<typename T>
 constexpr
 T
-incomplete_beta_inv_begin(const T initial_val, const T alpha_par, const T beta_par, const T p, const T lb_val)
-noexcept
-{
-    return incomplete_beta_inv_recur(initial_val,alpha_par,beta_par,p,
-               incomplete_beta_inv_deriv_1(initial_val,alpha_par,beta_par,lb_val),
-               lb_val,1);
-}
-
-template<typename T>
-constexpr
-T
-incomplete_beta_inv_check(const T alpha_par, const T beta_par, const T p)
+incomplete_beta_inv_check(const T a, const T b, const T p)
 noexcept
 {
     return( // NaN check
-            any_nan(alpha_par, beta_par, p) ? \
+            any_nan(a, b, p) ? \
                 GCLIM<T>::quiet_NaN() :
-            // indistinguishable from zero or one
-            GCLIM<T>::min() > p ? \
+            // a <= 0 or b <= 0
+            (a <= T(0) || b <= T(0)) ? \
+                GCLIM<T>::quiet_NaN() :
+            // p outside [0,1]
+            (p < T(0) || p > T(1)) ? \
+                GCLIM<T>::quiet_NaN() :
+            // p == 0 or p == 1: return the corresponding endpoint
+            p == T(0) ? \
                 T(0) :
-            GCLIM<T>::min() > abs(T(1) - p) ? \
+            p == T(1) ? \
                 T(1) :
-            // else
-                incomplete_beta_inv_begin(incomplete_beta_inv_initial_val(alpha_par,beta_par,p),
-                    alpha_par,beta_par,p,lbeta(alpha_par,beta_par)) );
+            // else choose the smaller side (ln B is symmetric, compute once)
+            incomplete_beta_inv_check_lb(a, b, p, static_cast<T>(lbeta(a,b))) );
 }
 
-template<typename T1, typename T2, typename T3, typename TC = common_t<T1,T2,T3>>
+template<typename T1, typename T2, typename T3, typename TC = common_t<T1,T2,T3>,
+         typename TR = common_return_t<T1,T2,T3>>
 constexpr
 TC
 incomplete_beta_inv_type_check(const T1 a, const T2 b, const T3 p)
 noexcept
-{
-    return incomplete_beta_inv_check(static_cast<TC>(a),
-                                     static_cast<TC>(b),
-                                     static_cast<TC>(p));
+{   // compute in a floating-point type so integer inputs still work
+    return static_cast<TC>( incomplete_beta_inv_check(static_cast<TR>(a),
+                                                     static_cast<TR>(b),
+                                                     static_cast<TR>(p)) );
 }
 
 }
@@ -330,14 +286,11 @@ noexcept
  * @param b a real-valued, non-negative input.
  * @param p a real-valued input with values in the unit-interval.
  *
- * @return Computes the inverse incomplete beta function, a value \f$ x \f$ such that 
+ * @return Computes the inverse incomplete beta function, a value \f$ x \f$ such that
  * \f[ f(x) := \frac{\text{B}(x;\alpha,\beta)}{\text{B}(\alpha,\beta)} - p \f]
  * equal to zero, for a given \c p.
- * GCE-Math finds this root using Halley's method:
- * \f[ x_{n+1} = x_n - \frac{f(x_n)/f'(x_n)}{1 - 0.5 \frac{f(x_n)}{f'(x_n)} \frac{f''(x_n)}{f'(x_n)} } \f]
- * where
- * \f[ \frac{\partial}{\partial x} \left(\frac{\text{B}(x;\alpha,\beta)}{\text{B}(\alpha,\beta)}\right) = \frac{1}{\text{B}(\alpha,\beta)} x^{\alpha-1} (1-x)^{\beta-1} \f]
- * \f[ \frac{\partial^2}{\partial x^2} \left(\frac{\text{B}(x;\alpha,\beta)}{\text{B}(\alpha,\beta)}\right) = \frac{1}{\text{B}(\alpha,\beta)} x^{\alpha-1} (1-x)^{\beta-1} \left( \frac{\alpha-1}{x} - \frac{\beta-1}{1 - x} \right) \f]
+ * GCE-Math finds this root using a safeguarded Newton iteration applied to
+ * \f$ \ln I_x(a,b) \f$ in the variable \f$ t = \ln x \f$.
  */
 
 template<typename T1, typename T2, typename T3>

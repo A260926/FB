@@ -31,11 +31,22 @@ namespace internal
 template<typename T>
 constexpr
 T
+expm1_series(const T term, const T x, const int k)
+noexcept
+{   // sum_{k >= 1} x^k / k!, starting from term = x^1/1!
+    return( k > 20 ? \
+                T(0) :
+            // else
+                term + expm1_series(term * x / T(k + 1), x, k + 1) );
+}
+
+template<typename T>
+constexpr
+T
 expm1_compute(const T x)
 noexcept
 {
-    // return x * ( T(1) + x * ( T(1)/T(2) + x * ( T(1)/T(6) + x * ( T(1)/T(24) +  x/T(120) ) ) ) ); // O(x^6)
-    return x + x * ( x/T(2) + x * ( x/T(6) + x * ( x/T(24) +  x*x/T(120) ) ) ); // O(x^6)
+    return expm1_series(x, x, 1);
 }
 
 template<typename T>
@@ -48,10 +59,16 @@ noexcept
             is_nan(x) ? \
                 GCLIM<T>::quiet_NaN() :
             //
+            is_posinf(x) ? \
+                GCLIM<T>::infinity() :
+            //
+            is_neginf(x) ? \
+                - T(1) :
+            //
             abs(x) > T(1e-04) ? \
             // if
                 exp(x) - T(1) :
-            // else    
+            // else
                 expm1_compute(x) );
 }
 

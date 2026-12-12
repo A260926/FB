@@ -200,8 +200,14 @@ noexcept
             GCLIM<T>::min() > a ? \
                 T(1) : 
             // cf or quadrature
+            //
+            // cf_2 evaluates 1 - Q with Q from the upper-tail continued
+            // fraction; when z > a the result is closer to one than to zero,
+            // and this form keeps full precision of the small complement,
+            // whereas cf_1 computes a value near one directly and loses about
+            // half the digits to cancellation.
             (a < T(10)) && (z - a < T(10)) ?
-                incomplete_gamma_cf_1(a,z) :
+                (z > a ? incomplete_gamma_cf_2(a,z) : incomplete_gamma_cf_1(a,z)) :
             (a < T(10)) || (z/a > T(3)) ?
                 incomplete_gamma_cf_2(a,z) :
             // else
