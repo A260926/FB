@@ -1,0 +1,17 @@
+[package]
+name = "rssp-core"
+version.workspace = true
+edition = "2024"
+authors = ["Patrik Nilsson <perfecttaste@pm.me>"]
+description = "Core parser, timing, and chart analysis primitives for rssp."
+repository = "https://github.com/pnn64/rssp"
+license = "MIT"
+keywords = ["stepmania", "simfile", "parser", "rust", "rssp"]
+
+[dependencies]
+memchr = { workspace = true }
+
+[lints.clippy]
+pedantic = "warn"
+
+inline_always = "allow"
